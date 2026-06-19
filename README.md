@@ -1,233 +1,83 @@
-# 🚀 Gohyred
+# JobFusion
 
-**Gohyred** is an AI-powered job search platform that aggregates opportunities from multiple job portals into a single dashboard. It helps job seekers discover relevant opportunities, analyze resumes using AI, match jobs based on skills, and manage applications efficiently.
+## 🚀 Overview
 
-Built with **Next.js**, **TypeScript**, **Prisma**, **MongoDB**, **Clerk Authentication**, and **Dodo Payments**, Gohyred provides a modern, scalable, and intelligent job-hunting experience.
+JobFusion is an AI-powered job aggregation and career management platform that brings opportunities from multiple job sources into a single dashboard. It helps users discover relevant jobs, manage applications, track progress, and optimize their profiles using resume intelligence and skill extraction.
 
----
+## ✨ Key Features
 
-## ✨ Features
+* 🔍 Unified job search from multiple job sources
+* 📄 AI-powered resume parsing and skill extraction
+* 🎯 Personalized job recommendations
+* 📊 Real-time user dashboard and analytics
+* ❤️ Save and manage jobs
+* 📝 Application tracking system
+* 👤 Profile management and onboarding
+* 🔔 Smart notifications and activity tracking
+* 🔐 Secure authentication with Clerk
+* ☁️ Cloud-based data storage using MongoDB Atlas
 
-### 🔍 Unified Job Search
-- Aggregate jobs from multiple job portals.
-- Smart search and filtering.
-- Duplicate job prevention.
-- Personalized recommendations.
-
-### 🤖 AI-Powered Features
-- Resume Parsing
-- Skill Extraction
-- AI Job Matching
-- Profile Extraction
-- BYOK (Bring Your Own API Key)
-- Support for:
-  - Google Gemini
-  - OpenAI
-  - Anthropic Claude
-
-### 👤 User Dashboard
-- Personalized profile
-- Saved jobs
-- Applied jobs
-- AI usage tracking
-- Subscription management
-
-### 💳 Subscription System
-- Free & Premium plans
-- Dodo Payments integration
-- Secure webhook handling
-- Billing management
-
-### 🔐 Authentication
-- Clerk Authentication
-- Protected routes
-- User profile management
-
-### ⚡ Performance
-- Centralized AI provider architecture
-- Optimized database queries
-- Secure API design
-- Responsive UI
-- TypeScript throughout
-
----
-
-# 🛠 Tech Stack
+## 🛠️ Tech Stack
 
 ### Frontend
-- Next.js 15
-- React
-- TypeScript
-- Tailwind CSS
-- Framer Motion
+
+* Next.js
+* React.js
+* TypeScript
+* Tailwind CSS
 
 ### Backend
-- Next.js Route Handlers
-- Prisma ORM
-- MongoDB
+
+* Next.js API Routes
+* Node.js
+
+### Database
+
+* MongoDB Atlas
+* Mongoose
 
 ### Authentication
-- Clerk
 
-### AI
-- Google Gemini
-- OpenAI
-- Anthropic Claude
-
-### Payments
-- Dodo Payments
+* Clerk
 
 ### Deployment
-- Vercel
 
----
+* Vercel
 
-# 📂 Project Structure
+## 📈 Project Impact
 
-```
-src/
-├── app/
-├── components/
-├── lib/
-├── hooks/
-├── prisma/
-├── types/
-└── utils/
-```
+* Aggregates opportunities from multiple job platforms into one place.
+* Reduces job search effort by providing a centralized experience.
+* Uses resume intelligence to improve job matching and profile completeness.
+* Designed to scale for thousands of users and job listings.
 
----
+## 📂 Core Modules
 
-# 🚀 Getting Started
+* Authentication & User Management
+* Resume Intelligence Engine
+* Job Aggregation System
+* Dashboard Analytics
+* Saved Jobs Management
+* Application Tracking
+* Profile Completion & Skill Analysis
 
-## Clone the repository
-
-```bash
-git clone https://github.com/your-username/Gohyred.git
-cd Gohyred
-```
-
-## Install dependencies
+## 🚀 Getting Started
 
 ```bash
+git clone <repository-url>
+cd jobfusion
 npm install
-```
-
-## Configure Environment Variables
-
-Create a `.env.local` file and add the required environment variables.
-
-Example:
-
-```env
-DATABASE_URL=
-
-CLERK_SECRET_KEY=
-NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=
-
-GOOGLE_GEMINI_API_KEY=
-OPENAI_API_KEY=
-ANTHROPIC_API_KEY=
-
-DODO_SECRET_KEY=
-DODO_WEBHOOK_SECRET=
-```
-
-## Run Development Server
-
-```bash
 npm run dev
 ```
 
 Open:
 
-```
+```bash
 http://localhost:3000
 ```
 
----
+## 👨‍💻 Developed By
 
-
-# 🔄 AI Provider Architecture
-
-Gohyred supports a centralized AI provider system.
-
-Priority Order:
-
-```
-User BYOK
-      ↓
-Gohyred Premium Provider
-      ↓
-Free Daily Credits
-      ↓
-Limit Reached
-```
-
-Once a user connects their own API key, all AI-powered features automatically use the user's provider without consuming Gohyred's AI quota.
-
----
-
-# 🔐 Security
-
-- Encrypted API key storage
-- Secure authentication with Clerk
-- Protected API routes
-- Environment variable isolation
-- Secure payment webhook verification
-
----
-
-# 🌟 Future Roadmap
-
-- AI Resume Review
-- ATS Score Checker
-- Resume Tailoring
-- Cover Letter Generator
-- Interview Preparation
-- Job Alerts
-- Recruiter Dashboard
-- Analytics Dashboard
-
----
-
-# 🤝 Contributing
-
-Contributions are welcome!
-
-1. Fork the repository
-2. Create a feature branch
-
-```bash
-git checkout -b feature/new-feature
-```
-
-3. Commit your changes
-
-```bash
-git commit -m "Add new feature"
-```
-
-4. Push the branch
-
-```bash
-git push origin feature/new-feature
-```
-
-5. Open a Pull Request
-
----
-
-# 📄 License
-
-This project is licensed under the MIT License.
-
----
-
-# 👨‍💻 Author
-
-**Abhishek Chauhan**
-
-- GitHub: https://github.com/Abhi670982
----
-
-⭐ If you like this project, consider giving it a **Star** on GitHub!
+Sudhanshu Kumar
+&
+Abhishek Chauhan
