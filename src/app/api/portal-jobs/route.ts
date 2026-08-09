@@ -198,13 +198,16 @@ export async function GET(req: NextRequest) {
     }
 
     const formattedJobs = dbJobs.map((j) => ({
+      id: j.id,
       sourceId: j.sourceId || j.id,
       source: j.source || "linkedin",
+      sourcePortal: j.source || "linkedin",
       sourceUrl: j.sourceUrl || j.applyUrl || "",
-      applyUrl: j.applyUrl,
+      applyUrl: j.applyUrl || j.sourceUrl || "",
       title: j.title,
       company: j.company,
       logo: j.companyLogo || null,
+      companyLogo: j.companyLogo || null,
       location: j.location,
       isRemote: j.isRemote,
       employmentType: j.type === "full_time" ? "full-time" : j.type === "part_time" ? "part-time" : (j.type as any),
@@ -216,6 +219,7 @@ export async function GET(req: NextRequest) {
       postedDate: j.postedAtDate ? j.postedAtDate.toISOString() : "",
       postedAtISO: j.postedAtDate ? j.postedAtDate.toISOString() : "",
       skills: j.skills,
+      matchedSkills: j.skills,
     }));
 
     return NextResponse.json({
