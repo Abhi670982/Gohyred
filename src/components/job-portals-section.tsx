@@ -232,6 +232,15 @@ export default function JobPortalsSection({
 
   const [totalJobsCount, setTotalJobsCount] = useState<number>(0);
   const [totalPagesCount, setTotalPagesCount] = useState<number>(1);
+  const [portalTotalCounts, setPortalTotalCounts] = useState<Record<string, number>>({});
+
+  const effectiveTotalCount = useMemo(() => {
+    if (activePortal === 'all') {
+      const sum = Object.values(portalTotalCounts).reduce((acc, curr) => acc + (curr || 0), 0);
+      return sum > 0 ? sum : totalJobsCount;
+    }
+    return portalTotalCounts[activePortal] ?? totalJobsCount ?? 0;
+  }, [activePortal, portalTotalCounts, totalJobsCount]);
 
   const toggleJobType = (val: string) => {
     setSelectedJobTypes(prev =>
@@ -296,9 +305,13 @@ export default function JobPortalsSection({
           const isFresh = (Date.now() - timestamp) < 5 * 60 * 1000;
           
           if (isFresh) {
+            const cachedCount = typeof totalJobs === 'number' ? totalJobs : (jobs || []).length;
             setPortalJobs(prev => ({ ...prev, [portal]: jobs || [] }));
-            setTotalJobsCount(totalJobs || (jobs || []).length);
-            setTotalPagesCount(totalPages || 1);
+            setPortalTotalCounts(prev => ({ ...prev, [portal]: cachedCount }));
+            if (portal === activePortal) {
+              setTotalJobsCount(cachedCount);
+              setTotalPagesCount(totalPages || 1);
+            }
             setPortalLoading(prev => ({ ...prev, [portal]: false }));
             setPortalErrors(prev => ({ ...prev, [portal]: null }));
             lastFetchedKeys.current[portal] = queryKey;
@@ -351,13 +364,17 @@ export default function JobPortalsSection({
 
       if (data.success) {
         const jobsList: PortalJobDTOV1[] = data.jobs || data.data || [];
+        const count = typeof data.totalJobs === 'number' ? data.totalJobs : jobsList.length;
         setPortalJobs(prev => ({ ...prev, [portal]: jobsList }));
-        setTotalJobsCount(data.totalJobs || jobsList.length);
-        setTotalPagesCount(data.totalPages || 1);
+        setPortalTotalCounts(prev => ({ ...prev, [portal]: count }));
+        if (portal === activePortal || activePortal === 'all') {
+          setTotalJobsCount(prev => (portal === activePortal ? count : prev));
+          setTotalPagesCount(data.totalPages || 1);
+        }
         
         sessionStorage.setItem(cacheKey, JSON.stringify({
           jobs: jobsList,
-          totalJobs: data.totalJobs || jobsList.length,
+          totalJobs: count,
           totalPages: data.totalPages || 1,
           timestamp: Date.now()
         }));
@@ -374,7 +391,7 @@ export default function JobPortalsSection({
     } finally {
       setPortalLoading(prev => ({ ...prev, [portal]: false }));
     }
-  }, [profileSkills, selectedJobTypes, selectedExpLevels, remoteOnly, salaryRange]);
+  }, [activePortal, profileSkills, selectedJobTypes, selectedExpLevels, remoteOnly, salaryRange]);
 
   const triggerFetch = useCallback((
     targetPortal: string,
@@ -624,7 +641,7 @@ export default function JobPortalsSection({
           </Button>
 
           <p className="text-xs text-muted-foreground font-semibold">
-            Found <strong className="text-foreground text-sm">{totalJobsCount}</strong> live portal jobs
+            Found <strong className="text-foreground text-sm">{effectiveTotalCount.toLocaleString()}</strong> {optimizeWithSkills ? "matching" : "live"} portal jobs
           </p>
 
           <div className="flex items-center gap-3.5">
