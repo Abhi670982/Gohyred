@@ -9,7 +9,6 @@ import { GohyredLogo } from '@/components/ui/gohyred-logo';
 const footerLinks = {
   Product: [
     { label: 'Find Jobs', href: '/jobs' },
-    { label: 'Salary Insights', href: '/' },
     { label: 'Resume Tools', href: '/resume' },
     { label: 'AI Matching', href: '/' },
   ],

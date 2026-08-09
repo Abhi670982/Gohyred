@@ -43,7 +43,7 @@ export default function AboutContent() {
           <p className="text-xl text-foreground font-medium mb-8">
             Your career journey starts with one search.
           </p>
-          <div className="text-muted-foreground text-lg max-w-3xl mx-auto space-y-6 leading-relaxed">
+          <div className="text-muted-foreground text-lg max-w-3xl mx-auto space-y-6 leading-relaxed text-justify">
             <p>
               Gohyred is a job discovery platform that brings together opportunities from multiple job portals and company career pages into one seamless search experience. Instead of searching across different websites, users can explore thousands of opportunities from a single platform, making the job search faster, easier, and more organized.
             </p>
