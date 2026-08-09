@@ -421,9 +421,9 @@ export default function DashboardPage() {
               Gohyred uses AI to match you with opportunities. Upload a resume or add skills to get started.
             </p>
           </div>
-          <div className="flex flex-wrap gap-2 justify-center">
-            <Link href="/resume"><Button size="sm" className="rounded-xl gradient-brand text-white border-0 shadow-sm">Upload Resume</Button></Link>
-            <Link href="/resume"><Button size="sm" variant="outline" className="rounded-xl">Add Skills</Button></Link>
+          <div className="flex flex-wrap gap-4 justify-center w-full md:w-auto mt-2 md:mt-0">
+            <Link href="/resume" className="flex-1 md:flex-none"><Button size="sm" className="w-full rounded-xl gradient-brand text-white border-0 shadow-sm">Upload Resume</Button></Link>
+            <Link href="/resume" className="flex-1 md:flex-none"><Button size="sm" variant="outline" className="w-full rounded-xl">Add Skills</Button></Link>
           </div>
         </motion.div>
       )}
