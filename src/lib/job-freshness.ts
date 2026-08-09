@@ -1,6 +1,6 @@
 import { prisma } from "./prisma";
 
-export const MAX_JOB_AGE_DAYS = 3;
+export const MAX_JOB_AGE_DAYS = 30;
 
 export interface JobFreshnessInput {
   isActive?: boolean;

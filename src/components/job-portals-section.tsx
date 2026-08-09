@@ -225,7 +225,7 @@ export default function JobPortalsSection({
   const [salaryRange, setSalaryRange] = useState<number>(0);
   const [locationOverride, setLocationOverride] = useState('');
   const [sortBy, setSortBy] = useState<'postedAt' | 'salaryMin'>('postedAt');
-  const [optimizeWithSkills, setOptimizeWithSkills] = useState(true);
+  const [optimizeWithSkills, setOptimizeWithSkills] = useState(false);
 
   const lastFetchedKeys = useRef<Record<string, string>>({});
   const abortControllersRef = useRef<Record<string, AbortController | null>>({});
