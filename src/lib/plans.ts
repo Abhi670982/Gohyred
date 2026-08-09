@@ -15,7 +15,6 @@ export const FREE_PLAN_FEATURES = [
   'Limited Resume Analysis',
   'Limited ATS Resume Optimization',
   'Save up to 20 Jobs',
-  'Email Support',
 ];
 
 export const PRO_PLAN_FEATURES = [
@@ -24,7 +23,6 @@ export const PRO_PLAN_FEATURES = [
   'Unlimited ATS Resume Optimization',
   'Unlimited Saved Jobs',
   'Unlimited AI Features',
-  'Priority Support',
 ];
 
 export const RECRUITER_PLAN_FEATURES = [
@@ -103,8 +101,8 @@ export const COMPARISON_ROWS: ComparisonRow[] = [
   { feature: 'ATS Resume Optimization', category: 'AI', free: 'Limited', pro: 'Unlimited', recruiter: 'Unlimited' },
   { feature: 'Unlimited AI Features', category: 'AI', free: false, pro: true, recruiter: true },
   // Enterprise
-  { feature: 'Email Support', category: 'Support', free: true, pro: true, recruiter: true },
-  { feature: 'Priority Support', category: 'Support', free: false, pro: true, recruiter: true },
+  { feature: 'Email Support', category: 'Support', free: false, pro: true, recruiter: true },
+  { feature: 'Priority Support', category: 'Support', free: false, pro: false, recruiter: true },
   { feature: 'Dedicated Account Manager', category: 'Support', free: false, pro: false, recruiter: true },
   { feature: 'API Access', category: 'Enterprise', free: false, pro: false, recruiter: true },
   { feature: 'Custom Integrations', category: 'Enterprise', free: false, pro: false, recruiter: true },
@@ -116,11 +114,6 @@ export const FAQ_ITEMS = [
     question: 'Can I cancel my subscription at any time?',
     answer:
       'Yes. You can cancel your Pro subscription at any time. You will continue to have access until the end of your current billing period, and you will not be charged again after that.',
-  },
-  {
-    question: 'What happens when my free AI usage runs out?',
-    answer:
-      'On the Free plan, you get 5 AI operations per month. Once exhausted, AI features will be locked until your next billing cycle. Upgrading to Pro gives you unlimited AI usage.',
   },
   {
     question: 'Is my payment information secure?',
@@ -138,11 +131,6 @@ export const FAQ_ITEMS = [
       'Yes. You can upgrade or downgrade your plan at any time. Upgrades take effect immediately. Downgrades take effect at the end of your current billing period.',
   },
   {
-    question: 'Is there a student or non-profit discount?',
-    answer:
-      'We offer special pricing for students and non-profit organizations. Please contact us at support@gohyred.ai with a valid institutional email for eligibility.',
-  },
-  {
     question: 'What payment methods are accepted?',
     answer:
       'We accept all major credit cards, debit cards, UPI, and net banking through our payment partner Dodo Payments. EMI options may be available for eligible cards.',
@@ -157,8 +145,6 @@ export const FAQ_ITEMS = [
 export const TRUST_BADGES = [
   { iconName: 'Shield' as const, label: 'Secure Payments', sub: 'PCI-DSS compliant' },
   { iconName: 'Zap' as const,    label: 'Instant Access',  sub: 'Pro unlocks immediately' },
-  { iconName: 'Users' as const,  label: '10,000+ Users',   sub: 'Trusted by job seekers' },
-  { iconName: 'Star' as const,   label: '4.9/5 Rating',    sub: 'From verified users' },
 ];
 
 export const TESTIMONIALS = [

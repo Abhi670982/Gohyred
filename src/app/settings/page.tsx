@@ -439,7 +439,7 @@ export default function SettingsPage() {
       <Dialog open={editOpen} onOpenChange={setEditOpen}>
         <DialogContent className="max-w-xl rounded-2xl max-h-[85vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle className="text-xl font-bold">Edit Profile Details</DialogTitle>
+            <DialogTitle className="text-xl font-bold pr-8 sm:pr-0">Edit Profile Details</DialogTitle>
           </DialogHeader>
           <div className="space-y-4 py-3">
             <div className="space-y-2">
@@ -479,7 +479,7 @@ export default function SettingsPage() {
       <Dialog open={confirmLogoutOpen} onOpenChange={setConfirmLogoutOpen}>
         <DialogContent className="max-w-md rounded-2xl">
           <DialogHeader>
-            <DialogTitle className="text-xl font-bold">Sign Out?</DialogTitle>
+            <DialogTitle className="text-xl font-bold pr-8 sm:pr-0">Sign Out?</DialogTitle>
           </DialogHeader>
           <div className="py-3">
             <p className="text-sm text-muted-foreground font-medium">
@@ -510,9 +510,9 @@ export default function SettingsPage() {
       <Dialog open={confirmDeleteOpen} onOpenChange={setConfirmDeleteOpen}>
         <DialogContent className="max-w-md rounded-2xl border-rose-500/30">
           <DialogHeader>
-            <DialogTitle className="text-xl font-bold text-rose-600 dark:text-rose-400 flex items-center gap-2">
-              <AlertCircle className="w-5 h-5" />
-              Delete Account Permanently?
+            <DialogTitle className="text-xl font-bold text-rose-600 dark:text-rose-400 flex items-start sm:items-center gap-2 pr-8 sm:pr-0">
+              <AlertCircle className="w-5 h-5 flex-shrink-0 mt-0.5 sm:mt-0" />
+              <span>Delete Account Permanently?</span>
             </DialogTitle>
           </DialogHeader>
           <div className="py-3 space-y-3">

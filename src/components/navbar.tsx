@@ -132,13 +132,16 @@ export default function Navbar() {
                       {link.label} <ChevronDown className="w-3.5 h-3.5" />
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="center" className="w-48 rounded-2xl p-1.5 shadow-xl border-border bg-popover/95 backdrop-blur-md">
-                      {link.children?.map(child => (
-                        <DropdownMenuItem key={child.href} asChild className="rounded-xl px-3 py-2 text-sm cursor-pointer transition-colors">
-                          <Link href={child.href}>
-                            {child.label}
-                          </Link>
-                        </DropdownMenuItem>
-                      ))}
+                      {link.children?.map(child => {
+                        const destination = (!isLoggedIn && child.href.startsWith('/jobs')) ? '/sign-up' : child.href;
+                        return (
+                          <DropdownMenuItem key={child.href} asChild className="rounded-xl px-3 py-2 text-sm cursor-pointer transition-colors">
+                            <Link href={destination}>
+                              {child.label}
+                            </Link>
+                          </DropdownMenuItem>
+                        );
+                      })}
                     </DropdownMenuContent>
                   </DropdownMenu>
                 );
@@ -332,16 +335,19 @@ export default function Navbar() {
                 </Link>
 
                 {/* 2. Browse Jobs subcategories without heading */}
-                {navLinks.find(l => l.isDropdown)?.children?.map(child => (
-                  <Link
-                    key={child.href}
-                    href={child.href}
-                    onClick={() => setMobileMenuOpen(false)}
-                    className="px-4 py-2 text-sm font-medium text-muted-foreground hover:text-foreground hover:bg-accent rounded-xl transition-all"
-                  >
-                    {child.label}
-                  </Link>
-                ))}
+                {navLinks.find(l => l.isDropdown)?.children?.map(child => {
+                  const destination = (!isLoggedIn && child.href.startsWith('/jobs')) ? '/sign-up' : child.href;
+                  return (
+                    <Link
+                      key={child.href}
+                      href={destination}
+                      onClick={() => setMobileMenuOpen(false)}
+                      className="px-4 py-2 text-sm font-medium text-muted-foreground hover:text-foreground hover:bg-accent rounded-xl transition-all"
+                    >
+                      {child.label}
+                    </Link>
+                  );
+                })}
 
                 {/* 3. Features Link */}
                 <Link
