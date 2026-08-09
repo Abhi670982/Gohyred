@@ -639,9 +639,11 @@ export default function JobPortalsSection({
             {filtersCollapsed ? 'Show Filters' : 'Hide Filters'}
           </Button>
 
-          <p className="text-xs text-muted-foreground font-semibold">
-            Found <strong className="text-foreground text-sm">{filteredJobs.length}</strong> live portal jobs
-          </p>
+          <div className="flex-1 flex justify-center px-2 sm:px-6 overflow-hidden">
+            <p className="text-[11px] sm:text-xs text-muted-foreground font-semibold text-center truncate">
+              Found <strong className="text-foreground text-xs sm:text-sm">{filteredJobs.length}</strong> live portal jobs
+            </p>
+          </div>
 
           <div className="flex items-center gap-3.5">
             <DropdownMenu>

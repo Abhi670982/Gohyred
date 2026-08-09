@@ -1283,23 +1283,25 @@ export default function JobsPage() {
                 {filtersCollapsed ? 'Show Filters' : 'Hide Filters'}
               </Button>
 
-              <p className="text-xs text-muted-foreground font-semibold">
-                {profileLoading || loading ? (
-                  'Searching opportunities...'
-                ) : activeTab === 'careers' ? (
-                  hasResumeSkills ? (
-                    <>
-                      Found <strong className="text-foreground text-sm">{totalJobsCount}</strong> relevant company jobs
-                    </>
+              <div className="flex-1 flex justify-center px-2 sm:px-6 overflow-hidden">
+                <p className="text-[11px] sm:text-xs text-muted-foreground font-semibold text-center truncate">
+                  {profileLoading || loading ? (
+                    'Searching opportunities...'
+                  ) : activeTab === 'careers' ? (
+                    hasResumeSkills ? (
+                      <>
+                        Found <strong className="text-foreground text-xs sm:text-sm">{totalJobsCount}</strong> relevant company jobs
+                      </>
+                    ) : (
+                      'Add your skills to see matching jobs'
+                    )
                   ) : (
-                    'Add your skills to see matching jobs'
-                  )
-                ) : (
-                  <>
-                    Found <strong className="text-foreground text-sm">{totalJobsCount}</strong> portal jobs
-                  </>
-                )}
-              </p>
+                    <>
+                      Found <strong className="text-foreground text-xs sm:text-sm">{totalJobsCount}</strong> portal jobs
+                    </>
+                  )}
+                </p>
+              </div>
 
               <div className="flex items-center gap-3.5">
                 {/* Sorting dropdown */}
