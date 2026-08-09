@@ -162,11 +162,11 @@ export function PremiumPortalModal({ open, onClose, portalName }: PremiumPortalM
                 {/* Price Display */}
                 <div className="text-center pt-1">
                   <div className="flex items-end justify-center gap-1">
-                    <span className="text-3xl font-extrabold text-foreground">₹299</span>
+                    <span className="text-3xl font-extrabold text-foreground">₹149.99</span>
                     <span className="text-xs text-muted-foreground mb-1">/month</span>
                   </div>
                   <p className="text-xs text-muted-foreground mt-0.5">
-                    or ₹2,999/year · Cancel anytime · Instant activation
+                    or ₹1,430.40/year (Save 20%) · Cancel anytime · Instant activation
                   </p>
                 </div>
 

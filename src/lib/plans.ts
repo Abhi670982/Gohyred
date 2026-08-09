@@ -54,8 +54,8 @@ export const PLANS: PricingPlan[] = [
     id: 'pro_monthly',
     name: 'Pro',
     description: 'Unlock the full power of AI-driven job search.',
-    monthlyPrice: 299,
-    yearlyPrice: 2999,
+    monthlyPrice: 149.99,
+    yearlyPrice: 1430.40,
     badge: 'Most Popular',
     recommended: true,
     buttonText: 'Upgrade to Pro',
@@ -123,7 +123,7 @@ export const FAQ_ITEMS = [
   {
     question: 'What is the difference between monthly and yearly billing?',
     answer:
-      'Yearly billing saves you 17% compared to monthly billing (₹2,999/year vs ₹299/month × 12 = ₹3,588). You are billed once a year and get all Pro features for the entire year.',
+      'Yearly billing saves you 20% compared to monthly billing (₹1,430.40/year vs ₹149.99/month). You are billed once a year and get all Pro features for the entire year.',
   },
   {
     question: 'Can I switch plans at any time?',

@@ -85,9 +85,9 @@ export function PricingCTA({ className, variant = 'default' }: PricingCTAProps) 
             onClick={onUpgrade}
             size="lg"
             className="rounded-xl bg-white text-primary font-bold hover:bg-white/90 transition-all shadow-lg hover:shadow-xl min-w-[160px]"
-            aria-label="Upgrade to Pro — ₹299 per month"
+            aria-label="Upgrade to Pro — ₹149.99 per month"
           >
-            Upgrade to Pro — ₹299/mo
+            Upgrade to Pro — ₹149.99/mo (or ₹1,430.40/yr)
           </Button>
 
         </div>
