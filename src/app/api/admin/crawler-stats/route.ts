@@ -3,7 +3,7 @@ import { verifyAdmin } from "@/lib/admin-auth";
 import { safeErrorResponse } from "@/lib/security";
 import { prisma } from "@/lib/prisma";
 import { getActiveJobWhereClause } from "@/lib/job-freshness";
-import { crawlPortalJobs } from "@/lib/portal-fetcher/crawler";
+import { crawlPortalJobs, getTodayDateBounds } from "@/lib/portal-fetcher/crawler";
 import { persistPortalJobs } from "@/lib/portal-jobs-persist";
 
 export const dynamic = "force-dynamic";
@@ -15,8 +15,7 @@ export async function GET() {
       return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 403 });
     }
 
-    const startOfDay = new Date();
-    startOfDay.setHours(0, 0, 0, 0);
+    const { startOfDay, endOfDay } = getTodayDateBounds();
 
     // 1. Safe Overview Job Metrics Queries (resilient to empty DB state)
     let totalJobsInDb = 0;
@@ -45,13 +44,36 @@ export async function GET() {
       console.warn("[Admin Crawler Stats] Job count error (falling back to 0):", dbErr);
     }
 
-    // 2. Fetch Latest Crawler Run & Status
+    // 2. Fetch Latest Crawler Run, Automatic Daily Counter, and Next Scheduled Time
     let latestRun = null;
+    let automaticRunsToday = 0;
+    let nextScheduledCrawl: string | null = null;
+
     try {
       latestRun = await prisma.crawlerRun.findFirst({
         orderBy: { startedAt: "desc" },
         include: { sourceRuns: true },
       });
+
+      automaticRunsToday = await prisma.crawlerRun.count({
+        where: {
+          triggeredBy: "SCHEDULER",
+          startedAt: { gte: startOfDay, lte: endOfDay }
+        }
+      });
+
+      const lastAutoRun = await prisma.crawlerRun.findFirst({
+        where: { triggeredBy: "SCHEDULER" },
+        orderBy: { startedAt: "desc" }
+      });
+
+      if (lastAutoRun) {
+        nextScheduledCrawl = new Date(lastAutoRun.startedAt.getTime() + 8 * 60 * 60 * 1000).toISOString();
+      } else {
+        const nextBaseline = new Date();
+        nextBaseline.setHours(nextBaseline.getHours() + 8);
+        nextScheduledCrawl = nextBaseline.toISOString();
+      }
     } catch (runErr) {
       console.warn("[Admin Crawler Stats] CrawlerRun query error:", runErr);
     }
@@ -63,7 +85,39 @@ export async function GET() {
       ? latestRun.status
       : "IDLE";
 
-    // 3. Fetch Recent Crawler Runs History (Last 10)
+    // 3. Provider Call & Failure Diagnostics (Today's statistics)
+    const providerStats = {
+      apify: { requests: 0, retries: 0, failures: 0 },
+      brightdata: { requests: 0, retries: 0, failures: 0 },
+      serpapi: { requests: 0, retries: 0, failures: 0 },
+    };
+
+    try {
+      const todaySourceRuns = await prisma.crawlerSourceRun.findMany({
+        where: { startedAt: { gte: startOfDay, lte: endOfDay } }
+      });
+
+      for (const sr of todaySourceRuns) {
+        const providerName = (sr.provider || "").toLowerCase();
+        if (providerName.includes("apify")) {
+          providerStats.apify.requests += sr.pagesAttempted || 1;
+          providerStats.apify.retries += sr.retryCount || 0;
+          if (sr.status === "FAILED") providerStats.apify.failures++;
+        } else if (providerName.includes("brightdata") || providerName.includes("proxy")) {
+          providerStats.brightdata.requests += sr.pagesAttempted || 1;
+          providerStats.brightdata.retries += sr.retryCount || 0;
+          if (sr.status === "FAILED") providerStats.brightdata.failures++;
+        } else if (providerName.includes("serp") || providerName.includes("serpapi")) {
+          providerStats.serpapi.requests += sr.pagesAttempted || 1;
+          providerStats.serpapi.retries += sr.retryCount || 0;
+          if (sr.status === "FAILED") providerStats.serpapi.failures++;
+        }
+      }
+    } catch (provErr) {
+      console.warn("[Admin Crawler Stats] Provider stats error:", provErr);
+    }
+
+    // 4. Fetch Recent Crawler Runs History (Last 10)
     let recentRuns: any[] = [];
     try {
       recentRuns = await prisma.crawlerRun.findMany({
@@ -89,8 +143,8 @@ export async function GET() {
       console.warn("[Admin Crawler Stats] Recent runs query error:", recentErr);
     }
 
-    // 4. Source Breakdown (Aggregated per portal)
-    const registeredSources = ["linkedin", "indeed", "wellfound", "internshala", "naukri", "foundit", "careers"];
+    // 5. Source Breakdown (Aggregated per portal with explicit diagnostic reasons)
+    const registeredSources = ["linkedin", "indeed", "wellfound", "internshala", "naukri", "foundit"];
     
     const sourceBreakdown = await Promise.all(
       registeredSources.map(async (src) => {
@@ -100,14 +154,47 @@ export async function GET() {
             orderBy: { startedAt: "desc" },
           });
 
+          const lastSuccessfulRun = await prisma.crawlerSourceRun.findFirst({
+            where: { source: src, status: "SUCCESS", rawJobs: { gt: 0 } },
+            orderBy: { startedAt: "desc" },
+          });
+
+          const lastFailedRun = await prisma.crawlerSourceRun.findFirst({
+            where: { source: src, status: "FAILED" },
+            orderBy: { startedAt: "desc" },
+          });
+
           const totalInDb = await prisma.job.count({
             where: { source: { equals: src, mode: "insensitive" } }
           });
 
+          let status = "NEVER_RUN";
+          let statusReason: string | null = null;
+
+          if (!lastSourceRun) {
+            status = "NEVER_RUN";
+            statusReason = "No crawl attempt recorded for this source.";
+          } else if (lastSourceRun.status === "RUNNING") {
+            status = "RUNNING";
+            statusReason = "Crawl currently in progress.";
+          } else if (lastSourceRun.status === "SUCCESS" && lastSourceRun.rawJobs > 0) {
+            status = "HEALTHY";
+            statusReason = `Healthy pass: ${lastSourceRun.rawJobs} raw jobs fetched.`;
+          } else if (lastSourceRun.status === "SUCCESS" && lastSourceRun.rawJobs === 0) {
+            status = "PARTIAL";
+            statusReason = lastSourceRun.errorMessage || "Provider request succeeded but returned 0 jobs.";
+          } else {
+            status = "FAILED";
+            statusReason = lastSourceRun.errorMessage || lastSourceRun.errorCategory || "Source execution failed.";
+          }
+
           return {
             source: src,
-            status: lastSourceRun ? lastSourceRun.status : "IDLE",
-            lastCrawlAt: lastSourceRun?.startedAt || lastSourceRun?.finishedAt || null,
+            status,
+            statusReason,
+            lastAttemptedAt: lastSourceRun?.startedAt || null,
+            lastSuccessfulAt: lastSuccessfulRun?.startedAt || lastSuccessfulRun?.finishedAt || null,
+            lastFailedAt: lastFailedRun?.startedAt || lastFailedRun?.finishedAt || null,
             rawJobs: lastSourceRun?.rawJobs || 0,
             validJobs: lastSourceRun?.validJobs || 0,
             newJobs: lastSourceRun?.newJobs || 0,
@@ -115,13 +202,16 @@ export async function GET() {
             duplicateJobs: lastSourceRun?.duplicateJobs || 0,
             failedJobs: lastSourceRun?.status === "FAILED" ? 1 : 0,
             totalInDb,
-            provider: lastSourceRun?.provider || "Apify",
+            provider: lastSourceRun?.provider || (src === "internshala" ? "Direct" : "Apify"),
           };
         } catch {
           return {
             source: src,
-            status: "IDLE",
-            lastCrawlAt: null,
+            status: "NEVER_RUN",
+            statusReason: "Diagnostics query failed.",
+            lastAttemptedAt: null,
+            lastSuccessfulAt: null,
+            lastFailedAt: null,
             rawJobs: 0,
             validJobs: 0,
             newJobs: 0,
@@ -135,7 +225,7 @@ export async function GET() {
       })
     );
 
-    // 5. Recent Error Logs (Failed source runs or logged failed jobs)
+    // 6. Recent Error Logs (Failed source runs or logged failed jobs)
     let errorLogs: any[] = [];
     try {
       const failedSourceRuns = await prisma.crawlerSourceRun.findMany({
@@ -167,6 +257,12 @@ export async function GET() {
       success: true,
       data: {
         crawlerStatus,
+        schedule: {
+          automaticRunsToday,
+          maxAutomaticRuns: 3,
+          remainingAutomaticRuns: Math.max(0, 3 - automaticRunsToday),
+          nextScheduledCrawl,
+        },
         overview: {
           totalJobsInDb,
           activeJobs: activeJobsCount,
@@ -176,6 +272,7 @@ export async function GET() {
           duplicateJobsToday: latestRun?.duplicateJobs || 0,
           failedJobs: failedJobsCount,
         },
+        providerStats,
         lastCrawl: latestRun ? {
           startedAt: latestRun.startedAt,
           finishedAt: latestRun.finishedAt,
@@ -202,19 +299,60 @@ export async function GET() {
 
 /**
  * POST /api/admin/crawler-stats
- * Admin manual trigger: Run Crawl Now
- * Async Non-Blocking Execution Pattern:
- * Returns HTTP 200/202 JSON immediately with runId and status: "RUNNING".
- * The actual crawl pass executes in the background via Next.js after().
+ * Admin manual trigger: Run Crawl Now OR Single Source Diagnostic Test
  */
-export async function POST() {
+export async function POST(req: NextRequest) {
   try {
     const adminUser = await verifyAdmin();
     if (!adminUser) {
       return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 403 });
     }
 
-    // 1. Check for Active Running Crawler Run (Concurrent Lock)
+    let targetSource: string | null = null;
+    try {
+      const body = await req.json();
+      if (body && typeof body.source === "string") {
+        targetSource = body.source.toLowerCase();
+      }
+    } catch {}
+
+    // Diagnostic Single Source Run Mode (Executes synchronously for instant feedback)
+    if (targetSource) {
+      console.log(`[Admin Diagnostic Test] Running controlled crawl test for single source: "${targetSource}"...`);
+      const crawlRes = await crawlPortalJobs({
+        portal: targetSource as any,
+        location: "India",
+        maxPages: 1,
+        triggeredBy: "MANUAL_ADMIN",
+      });
+
+      const persistRes = await persistPortalJobs(crawlRes.jobs, undefined, [], crawlRes.crawlerRunId);
+
+      const sourceRun = crawlRes.crawlerRunId
+        ? await prisma.crawlerSourceRun.findFirst({
+            where: { crawlerRunId: crawlRes.crawlerRunId, source: targetSource },
+          })
+        : null;
+
+      return NextResponse.json({
+        success: true,
+        source: targetSource,
+        status: sourceRun?.status || crawlRes.metrics.status,
+        provider: sourceRun?.provider || "Apify",
+        metrics: {
+          rawJobs: sourceRun?.rawJobs || crawlRes.jobs.length,
+          validJobs: sourceRun?.validJobs || crawlRes.jobs.length,
+          jobsInserted: persistRes.jobsInserted,
+          jobsUpdated: persistRes.jobsUpdated,
+          duplicatesSkipped: persistRes.duplicatesSkipped,
+          durationMs: sourceRun?.durationMs || crawlRes.metrics.durationMs,
+        },
+        errorMessage: sourceRun?.errorMessage || (crawlRes.errors.length > 0 ? crawlRes.errors.join("; ") : null),
+        errorCategory: sourceRun?.errorCategory || null,
+      });
+    }
+
+    // Full Crawl Trigger Mode
     const runningRun = await prisma.crawlerRun.findFirst({
       where: { status: "RUNNING" }
     });
@@ -233,19 +371,17 @@ export async function POST() {
       }, { status: 409 });
     }
 
-    // 2. Create CrawlerRun record in PostgreSQL immediately
     const crawlerRun = await prisma.crawlerRun.create({
       data: {
         status: "RUNNING",
         triggeredBy: "MANUAL_ADMIN",
         startedAt: new Date(),
-        totalSources: 7,
+        totalSources: 6,
       }
     });
 
     console.log(`[Admin Manual Trigger] Admin ${adminUser.email} initiated background crawl pass (runId: ${crawlerRun.id})...`);
 
-    // 3. Delegate execution to background after() so HTTP response returns in <100ms!
     after(async () => {
       console.log(`[Admin Manual Crawl Background] Executing portal crawl pass for runId ${crawlerRun.id}...`);
       try {
@@ -273,7 +409,6 @@ export async function POST() {
       }
     });
 
-    // 4. Return valid JSON response immediately
     return NextResponse.json({
       success: true,
       runId: crawlerRun.id,

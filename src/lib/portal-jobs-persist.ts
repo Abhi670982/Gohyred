@@ -48,7 +48,7 @@ export async function persistPortalJobs(
   let duplicatesSkipped = 0;
 
   const lowerSkills = userSkills.map(s => s.toLowerCase().trim());
-  const BATCH_SIZE = 20;
+  const BATCH_SIZE = 10;
 
   // 1. In-Memory Multi-Field Deduplication
   const preparedJobs: any[] = [];
@@ -179,7 +179,7 @@ export async function persistPortalJobs(
             });
           }
         }
-      }, { timeout: 30000 });
+      }, { timeout: 60000 });
     } catch (err: any) {
       console.error(`[Portal Jobs Persist] Error persisting batch of ${batch.length} jobs:`, err.message);
     }

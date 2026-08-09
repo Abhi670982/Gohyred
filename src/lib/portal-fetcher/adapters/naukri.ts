@@ -13,6 +13,7 @@ export class NaukriPortalAdapter extends BasePortalAdapter {
     const location = query.location || "India";
     const page = query.page || 1;
 
+    // 1. Primary: Apify Naukri Actor
     if (process.env.APIFY_TOKEN) {
       try {
         console.log(`[Naukri Adapter] Sourcing jobs via Apify Actor for keyword: "${keyword}"`);
@@ -21,10 +22,39 @@ export class NaukriPortalAdapter extends BasePortalAdapter {
           return apifyJobs;
         }
       } catch (apifyErr: any) {
-        console.warn(`[Naukri Adapter Warning] Apify actor failed (${apifyErr.message}). Switching to Bright Data Proxy fallback...`);
+        console.warn(`[Naukri Adapter Warning] Apify actor failed (${apifyErr.message}). Switching to fallbacks...`);
       }
     }
 
+    // 2. Secondary: SerpAPI Google Jobs (site:naukri.com)
+    const serpApiKey = process.env.SERPAPI_KEY || process.env.SERPAPI_API_KEY;
+    if (serpApiKey) {
+      try {
+        console.log(`[Naukri Adapter] Sourcing via SerpAPI Google Jobs (site:naukri.com ${keyword})`);
+        const start = (page - 1) * 10;
+        const serpUrl = `https://serpapi.com/search?engine=google_jobs&q=${encodeURIComponent(`site:naukri.com ${keyword}`)}&location=${encodeURIComponent(location)}&start=${start}&api_key=${serpApiKey}`;
+        const serpRes = await fetch(serpUrl);
+        if (serpRes.ok) {
+          const serpData = await serpRes.json();
+          const serpJobs = (serpData.jobs_results || []).map((j: any) => ({
+            title: j.title,
+            company: j.company_name,
+            location: j.location || location,
+            applyUrl: j.related_links?.[0]?.link || j.share_link || "https://www.naukri.com",
+            description: j.description || "",
+            postedText: j.detected_extensions?.posted_at || "Recently listed",
+            salary: j.detected_extensions?.salary || "Not disclosed",
+            sourceId: j.job_id || String(Math.random()),
+            _isSerpApi: true,
+          }));
+          if (serpJobs.length > 0) return serpJobs;
+        }
+      } catch (serpErr: any) {
+        console.warn(`[Naukri Adapter Warning] SerpAPI Google Jobs failed: ${serpErr.message}`);
+      }
+    }
+
+    // 3. Fallback: Direct Scraping with Bright Data Proxy
     const slug = keyword.toLowerCase().replace(/[^a-z0-9]+/g, "-");
     const url = page === 1
       ? `https://www.naukri.com/${slug}-jobs-in-india`

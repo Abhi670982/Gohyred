@@ -90,13 +90,24 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, step: "file_validation", error: "Please upload a valid resume file." }, { status: 400 });
     }
 
+    // Binary Magic-Bytes Header Verification
+    const isPdfMagic = buffer.length >= 4 && buffer[0] === 0x25 && buffer[1] === 0x50 && buffer[2] === 0x44 && buffer[3] === 0x46; // %PDF-
+    const isDocxMagic = buffer.length >= 4 && buffer[0] === 0x50 && buffer[1] === 0x4b && buffer[2] === 0x03 && buffer[3] === 0x04; // PK\x03\x04
+
+    if (extension === "pdf" && !isPdfMagic) {
+      return NextResponse.json({ success: false, step: "file_validation", error: "Invalid PDF file structure. Magic header check failed." }, { status: 400 });
+    }
+    if (extension === "docx" && !isDocxMagic) {
+      return NextResponse.json({ success: false, step: "file_validation", error: "Invalid DOCX file structure. Magic header check failed." }, { status: 400 });
+    }
+
     // Validate text extraction BEFORE uploading to Cloudinary so corrupted/non-resume files are rejected without storing
     let extractedText = "";
     try {
       extractedText = extension === "pdf" ? await parsePdf(buffer) : await parseDocx(buffer);
     } catch (parseErr: any) {
       console.error("[Resume Upload] Parser error:", parseErr);
-      return NextResponse.json({ success: false, step: "parser", error: "Please upload a valid text-based resume file (PDF or DOCX)." }, { status: 400 });
+      return NextResponse.json({ success: false, step: "parser", error: parseErr?.message || "Please upload a valid text-based resume file (PDF or DOCX)." }, { status: 400 });
     }
 
     if (!extractedText || extractedText.trim().length < 100) {
@@ -136,12 +147,17 @@ export async function POST(req: NextRequest) {
       }, { status: 403 });
     }
 
+    // Generate safe, non-traversable storage filename
+    const crypto = await import("crypto");
+    const safeRandomKey = crypto.randomBytes(16).toString("hex");
+    const safeStoragePublicId = `${userId}_${safeRandomKey}.${extension}`;
+
     let cloudinaryResult: any;
     try {
       cloudinaryResult = await new Promise<any>((resolve, reject) => {
         cloudinary.uploader
           .upload_stream(
-            { resource_type: "raw", folder: "gohyred-resumes", public_id: `${userId}_resume_${Date.now()}.${extension}` },
+            { resource_type: "raw", folder: "gohyred-resumes", public_id: safeStoragePublicId },
             (error, result) => { if (error) reject(error); else resolve(result); }
           )
           .end(buffer);

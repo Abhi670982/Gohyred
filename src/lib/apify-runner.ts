@@ -5,6 +5,7 @@
  */
 
 import { apifyActors, verifyApifyActor } from "./apify-config";
+import { isAuthorizedCrawlerExecution } from "./portal-fetcher/crawler";
 
 export interface ApifyCrawlParams {
   keyword: string;
@@ -18,6 +19,10 @@ export async function runApifyActor(
   timeoutMs = 45000,
   maxRetries = 2
 ): Promise<any[]> {
+  if (!isAuthorizedCrawlerExecution()) {
+    throw new Error("UNAUTHORIZED_PROVIDER_ACCESS: Apify Actors can only be executed within an authorized crawler run context.");
+  }
+
   const token = process.env.APIFY_TOKEN || process.env.APIFY_API_TOKEN || "";
   if (!token) {
     throw new Error("APIFY_NOT_CONFIGURED: APIFY_TOKEN or APIFY_API_TOKEN environment variable is missing.");

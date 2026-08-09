@@ -2,7 +2,7 @@ name: Crawl Jobs Workflow
 
 on:
   schedule:
-    - cron: "0 */3 * * *"   # Run every 3 hours
+    - cron: "0 */8 * * *"   # Run every 8 hours (00:00, 08:00, 16:00 UTC)
   workflow_dispatch:        # Allow manual trigger from GitHub Actions UI
 
 jobs:
@@ -19,7 +19,7 @@ jobs:
           node-version: "20"
           cache: "npm"
 
-      # Step 1: Safe Preflight Validation
+      # Step 1: Preflight Secret Validation (Only log configured/missing, never output secret values)
       - name: Preflight Environment Secret Validation
         run: |
           echo "============================================================"
@@ -46,50 +46,8 @@ jobs:
 
           echo "============================================================"
 
-      # Step 2: Attempt HTTP API Trigger
-      - name: Trigger Internal Cron Endpoint via HTTP
-        id: http_trigger
-        continue-on-error: true
-        run: |
-          APP_URL="${{ secrets.APP_URL }}"
-          CRON_SECRET="${{ secrets.CRON_SECRET }}"
-
-          if [ -z "$APP_URL" ]; then
-            echo "APP_URL secret is not set. Skipping HTTP API trigger."
-            exit 1
-          fi
-
-          # Normalize URL (remove trailing slash and prepend https:// if missing)
-          CLEAN_URL=$(echo "$APP_URL" | sed -e 's/\/$//')
-          if [[ ! "$CLEAN_URL" =~ ^https?:// ]]; then
-            CLEAN_URL="https://$CLEAN_URL"
-          fi
-
-          TARGET_URL="${CLEAN_URL}/api/cron/crawl"
-          echo "Sending HTTP POST trigger to: $TARGET_URL"
-
-          RESPONSE=$(curl -s -w "\nHTTP_STATUS:%{http_code}" -X POST "$TARGET_URL" \
-            -H "x-cron-secret: ${CRON_SECRET}" \
-            -H "Authorization: Bearer ${CRON_SECRET}" \
-            -H "Content-Type: application/json" \
-            --max-time 30)
-
-          HTTP_STATUS=$(echo "$RESPONSE" | grep "HTTP_STATUS:" | cut -d':' -f2)
-          BODY=$(echo "$RESPONSE" | sed '/HTTP_STATUS:/d')
-
-          echo "HTTP Response Status: $HTTP_STATUS"
-          echo "HTTP Response Body: $BODY"
-
-          if [ "$HTTP_STATUS" -ge 200 ] && [ "$HTTP_STATUS" -lt 300 ]; then
-            echo "HTTP Cron trigger executed successfully."
-          else
-            echo "HTTP Cron trigger returned status $HTTP_STATUS. Trigger failed."
-            exit 1
-          fi
-
-      # Step 3: Fallback Direct Execution (Runs if HTTP trigger skipped or failed)
-      - name: Run Background Crawler Directly (Fallback)
-        if: steps.http_trigger.outcome != 'success'
+      # Step 2: Automatic 8-Hour Crawler Execution (Max 3 runs per day)
+      - name: Run Background Crawler
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           DIRECT_URL: ${{ secrets.DIRECT_URL }}
@@ -101,7 +59,15 @@ jobs:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
           APP_URL: ${{ secrets.APP_URL }}
         run: |
-          echo "Starting Direct Crawler Execution Fallback..."
+          echo "Starting Scheduled 8-Hour Crawler Execution..."
           npm ci --prefer-offline
           npx prisma generate
-          npx tsx src/scripts/run-crawler.ts
+
+          TRIGGER="scheduled"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TRIGGER="manual"
+          fi
+
+          npx tsx src/scripts/run-crawler.ts --trigger=$TRIGGER
+
+

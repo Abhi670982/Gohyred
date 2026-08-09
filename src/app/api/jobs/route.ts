@@ -61,9 +61,17 @@ function mapJob(job: Job | null) {
   };
 }
 
-// 1. POST - Create a Job
+import { verifyAdmin } from "@/lib/admin-auth";
+import { safeErrorResponse } from "@/lib/security";
+
+// 1. POST - Create a Job (Admin Only)
 export async function POST(req: NextRequest) {
   try {
+    const admin = await verifyAdmin();
+    if (!admin) {
+      return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 403 });
+    }
+
     const body = await req.json();
     const { title, company, location, salary, description, source, applyUrl } = body;
 
@@ -78,13 +86,13 @@ export async function POST(req: NextRequest) {
     // Create in PostgreSQL
     const job = await prisma.job.create({
       data: {
-        title,
-        company,
-        location: location || null,
-        salary: salary || null,
-        description: description || null,
-        source: source || null,
-        applyUrl: applyUrl || null,
+        title: String(title).slice(0, 200),
+        company: String(company).slice(0, 200),
+        location: location ? String(location).slice(0, 200) : null,
+        salary: salary ? String(salary).slice(0, 100) : null,
+        description: description ? String(description).slice(0, 10000) : null,
+        source: source ? String(source).slice(0, 50) : null,
+        applyUrl: applyUrl ? String(applyUrl).slice(0, 1000) : null,
         postedAt: "Just now",
         postedAtDate: new Date(),
         fetchedAt: new Date()
@@ -112,11 +120,7 @@ export async function POST(req: NextRequest) {
       { status: 201 }
     );
   } catch (error: unknown) {
-    const errorMessage = error instanceof Error ? error.message : "Something went wrong";
-    return NextResponse.json(
-      { success: false, error: errorMessage },
-      { status: 500 }
-    );
+    return safeErrorResponse(error, "Failed to create job");
   }
 }
 
@@ -323,11 +327,8 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    // 9. Strict Rolling 168-Hour Window Date Filter
-    const CUTOFF_168H_MS = 168 * 60 * 60 * 1000;
-    const cutoff168h = new Date(Date.now() - CUTOFF_168H_MS);
+    // 9. Dynamic Date Posted Filter (User selection or standard active cutoff)
     const clockSkewTolerance = new Date(Date.now() + 5 * 60 * 1000);
-
     const datePosted = searchParams.get("datePosted") || "";
     let dateLimit: Date | null = null;
     if (datePosted) {
@@ -345,17 +346,9 @@ export async function GET(req: NextRequest) {
     }
 
     if (dateLimit) {
-      const effectiveDateLimit = dateLimit > cutoff168h ? dateLimit : cutoff168h;
       andConditions.push({
         postedAtDate: {
-          gte: effectiveDateLimit,
-          lte: clockSkewTolerance,
-        },
-      });
-    } else {
-      andConditions.push({
-        postedAtDate: {
-          gte: cutoff168h,
+          gte: dateLimit,
           lte: clockSkewTolerance,
         },
       });
@@ -557,27 +550,39 @@ export async function GET(req: NextRequest) {
   }
 }
 
-// 3. PUT - Update a Job
+// 3. PUT - Update a Job (Admin Only)
 export async function PUT(req: NextRequest) {
   try {
+    const admin = await verifyAdmin();
+    if (!admin) {
+      return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 403 });
+    }
+
     const body = await req.json();
     const { searchParams } = new URL(req.url);
     const id = searchParams.get("id") || body.id;
 
-    if (!id) {
+    if (!id || typeof id !== "string") {
       return NextResponse.json(
         { success: false, error: "Job id is required to update a job" },
         { status: 400 }
       );
     }
 
-    const updateData = { ...body };
-    delete updateData._id;
+    const { title, company, location, salary, description, source, applyUrl, type } = body;
+    const dataToUpdate: Prisma.JobUpdateInput = {};
 
-    // Map enums if present
-    const dataToUpdate: Prisma.JobUpdateInput = { ...updateData };
-    if (updateData.type === "full-time") dataToUpdate.type = "full_time";
-    else if (updateData.type === "part-time") dataToUpdate.type = "part_time";
+    if (title !== undefined) dataToUpdate.title = String(title).slice(0, 200);
+    if (company !== undefined) dataToUpdate.company = String(company).slice(0, 200);
+    if (location !== undefined) dataToUpdate.location = location ? String(location).slice(0, 200) : null;
+    if (salary !== undefined) dataToUpdate.salary = salary ? String(salary).slice(0, 100) : null;
+    if (description !== undefined) dataToUpdate.description = description ? String(description).slice(0, 10000) : null;
+    if (source !== undefined) dataToUpdate.source = source ? String(source).slice(0, 50) : null;
+    if (applyUrl !== undefined) dataToUpdate.applyUrl = applyUrl ? String(applyUrl).slice(0, 1000) : null;
+
+    if (type === "full-time") dataToUpdate.type = "full_time";
+    else if (type === "part-time") dataToUpdate.type = "part_time";
+    else if (type) dataToUpdate.type = type;
 
     // Update in Postgres
     const updatedJob = await prisma.job.update({
@@ -603,21 +608,22 @@ export async function PUT(req: NextRequest) {
 
     return NextResponse.json({ success: true, data: mappedJob });
   } catch (error: unknown) {
-    const errorMessage = error instanceof Error ? error.message : "Something went wrong";
-    return NextResponse.json(
-      { success: false, error: errorMessage },
-      { status: 500 }
-    );
+    return safeErrorResponse(error, "Failed to update job");
   }
 }
 
-// 4. DELETE - Delete a Job
+// 4. DELETE - Delete a Job (Admin Only)
 export async function DELETE(req: NextRequest) {
   try {
+    const admin = await verifyAdmin();
+    if (!admin) {
+      return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 403 });
+    }
+
     const { searchParams } = new URL(req.url);
     const id = searchParams.get("id");
 
-    if (!id) {
+    if (!id || typeof id !== "string") {
       return NextResponse.json(
         { success: false, error: "Job id is required to delete a job" },
         { status: 400 }
@@ -650,10 +656,6 @@ export async function DELETE(req: NextRequest) {
       message: "Job deleted successfully",
     });
   } catch (error: unknown) {
-    const errorMessage = error instanceof Error ? error.message : "Something went wrong";
-    return NextResponse.json(
-      { success: false, error: errorMessage },
-      { status: 500 }
-    );
+    return safeErrorResponse(error, "Failed to delete job");
   }
 }

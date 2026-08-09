@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import {
   Server,
   Play,
@@ -15,7 +15,8 @@ import {
   RotateCcw,
   Zap,
   ShieldCheck,
-  Activity
+  Activity,
+  Terminal
 } from "lucide-react";
 
 interface OverviewMetrics {
@@ -46,7 +47,10 @@ interface LastCrawlData {
 interface SourceBreakdownItem {
   source: string;
   status: string;
-  lastCrawlAt: string | null;
+  statusReason?: string | null;
+  lastAttemptedAt: string | null;
+  lastSuccessfulAt: string | null;
+  lastFailedAt: string | null;
   rawJobs: number;
   validJobs: number;
   newJobs: number;
@@ -82,9 +86,30 @@ interface RunHistoryItem {
   expiredJobs: number;
 }
 
+interface ScheduleInfo {
+  automaticRunsToday: number;
+  maxAutomaticRuns: number;
+  remainingAutomaticRuns: number;
+  nextScheduledCrawl: string | null;
+}
+
+interface ProviderMetric {
+  requests: number;
+  retries: number;
+  failures: number;
+}
+
+interface ProviderStats {
+  apify: ProviderMetric;
+  brightdata: ProviderMetric;
+  serpapi: ProviderMetric;
+}
+
 export default function AdminCrawlerMonitoringPage() {
   const [crawlerStatus, setCrawlerStatus] = useState<string>("IDLE");
+  const [schedule, setSchedule] = useState<ScheduleInfo | null>(null);
   const [overview, setOverview] = useState<OverviewMetrics | null>(null);
+  const [providerStats, setProviderStats] = useState<ProviderStats | null>(null);
   const [lastCrawl, setLastCrawl] = useState<LastCrawlData | null>(null);
   const [sources, setSources] = useState<SourceBreakdownItem[]>([]);
   const [errorLogs, setErrorLogs] = useState<ErrorLogItem[]>([]);
@@ -92,6 +117,7 @@ export default function AdminCrawlerMonitoringPage() {
   
   const [loading, setLoading] = useState(true);
   const [triggering, setTriggering] = useState(false);
+  const [testingSource, setTestingSource] = useState<string | null>(null);
   const [manualMessage, setManualMessage] = useState<string | null>(null);
 
   const safeParseJson = async (res: Response) => {
@@ -104,14 +130,16 @@ export default function AdminCrawlerMonitoringPage() {
     }
   };
 
-  const fetchStats = async () => {
+  const fetchStats = useCallback(async () => {
     try {
       const res = await fetch("/api/admin/crawler-stats");
       const json = await safeParseJson(res);
 
       if (json.success && json.data) {
         setCrawlerStatus(json.data.crawlerStatus || "IDLE");
+        setSchedule(json.data.schedule || null);
         setOverview(json.data.overview || null);
+        setProviderStats(json.data.providerStats || null);
         setLastCrawl(json.data.lastCrawl || null);
         setSources(json.data.sourceBreakdown || []);
         setErrorLogs(json.data.errorLogs || []);
@@ -122,13 +150,12 @@ export default function AdminCrawlerMonitoringPage() {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     fetchStats();
-  }, []);
+  }, [fetchStats]);
 
-  // Auto-poll every 4 seconds if crawler is running
   useEffect(() => {
     if (crawlerStatus === "RUNNING") {
       const timer = setInterval(() => {
@@ -136,7 +163,7 @@ export default function AdminCrawlerMonitoringPage() {
       }, 4000);
       return () => clearInterval(timer);
     }
-  }, [crawlerStatus]);
+  }, [crawlerStatus, fetchStats]);
 
   const handleRunCrawlNow = async () => {
     setTriggering(true);
@@ -164,6 +191,33 @@ export default function AdminCrawlerMonitoringPage() {
     }
   };
 
+  const handleTestSource = async (sourceName: string) => {
+    setTestingSource(sourceName);
+    setManualMessage(`Running diagnostic crawl test for ${sourceName.toUpperCase()}...`);
+    try {
+      const res = await fetch("/api/admin/crawler-stats", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ source: sourceName }),
+      });
+      const json = await safeParseJson(res);
+
+      if (json.success) {
+        const msg = json.errorMessage
+          ? `${sourceName.toUpperCase()} test finished (${json.status}). Fetched ${json.metrics?.rawJobs || 0} jobs. Warning: ${json.errorMessage}`
+          : `${sourceName.toUpperCase()} test completed successfully (${json.status}). Fetched ${json.metrics?.rawJobs || 0} raw jobs, inserted ${json.metrics?.jobsInserted || 0} new jobs into DB.`;
+        setManualMessage(msg);
+        await fetchStats();
+      } else {
+        setManualMessage(json.error || `Diagnostic test for ${sourceName} failed.`);
+      }
+    } catch (err: any) {
+      setManualMessage(`Diagnostic test error for ${sourceName}: ${err.message}`);
+    } finally {
+      setTestingSource(null);
+    }
+  };
+
   const getStatusBadge = (status: string) => {
     switch (status) {
       case "RUNNING":
@@ -173,18 +227,20 @@ export default function AdminCrawlerMonitoringPage() {
             RUNNING
           </span>
         );
+      case "HEALTHY":
       case "SUCCESS":
         return (
           <span className="flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-500/10 border border-emerald-500/20 text-emerald-400">
             <CheckCircle2 className="w-3.5 h-3.5" />
-            SUCCESS
+            HEALTHY
           </span>
         );
+      case "PARTIAL":
       case "PARTIAL_SUCCESS":
         return (
           <span className="flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-amber-500/10 border border-amber-500/20 text-amber-400">
             <AlertTriangle className="w-3.5 h-3.5" />
-            PARTIAL SUCCESS
+            PARTIAL
           </span>
         );
       case "FAILED":
@@ -192,6 +248,13 @@ export default function AdminCrawlerMonitoringPage() {
           <span className="flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-rose-500/10 border border-rose-500/20 text-rose-400">
             <XCircle className="w-3.5 h-3.5" />
             FAILED
+          </span>
+        );
+      case "NEVER_RUN":
+        return (
+          <span className="flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-[#27272a] border border-[#3f3f46] text-[#a1a1aa]">
+            <Clock className="w-3.5 h-3.5" />
+            NEVER RUN
           </span>
         );
       default:
@@ -224,7 +287,7 @@ export default function AdminCrawlerMonitoringPage() {
             </h2>
             {getStatusBadge(crawlerStatus)}
           </div>
-          <p className="text-xs text-[#a1a1aa] mt-1">Real-time job aggregation health, run history, deduplication, and source errors.</p>
+          <p className="text-xs text-[#a1a1aa] mt-1">Real-time job aggregation health, 8-hour schedule, daily usage limits, and provider stats.</p>
         </div>
 
         <div className="flex items-center gap-3">
@@ -237,7 +300,7 @@ export default function AdminCrawlerMonitoringPage() {
 
           <button
             onClick={handleRunCrawlNow}
-            disabled={triggering || crawlerStatus === "RUNNING"}
+            disabled={triggering || Boolean(testingSource) || crawlerStatus === "RUNNING"}
             className="flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-500 border border-indigo-500/30 text-white shadow-md transition-all disabled:opacity-50 touch-auto"
           >
             <Play className={`w-3.5 h-3.5 ${triggering ? "animate-spin" : ""}`} />
@@ -246,10 +309,57 @@ export default function AdminCrawlerMonitoringPage() {
         </div>
       </div>
 
+      {/* 8-Hour Schedule & Daily Limit Banner */}
+      {schedule && (
+        <div className="p-4 rounded-2xl border border-indigo-500/20 bg-indigo-500/5 grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+          <div>
+            <p className="text-[10px] font-bold text-indigo-300 uppercase tracking-wider">Automatic Runs Today</p>
+            <p className="text-lg font-bold text-white tabular-nums mt-0.5">{schedule.automaticRunsToday} / {schedule.maxAutomaticRuns}</p>
+          </div>
+          <div>
+            <p className="text-[10px] font-bold text-indigo-300 uppercase tracking-wider">Remaining Runs</p>
+            <p className="text-lg font-bold text-emerald-400 tabular-nums mt-0.5">{schedule.remainingAutomaticRuns}</p>
+          </div>
+          <div>
+            <p className="text-[10px] font-bold text-indigo-300 uppercase tracking-wider">Next Scheduled Crawl</p>
+            <p className="text-xs font-bold text-white mt-1">{schedule.nextScheduledCrawl ? new Date(schedule.nextScheduledCrawl).toLocaleString() : "Every 8 hours"}</p>
+          </div>
+        </div>
+      )}
+
       {manualMessage && (
         <div className="p-3.5 rounded-xl border border-indigo-500/20 bg-indigo-500/5 text-xs text-indigo-300 font-medium flex items-center gap-2">
           <Activity className="w-4 h-4 text-indigo-400 flex-shrink-0" />
           <span>{manualMessage}</span>
+        </div>
+      )}
+
+      {/* Provider Usage Statistics */}
+      {providerStats && (
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="rounded-xl border border-[#27272a] bg-[#18181b]/40 p-4 space-y-1">
+            <p className="text-[10px] font-bold text-indigo-400 uppercase tracking-wider">Apify Actor Calls</p>
+            <div className="flex items-baseline justify-between pt-1">
+              <span className="text-lg font-bold text-white">{providerStats.apify.requests} requests</span>
+              <span className="text-xs text-[#a1a1aa]">{providerStats.apify.retries} retries • {providerStats.apify.failures} failed</span>
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-[#27272a] bg-[#18181b]/40 p-4 space-y-1">
+            <p className="text-[10px] font-bold text-blue-400 uppercase tracking-wider">Bright Data Proxy</p>
+            <div className="flex items-baseline justify-between pt-1">
+              <span className="text-lg font-bold text-white">{providerStats.brightdata.requests} requests</span>
+              <span className="text-xs text-[#a1a1aa]">{providerStats.brightdata.retries} retries • {providerStats.brightdata.failures} failed</span>
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-[#27272a] bg-[#18181b]/40 p-4 space-y-1">
+            <p className="text-[10px] font-bold text-purple-400 uppercase tracking-wider">SerpAPI Google Jobs</p>
+            <div className="flex items-baseline justify-between pt-1">
+              <span className="text-lg font-bold text-white">{providerStats.serpapi.requests} requests</span>
+              <span className="text-xs text-[#a1a1aa]">{providerStats.serpapi.retries} retries • {providerStats.serpapi.failures} failed</span>
+            </div>
+          </div>
         </div>
       )}
 
@@ -307,11 +417,14 @@ export default function AdminCrawlerMonitoringPage() {
         </div>
       )}
 
-      {/* Source Breakdown Table */}
+      {/* Source Health & Breakdown Table */}
       <div className="rounded-2xl border border-[#27272a] bg-[#18181b]/30 overflow-hidden space-y-3 p-5">
-        <h3 className="text-xs font-bold text-[#f4f4f5] uppercase tracking-wider flex items-center gap-2">
-          <Layers className="w-4 h-4 text-indigo-400" /> Source Health & Breakdown
-        </h3>
+        <div className="flex items-center justify-between">
+          <h3 className="text-xs font-bold text-[#f4f4f5] uppercase tracking-wider flex items-center gap-2">
+            <Layers className="w-4 h-4 text-indigo-400" /> Source Health & Diagnostics
+          </h3>
+          <p className="text-[10px] text-[#71717a]">Click &quot;Test&quot; to run an isolated diagnostic pass on any portal</p>
+        </div>
 
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
@@ -320,39 +433,58 @@ export default function AdminCrawlerMonitoringPage() {
                 <th className="py-2.5 px-3">Portal Source</th>
                 <th className="py-2.5 px-3">Provider</th>
                 <th className="py-2.5 px-3">Status</th>
-                <th className="py-2.5 px-3">Last Crawled</th>
+                <th className="py-2.5 px-3">Last Attempted</th>
+                <th className="py-2.5 px-3">Last Successful</th>
                 <th className="py-2.5 px-3 text-right">Raw Jobs</th>
                 <th className="py-2.5 px-3 text-right">New</th>
                 <th className="py-2.5 px-3 text-right">Updated</th>
-                <th className="py-2.5 px-3 text-right">Duplicates</th>
                 <th className="py-2.5 px-3 text-right">Total DB Jobs</th>
+                <th className="py-2.5 px-3 text-center">Diagnostic Test</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#27272a]/50 text-[#e4e4e7]">
               {sources.map((s) => (
                 <tr key={s.source} className="hover:bg-[#18181b]/60 transition-colors">
-                  <td className="py-3 px-3 font-bold capitalize flex items-center gap-2">
-                    <span className="w-2 h-2 rounded-full bg-indigo-500" />
-                    {s.source}
+                  <td className="py-3 px-3 font-bold capitalize">
+                    <div className="flex items-center gap-2">
+                      <span className="w-2 h-2 rounded-full bg-indigo-500" />
+                      <div>
+                        <span>{s.source}</span>
+                        {s.statusReason && (
+                          <p className="text-[10px] text-[#a1a1aa] font-normal mt-0.5">{s.statusReason}</p>
+                        )}
+                      </div>
+                    </div>
                   </td>
                   <td className="py-3 px-3 text-[#a1a1aa] font-medium">{s.provider}</td>
                   <td className="py-3 px-3">
-                    <span className={`px-2 py-0.5 rounded-md text-[10px] font-semibold uppercase ${
-                      s.status === "SUCCESS" ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20" :
-                      s.status === "FAILED" ? "bg-rose-500/10 text-rose-400 border border-rose-500/20" :
-                      "bg-[#27272a] text-[#a1a1aa]"
-                    }`}>
-                      {s.status}
-                    </span>
+                    {getStatusBadge(s.status)}
                   </td>
                   <td className="py-3 px-3 text-[#a1a1aa]">
-                    {s.lastCrawlAt ? new Date(s.lastCrawlAt).toLocaleTimeString() : "Never"}
+                    {s.lastAttemptedAt ? new Date(s.lastAttemptedAt).toLocaleTimeString() : "Never"}
                   </td>
-                  <td className="py-3 px-3 text-right tabular-nums">{s.rawJobs}</td>
+                  <td className="py-3 px-3 text-emerald-400">
+                    {s.lastSuccessfulAt ? new Date(s.lastSuccessfulAt).toLocaleTimeString() : "Never"}
+                  </td>
+                  <td className="py-3 px-3 text-right tabular-nums font-bold">{s.rawJobs}</td>
                   <td className="py-3 px-3 text-right text-emerald-400 font-bold tabular-nums">+{s.newJobs}</td>
                   <td className="py-3 px-3 text-right text-purple-400 tabular-nums">{s.updatedJobs}</td>
-                  <td className="py-3 px-3 text-right text-[#71717a] tabular-nums">{s.duplicateJobs}</td>
                   <td className="py-3 px-3 text-right font-bold text-indigo-300 tabular-nums">{s.totalInDb}</td>
+                  <td className="py-3 px-3 text-center">
+                    <button
+                      onClick={() => handleTestSource(s.source)}
+                      disabled={Boolean(testingSource) || triggering || crawlerStatus === "RUNNING"}
+                      className="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-[#18181b] border border-[#27272a] hover:bg-indigo-600/20 hover:border-indigo-500/40 text-indigo-300 transition-all disabled:opacity-40"
+                    >
+                      {testingSource === s.source ? (
+                        <span className="flex items-center gap-1">
+                          <Terminal className="w-3 h-3 animate-spin" /> Testing...
+                        </span>
+                      ) : (
+                        `Test ${s.source}`
+                      )}
+                    </button>
+                  </td>
                 </tr>
               ))}
             </tbody>

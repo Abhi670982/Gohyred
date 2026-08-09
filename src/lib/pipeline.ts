@@ -90,9 +90,7 @@ export async function queryCareersJobs(params: {
   // Default to 'latest' — callers must explicitly pass 'relevance' to get tier ordering.
   const sortMode = params.sortMode ?? 'latest';
 
-  const CUTOFF_168H_MS = 168 * 60 * 60 * 1000;
-  const cutoff168h = new Date(Date.now() - CUTOFF_168H_MS);
-  const clockSkewTolerance = new Date(Date.now() + 5 * 60 * 1000);
+  const { getActiveJobWhereClause } = await import("./job-freshness");
 
   // Extract canonical normalized user skills
   const normalizedUserSkills = userSkills.length > 0
@@ -102,13 +100,8 @@ export async function queryCareersJobs(params: {
   // For 'latest' mode we fetch ALL active careers jobs and sort purely by date.
   // For 'relevance' mode we pre-filter to skill-matching candidates, then tier-sort.
   const candidateJobs = await prisma.job.findMany({
-    where: {
+    where: getActiveJobWhereClause({
       source: "careers",
-      isActive: true,
-      postedAtDate: {
-        gte: cutoff168h,
-        lte: clockSkewTolerance,
-      },
       // Only apply skill pre-filtering for relevance mode — latest shows everything.
       ...(sortMode === 'relevance' && normalizedUserSkills.length > 0
         ? {
@@ -120,7 +113,7 @@ export async function queryCareersJobs(params: {
             ],
           }
         : {}),
-    },
+    }),
     // DB-level order: newest first (for latest mode this is the final order;
     // for relevance mode we re-sort in memory after scoring).
     orderBy: [{ postedAtDate: "desc" }, { id: "desc" }],

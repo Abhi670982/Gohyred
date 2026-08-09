@@ -13,6 +13,7 @@ export class FounditPortalAdapter extends BasePortalAdapter {
     const location = query.location || "India";
     const page = query.page || 1;
 
+    // 1. Primary: Apify Foundit Actor
     if (process.env.APIFY_TOKEN) {
       try {
         console.log(`[Foundit Adapter] Sourcing jobs via Apify Actor for keyword: "${keyword}"`);
@@ -21,10 +22,39 @@ export class FounditPortalAdapter extends BasePortalAdapter {
           return apifyJobs;
         }
       } catch (apifyErr: any) {
-        console.warn(`[Foundit Adapter Warning] Apify actor failed (${apifyErr.message}). Switching to Bright Data Proxy fallback...`);
+        console.warn(`[Foundit Adapter Warning] Apify actor failed (${apifyErr.message}). Switching to fallbacks...`);
       }
     }
 
+    // 2. Secondary: SerpAPI Google Jobs (site:foundit.in)
+    const serpApiKey = process.env.SERPAPI_KEY || process.env.SERPAPI_API_KEY;
+    if (serpApiKey) {
+      try {
+        console.log(`[Foundit Adapter] Sourcing via SerpAPI Google Jobs (site:foundit.in ${keyword})`);
+        const start = (page - 1) * 10;
+        const serpUrl = `https://serpapi.com/search?engine=google_jobs&q=${encodeURIComponent(`site:foundit.in ${keyword}`)}&location=${encodeURIComponent(location)}&start=${start}&api_key=${serpApiKey}`;
+        const serpRes = await fetch(serpUrl);
+        if (serpRes.ok) {
+          const serpData = await serpRes.json();
+          const serpJobs = (serpData.jobs_results || []).map((j: any) => ({
+            title: j.title,
+            company: j.company_name,
+            location: j.location || location,
+            applyUrl: j.related_links?.[0]?.link || j.share_link || "https://www.foundit.in",
+            description: j.description || "",
+            postedText: j.detected_extensions?.posted_at || "Recently listed",
+            salary: j.detected_extensions?.salary || "Not disclosed",
+            sourceId: j.job_id || String(Math.random()),
+            _isSerpApi: true,
+          }));
+          if (serpJobs.length > 0) return serpJobs;
+        }
+      } catch (serpErr: any) {
+        console.warn(`[Foundit Adapter Warning] SerpAPI Google Jobs failed: ${serpErr.message}`);
+      }
+    }
+
+    // 3. Direct Fetch Fallback
     const start = (page - 1) * 15;
     const url = `https://www.foundit.in/seeker/job-search?query=${encodeURIComponent(keyword)}&locations=${encodeURIComponent(location)}&start=${start}`;
 

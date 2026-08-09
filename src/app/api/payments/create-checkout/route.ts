@@ -2,12 +2,18 @@ import { NextRequest, NextResponse } from 'next/server';
 import { DodoPayments } from 'dodopayments';
 import { requireAuthUser, safeErrorResponse } from '@/lib/security';
 
+import { checkRateLimit } from '@/lib/rate-limit';
+
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: NextRequest) {
   try {
     const { user, errorResponse } = await requireAuthUser();
     if (errorResponse) return errorResponse;
+
+    // Rate limit: 10 checkout sessions per 15 minutes per user
+    const rateLimitError = checkRateLimit(req, { limit: 10, windowMs: 15 * 60 * 1000, identifier: user.id });
+    if (rateLimitError) return rateLimitError;
 
     let body;
     try {

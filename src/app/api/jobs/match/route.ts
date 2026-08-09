@@ -40,10 +40,16 @@ function mapJob(j: any) {
   };
 }
 
+import { checkRateLimit } from "@/lib/rate-limit";
+
 export async function POST(req: NextRequest) {
   try {
     const { user: mongoUser, errorResponse } = await requireAuthUser();
     if (errorResponse) return errorResponse;
+
+    // Rate limit: max 20 match calls per 15 minutes per user
+    const rateLimitError = checkRateLimit(req, { limit: 20, windowMs: 15 * 60 * 1000, identifier: mongoUser.id });
+    if (rateLimitError) return rateLimitError;
 
     // Check if user has uploaded a resume (Section 1 requirement)
     const profile = await prisma.profile.findUnique({
@@ -64,8 +70,14 @@ export async function POST(req: NextRequest) {
     }
 
     const body = await req.json().catch(() => ({}));
-    const userSkills: string[] = (body.skills && Array.isArray(body.skills) && body.skills.length > 0)
-      ? body.skills
+    const rawSkills = Array.isArray(body.skills) ? body.skills : [];
+    const sanitizedSkills: string[] = rawSkills
+      .filter((s: unknown) => typeof s === "string" && s.trim().length > 0)
+      .map((s: string) => s.trim().slice(0, 100))
+      .slice(0, 50);
+
+    const userSkills: string[] = sanitizedSkills.length > 0
+      ? sanitizedSkills
       : (profile?.skills?.map((s: any) => s.name) || []);
 
     const { getActiveJobWhereClause } = await import("@/lib/job-freshness");

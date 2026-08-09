@@ -4,6 +4,8 @@
  * Implements detailed HTTP response inspection, CAPTCHA/anti-bot detection, and explicit diagnostic logging.
  */
 
+import { isAuthorizedCrawlerExecution } from "./portal-fetcher/crawler";
+
 export interface FetchWithProxyOptions extends RequestInit {
   timeoutMs?: number;
   maxRetries?: number;
@@ -22,10 +24,14 @@ export async function fetchWithBrightDataProxy(
   url: string,
   options: FetchWithProxyOptions = {}
 ): Promise<Response> {
+  if (!isAuthorizedCrawlerExecution()) {
+    throw new Error("UNAUTHORIZED_PROVIDER_ACCESS: Bright Data Proxy requests can only be executed within an authorized crawler run context.");
+  }
+
   const {
-    timeoutMs = 15000,
-    maxRetries = 3,
-    initialBackoffMs = 1000,
+    timeoutMs = 8000,
+    maxRetries = 1,
+    initialBackoffMs = 800,
     headers = {},
     ...restOptions
   } = options;

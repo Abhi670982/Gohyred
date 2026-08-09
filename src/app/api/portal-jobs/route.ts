@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getOrCreateMongoUser } from "@/lib/auth-sync";
 import { prisma } from "@/lib/prisma";
+import { Prisma, JobType, ExperienceLevel } from "@prisma/client";
 
 export const dynamic = "force-dynamic";
 
@@ -9,9 +10,15 @@ export async function GET(req: NextRequest) {
 
   const portal = searchParams.get("portal") || "all";
   const keyword = searchParams.get("keyword") || searchParams.get("query") || "";
-  const location = searchParams.get("location") || "India";
+  const location = searchParams.get("location") || "";
+  const jobTypeParam = searchParams.get("jobType") || searchParams.get("employmentType") || "";
+  const expParam = searchParams.get("experienceLevel") || searchParams.get("experience") || "";
+  const remoteParam = searchParams.get("remote") || "";
+  const salaryMinParam = searchParams.get("salaryMin") || "";
+  const skillsParam = searchParams.get("skills") || "";
+
   const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10));
-  const limit = Math.max(1, Math.min(50, parseInt(searchParams.get("limit") || "20", 10)));
+  const limit = Math.max(1, Math.min(100, parseInt(searchParams.get("limit") || "20", 10)));
 
   try {
     const user = await getOrCreateMongoUser();
@@ -23,31 +30,127 @@ export async function GET(req: NextRequest) {
     const { getPermittedJobSources } = await import("@/lib/subscription");
     const { allowedSources } = await getPermittedJobSources(userId);
 
-    // Query active jobs from PostgreSQL directly
-    const sourceFilter = allowedSources
-      ? portal !== "all" && allowedSources.includes(portal)
-        ? { source: portal }
-        : { source: { in: allowedSources } }
-      : portal !== "all"
-      ? { source: portal }
-      : {};
-
-    const { getActiveJobWhereClause } = await import("@/lib/job-freshness");
-    const whereClause: any = getActiveJobWhereClause(sourceFilter);
-
-    if (keyword) {
-      whereClause.OR = [
-        { title: { contains: keyword, mode: "insensitive" } },
-        { company: { contains: keyword, mode: "insensitive" } },
-        { description: { contains: keyword, mode: "insensitive" } },
-      ];
+    // 1. Portal Source Filter
+    let portalCondition: Prisma.JobWhereInput = {};
+    if (allowedSources) {
+      if (portal !== "all" && allowedSources.includes(portal)) {
+        portalCondition = { source: portal };
+      } else {
+        portalCondition = { source: { in: allowedSources } };
+      }
+    } else if (portal !== "all") {
+      portalCondition = { source: portal };
+    } else {
+      portalCondition = {
+        source: { in: ["linkedin", "wellfound", "indeed", "internshala", "naukri", "foundit", "aggregator"] }
+      };
     }
 
+    const { getActiveJobWhereClause } = await import("@/lib/job-freshness");
+    const baseWhere = getActiveJobWhereClause(portalCondition);
+
+    const andConditions: Prisma.JobWhereInput[] = [baseWhere];
+
+    // 2. Keyword Filter
+    if (keyword.trim()) {
+      const q = keyword.trim();
+      andConditions.push({
+        OR: [
+          { title: { contains: q, mode: "insensitive" } },
+          { company: { contains: q, mode: "insensitive" } },
+          { description: { contains: q, mode: "insensitive" } },
+        ],
+      });
+    }
+
+    // 3. Location Filter
+    if (location.trim() && location.trim().toLowerCase() !== "india") {
+      const loc = location.trim();
+      andConditions.push({
+        OR: [
+          { location: { contains: loc, mode: "insensitive" } },
+          { city: { contains: loc, mode: "insensitive" } },
+          { country: { contains: loc, mode: "insensitive" } },
+        ],
+      });
+    }
+
+    // 4. Job Type Filter
+    if (jobTypeParam.trim()) {
+      const types = jobTypeParam.split(",").map((t) => t.trim().toLowerCase());
+      const mappedTypes = types.map((t) => (t === "full-time" ? "full_time" : t === "part-time" ? "part_time" : t));
+      andConditions.push({
+        OR: [
+          { type: { in: mappedTypes as JobType[] } },
+          { jobType: { in: types } }
+        ],
+      });
+    }
+
+    // 5. Experience Level Filter
+    if (expParam.trim()) {
+      const levels = expParam.split(",").map((l) => l.trim().toLowerCase());
+      andConditions.push({
+        experienceLevel: { in: levels as ExperienceLevel[] },
+      });
+    }
+
+    // 6. Remote Toggle
+    if (remoteParam === "true") {
+      andConditions.push({
+        OR: [
+          { isRemote: true },
+          { locationType: "remote" },
+          { location: { contains: "remote", mode: "insensitive" } },
+        ],
+      });
+    }
+
+    // 7. Salary Filter
+    if (salaryMinParam.trim()) {
+      const minSal = parseInt(salaryMinParam, 10);
+      if (!isNaN(minSal) && minSal > 0) {
+        andConditions.push({
+          OR: [
+            { salaryMax: { gte: minSal } },
+            { salaryMin: { gte: minSal } },
+            { salaryMin: 0 },
+          ],
+        });
+      }
+    }
+
+    // 8. Skill & Role Relevance Matching Filter
+    if (skillsParam.trim()) {
+      const skillList = skillsParam.split(",").map((s) => s.trim()).filter(Boolean);
+      if (skillList.length > 0) {
+        const skillVariations: string[] = [];
+        for (const s of skillList) {
+          skillVariations.push(s);
+          skillVariations.push(s.toLowerCase());
+          skillVariations.push(s.toUpperCase());
+          const cap = s.charAt(0).toUpperCase() + s.slice(1).toLowerCase();
+          skillVariations.push(cap);
+        }
+        const uniqueVariations = Array.from(new Set(skillVariations));
+
+        andConditions.push({
+          OR: [
+            ...skillList.map((s) => ({ matchedSkill: { equals: s, mode: "insensitive" as const } })),
+            { skills: { hasSome: uniqueVariations } },
+            ...skillList.map((s) => ({ title: { contains: s, mode: "insensitive" as const } })),
+          ],
+        });
+      }
+    }
+
+    const finalWhereClause: Prisma.JobWhereInput = { AND: andConditions };
+
     const [totalCount, dbJobs] = await Promise.all([
-      prisma.job.count({ where: whereClause }),
+      prisma.job.count({ where: finalWhereClause }),
       prisma.job.findMany({
-        where: whereClause,
-        orderBy: { postedAtDate: "desc" },
+        where: finalWhereClause,
+        orderBy: [{ postedAtDate: "desc" }, { id: "desc" }],
         skip: (page - 1) * limit,
         take: limit,
       }),
@@ -70,6 +173,7 @@ export async function GET(req: NextRequest) {
       salaryMax: j.salaryMax || null,
       description: j.description || "",
       postedDate: j.postedAtDate ? j.postedAtDate.toISOString() : "",
+      postedAtISO: j.postedAtDate ? j.postedAtDate.toISOString() : "",
       skills: j.skills,
     }));
 
@@ -81,7 +185,7 @@ export async function GET(req: NextRequest) {
       page,
       limit,
       totalJobs: totalCount,
-      totalPages: Math.ceil(totalCount / limit),
+      totalPages: Math.ceil(totalCount / limit) || 1,
       data: formattedJobs,
       jobs: formattedJobs,
     });

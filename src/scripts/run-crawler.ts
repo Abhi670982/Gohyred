@@ -3,8 +3,21 @@ import { persistPortalJobs } from "../lib/portal-jobs-persist";
 import { prisma } from "../lib/prisma";
 
 async function main() {
+  const args = process.argv.slice(2);
+  let trigger: "SCHEDULER" | "MANUAL_ADMIN" = "SCHEDULER";
+
+  for (const arg of args) {
+    if (arg.startsWith("--trigger=")) {
+      const val = arg.split("=")[1].toLowerCase();
+      if (val === "manual" || val === "manual_admin") {
+        trigger = "MANUAL_ADMIN";
+      }
+    }
+  }
+
   console.log("============================================================");
-  console.log("=== GOHYRED DIRECT CRAWLER EXECUTION RUNNER ===");
+  console.log("=== GOHYRED CRAWLER EXECUTION RUNNER ===");
+  console.log(`=== Trigger Mode: ${trigger} ===`);
   console.log("============================================================");
 
   // 1. Verify Database Connection
@@ -16,36 +29,79 @@ async function main() {
     process.exit(1);
   }
 
-  // 2. Preflight API Service Check
+  // 2. Preflight API Service Check (Only log Configured or Missing, never log secret values)
   const hasApify = Boolean(process.env.APIFY_TOKEN || process.env.APIFY_API_TOKEN);
   const hasSerpApi = Boolean(process.env.SERPAPI_KEY || process.env.SERPAPI_API_KEY);
   const hasBrightData = Boolean(process.env.BRIGHTDATA_API_KEY || process.env.BRIGHTDATA_KEY);
 
-  console.log(`[Preflight Services] Apify: ${hasApify ? "Configured" : "Not configured (fallback mode)"}`);
-  console.log(`[Preflight Services] SerpAPI: ${hasSerpApi ? "Configured" : "Not configured (fallback mode)"}`);
-  console.log(`[Preflight Services] BrightData: ${hasBrightData ? "Configured" : "Not configured (fallback mode)"}`);
+  console.log(`[Preflight Services] Apify: ${hasApify ? "Configured" : "Missing"}`);
+  console.log(`[Preflight Services] SerpAPI: ${hasSerpApi ? "Configured" : "Missing"}`);
+  console.log(`[Preflight Services] BrightData: ${hasBrightData ? "Configured" : "Missing"}`);
 
   // 3. Execute Multi-Portal Crawl
-  console.log("[Crawl Runner] Executing multi-portal job crawl...");
+  console.log(`[Crawl Runner] Executing multi-portal job crawl (Trigger: ${trigger})...`);
   const crawlRes = await crawlPortalJobs({
     portal: "all",
     location: "India",
     maxPages: 3,
+    triggeredBy: trigger,
   });
 
+  if (crawlRes.metrics.status === "DAILY_LIMIT_REACHED") {
+    console.log("============================================================");
+    console.log("=== CRAWLER SKIPPED: DAILY LIMIT REACHED ===");
+    console.log("The maximum of 3 automatic crawler cycles for today has already been completed.");
+    console.log("No external API requests were made.");
+    console.log("============================================================");
+    await prisma.$disconnect();
+    process.exit(0);
+  }
+
   // 4. Persist Results into Database
-  console.log(`[Crawl Runner] Persisting ${crawlRes.jobs.length} jobs to PostgreSQL...`);
-  const persistRes = await persistPortalJobs(crawlRes.jobs);
+  console.log(`[Crawl Runner] Persisting ${crawlRes.jobs.length} jobs to PostgreSQL (Run ID: ${crawlRes.crawlerRunId})...`);
+  const persistRes = await persistPortalJobs(crawlRes.jobs, undefined, [], crawlRes.crawlerRunId);
+
+  // 5. Query Today's Automatic Crawl Pass Count for Reporting
+  let automaticRunsToday = 0;
+  try {
+    const now = new Date();
+    const formatter = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" });
+    const dateStr = formatter.format(now);
+    const startOfDay = new Date(`${dateStr}T00:00:00.000+05:30`);
+    const endOfDay = new Date(`${dateStr}T23:59:59.999+05:30`);
+
+    automaticRunsToday = await prisma.crawlerRun.count({
+      where: {
+        triggeredBy: "SCHEDULER",
+        startedAt: { gte: startOfDay, lte: endOfDay }
+      }
+    });
+  } catch {}
 
   console.log("============================================================");
-  console.log("=== CRAWL EXECUTION METRICS ===");
-  console.log(`Pages Crawled: ${crawlRes.metrics.totalPagesCrawled}`);
-  console.log(`Jobs Discovered: ${crawlRes.metrics.jobsDiscovered}`);
-  console.log(`Jobs Inserted: ${persistRes.jobsInserted}`);
-  console.log(`Jobs Updated: ${persistRes.jobsUpdated}`);
-  console.log(`Duplicates Skipped: ${crawlRes.metrics.duplicatesSkipped + persistRes.duplicatesSkipped}`);
-  console.log(`Failed Requests: ${crawlRes.metrics.failedRequests}`);
+  console.log("=== GOHYRED CRAWLER EXECUTION SUMMARY ===");
   console.log("============================================================");
+  console.log(`Crawler Run ID   : ${crawlRes.crawlerRunId || "N/A"}`);
+  console.log(`Trigger Mode     : ${trigger}`);
+  console.log(`Automatic Runs Today: ${automaticRunsToday} / 3`);
+  console.log(`Overall Status   : ${crawlRes.metrics.status}`);
+  console.log(`Duration         : ${(crawlRes.metrics.durationMs / 1000).toFixed(1)}s`);
+  console.log("------------------------------------------------------------");
+  console.log(`Pages Crawled    : ${crawlRes.metrics.totalPagesCrawled}`);
+  console.log(`Jobs Discovered  : ${crawlRes.metrics.jobsDiscovered}`);
+  console.log(`New Jobs         : ${persistRes.jobsInserted}`);
+  console.log(`Updated Jobs     : ${persistRes.jobsUpdated}`);
+  console.log(`Duplicates       : ${crawlRes.metrics.duplicatesSkipped + persistRes.duplicatesSkipped}`);
+  console.log(`Expired Removed  : ${persistRes.expiredJobsDeactivated}`);
+  console.log(`Successful Sources: ${crawlRes.metrics.successfulSources}`);
+  console.log(`Failed Sources   : ${crawlRes.metrics.failedSources}`);
+  console.log("============================================================");
+
+  if (crawlRes.metrics.status === "FAILED") {
+    console.error("[Crawl Runner Failure] All crawler sources failed.");
+    await prisma.$disconnect();
+    process.exit(1);
+  }
 
   await prisma.$disconnect();
 }

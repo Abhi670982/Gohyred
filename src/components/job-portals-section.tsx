@@ -121,8 +121,6 @@ const EXP_LEVELS = [
   { label: 'Lead', value: 'lead' }
 ];
 
-const JOBS_PER_PAGE = 8;
-
 function PortalJobSkeleton() {
   return (
     <div className="rounded-2xl border border-border/60 bg-card/50 p-4 space-y-3 animate-pulse">
@@ -232,6 +230,9 @@ export default function JobPortalsSection({
   const lastFetchedKeys = useRef<Record<string, string>>({});
   const abortControllersRef = useRef<Record<string, AbortController | null>>({});
 
+  const [totalJobsCount, setTotalJobsCount] = useState<number>(0);
+  const [totalPagesCount, setTotalPagesCount] = useState<number>(1);
+
   const toggleJobType = (val: string) => {
     setSelectedJobTypes(prev =>
       prev.includes(val) ? prev.filter(v => v !== val) : [...prev, val]
@@ -270,65 +271,38 @@ export default function JobPortalsSection({
     return [...jobs].sort((a, b) => resolveTs(b) - resolveTs(a));
   }, [portalJobs, activePortal]);
 
-  const filteredJobs = useMemo(() => {
-    let jobs = [...rawJobs];
-
-    if (selectedJobTypes.length > 0) {
-      jobs = jobs.filter((j) => j.employmentType && selectedJobTypes.includes(j.employmentType));
-    }
-
-    if (selectedExpLevels.length > 0) {
-      jobs = jobs.filter((j) => j.experienceLevel && selectedExpLevels.includes(j.experienceLevel));
-    }
-
-    if (remoteOnly) {
-      jobs = jobs.filter((j) => j.isRemote);
-    }
-
-    if (salaryRange > 0) {
-      const minInUnits = salaryRange * 100000;
-      jobs = jobs.filter((j) => (j.salaryMin ?? 0) >= minInUnits || (j.salaryMax ?? 0) >= minInUnits);
-    }
-
-    if (sortBy === 'postedAt') {
-      jobs.sort((a, b) => resolveTs(b) - resolveTs(a));
-    } else if (sortBy === 'salaryMin') {
-      jobs.sort((a, b) => (b.salaryMin ?? b.salaryMax ?? 0) - (a.salaryMin ?? a.salaryMax ?? 0));
-    }
-
-    return jobs;
-  }, [rawJobs, selectedJobTypes, selectedExpLevels, remoteOnly, salaryRange, sortBy]);
-
-  const totalPages = Math.max(1, Math.ceil(filteredJobs.length / JOBS_PER_PAGE));
-  const pagedJobs  = filteredJobs.slice((currentPage - 1) * JOBS_PER_PAGE, currentPage * JOBS_PER_PAGE);
+  const pagedJobs = rawJobs;
 
   const fetchSinglePortal = useCallback(async (
     portal: string,
     kw: string,
     loc: string,
     optSkills: boolean,
+    pageNum = 1,
     forceRefresh = false
   ) => {
     const skillsQuery = optSkills && profileSkills.length > 0 ? profileSkills.join(",") : "";
-    const queryKey = `${kw}::${loc}::${skillsQuery}`;
+    const jobTypeStr = selectedJobTypes.join(",");
+    const expStr = selectedExpLevels.join(",");
+    const queryKey = `${kw}::${loc}::${skillsQuery}::${pageNum}::${jobTypeStr}::${expStr}::${remoteOnly}::${salaryRange}`;
     const PORTAL_CACHE_PREFIX = 'gohyred_portal_cache_';
-    const cacheKey = `${PORTAL_CACHE_PREFIX}${portal}_${kw}_${loc}_${skillsQuery}`;
+    const cacheKey = `${PORTAL_CACHE_PREFIX}${portal}_${kw}_${loc}_${skillsQuery}_p${pageNum}_${jobTypeStr}_${expStr}_${remoteOnly}_${salaryRange}`;
     
     if (!forceRefresh) {
       const cached = sessionStorage.getItem(cacheKey);
       if (cached) {
         try {
-          const { jobs, timestamp } = JSON.parse(cached);
+          const { jobs, totalJobs, totalPages, timestamp } = JSON.parse(cached);
           const isFresh = (Date.now() - timestamp) < 5 * 60 * 1000;
           
           if (isFresh) {
             setPortalJobs(prev => ({ ...prev, [portal]: jobs || [] }));
+            setTotalJobsCount(totalJobs || (jobs || []).length);
+            setTotalPagesCount(totalPages || 1);
             setPortalLoading(prev => ({ ...prev, [portal]: false }));
             setPortalErrors(prev => ({ ...prev, [portal]: null }));
             lastFetchedKeys.current[portal] = queryKey;
             return;
-          } else {
-            setPortalJobs(prev => ({ ...prev, [portal]: jobs || [] }));
           }
         } catch {
           // ignore parsing errors
@@ -358,11 +332,16 @@ export default function JobPortalsSection({
     const params = new URLSearchParams({
       portal,
       location: loc.trim() || 'India',
-      page: '1',
+      page: pageNum.toString(),
+      limit: '20',
     });
 
     if (kw.trim()) params.append('keyword', kw.trim());
     if (skillsQuery) params.append('skills', skillsQuery);
+    if (selectedJobTypes.length > 0) params.append('jobType', selectedJobTypes.join(','));
+    if (selectedExpLevels.length > 0) params.append('experienceLevel', selectedExpLevels.join(','));
+    if (remoteOnly) params.append('remote', 'true');
+    if (salaryRange > 0) params.append('salaryMin', (salaryRange * 100000).toString());
 
     try {
       const res = await fetch(`/api/portal-jobs?${params}`, {
@@ -373,9 +352,13 @@ export default function JobPortalsSection({
       if (data.success) {
         const jobsList: PortalJobDTOV1[] = data.jobs || data.data || [];
         setPortalJobs(prev => ({ ...prev, [portal]: jobsList }));
+        setTotalJobsCount(data.totalJobs || jobsList.length);
+        setTotalPagesCount(data.totalPages || 1);
         
         sessionStorage.setItem(cacheKey, JSON.stringify({
           jobs: jobsList,
+          totalJobs: data.totalJobs || jobsList.length,
+          totalPages: data.totalPages || 1,
           timestamp: Date.now()
         }));
 
@@ -391,13 +374,14 @@ export default function JobPortalsSection({
     } finally {
       setPortalLoading(prev => ({ ...prev, [portal]: false }));
     }
-  }, [profileSkills]);
+  }, [profileSkills, selectedJobTypes, selectedExpLevels, remoteOnly, salaryRange]);
 
   const triggerFetch = useCallback((
     targetPortal: string,
     kw: string,
     loc: string,
     optSkills: boolean,
+    pageNum = 1,
     forceRefresh = false
   ) => {
     const portalsToCrawl = targetPortal === 'all'
@@ -412,15 +396,15 @@ export default function JobPortalsSection({
     }
 
     portalsToCrawl.forEach(p => {
-      fetchSinglePortal(p, kw, loc, optSkills, forceRefresh);
+      fetchSinglePortal(p, kw, loc, optSkills, pageNum, forceRefresh);
     });
   }, [fetchSinglePortal]);
 
   const effectiveLocation = locationOverride || locationInput;
 
   useEffect(() => {
-    triggerFetch(activePortal, keyword, effectiveLocation, optimizeWithSkills);
-  }, [activePortal, keyword, effectiveLocation, optimizeWithSkills, triggerFetch]);
+    triggerFetch(activePortal, keyword, effectiveLocation, optimizeWithSkills, currentPage);
+  }, [activePortal, keyword, effectiveLocation, optimizeWithSkills, currentPage, triggerFetch]);
 
   useEffect(() => {
     setCurrentPage(1);
@@ -458,7 +442,7 @@ export default function JobPortalsSection({
       }
     });
 
-    triggerFetch(activePortal, keyword, effectiveLocation, optimizeWithSkills, true);
+    triggerFetch(activePortal, keyword, effectiveLocation, optimizeWithSkills, 1, true);
   };
 
   const isAnyLoading = useMemo(() => {
@@ -639,11 +623,9 @@ export default function JobPortalsSection({
             {filtersCollapsed ? 'Show Filters' : 'Hide Filters'}
           </Button>
 
-          <div className="flex-1 flex justify-center px-2 sm:px-6 overflow-hidden">
-            <p className="text-[11px] sm:text-xs text-muted-foreground font-semibold text-center truncate">
-              Found <strong className="text-foreground text-xs sm:text-sm">{filteredJobs.length}</strong> live portal jobs
-            </p>
-          </div>
+          <p className="text-xs text-muted-foreground font-semibold">
+            Found <strong className="text-foreground text-sm">{totalJobsCount}</strong> live portal jobs
+          </p>
 
           <div className="flex items-center gap-3.5">
             <DropdownMenu>
@@ -757,9 +739,9 @@ export default function JobPortalsSection({
         {/* Main listing container */}
         <div className="rounded-2xl border border-border/70 bg-card/30 p-4 min-h-[320px]">
           <div className="flex flex-col sm:flex-row sm:items-center justify-end gap-3 mb-4">
-            {!isAnyLoading && filteredJobs.length > 0 && totalPages > 1 && (
+            {!isAnyLoading && rawJobs.length > 0 && totalPagesCount > 1 && (
               <span className="text-[10px] text-muted-foreground font-semibold">
-                Page {currentPage} of {totalPages}
+                Page {currentPage} of {totalPagesCount}
               </span>
             )}
           </div>
@@ -788,7 +770,7 @@ export default function JobPortalsSection({
               </div>
             }
           >
-            {filteredJobs.length > 0 ? (
+            {rawJobs.length > 0 ? (
               <div className="space-y-4">
                 <AnimatePresence mode="wait">
                   <motion.div
@@ -880,7 +862,7 @@ export default function JobPortalsSection({
             )}
           </JobsErrorBoundary>
 
-          {!isAnyLoading && filteredJobs.length > 0 && totalPages > 1 && (
+          {!isAnyLoading && rawJobs.length > 0 && totalPagesCount > 1 && (
             <div className="flex items-center justify-between pt-6 border-t border-border/70 mt-6">
               <Button
                 variant="outline"
@@ -892,13 +874,13 @@ export default function JobPortalsSection({
                 <ChevronLeft className="w-4 h-4" /> Previous
               </Button>
               <span className="text-xs text-muted-foreground font-semibold">
-                Page {currentPage} of {totalPages}
+                Page {currentPage} of {totalPagesCount}
               </span>
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => setCurrentPage((p) => Math.min(p + 1, totalPages))}
-                disabled={currentPage === totalPages}
+                onClick={() => setCurrentPage((p) => Math.min(p + 1, totalPagesCount))}
+                disabled={currentPage === totalPagesCount}
                 className="rounded-xl gap-1"
               >
                 Next <ChevronRight className="w-4 h-4" />
