@@ -262,22 +262,9 @@ export default function JobPortalsSection({
     setLocationOverride('');
   };
 
-  const resolveTs = (job: PortalJobDTOV1): number => {
-    if (!job.postedAtISO) return 0;
-    const parsed = parsePostedDate(String(job.postedAtISO));
-    if (parsed) return parsed.timestamp.getTime();
-    const d = new Date(job.postedAtISO);
-    return isNaN(d.getTime()) ? 0 : d.getTime();
-  };
 
   const rawJobs = useMemo(() => {
-    let jobs: PortalJobDTOV1[];
-    if (activePortal === 'all') {
-      jobs = Object.values(portalJobs).flat();
-    } else {
-      jobs = portalJobs[activePortal] || [];
-    }
-    return [...jobs].sort((a, b) => resolveTs(b) - resolveTs(a));
+    return portalJobs[activePortal] || [];
   }, [portalJobs, activePortal]);
 
   const pagedJobs = rawJobs;
@@ -401,20 +388,11 @@ export default function JobPortalsSection({
     pageNum = 1,
     forceRefresh = false
   ) => {
-    const portalsToCrawl = targetPortal === 'all'
-      ? ['linkedin', 'internshala', 'wellfound', 'indeed', 'naukri', 'foundit']
-      : [targetPortal];
-
     if (forceRefresh) {
-      portalsToCrawl.forEach(p => {
-        setPortalJobs(prev => ({ ...prev, [p]: [] }));
-        setPortalErrors(prev => ({ ...prev, [p]: null }));
-      });
+      setPortalJobs(prev => ({ ...prev, [targetPortal]: [] }));
+      setPortalErrors(prev => ({ ...prev, [targetPortal]: null }));
     }
-
-    portalsToCrawl.forEach(p => {
-      fetchSinglePortal(p, kw, loc, optSkills, pageNum, forceRefresh);
-    });
+    fetchSinglePortal(targetPortal, kw, loc, optSkills, pageNum, forceRefresh);
   }, [fetchSinglePortal]);
 
   const effectiveLocation = locationOverride || locationInput;
@@ -442,22 +420,16 @@ export default function JobPortalsSection({
 
   const doRefresh = () => {
     const PORTAL_CACHE_PREFIX = 'gohyred_portal_cache_';
-    const portalsToFetch = activePortal === 'all'
-      ? ['linkedin', 'internshala', 'wellfound', 'indeed']
-      : [activePortal];
+    delete lastFetchedKeys.current[activePortal];
+    
+    const skillsQuery = optimizeWithSkills && profileSkills.length > 0 ? profileSkills.join(",") : "";
+    const cacheKey = `${PORTAL_CACHE_PREFIX}${activePortal}_${keyword}_${effectiveLocation}_${skillsQuery}`;
+    sessionStorage.removeItem(cacheKey);
 
-    portalsToFetch.forEach(p => {
-      delete lastFetchedKeys.current[p];
-      
-      const skillsQuery = optimizeWithSkills && profileSkills.length > 0 ? profileSkills.join(",") : "";
-      const cacheKey = `${PORTAL_CACHE_PREFIX}${p}_${keyword}_${effectiveLocation}_${skillsQuery}`;
-      sessionStorage.removeItem(cacheKey);
-
-      if (abortControllersRef.current[p]) {
-        abortControllersRef.current[p]?.abort();
-        abortControllersRef.current[p] = null;
-      }
-    });
+    if (abortControllersRef.current[activePortal]) {
+      abortControllersRef.current[activePortal]?.abort();
+      abortControllersRef.current[activePortal] = null;
+    }
 
     triggerFetch(activePortal, keyword, effectiveLocation, optimizeWithSkills, 1, true);
   };
