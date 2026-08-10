@@ -18,8 +18,6 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
-import { AutocompleteInput } from '@/components/ui/autocomplete';
-import { fetchLocationSuggestions } from '@/lib/location-service';
 import {
   fetchCurrentUser,
   fetchProfile,
@@ -69,6 +67,7 @@ export default function ProfilePage() {
   const [editBio, setEditBio] = useState('');
   const [editLocation, setEditLocation] = useState('');
   const [editExperience, setEditExperience] = useState('');
+  const [editExpectedSalary, setEditExpectedSalary] = useState('');
   const [saving, setSaving] = useState(false);
 
   // Upload states
@@ -100,6 +99,7 @@ export default function ProfilePage() {
             setEditBio(prof.bio || '');
             setEditLocation(prof.location || '');
             setEditExperience(prof.experience || '');
+            setEditExpectedSalary(prof.expectedSalary || '');
           }
         }
       } catch (err) {
@@ -120,6 +120,7 @@ export default function ProfilePage() {
         bio: editBio,
         location: editLocation,
         experience: editExperience,
+        expectedSalary: editExpectedSalary,
       });
       if (updated) {
         setProfile(updated);
@@ -425,6 +426,12 @@ export default function ProfilePage() {
                   </span>
                   <span className="font-bold text-xs truncate max-w-[120px]">{user?.email}</span>
                 </div>
+                {profile.expectedSalary && (
+                  <div className="flex justify-between items-center">
+                    <span className="text-muted-foreground">Expected Salary</span>
+                    <span className="font-bold">{profile.expectedSalary}</span>
+                  </div>
+                )}
               </div>
             </div>
 
@@ -588,22 +595,16 @@ export default function ProfilePage() {
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label htmlFor="location" className="text-xs font-semibold text-muted-foreground uppercase">Location</Label>
-                <AutocompleteInput 
-                  id="location" 
-                  value={editLocation} 
-                  onChange={(e: React.ChangeEvent<HTMLInputElement>) => setEditLocation(e.target.value)} 
-                  onSelect={(val) => setEditLocation(val)}
-                  dataSource={fetchLocationSuggestions}
-                  debounceDelay={500}
-                  dropdownDirection="up"
-                  placeholder="e.g. Greater Noida, Uttar Pradesh, India" 
-                  className="rounded-xl" 
-                />
+                <Input id="location" value={editLocation} onChange={(e: React.ChangeEvent<HTMLInputElement>) => setEditLocation(e.target.value)} placeholder="e.g. Bengaluru, Karnataka" className="rounded-xl" />
               </div>
               <div className="space-y-2">
                 <Label htmlFor="experience" className="text-xs font-semibold text-muted-foreground uppercase">Total Experience</Label>
                 <Input id="experience" value={editExperience} onChange={(e: React.ChangeEvent<HTMLInputElement>) => setEditExperience(e.target.value)} placeholder="e.g. 6 years" className="rounded-xl" />
               </div>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="salary" className="text-xs font-semibold text-muted-foreground uppercase">Expected Salary</Label>
+              <Input id="salary" value={editExpectedSalary} onChange={(e: React.ChangeEvent<HTMLInputElement>) => setEditExpectedSalary(e.target.value)} placeholder="e.g. ₹28L – ₹45L" className="rounded-xl" />
             </div>
           </div>
           <DialogFooter className="gap-2">

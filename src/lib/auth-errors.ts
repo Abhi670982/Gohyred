@@ -4,15 +4,15 @@
 
 function isNetworkError(err: any): boolean {
   if (!err) return false;
-  if (typeof window !== 'undefined' && typeof navigator !== 'undefined' && !navigator.onLine) return true;
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return true;
   const msg = (err.message || String(err)).toLowerCase();
   return (
+    err.name === 'TypeError' ||
     msg.includes('failed to fetch') ||
     msg.includes('networkerror') ||
     msg.includes('network error') ||
     msg.includes('connection refused') ||
-    msg.includes('unable to connect') ||
-    (err.name === 'TypeError' && (msg.includes('fetch') || msg.includes('network')))
+    msg.includes('unable to connect')
   );
 }
 
@@ -29,73 +29,29 @@ export function mapSignInError(err: any): string {
   const rawCode = clerkErrors?.[0]?.code || '';
   const rawMsg = (clerkErrors?.[0]?.message || err?.message || String(err)).toLowerCase();
 
-  // 1. Technical, JSON parser, server, or database exceptions -> Safe generic server error
-  const isTechnicalError =
-    err?.name === 'SyntaxError' ||
-    rawMsg.includes('json') ||
-    rawMsg.includes('syntaxerror') ||
-    rawMsg.includes('unexpected character') ||
-    rawMsg.includes('unexpected token') ||
-    rawMsg.includes('unexpected end') ||
-    rawMsg.includes('axios') ||
-    rawMsg.includes('prisma') ||
-    rawMsg.includes('econnrefused') ||
-    rawMsg.includes('500') ||
-    rawMsg.includes('502') ||
-    rawMsg.includes('503') ||
-    rawMsg.includes('504') ||
-    rawMsg.includes('internal server') ||
-    rawMsg.includes('bad gateway') ||
-    rawMsg.includes('doctype') ||
-    rawMsg.includes('<html');
-
-  if (isTechnicalError) {
-    return 'Something went wrong. Please try again.';
-  }
-
-  // 2. Known credential / account failures (Clerk codes & messages)
+  // Known authentication credential failure patterns (Clerk codes & messages)
   const isCredentialFailure =
     rawCode.includes('form_identifier_not_found') ||
     rawCode.includes('form_password_incorrect') ||
     rawCode.includes('form_param_format_invalid') ||
     rawCode.includes('form_identifier_invalid') ||
-    rawCode.includes('user_not_found') ||
-    rawCode.includes('account_not_found') ||
     rawMsg.includes('identifier') ||
     rawMsg.includes('password') ||
     rawMsg.includes('incorrect') ||
     rawMsg.includes('invalid') ||
     rawMsg.includes('not found') ||
     rawMsg.includes('user does not exist') ||
-    rawMsg.includes('account') ||
     rawMsg.includes('no user');
 
   if (isCredentialFailure) {
-    return 'Invalid email or password.';
+    return 'The email or password you entered is incorrect.';
   }
 
-  // 3. Rate limiting
   if (rawCode.includes('too_many_requests') || rawMsg.includes('too many') || rawMsg.includes('rate limit')) {
     return 'Too many sign in attempts. Please wait a moment and try again.';
   }
 
-  // Fallback to generic server error (never leak raw technical exception strings)
-  return 'Something went wrong. Please try again.';
-}
-
-/**
- * Safely logs authentication error diagnostics server-side without exposing passwords,
- * secret tokens, session tokens, or sensitive headers.
- */
-export function safeLogAuthError(context: string, err: any): void {
-  const safeMessage = err?.message || String(err);
-  const sanitizedMessage = safeMessage
-    .replace(/password[:=]\s*\S+/gi, 'password:[REDACTED]')
-    .replace(/token[:=]\s*\S+/gi, 'token:[REDACTED]')
-    .replace(/secret[:=]\s*\S+/gi, 'secret:[REDACTED]')
-    .replace(/bearer\s+\S+/gi, 'Bearer [REDACTED]');
-
-  console.error(`[Auth Diagnostic - ${context}] ${sanitizedMessage}`);
+  return 'Something went wrong. Please try again later.';
 }
 
 /**

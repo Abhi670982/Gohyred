@@ -59,7 +59,8 @@ const JOB_TYPES = [
 const DATE_POSTED = [
   { label: 'Last 24 Hours', value: '24h' },
   { label: 'Last 3 Days', value: '3d' },
-  { label: 'Last 7 Days', value: '7d' }
+  { label: 'Last 7 Days', value: '7d' },
+  { label: 'Last 30 Days', value: '30d' }
 ];
 
 function PremiumJobsLoader() {
@@ -372,7 +373,6 @@ export default function JobsPage() {
    * Reset to false whenever the user explicitly selects a different sort.
    */
   const [relevanceMode, setRelevanceMode] = useState(false);
-  const [isFilterFetching, setIsFilterFetching] = useState(false);
 
   // Usage tracking and Modals
   const [showUpgradeModal, setShowUpgradeModal] = useState(false);
@@ -394,7 +394,6 @@ export default function JobsPage() {
   }, []);
 
   const debounceTimerRef = useRef<NodeJS.Timeout | null>(null);
-  const filterAbortControllerRef = useRef<AbortController | null>(null);
   const initialDataLoaded = useRef(false);
   /**
    * Suppresses the filter-change effect for exactly ONE firing cycle.
@@ -407,7 +406,7 @@ export default function JobsPage() {
   const JOBS_CACHE_PREFIX = 'gohyred_jobs_cache_';
   const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes — skip re-fetch entirely if cache is fresh
  
-  // 2. Fetch jobs — Stale-While-Revalidate with AbortController for zero-latency filter cancellation
+  // 2. Fetch jobs — Stale-While-Revalidate for Company Careers to prevent pre-crawl lock-in
   const fetchFilteredJobs = async (searchParamsString: string) => {
     const cacheKey = JOBS_CACHE_PREFIX + searchParamsString;
     const cached = sessionStorage.getItem(cacheKey);
@@ -428,43 +427,18 @@ export default function JobsPage() {
         setLoading(false);
 
         // For non-careers sources: if cache is fresh (< 5 min), skip background API call.
-        // For Company Careers: if cache is fresh (< 5 min), skip background API call as well.
-        if (isFresh) {
+        // For Company Careers: ALWAYS revalidate in background so fresh crawl results replace cached pre-crawl responses.
+        if (!isCareers && isFresh) {
           return;
         }
       } catch {
         /* ignore corrupt cache, fall through to fetch */
       }
     }
-
-    // Cancel any previous in-flight request to prevent race conditions and stale overwrites
-    if (filterAbortControllerRef.current) {
-      filterAbortControllerRef.current.abort();
-    }
-    const controller = new AbortController();
-    filterAbortControllerRef.current = controller;
-
-    setIsFilterFetching(true);
-
+    // No cache (or revalidating Careers) — fetch from API to get fresh results
     try {
-      const endpoint = isCareers && !searchParamsString.includes('skills=') 
-        ? `/api/company-careers?${searchParamsString}` 
-        : `/api/jobs?${searchParamsString}`;
-
-      const res = await fetch(endpoint, {
-        signal: controller.signal,
-      });
+      const res = await fetch(`/api/jobs?${searchParamsString}`);
       const data = await res.json();
-      if (res.status === 403 || data.code === "FREE_SEARCH_LIMIT_REACHED" || data.code === "FREE_JOB_ACCESS_LIMIT_REACHED") {
-        if (data.code === "FREE_SEARCH_LIMIT_REACHED") {
-          setToastMessage(data.error || "You've used your 2 free searches today. Upgrade to Pro for unlimited searches.");
-        } else {
-          setToastMessage(data.error || "Free plan includes access to the first 50 jobs. Upgrade to Pro for unlimited access.");
-        }
-        setShowUpgradeModal(true);
-        setJobs([]);
-        return;
-      }
       if (data.success) {
         setJobs(data.data || []);
         setTotalJobsCount(data.total || 0);
@@ -484,16 +458,9 @@ export default function JobsPage() {
           sessionStorage.removeItem(cacheKey);
         }
       }
-    } catch (err: any) {
-      if (err.name === 'AbortError') {
-        // Silently ignore aborted stale requests
-        return;
-      }
+    } catch (err) {
       console.error("Failed to fetch jobs from API:", err);
     } finally {
-      if (filterAbortControllerRef.current === controller) {
-        setIsFilterFetching(false);
-      }
       setLoading(false);
     }
   };
@@ -1232,7 +1199,7 @@ export default function JobsPage() {
                       type="radio"
                       id={`date-${item.value}`}
                       name="datePosted"
-                      checked={datePosted === item.value || (!datePosted && item.value === '7d')}
+                      checked={datePosted === item.value}
                       onChange={() => setDatePosted(item.value)}
                       className="w-3.5 h-3.5 text-primary border-border focus:ring-primary cursor-pointer accent-primary"
                     />
@@ -1241,6 +1208,19 @@ export default function JobsPage() {
                     </Label>
                   </div>
                 ))}
+                <div className="flex items-center gap-2.5">
+                  <input
+                    type="radio"
+                    id="date-all"
+                    name="datePosted"
+                    checked={datePosted === ''}
+                    onChange={() => setDatePosted('')}
+                    className="w-3.5 h-3.5 text-primary border-border focus:ring-primary cursor-pointer accent-primary"
+                  />
+                  <Label htmlFor="date-all" className="text-xs font-semibold cursor-pointer">
+                    Any Time
+                  </Label>
+                </div>
               </div>
             </div>
 
@@ -1303,10 +1283,7 @@ export default function JobsPage() {
                 {filtersCollapsed ? 'Show Filters' : 'Hide Filters'}
               </Button>
 
-              <div className="flex-1 flex justify-center items-center gap-2 px-2 sm:px-6 overflow-hidden">
-                {isFilterFetching && (
-                  <Activity className="w-3.5 h-3.5 text-primary animate-spin flex-shrink-0" />
-                )}
+              <div className="flex-1 flex justify-center px-2 sm:px-6 overflow-hidden">
                 <p className="text-[11px] sm:text-xs text-muted-foreground font-semibold text-center truncate">
                   {profileLoading || loading ? (
                     'Searching opportunities...'
@@ -1552,10 +1529,10 @@ export default function JobsPage() {
 
         {/* Premium Upgrade Banner for Free Users */}
         {!isPro && (
-          <div className="mt-12 p-6 sm:p-8 rounded-3xl bg-white dark:bg-card border border-border shadow-md relative overflow-hidden text-center sm:text-left flex flex-col sm:flex-row items-center justify-between gap-6">
-            <div className="absolute -right-12 -top-12 w-48 h-48 bg-primary/5 rounded-full blur-3xl pointer-events-none" />
+          <div className="mt-12 p-6 sm:p-8 rounded-3xl bg-gradient-to-r from-indigo-900/40 via-purple-900/40 to-card border border-indigo-500/30 shadow-2xl relative overflow-hidden text-center sm:text-left flex flex-col sm:flex-row items-center justify-between gap-6">
+            <div className="absolute -right-12 -top-12 w-48 h-48 bg-primary/10 rounded-full blur-3xl pointer-events-none" />
             <div className="space-y-2 max-w-xl relative z-10">
-              <span className="px-3 py-1 rounded-full bg-primary/10 text-primary dark:bg-primary/20 dark:text-primary text-xs font-black uppercase tracking-wider border border-primary/20 inline-flex items-center gap-1.5">
+              <span className="px-3 py-1 rounded-full bg-indigo-500/20 text-indigo-400 text-xs font-black uppercase tracking-wider border border-indigo-500/30 inline-flex items-center gap-1.5">
                 <Sparkles className="w-3.5 h-3.5" /> Unlock All Platforms
               </span>
               <h3 className="text-lg sm:text-xl font-bold text-foreground leading-snug">
@@ -1575,7 +1552,7 @@ export default function JobsPage() {
               <Button
                 variant="outline"
                 onClick={() => router.push('/pricing')}
-                className="flex-1 sm:flex-none rounded-xl border-border bg-background dark:bg-transparent h-11 px-6 font-semibold"
+                className="flex-1 sm:flex-none rounded-xl border-border h-11 px-6 font-semibold"
               >
                 Compare Plans
               </Button>

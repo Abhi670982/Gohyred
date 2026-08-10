@@ -22,6 +22,7 @@ import {
 import { cn } from '@/lib/utils';
 import PortalJobCard from '@/components/portal-job-card';
 import { PortalUnifiedJob as PortalJobDTOV1 } from '@/lib/portal-fetcher/adapters/base-adapter';
+import { parsePostedDate } from '@/lib/parse-posted-date';
 import Link from 'next/link';
 import { JobsErrorBoundary } from '@/components/error-boundary';
 import { UpgradeModal } from '@/components/pricing/UpgradeModal';
@@ -261,9 +262,22 @@ export default function JobPortalsSection({
     setLocationOverride('');
   };
 
+  const resolveTs = (job: PortalJobDTOV1): number => {
+    if (!job.postedAtISO) return 0;
+    const parsed = parsePostedDate(String(job.postedAtISO));
+    if (parsed) return parsed.timestamp.getTime();
+    const d = new Date(job.postedAtISO);
+    return isNaN(d.getTime()) ? 0 : d.getTime();
+  };
 
   const rawJobs = useMemo(() => {
-    return portalJobs[activePortal] || [];
+    let jobs: PortalJobDTOV1[];
+    if (activePortal === 'all') {
+      jobs = Object.values(portalJobs).flat();
+    } else {
+      jobs = portalJobs[activePortal] || [];
+    }
+    return [...jobs].sort((a, b) => resolveTs(b) - resolveTs(a));
   }, [portalJobs, activePortal]);
 
   const pagedJobs = rawJobs;
@@ -348,13 +362,6 @@ export default function JobPortalsSection({
       });
       const data = await res.json();
 
-      if (res.status === 403 || data.code === "FREE_SEARCH_LIMIT_REACHED" || data.code === "FREE_JOB_ACCESS_LIMIT_REACHED") {
-        setPortalJobs(prev => ({ ...prev, [portal]: [] }));
-        setTargetPortalName(portal.toUpperCase());
-        setShowUpgradeModal(true);
-        return;
-      }
-
       if (data.success) {
         const jobsList: PortalJobDTOV1[] = data.jobs || data.data || [];
         const count = typeof data.totalJobs === 'number' ? data.totalJobs : jobsList.length;
@@ -394,11 +401,20 @@ export default function JobPortalsSection({
     pageNum = 1,
     forceRefresh = false
   ) => {
+    const portalsToCrawl = targetPortal === 'all'
+      ? ['linkedin', 'internshala', 'wellfound', 'indeed', 'naukri', 'foundit']
+      : [targetPortal];
+
     if (forceRefresh) {
-      setPortalJobs(prev => ({ ...prev, [targetPortal]: [] }));
-      setPortalErrors(prev => ({ ...prev, [targetPortal]: null }));
+      portalsToCrawl.forEach(p => {
+        setPortalJobs(prev => ({ ...prev, [p]: [] }));
+        setPortalErrors(prev => ({ ...prev, [p]: null }));
+      });
     }
-    fetchSinglePortal(targetPortal, kw, loc, optSkills, pageNum, forceRefresh);
+
+    portalsToCrawl.forEach(p => {
+      fetchSinglePortal(p, kw, loc, optSkills, pageNum, forceRefresh);
+    });
   }, [fetchSinglePortal]);
 
   const effectiveLocation = locationOverride || locationInput;
@@ -426,16 +442,22 @@ export default function JobPortalsSection({
 
   const doRefresh = () => {
     const PORTAL_CACHE_PREFIX = 'gohyred_portal_cache_';
-    delete lastFetchedKeys.current[activePortal];
-    
-    const skillsQuery = optimizeWithSkills && profileSkills.length > 0 ? profileSkills.join(",") : "";
-    const cacheKey = `${PORTAL_CACHE_PREFIX}${activePortal}_${keyword}_${effectiveLocation}_${skillsQuery}`;
-    sessionStorage.removeItem(cacheKey);
+    const portalsToFetch = activePortal === 'all'
+      ? ['linkedin', 'internshala', 'wellfound', 'indeed']
+      : [activePortal];
 
-    if (abortControllersRef.current[activePortal]) {
-      abortControllersRef.current[activePortal]?.abort();
-      abortControllersRef.current[activePortal] = null;
-    }
+    portalsToFetch.forEach(p => {
+      delete lastFetchedKeys.current[p];
+      
+      const skillsQuery = optimizeWithSkills && profileSkills.length > 0 ? profileSkills.join(",") : "";
+      const cacheKey = `${PORTAL_CACHE_PREFIX}${p}_${keyword}_${effectiveLocation}_${skillsQuery}`;
+      sessionStorage.removeItem(cacheKey);
+
+      if (abortControllersRef.current[p]) {
+        abortControllersRef.current[p]?.abort();
+        abortControllersRef.current[p] = null;
+      }
+    });
 
     triggerFetch(activePortal, keyword, effectiveLocation, optimizeWithSkills, 1, true);
   };

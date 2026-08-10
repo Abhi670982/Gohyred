@@ -22,10 +22,6 @@ const portalSourceConfig: Record<string, { label: string; bg: string; text: stri
   indeed:      { label: 'Indeed',      bg: 'bg-violet-500/10', text: 'text-violet-600 dark:text-violet-400', border: 'border-violet-500/20', dot: 'bg-violet-500' },
   internshala: { label: 'Internshala', bg: 'bg-orange-500/10', text: 'text-orange-600 dark:text-orange-400', border: 'border-orange-500/20', dot: 'bg-orange-500' },
   wellfound:   { label: 'Wellfound',   bg: 'bg-teal-500/10',   text: 'text-teal-600 dark:text-teal-400',   border: 'border-teal-500/20',   dot: 'bg-teal-500' },
-  naukri:      { label: 'Naukri',      bg: 'bg-sky-500/10',    text: 'text-sky-600 dark:text-sky-400',     border: 'border-sky-500/20',    dot: 'bg-sky-500' },
-  foundit:     { label: 'Foundit',     bg: 'bg-indigo-500/10', text: 'text-indigo-600 dark:text-indigo-400', border: 'border-indigo-500/20', dot: 'bg-indigo-500' },
-  careers:     { label: 'Careers',     bg: 'bg-emerald-500/10',text: 'text-emerald-600 dark:text-emerald-400',border: 'border-emerald-500/20',dot: 'bg-emerald-500' },
-  aggregator:  { label: 'Aggregator', bg: 'bg-amber-500/10',  text: 'text-amber-600 dark:text-amber-400', border: 'border-amber-500/20',  dot: 'bg-amber-500' },
 };
 
 function formatRelativeTime(dateISO: string | null | undefined): string | null {
@@ -47,9 +43,9 @@ function formatRelativeTime(dateISO: string | null | undefined): string | null {
 }
 
 export default function PortalJobCard({ job, index = 0, isPro = false, onRequirePremiumPortal }: PortalJobCardProps) {
-  const portalKey = ((job as any).source || job.sourcePortal || 'linkedin').toLowerCase();
+  const portalKey = (job.sourcePortal || 'linkedin').toLowerCase();
   const srcConfig = portalSourceConfig[portalKey] ?? {
-    label: (job as any).source || job.sourcePortal || 'Job',
+    label: job.sourcePortal,
     bg: 'bg-muted',
     text: 'text-muted-foreground',
     border: 'border-border',

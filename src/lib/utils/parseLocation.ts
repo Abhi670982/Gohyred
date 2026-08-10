@@ -24,28 +24,13 @@ function extractCity(locLower: string): string | undefined {
   return undefined;
 }
 
-export function determineRemoteType(locLower: string): "remote" | "hybrid" | "onsite" {
-  const norm = (locLower || "").toLowerCase().replace(/[-_/]/g, " ");
-
-  // 1. Hybrid takes precedence if explicitly specified (e.g. "Remote / Hybrid", "Hybrid - WFH")
-  if (norm.includes("hybrid")) {
-    return "hybrid";
-  }
-
-  // 2. Pure Remote / WFH / Work From Home variants
-  if (
-    /\b(remote|wfh|work from home|workfromhome|anywhere)\b/i.test(norm) ||
-    norm.includes("remote") ||
-    norm.includes("wfh") ||
-    norm.includes("work from home")
-  ) {
+function determineRemoteType(locLower: string): "remote" | "hybrid" | "onsite" {
+  if (locLower.includes("hybrid")) return "hybrid";
+  if (locLower.includes("remote") || locLower.includes("anywhere") || locLower.includes("work from home") || locLower.includes("wfh")) {
     return "remote";
   }
-
-  // 3. Default to onsite
   return "onsite";
 }
-
 
 /**
  * Provider-agnostic location parser.

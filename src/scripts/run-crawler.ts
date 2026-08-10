@@ -78,76 +78,23 @@ async function main() {
     });
   } catch {}
 
-  const pUsage = crawlRes.metrics.providerUsage?.providers || {};
-  const cSavings = crawlRes.metrics.providerUsage?.costSavings || {
-    duplicateRequestsPrevented: 0,
-    unnecessaryRetriesPrevented: 0,
-    providersSkipped: 0,
-    emptyPagesStopped: 0,
-  };
-
-  console.log("\n============================================================");
-  console.log("=== API COST PROTECTION REPORT ===");
   console.log("============================================================");
-
-  console.log("Provider: Apify");
-  console.log(`Status          : ${pUsage.Apify?.status || "HEALTHY"}`);
-  console.log(`Attempts        : ${pUsage.Apify?.attempts || 0}`);
-  console.log(`Skipped         : ${pUsage.Apify?.skipped || 0}`);
-  console.log(`Retries         : ${pUsage.Apify?.retries || 0}`);
-  console.log(`Account limits  : ${pUsage.Apify?.accountLimits || 0}`);
-  console.log(`Successful calls: ${pUsage.Apify?.successes || 0}`);
-  console.log("");
-
-  console.log("Provider: Bright Data");
-  console.log(`Status          : ${pUsage.BrightData?.status || "HEALTHY"}`);
-  console.log(`Attempts        : ${pUsage.BrightData?.attempts || 0}`);
-  console.log(`Skipped         : ${pUsage.BrightData?.skipped || 0}`);
-  console.log(`Retries         : ${pUsage.BrightData?.retries || 0}`);
-  console.log(`Rate limits     : ${pUsage.BrightData?.rateLimits || 0}`);
-  console.log(`Successful calls: ${pUsage.BrightData?.successes || 0}`);
-  console.log("");
-
-  console.log("Provider: SerpAPI");
-  console.log(`Status          : ${pUsage.SerpAPI?.status || "HEALTHY"}`);
-  console.log(`Attempts        : ${pUsage.SerpAPI?.attempts || 0}`);
-  console.log(`Skipped         : ${pUsage.SerpAPI?.skipped || 0}`);
-  console.log(`Retries         : ${pUsage.SerpAPI?.retries || 0}`);
-  console.log(`Rate limits     : ${pUsage.SerpAPI?.rateLimits || 0}`);
-  console.log(`Successful calls: ${pUsage.SerpAPI?.successes || 0}`);
-  console.log("");
-
-  console.log("Provider: Direct");
-  console.log(`Status          : ${pUsage.Direct?.status || "HEALTHY"}`);
-  console.log(`Attempts        : ${pUsage.Direct?.attempts || 0}`);
-  console.log(`Skipped         : ${pUsage.Direct?.skipped || 0}`);
-  console.log(`Retries         : ${pUsage.Direct?.retries || 0}`);
-  console.log(`Successful calls: ${pUsage.Direct?.successes || 0}`);
+  console.log("=== GOHYRED CRAWLER EXECUTION SUMMARY ===");
+  console.log("============================================================");
+  console.log(`Crawler Run ID   : ${crawlRes.crawlerRunId || "N/A"}`);
+  console.log(`Trigger Mode     : ${trigger}`);
+  console.log(`Automatic Runs Today: ${automaticRunsToday} / 3`);
+  console.log(`Overall Status   : ${crawlRes.metrics.status}`);
+  console.log(`Duration         : ${(crawlRes.metrics.durationMs / 1000).toFixed(1)}s`);
   console.log("------------------------------------------------------------");
-
-  console.log("CRAWLER:");
-  console.log(`Runs today      : ${automaticRunsToday}`);
-  console.log(`Daily limit     : 3`);
-  console.log(`Current run     : ${crawlRes.crawlerRunId || "MANUAL"}`);
-  console.log(`Pages           : ${crawlRes.metrics.totalPagesCrawled}`);
-  console.log(`Raw jobs        : ${crawlRes.metrics.jobsDiscovered}`);
-  console.log(`New jobs        : ${persistRes.jobsInserted}`);
-  console.log(`Updated jobs    : ${persistRes.jobsUpdated}`);
-  console.log(`Duplicates      : ${crawlRes.metrics.duplicatesSkipped + persistRes.duplicatesSkipped}`);
-  console.log("------------------------------------------------------------");
-
-  console.log("COST-SAVING:");
-  console.log(`Duplicate requests prevented : ${cSavings.duplicateRequestsPrevented}`);
-  console.log(`Unnecessary retries prevented : ${cSavings.unnecessaryRetriesPrevented}`);
-  console.log(`Providers skipped            : ${cSavings.providersSkipped}`);
-  console.log(`Empty pages stopped          : ${cSavings.emptyPagesStopped}`);
-  console.log(`Already-crawled pages skipped: ${cSavings.duplicateRequestsPrevented}`);
-  console.log("------------------------------------------------------------");
-
-  console.log("SECURITY:");
-  console.log("Secrets exposed           : NO");
-  console.log("Frontend provider calls   : NO");
-  console.log("User page triggers crawler: NO");
+  console.log(`Pages Crawled    : ${crawlRes.metrics.totalPagesCrawled}`);
+  console.log(`Jobs Discovered  : ${crawlRes.metrics.jobsDiscovered}`);
+  console.log(`New Jobs         : ${persistRes.jobsInserted}`);
+  console.log(`Updated Jobs     : ${persistRes.jobsUpdated}`);
+  console.log(`Duplicates       : ${crawlRes.metrics.duplicatesSkipped + persistRes.duplicatesSkipped}`);
+  console.log(`Expired Removed  : ${persistRes.expiredJobsDeactivated}`);
+  console.log(`Successful Sources: ${crawlRes.metrics.successfulSources}`);
+  console.log(`Failed Sources   : ${crawlRes.metrics.failedSources}`);
   console.log("============================================================");
 
   if (crawlRes.metrics.status === "FAILED") {

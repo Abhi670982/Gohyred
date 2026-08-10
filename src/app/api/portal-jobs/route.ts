@@ -26,46 +26,19 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
     }
 
-    const userId = user.id;
-    const { hasProAccess } = await import("@/lib/subscription");
-    const { checkAndIncrementSearchLimit, validateJobRangeAccess } = await import("@/lib/entitlements");
+    const userId = user._id;
+    const { getPermittedJobSources } = await import("@/lib/subscription");
+    const { allowedSources } = await getPermittedJobSources(userId);
 
-    const isPro = await hasProAccess(userId);
-    const isNewSearch = searchParams.get("isNewSearch") === "true";
-
-    // 1. Search Limit Enforcement
-    if (isNewSearch && !isPro) {
-      const searchCheck = await checkAndIncrementSearchLimit(userId, user.clerkId || undefined);
-      if (!searchCheck.allowed) {
-        return NextResponse.json(
-          {
-            success: false,
-            code: searchCheck.code || "FREE_SEARCH_LIMIT_REACHED",
-            error: searchCheck.message || "You've used your 2 free searches today.",
-          },
-          { status: 403 }
-        );
-      }
-    }
-
-    // 2. 50-Job Access Limit Enforcement (per portal context)
-    const startPosition = (page - 1) * limit + 1;
-    const endPosition = page * limit;
-    const rangeCheck = validateJobRangeAccess(isPro, startPosition, endPosition);
-    if (!rangeCheck.allowed) {
-      return NextResponse.json(
-        {
-          success: false,
-          code: rangeCheck.code || "FREE_JOB_ACCESS_LIMIT_REACHED",
-          error: rangeCheck.message || "Free users can access only the first 50 jobs. Upgrade to Pro for unlimited access.",
-        },
-        { status: 403 }
-      );
-    }
-
-    // Portal Source Filter
+    // 1. Portal Source Filter
     let portalCondition: Prisma.JobWhereInput = {};
-    if (portal !== "all") {
+    if (allowedSources) {
+      if (portal !== "all" && allowedSources.includes(portal)) {
+        portalCondition = { source: portal };
+      } else {
+        portalCondition = { source: { in: allowedSources } };
+      }
+    } else if (portal !== "all") {
       portalCondition = { source: portal };
     } else {
       portalCondition = {
@@ -173,93 +146,36 @@ export async function GET(req: NextRequest) {
 
     const finalWhereClause: Prisma.JobWhereInput = { AND: andConditions };
 
-    const totalCount = await prisma.job.count({ where: finalWhereClause });
-    let dbJobs: any[] = [];
-
-    if (portal === "all") {
-      const candidateTake = Math.max(page * limit * 4, 400);
-      const candidates = await prisma.job.findMany({
-        where: finalWhereClause,
-        orderBy: [{ postedAtDate: "desc" }, { id: "desc" }],
-        take: candidateTake,
-      });
-
-      const bucketMap = new Map<string, typeof candidates>();
-      for (const j of candidates) {
-        const d = j.postedAtDate || new Date();
-        const bKey = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}_${d.getHours()}`;
-        if (!bucketMap.has(bKey)) bucketMap.set(bKey, []);
-        bucketMap.get(bKey)!.push(j);
-      }
-
-      const mixed: typeof candidates = [];
-      for (const [, jobsInBucket] of bucketMap.entries()) {
-        const bySource = new Map<string, typeof candidates>();
-        for (const j of jobsInBucket) {
-          const src = j.source?.toLowerCase() || "unknown";
-          if (!bySource.has(src)) bySource.set(src, []);
-          bySource.get(src)!.push(j);
-        }
-
-        const queues = Array.from(bySource.values());
-        const maxLen = Math.max(...queues.map((q) => q.length));
-        for (let i = 0; i < maxLen; i++) {
-          for (const q of queues) {
-            if (q[i]) mixed.push(q[i]);
-          }
-        }
-      }
-
-      const startIndex = (page - 1) * limit;
-      dbJobs = mixed.slice(startIndex, startIndex + limit);
-      if (dbJobs.length === 0 && totalCount > 0) {
-        dbJobs = candidates.slice(startIndex, startIndex + limit);
-      }
-    } else {
-      dbJobs = await prisma.job.findMany({
+    const [totalCount, dbJobs] = await Promise.all([
+      prisma.job.count({ where: finalWhereClause }),
+      prisma.job.findMany({
         where: finalWhereClause,
         orderBy: [{ postedAtDate: "desc" }, { id: "desc" }],
         skip: (page - 1) * limit,
         take: limit,
-      });
-    }
+      }),
+    ]);
 
-    const { normalizeJobUrl, isValidJobUrl, validateJobSourceIntegrity } = require("@/lib/job-url-integrity");
-
-    const formattedJobs = dbJobs
-      .map((j) => {
-        const rawTargetUrl = j.applyUrl || j.sourceUrl;
-        const cleanUrl = normalizeJobUrl(j.source, rawTargetUrl);
-        const validUrl = cleanUrl && isValidJobUrl(cleanUrl) ? cleanUrl : null;
-        const integrity = validateJobSourceIntegrity(j.source, validUrl);
-        const trueSource = integrity.correctedSource || j.source || "linkedin";
-
-        return {
-          id: j.id,
-          sourceId: j.sourceId || j.id,
-          source: trueSource,
-          sourcePortal: trueSource,
-          sourceUrl: validUrl,
-          applyUrl: validUrl,
-          title: j.title,
-          company: j.company,
-          logo: j.companyLogo || null,
-          companyLogo: j.companyLogo || null,
-          location: j.location,
-          isRemote: j.isRemote,
-          employmentType: j.type === "full_time" ? "full-time" : j.type === "part_time" ? "part-time" : (j.type as any),
-          experience: j.experienceLevel as any,
-          salary: j.salary,
-          salaryMin: j.salaryMin || null,
-          salaryMax: j.salaryMax || null,
-          description: j.description || "",
-          postedDate: j.postedAtDate ? j.postedAtDate.toISOString() : "",
-          postedAtISO: j.postedAtDate ? j.postedAtDate.toISOString() : "",
-          skills: j.skills,
-          matchedSkills: j.skills,
-        };
-      })
-      .filter((j) => j.applyUrl !== null); // Filter out jobs with invalid/homepage URLs
+    const formattedJobs = dbJobs.map((j) => ({
+      sourceId: j.sourceId || j.id,
+      source: j.source || "linkedin",
+      sourceUrl: j.sourceUrl || j.applyUrl || "",
+      applyUrl: j.applyUrl,
+      title: j.title,
+      company: j.company,
+      logo: j.companyLogo || null,
+      location: j.location,
+      isRemote: j.isRemote,
+      employmentType: j.type === "full_time" ? "full-time" : j.type === "part_time" ? "part-time" : (j.type as any),
+      experience: j.experienceLevel as any,
+      salary: j.salary,
+      salaryMin: j.salaryMin || null,
+      salaryMax: j.salaryMax || null,
+      description: j.description || "",
+      postedDate: j.postedAtDate ? j.postedAtDate.toISOString() : "",
+      postedAtISO: j.postedAtDate ? j.postedAtDate.toISOString() : "",
+      skills: j.skills,
+    }));
 
     return NextResponse.json({
       success: true,

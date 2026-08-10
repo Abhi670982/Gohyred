@@ -2,7 +2,6 @@ import { JobPortalSource } from "../adapters/base-adapter";
 import { classifyCrawlerError } from "../error-classifier";
 import { JobProvider, JobProviderFetchParams, JobProviderResult } from "./job-provider.interface";
 import { isAuthorizedCrawlerExecution } from "../crawler";
-import { providerUsageManager } from "../provider-usage-manager";
 
 export class SerpApiProvider implements JobProvider {
   readonly name = "SerpAPI";
@@ -26,33 +25,12 @@ export class SerpApiProvider implements JobProvider {
     }
 
     const { source, keywords, location, page } = params;
-    const keywordStr = keywords.join(" ");
-
-    // Central usage & circuit breaker check
-    const check = providerUsageManager.canUseProvider(this.name, source, keywordStr, location || "India", page);
-    if (!check.allowed) {
-      console.log(`[SerpApiProvider Usage Blocked] ${source} -> ${check.reason}`);
-      return {
-        status: "FAILED",
-        jobs: [],
-        provider: this.name,
-        source,
-        error: check.reason,
-        errorCategory: "ACCOUNT_LIMIT",
-        retryCount: 0,
-        requestCount: 0,
-        skipped: true,
-        skipReason: check.reason,
-      };
-    }
-
     const rawApiKey = process.env.SERPAPI_KEY || process.env.SERPAPI_API_KEY || "";
     const apiKey = rawApiKey.trim().replace(/^["']|["']$/g, '').replace(/[\r\n]/g, '');
 
     console.log(`[SerpApiProvider Diagnostics] Source: ${source} | SERPAPI_KEY_PRESENT=${Boolean(apiKey)} | Key Length: ${apiKey.length}`);
 
     if (!apiKey) {
-      providerUsageManager.recordFailure(this.name, "AUTH_ERROR", "SERPAPI_KEY environment variable is missing or empty");
       return {
         status: "FAILED",
         jobs: [],
@@ -65,6 +43,7 @@ export class SerpApiProvider implements JobProvider {
       };
     }
 
+    const keywordStr = keywords.join(" ");
     let siteDomain = "";
     if (source === "linkedin") siteDomain = "linkedin.com";
     else if (source === "naukri") siteDomain = "naukri.com";
@@ -75,9 +54,6 @@ export class SerpApiProvider implements JobProvider {
     const query = siteDomain ? `${keywordStr} site:${siteDomain}` : keywordStr;
     const startOffset = (page - 1) * 10;
     const url = `https://serpapi.com/search.json?engine=google_jobs&q=${encodeURIComponent(query)}&location=${encodeURIComponent(location || "India")}&start=${startOffset}&api_key=${apiKey}`;
-
-    providerUsageManager.markFingerprintRequested(this.name, source, keywordStr, location || "India", page);
-    providerUsageManager.recordAttempt(this.name, 0);
 
     let requestCount = 1;
     let retryCount = 0;
@@ -99,26 +75,18 @@ export class SerpApiProvider implements JobProvider {
           // ignore
         }
         const errMessage = errorBody ? `SerpAPI HTTP ${res.status}: ${errorBody}` : `SerpAPI HTTP ${res.status}`;
-        console.warn(`[SerpApiProvider Diagnostics] Provider: SerpAPI | Source: ${source} | Query: "${query}" | HTTP Status: ${res.status} | Error: "${errorBody}"`);
         throw { status: res.status, message: errMessage };
       }
 
       const data = await res.json();
       const rawJobs = data.jobs_results || [];
-      const serpStatus = data.search_metadata?.status || "OK";
-
-      console.log(`[SerpApiProvider Diagnostics] Provider: SerpAPI | Source: ${source} | Query: "${query}" | HTTP Status: ${res.status} (${serpStatus}) | Raw Results: ${rawJobs.length}`);
 
       if (!rawJobs || rawJobs.length === 0) {
-        providerUsageManager.recordSuccess(this.name, 0);
-        console.log(`[SerpApiProvider Diagnostics] Zero jobs returned for ${source} query "${query}". Reason: NO_DATA.`);
         return {
           status: "NO_DATA",
           jobs: [],
           provider: this.name,
           source,
-          error: "SerpAPI returned 0 jobs (NO_DATA)",
-          errorCategory: "NO_DATA",
           retryCount,
           requestCount,
         };
@@ -135,8 +103,6 @@ export class SerpApiProvider implements JobProvider {
         sourcePortal: source,
       }));
 
-      console.log(`[SerpApiProvider Diagnostics] Successfully parsed ${mappedJobs.length} valid jobs for ${source}.`);
-      providerUsageManager.recordSuccess(this.name, mappedJobs.length);
       return {
         status: "SUCCESS",
         jobs: mappedJobs,
@@ -148,7 +114,6 @@ export class SerpApiProvider implements JobProvider {
     } catch (err: any) {
       const classification = classifyCrawlerError(err);
       console.warn(`[SerpApiProvider Failed] ${source}: ${classification.message}`);
-      providerUsageManager.recordFailure(this.name, classification.category, classification.message);
 
       return {
         status: "FAILED",

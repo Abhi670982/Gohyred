@@ -10,12 +10,7 @@ import {
   fetchSmartRecruitersJobs,
   fetchRecruiteeJobs,
 } from "./ats-apis";
-import { fetchAmazonIndiaJobs } from "./official-company-apis";
-import { normalizeCompanyName } from "../jobs/priorityCompanies";
 import { canonicalizeUrl } from "../url-cleaner";
-import { normalizeEmploymentType } from "../utils/normalizeEmploymentType";
-import { normalizeExperienceLevel } from "../utils/normalizeExperienceLevel";
-import { determineRemoteType } from "../utils/parseLocation";
 import {
   isCompanyInBackoff,
   recordCompanyCrawlSuccess,
@@ -86,7 +81,7 @@ export class CareersAdapter implements SourceAdapter {
     const seenHashes = new Set<string>();
 
     const activeAtsCompanies = companies.filter(
-      (c: CompanySource) => c.enabled !== false && (c.atsType !== "unknown" || c.officialProvider)
+      (c: CompanySource) => c.enabled !== false && c.atsType !== "unknown"
     );
 
     console.log(
@@ -132,8 +127,6 @@ export class CareersAdapter implements SourceAdapter {
               rawJobs = await getCachedApiJobs(companyName, () => fetchSmartRecruitersJobs(slug));
             } else if (company.atsType === "recruitee") {
               rawJobs = await getCachedApiJobs(companyName, () => fetchRecruiteeJobs(slug));
-            } else if (company.officialProvider === "amazon_jobs") {
-              rawJobs = await getCachedApiJobs(companyName, () => fetchAmazonIndiaJobs());
             }
 
             rawPostingsFetched += rawJobs.length;
@@ -144,7 +137,7 @@ export class CareersAdapter implements SourceAdapter {
             for (const job of rawJobs) {
               const mapped = this.mapToUnified({
                 ...job,
-                company: normalizeCompanyName(companyName),
+                company: companyName,
                 _isCareersCrawled: true,
               });
 
@@ -152,7 +145,7 @@ export class CareersAdapter implements SourceAdapter {
                 seenHashes.add(mapped.dedupeHash);
                 allJobs.push({
                   ...job,
-                  company: normalizeCompanyName(companyName),
+                  company: companyName,
                   _isCareersCrawled: true,
                   _mappedHash: mapped.dedupeHash,
                 });
@@ -193,7 +186,7 @@ export class CareersAdapter implements SourceAdapter {
 
   mapToUnified(raw: any): UnifiedJob {
     const title = (raw.title || "").trim();
-    const company = normalizeCompanyName(raw.company || "");
+    const company = (raw.company || "").trim();
     const location = (raw.location || "Remote").trim();
 
     const sourceJobId = raw.sourceJobId ? String(raw.sourceJobId).trim() : undefined;
@@ -221,16 +214,42 @@ export class CareersAdapter implements SourceAdapter {
     }
     const extractedSkills = extractNormalizedSkills(title, description, explicitAtsSkills);
 
-    const parsedRemoteType = raw.parsedLocation?.remoteType || determineRemoteType(location);
-    const isRemote = parsedRemoteType === "remote" || raw.parsedLocation?.remoteEligible || false;
+    const isRemote =
+      location.toLowerCase().includes("remote") ||
+      location.toLowerCase().includes("anywhere") ||
+      location.toLowerCase().includes("work from home");
 
-    const rawExpLevel = raw.experienceLevel || raw.level || raw.experience || null;
-    const normExp = normalizeExperienceLevel(rawExpLevel, title);
-    const experienceLevel: "entry" | "mid" | "senior" | "lead" | null =
-      normExp === "executive" ? "lead" : (normExp || "mid");
+    let experienceLevel: "entry" | "mid" | "senior" | "lead" | null = null;
+    const titleLower = title.toLowerCase();
+    if (titleLower.includes("senior") || titleLower.includes("sr.") || titleLower.includes("sr "))
+      experienceLevel = "senior";
+    else if (titleLower.includes("lead") || titleLower.includes("principal") || titleLower.includes("staff"))
+      experienceLevel = "lead";
+    else if (
+      titleLower.includes("junior") ||
+      titleLower.includes("jr.") ||
+      titleLower.includes("intern") ||
+      titleLower.includes("entry")
+    )
+      experienceLevel = "entry";
+    else experienceLevel = "mid";
 
-    const rawType = raw.jobType || raw.employmentType || raw.type || null;
-    const jobType = normalizeEmploymentType(rawType, title) || "full-time";
+    let jobType:
+      | "full-time"
+      | "part-time"
+      | "contract"
+      | "internship"
+      | "freelance"
+      | null = "full-time";
+    
+    const rawType = String(raw.jobType || "").toLowerCase();
+    if (titleLower.includes("intern") || rawType.includes("intern")) {
+      jobType = "internship";
+    } else if (titleLower.includes("contract") || rawType.includes("contract") || rawType.includes("temporary")) {
+      jobType = "contract";
+    } else if (titleLower.includes("part-time") || titleLower.includes("part time") || rawType.includes("part")) {
+      jobType = "part-time";
+    }
 
     let postedAtDate: Date | null = null;
     let dateConfidence: "exact" | "estimated" | "unknown" = "unknown";
@@ -257,17 +276,12 @@ export class CareersAdapter implements SourceAdapter {
     const city = raw.parsedLocation?.city || location.split(",")[0]?.trim() || null;
     const country = raw.parsedLocation?.countryCode === "IN" ? "India" : (location.split(",").pop()?.trim() || null);
 
-    const { normalizeJobUrl, isValidJobUrl } = require("@/lib/job-url-integrity");
-    const cleanUrl = normalizeJobUrl(this.source, rawApplyUrl || raw.url);
-    const validUrl = cleanUrl && isValidJobUrl(cleanUrl) ? cleanUrl : null;
-
     return {
       sourceJobId,
       sourceId: sourceJobId || dedupeHash.substring(0, 12),
       source: this.source,
-      sourceProvider: typeof raw._officialProvider === "string" ? raw._officialProvider : undefined,
-      sourceUrl: validUrl,
-      applyUrl: validUrl,
+      sourceUrl: canonicalizeUrl(raw.url) || "",
+      applyUrl,
       title,
       company,
       companyLogoUrl: null,

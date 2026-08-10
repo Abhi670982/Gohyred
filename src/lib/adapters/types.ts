@@ -13,8 +13,6 @@ export interface UnifiedJob {
   // Identity
   sourceId: string;            // Original ID from the source portal
   source: JobSource;
-  /** Verified official provider used beneath the careers source. */
-  sourceProvider?: string;
   sourceUrl: string;           // Direct URL to the job on source portal
   applyUrl: string | null;     // External application link
 

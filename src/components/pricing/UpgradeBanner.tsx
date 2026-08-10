@@ -63,7 +63,7 @@ export function UpgradeBanner({
           className="rounded-xl gradient-brand text-white border-0 text-xs font-semibold hover:opacity-90 shadow-sm"
           aria-label="Upgrade to Pro plan"
         >
-          Upgrade — ₹149.99/mo
+          Upgrade — ₹299/mo
         </Button>
         <Link href="/pricing">
           <Button

@@ -2,7 +2,6 @@ import { JobPortalSource } from "../adapters/base-adapter";
 import { fetchWithBrightDataProxy } from "../../brightdata-proxy";
 import { classifyCrawlerError } from "../error-classifier";
 import { JobProvider, JobProviderFetchParams, JobProviderResult } from "./job-provider.interface";
-import { providerUsageManager } from "../provider-usage-manager";
 import * as cheerio from "cheerio";
 
 export class BrightDataProxyProvider implements JobProvider {
@@ -14,27 +13,8 @@ export class BrightDataProxyProvider implements JobProvider {
   }
 
   async fetchJobs(params: JobProviderFetchParams): Promise<JobProviderResult> {
-    const { source, keywords, location, page } = params;
+    const { source, keywords, page } = params;
     const keywordStr = keywords.join(" ");
-
-    // Central usage & circuit breaker check
-    const check = providerUsageManager.canUseProvider(this.name, source, keywordStr, location || "India", page);
-    if (!check.allowed) {
-      console.log(`[BrightDataProxyProvider Usage Blocked] ${source} -> ${check.reason}`);
-      return {
-        status: "FAILED",
-        jobs: [],
-        provider: this.name,
-        source,
-        error: check.reason,
-        errorCategory: "ACCOUNT_LIMIT",
-        retryCount: 0,
-        requestCount: 0,
-        skipped: true,
-        skipReason: check.reason,
-      };
-    }
-
     const encodedKeyword = encodeURIComponent(keywordStr);
 
     let targetUrl = "";
@@ -51,9 +31,6 @@ export class BrightDataProxyProvider implements JobProvider {
     } else if (source === "foundit") {
       targetUrl = `https://www.foundit.in/srp/results?query=${encodedKeyword}&start=${(page - 1) * 15}`;
     }
-
-    providerUsageManager.markFingerprintRequested(this.name, source, keywordStr, location || "India", page);
-    providerUsageManager.recordAttempt(this.name, 0);
 
     let requestCount = 1;
     let retryCount = 0;
@@ -184,7 +161,6 @@ export class BrightDataProxyProvider implements JobProvider {
       }
 
       if (rawJobs.length === 0) {
-        providerUsageManager.recordSuccess(this.name, 0);
         return {
           status: "NO_DATA",
           jobs: [],
@@ -195,7 +171,6 @@ export class BrightDataProxyProvider implements JobProvider {
         };
       }
 
-      providerUsageManager.recordSuccess(this.name, rawJobs.length);
       return {
         status: "SUCCESS",
         jobs: rawJobs,
@@ -207,7 +182,6 @@ export class BrightDataProxyProvider implements JobProvider {
     } catch (err: any) {
       const classification = classifyCrawlerError(err);
       console.warn(`[BrightDataProxyProvider Failed] ${source}: ${classification.message}`);
-      providerUsageManager.recordFailure(this.name, classification.category, classification.message);
 
       return {
         status: "FAILED",

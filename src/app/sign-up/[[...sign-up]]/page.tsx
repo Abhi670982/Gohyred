@@ -59,7 +59,6 @@ export default function CustomSignUpPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [show, setShow] = useState(false);
-  const [isPasswordFocused, setIsPasswordFocused] = useState(false);
   const [termsAccepted, setTermsAccepted] = useState(false);
 
   // Field Validation Errors
@@ -428,8 +427,6 @@ export default function CustomSignUpPage() {
                       placeholder="Min. 8 characters"
                       maxLength={128}
                       value={password}
-                      onFocus={() => setIsPasswordFocused(true)}
-                      onBlur={() => setIsPasswordFocused(false)}
                       onChange={(e) => {
                         setPassword(e.target.value);
                         if (passwordError) setPasswordError('');
@@ -456,34 +453,27 @@ export default function CustomSignUpPage() {
                   )}
 
                   {/* ── LIVE PASSWORD REQUIREMENTS CHECKER (ULTRA-COMPACT 2-COLUMN GRID) ── */}
-                  {(isPasswordFocused || password.length > 0) && (
-                    <motion.div
-                      initial={{ opacity: 0, height: 0, marginTop: 0 }}
-                      animate={{ opacity: 1, height: 'auto', marginTop: 4 }}
-                      exit={{ opacity: 0, height: 0, marginTop: 0 }}
-                      className="p-1.5 px-2.5 rounded-lg bg-accent/40 border border-border/50 text-[10px] xl:text-[11px] overflow-hidden"
-                    >
-                      <p className="font-semibold text-muted-foreground mb-0.5 text-[10px]">Password requirements:</p>
-                      <div className="grid grid-cols-2 gap-x-2 gap-y-0.5">
-                        {[
-                          { label: 'Min 8 characters', met: reqMinLen },
-                          { label: 'One uppercase', met: reqUpper },
-                          { label: 'One lowercase', met: reqLower },
-                          { label: 'One number', met: reqNum },
-                          { label: 'One special char', met: reqSpecial },
-                        ].map((req, idx) => (
-                          <div key={idx} className={`flex items-center gap-1 transition-colors ${req.met ? 'text-emerald-600 dark:text-emerald-400 font-semibold' : 'text-muted-foreground'}`}>
-                            {req.met ? (
-                              <CheckCircle2 className="w-3 h-3 text-emerald-600 dark:text-emerald-400 flex-shrink-0" />
-                            ) : (
-                              <span className="w-1.5 h-1.5 rounded-full bg-muted-foreground/40 ml-0.5 mr-1 flex-shrink-0" />
-                            )}
-                            <span className="truncate">{req.label}</span>
-                          </div>
-                        ))}
-                      </div>
-                    </motion.div>
-                  )}
+                  <div className="mt-1 p-1.5 px-2.5 rounded-lg bg-accent/40 border border-border/50 text-[10px] xl:text-[11px]">
+                    <p className="font-semibold text-muted-foreground mb-0.5 text-[10px]">Password requirements:</p>
+                    <div className="grid grid-cols-2 gap-x-2 gap-y-0.5">
+                      {[
+                        { label: 'Min 8 characters', met: reqMinLen },
+                        { label: 'One uppercase', met: reqUpper },
+                        { label: 'One lowercase', met: reqLower },
+                        { label: 'One number', met: reqNum },
+                        { label: 'One special char', met: reqSpecial },
+                      ].map((req, idx) => (
+                        <div key={idx} className={`flex items-center gap-1 transition-colors ${req.met ? 'text-emerald-600 dark:text-emerald-400 font-semibold' : 'text-muted-foreground'}`}>
+                          {req.met ? (
+                            <CheckCircle2 className="w-3 h-3 text-emerald-600 dark:text-emerald-400 flex-shrink-0" />
+                          ) : (
+                            <span className="w-1.5 h-1.5 rounded-full bg-muted-foreground/40 ml-0.5 mr-1 flex-shrink-0" />
+                          )}
+                          <span className="truncate">{req.label}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
                 </div>
 
                 <div className="space-y-0.5">

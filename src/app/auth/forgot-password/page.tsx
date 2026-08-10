@@ -11,7 +11,6 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { GohyredLogo } from '@/components/ui/gohyred-logo';
-import { validateEmailInput } from '@/lib/auth-validation';
 
 export default function ForgotPasswordPage() {
   const { signIn, fetchStatus } = useSignIn();
@@ -34,31 +33,17 @@ export default function ForgotPasswordPage() {
     e.preventDefault();
     if (!signIn) return;
 
-    const emailVal = validateEmailInput(email, false);
-    if (!emailVal.isValid) {
-      setError(emailVal.error || 'Please enter a valid email address.');
-      return;
-    }
-
     setLoading(true);
     setError('');
 
     try {
       // 1. Create sign in flow with the identifier (email)
       const { error: createErr } = await signIn.create({
-        identifier: emailVal.normalizedValue || email.trim(),
+        identifier: email,
       });
 
       if (createErr) {
-        const rawCode = createErr.code || '';
-        const rawMsg = (createErr.message || '').toLowerCase();
-        if (rawCode.includes('not_found') || rawMsg.includes('not found') || rawMsg.includes('identifier')) {
-          // Account enumeration defense: transition to reset phase without leaking user absence
-          setPhase('reset');
-          setLoading(false);
-          return;
-        }
-        setError('Failed to send verification code. Please try again.');
+        setError(createErr.message || 'Error initiating password reset.');
         setLoading(false);
         return;
       }
@@ -66,7 +51,7 @@ export default function ForgotPasswordPage() {
       // 2. Send the password reset code
       const { error: sendErr } = await signIn.resetPasswordEmailCode.sendCode();
       if (sendErr) {
-        setPhase('reset');
+        setError(sendErr.message || 'Failed to send verification code.');
         setLoading(false);
         return;
       }
@@ -74,8 +59,7 @@ export default function ForgotPasswordPage() {
       setPhase('reset');
     } catch (err: any) {
       console.error('Password reset start error:', err);
-      // Account enumeration defense
-      setPhase('reset');
+      setError(err.message || 'Failed to send password reset code.');
     } finally {
       setLoading(false);
     }

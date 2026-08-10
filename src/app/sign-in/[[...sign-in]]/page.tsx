@@ -49,7 +49,6 @@ export default function CustomSignInPage() {
   const [show, setShow] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [isPasswordFocused, setIsPasswordFocused] = useState(false);
   const [rememberMe, setRememberMe] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -66,13 +65,6 @@ export default function CustomSignInPage() {
   const [verificationStep, setVerificationStep] = useState(false);
   const [verificationCode, setVerificationCode] = useState('');
   const [verificationMethod, setVerificationMethod] = useState<'email' | 'phone' | 'totp'>('email');
-
-  // Live Password Requirements evaluation
-  const reqMinLen = password.length >= 8;
-  const reqUpper = /[A-Z]/.test(password);
-  const reqLower = /[a-z]/.test(password);
-  const reqNum = /[0-9]/.test(password);
-  const reqSpecial = /[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?]/.test(password);
 
   // Load initial Remember Me preference and check existing Lockout on mount
   useEffect(() => {
@@ -255,9 +247,11 @@ export default function CustomSignInPage() {
     setError('');
 
     let hasValidationError = false;
-    const emailVal = validateEmailInput(email, true);
-    if (!emailVal.isValid) {
-      setEmailError(emailVal.error || 'Please enter a valid email address.');
+    if (!email.trim()) {
+      setEmailError('Email is required.');
+      hasValidationError = true;
+    } else if (!/\S+@\S+\.\S+/.test(email.trim())) {
+      setEmailError('Please enter a valid email address.');
       hasValidationError = true;
     }
 
@@ -270,9 +264,15 @@ export default function CustomSignInPage() {
       return;
     }
 
+    const emailVal = validateEmailInput(email, true);
+    if (!emailVal.isValid) {
+      setError(emailVal.error || 'The email or password you entered is incorrect.');
+      return;
+    }
+
     const passVal = validatePasswordInput(password, true);
     if (!passVal.isValid) {
-      setError(passVal.error || 'Invalid email or password.');
+      setError(passVal.error || 'The email or password you entered is incorrect.');
       return;
     }
 
@@ -285,7 +285,7 @@ export default function CustomSignInPage() {
       });
 
       if (signInErr) {
-        setError(mapSignInError(signInErr));
+        setError(signInErr.message || 'Invalid email or password.');
         handleFailedAttempt();
         setLoading(false);
         return;
@@ -294,7 +294,7 @@ export default function CustomSignInPage() {
       await handlePostAuthStatus();
     } catch (err: any) {
       console.error('Email sign-in error:', err);
-      setError(mapSignInError(err));
+      setError(err.message || 'An unexpected error occurred.');
       handleFailedAttempt();
       setLoading(false);
     }
@@ -583,8 +583,6 @@ export default function CustomSignInPage() {
                       placeholder="••••••••"
                       maxLength={128}
                       value={password}
-                      onFocus={() => setIsPasswordFocused(true)}
-                      onBlur={() => setIsPasswordFocused(false)}
                       onChange={(e) => {
                         setPassword(e.target.value);
                         if (passwordError) setPasswordError('');
@@ -608,36 +606,6 @@ export default function CustomSignInPage() {
                       <AlertCircle className="w-3 h-3 flex-shrink-0" />
                       {passwordError}
                     </p>
-                  )}
-                  
-                  {/* ── LIVE PASSWORD REQUIREMENTS CHECKER ── */}
-                  {(isPasswordFocused || password.length > 0) && (
-                    <motion.div
-                      initial={{ opacity: 0, height: 0, marginTop: 0 }}
-                      animate={{ opacity: 1, height: 'auto', marginTop: 4 }}
-                      exit={{ opacity: 0, height: 0, marginTop: 0 }}
-                      className="p-1.5 px-2.5 rounded-lg bg-accent/40 border border-border/50 text-[10px] xl:text-[11px] overflow-hidden"
-                    >
-                      <p className="font-semibold text-muted-foreground mb-0.5 text-[10px]">Password requirements:</p>
-                      <div className="grid grid-cols-2 gap-x-2 gap-y-0.5">
-                        {[
-                          { label: 'Min 8 characters', met: reqMinLen },
-                          { label: 'One uppercase', met: reqUpper },
-                          { label: 'One lowercase', met: reqLower },
-                          { label: 'One number', met: reqNum },
-                          { label: 'One special char', met: reqSpecial },
-                        ].map((req, idx) => (
-                          <div key={idx} className={`flex items-center gap-1 transition-colors ${req.met ? 'text-emerald-600 dark:text-emerald-400 font-semibold' : 'text-muted-foreground'}`}>
-                            {req.met ? (
-                              <CheckCircle2 className="w-3 h-3 text-emerald-600 dark:text-emerald-400 flex-shrink-0" />
-                            ) : (
-                              <span className="w-1.5 h-1.5 rounded-full bg-muted-foreground/40 ml-0.5 mr-1 flex-shrink-0" />
-                            )}
-                            <span className="truncate">{req.label}</span>
-                          </div>
-                        ))}
-                      </div>
-                    </motion.div>
                   )}
                 </div>
 

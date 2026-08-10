@@ -54,27 +54,11 @@ export async function persistPortalJobs(
   const preparedJobs: any[] = [];
   const seenHashes = new Set<string>();
 
-  const { normalizeJobUrl, isValidJobUrl, validateJobSourceIntegrity } = require("@/lib/job-url-integrity");
-
   for (const job of jobs) {
     if (!job || !job.title || !job.company) continue;
 
     const rawSource = job.source || "linkedin";
-    const rawUrl = job.applyUrl || job.sourceUrl;
-
-    const cleanUrl = normalizeJobUrl(rawSource, rawUrl);
-    if (!cleanUrl || !isValidJobUrl(cleanUrl)) {
-      // Step 3 Requirement: Reject job record if valid job-specific URL cannot be determined
-      continue;
-    }
-
-    const integrity = validateJobSourceIntegrity(rawSource, cleanUrl);
-    if (integrity.isHomepage || integrity.isInvalidUrl) {
-      continue;
-    }
-
-    const finalSource = integrity.correctedSource;
-    const classified = classifySourceCategory(finalSource, job.sourceProvider);
+    const classified = classifySourceCategory(rawSource, job.sourceProvider);
 
     // Enforce JOB_PORTAL category
     if (classified.category !== JobSourceCategory.JOB_PORTAL) {
@@ -91,12 +75,12 @@ export async function persistPortalJobs(
       userSkills
     );
 
-    const canonicalApplyUrl = cleanUrl;
-    const canonicalSourceUrl = cleanUrl;
+    const canonicalApplyUrl = canonicalizeUrl(job.applyUrl);
+    const canonicalSourceUrl = canonicalizeUrl(job.sourceUrl) || canonicalApplyUrl;
     
     // Multi-field deduplication hash
-    const hashInput = `job_portal-${finalSource}-${job.sourceId || ""}-${canonicalApplyUrl}-${job.title}-${job.company}-${job.location || ""}`.toLowerCase();
-    const dedupeHash = crypto.createHash("sha256").update(hashInput).digest("hex");
+    const hashInput = `job_portal-${rawSource}-${job.sourceId || ""}-${canonicalApplyUrl || ""}-${canonicalSourceUrl || ""}-${job.title}-${job.company}-${job.location || ""}`.toLowerCase();
+    const dedupeHash = crypto.createHash("sha256").update(dedupeKeyHash(hashInput)).digest("hex");
 
     if (seenHashes.has(dedupeHash)) {
       duplicatesSkipped++;
@@ -109,7 +93,7 @@ export async function persistPortalJobs(
       : null;
 
     preparedJobs.push({
-      job: { ...job, source: finalSource },
+      job,
       classified,
       dedupeHash,
       canonicalApplyUrl,

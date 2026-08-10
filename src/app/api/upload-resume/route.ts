@@ -237,7 +237,7 @@ export async function POST(req: NextRequest) {
       if (details.phone && (!pgProfile.phone || pgProfile.phone === "+91 98765 43210")) {
         profileUpdate.phone = details.phone;
       }
-      if (details.location && details.location.length < 60 && !pgProfile.location) profileUpdate.location = details.location;
+      if (details.location && !pgProfile.location) profileUpdate.location = details.location;
       if (details.portfolioUrl && !pgProfile.portfolioUrl) profileUpdate.portfolioUrl = details.portfolioUrl;
       if (details.linkedinUrl && !pgProfile.linkedinUrl) profileUpdate.linkedinUrl = details.linkedinUrl;
       if (details.githubUrl && !pgProfile.githubUrl) profileUpdate.githubUrl = details.githubUrl;

@@ -28,7 +28,18 @@ type NavLink = {
 };
 
 const navLinks: NavLink[] = [
-  { href: '/jobs', label: 'Browse Jobs' },
+  { 
+    label: 'Browse Jobs', 
+    isDropdown: true,
+    children: [
+      { href: '/jobs', label: 'Latest Jobs' },
+      { href: '/jobs?remote=true', label: 'Remote Jobs' },
+      { href: '/jobs?type=internship', label: 'Internships' },
+      { href: '/jobs/categories', label: 'Jobs by Category' },
+      { href: '/jobs/locations', label: 'Jobs by Location' },
+      { href: '/jobs/types', label: 'Jobs by Type' },
+    ]
+  },
   { href: '/about', label: 'About' },
   { href: '/#features', label: 'Features' },
   { href: '/pricing', label: 'Pricing' },
@@ -95,7 +106,7 @@ export default function Navbar() {
       )}>
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
           {/* Logo & Brand + Mobile Hamburger */}
-          <div className={cn("flex items-center gap-2 sm:gap-3 flex-shrink-0", isLoggedIn && "lg:hidden")}>
+          <div className="flex items-center gap-2 sm:gap-3 flex-shrink-0">
             <GohyredLogo
               href="/"
               size="md"
@@ -136,11 +147,10 @@ export default function Navbar() {
                 );
               }
 
-              const destination = (!isLoggedIn && link.href?.startsWith('/jobs')) ? '/sign-up' : link.href || '';
               return (
                 <Link
                   key={link.href}
-                  href={destination}
+                  href={link.href || ''}
                   className={cn(
                     'px-4 py-2 rounded-lg text-sm font-medium transition-all duration-200 inline-flex items-center justify-center',
                     pathname === link.href
@@ -324,19 +334,20 @@ export default function Navbar() {
                   About
                 </Link>
 
-                {/* 2. Browse Jobs Link */}
-                <Link
-                  href={!isLoggedIn ? '/sign-up' : '/jobs'}
-                  onClick={() => setMobileMenuOpen(false)}
-                  className={cn(
-                    'px-4 py-2 rounded-xl text-sm font-medium transition-all duration-200',
-                    pathname === '/jobs'
-                      ? 'text-primary bg-primary/10'
-                      : 'text-muted-foreground hover:text-foreground hover:bg-accent'
-                  )}
-                >
-                  Browse Jobs
-                </Link>
+                {/* 2. Browse Jobs subcategories without heading */}
+                {navLinks.find(l => l.isDropdown)?.children?.map(child => {
+                  const destination = (!isLoggedIn && child.href.startsWith('/jobs')) ? '/sign-up' : child.href;
+                  return (
+                    <Link
+                      key={child.href}
+                      href={destination}
+                      onClick={() => setMobileMenuOpen(false)}
+                      className="px-4 py-2 text-sm font-medium text-muted-foreground hover:text-foreground hover:bg-accent rounded-xl transition-all"
+                    >
+                      {child.label}
+                    </Link>
+                  );
+                })}
 
                 {/* 3. Features Link */}
                 <Link

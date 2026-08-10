@@ -40,7 +40,7 @@ export class NaukriPortalAdapter extends BasePortalAdapter {
             title: j.title,
             company: j.company_name,
             location: j.location || location,
-            applyUrl: j.related_links?.[0]?.link || j.share_link || "",
+            applyUrl: j.related_links?.[0]?.link || j.share_link || "https://www.naukri.com",
             description: j.description || "",
             postedText: j.detected_extensions?.posted_at || "Recently listed",
             salary: j.detected_extensions?.salary || "Not disclosed",
@@ -164,15 +164,11 @@ export class NaukriPortalAdapter extends BasePortalAdapter {
       if (parsed) postedAt = parsed.timestamp;
     }
 
-    const { normalizeJobUrl, isValidJobUrl } = require("@/lib/job-url-integrity");
-    const cleanApplyUrl = normalizeJobUrl(this.source, raw.applyUrl);
-    const validUrl = cleanApplyUrl && isValidJobUrl(cleanApplyUrl) ? cleanApplyUrl : null;
-
     return {
       sourceId: raw.sourceId || dedupeHash.substring(0, 12),
       source: this.source,
-      sourceUrl: validUrl,
-      applyUrl: validUrl,
+      sourceUrl: raw.applyUrl || `https://www.naukri.com`,
+      applyUrl: raw.applyUrl || null,
       title,
       company,
       logo: null,

@@ -22,10 +22,9 @@ import {
 interface OverviewMetrics {
   totalJobsInDb: number;
   activeJobs: number;
-  totalInactiveInDb: number;
   newJobsToday: number;
   updatedJobsToday: number;
-  expiredJobsRemovedToday: number;
+  expiredJobsRemoved: number;
   duplicateJobsToday: number;
   failedJobs: number;
 }
@@ -89,8 +88,6 @@ interface RunHistoryItem {
 
 interface ScheduleInfo {
   automaticRunsToday: number;
-  manualRunsToday: number;
-  totalRunsToday: number;
   maxAutomaticRuns: number;
   remainingAutomaticRuns: number;
   nextScheduledCrawl: string | null;
@@ -100,24 +97,12 @@ interface ProviderMetric {
   requests: number;
   retries: number;
   failures: number;
-  quotaStatus?: string;
 }
 
 interface ProviderStats {
   apify: ProviderMetric;
   brightdata: ProviderMetric;
   serpapi: ProviderMetric;
-}
-
-interface PriorityCompanyStat {
-  rank: number;
-  companyName: string;
-  careersUrl: string;
-  crawlerProvider: string;
-  enabled: boolean;
-  status: string;
-  totalJobsInDb: number;
-  activeJobsInDb: number;
 }
 
 export default function AdminCrawlerMonitoringPage() {
@@ -127,17 +112,13 @@ export default function AdminCrawlerMonitoringPage() {
   const [providerStats, setProviderStats] = useState<ProviderStats | null>(null);
   const [lastCrawl, setLastCrawl] = useState<LastCrawlData | null>(null);
   const [sources, setSources] = useState<SourceBreakdownItem[]>([]);
-  const [priorityCompanies, setPriorityCompanies] = useState<PriorityCompanyStat[]>([]);
   const [errorLogs, setErrorLogs] = useState<ErrorLogItem[]>([]);
   const [recentRuns, setRecentRuns] = useState<RunHistoryItem[]>([]);
-
+  
   const [loading, setLoading] = useState(true);
   const [triggering, setTriggering] = useState(false);
   const [testingSource, setTestingSource] = useState<string | null>(null);
   const [manualMessage, setManualMessage] = useState<string | null>(null);
-
-  const [showConfirmModal, setShowConfirmModal] = useState(false);
-  const [providerUsage, setProviderUsage] = useState<any | null>(null);
 
   const safeParseJson = async (res: Response) => {
     const text = await res.text();
@@ -159,10 +140,8 @@ export default function AdminCrawlerMonitoringPage() {
         setSchedule(json.data.schedule || null);
         setOverview(json.data.overview || null);
         setProviderStats(json.data.providerStats || null);
-        setProviderUsage(json.data.providerUsage || null);
         setLastCrawl(json.data.lastCrawl || null);
         setSources(json.data.sourceBreakdown || []);
-        setPriorityCompanies(json.data.priorityCompaniesStats || []);
         setErrorLogs(json.data.errorLogs || []);
         setRecentRuns(json.data.recentRuns || []);
       }
@@ -186,8 +165,7 @@ export default function AdminCrawlerMonitoringPage() {
     }
   }, [crawlerStatus, fetchStats]);
 
-  const executeRunCrawlNow = async () => {
-    setShowConfirmModal(false);
+  const handleRunCrawlNow = async () => {
     setTriggering(true);
     setManualMessage("Initiating background job aggregation pass across all portals...");
     try {
@@ -202,10 +180,8 @@ export default function AdminCrawlerMonitoringPage() {
         if (res.status === 409 || json.status === "ALREADY_RUNNING") {
           setManualMessage(json.message || "A crawler run is already in progress.");
           setCrawlerStatus("RUNNING");
-        } else if (res.status === 429 || json.status === "CRAWL_COOLDOWN") {
-          setManualMessage(json.message || "Manual crawl cooldown active. Please wait a few minutes.");
         } else {
-          setManualMessage(json.error || json.message || "Crawler request failed. Please check server logs.");
+          setManualMessage(json.error || "Crawler request failed. Please check server logs.");
         }
       }
     } catch (err: any) {
@@ -257,20 +233,6 @@ export default function AdminCrawlerMonitoringPage() {
           <span className="flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-500/10 border border-emerald-500/20 text-emerald-400">
             <CheckCircle2 className="w-3.5 h-3.5" />
             HEALTHY
-          </span>
-        );
-      case "NO_DATA":
-        return (
-          <span className="flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-blue-500/10 border border-blue-500/20 text-blue-400">
-            <CheckCircle2 className="w-3.5 h-3.5" />
-            NO DATA
-          </span>
-        );
-      case "QUOTA_EXHAUSTED":
-        return (
-          <span className="flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-amber-500/10 border border-amber-500/20 text-amber-400">
-            <AlertTriangle className="w-3.5 h-3.5" />
-            QUOTA EXHAUSTED
           </span>
         );
       case "PARTIAL":
@@ -337,7 +299,7 @@ export default function AdminCrawlerMonitoringPage() {
           </button>
 
           <button
-            onClick={() => setShowConfirmModal(true)}
+            onClick={handleRunCrawlNow}
             disabled={triggering || Boolean(testingSource) || crawlerStatus === "RUNNING"}
             className="flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-500 border border-indigo-500/30 text-white shadow-md transition-all disabled:opacity-50 touch-auto"
           >
@@ -347,48 +309,15 @@ export default function AdminCrawlerMonitoringPage() {
         </div>
       </div>
 
-      {/* Confirmation Modal */}
-      {showConfirmModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-fade-in">
-          <div className="w-full max-w-md p-6 rounded-2xl border border-[#27272a] bg-[#18181b] space-y-4 shadow-2xl">
-            <div className="flex items-center gap-3 text-amber-400">
-              <AlertTriangle className="w-6 h-6 flex-shrink-0" />
-              <h3 className="text-base font-bold text-white">Confirm Crawler Trigger</h3>
-            </div>
-            <p className="text-xs text-[#a1a1aa] leading-relaxed">
-              Run crawler now? This action will consume external provider API credits (Apify, Bright Data, SerpAPI) and execute a multi-portal pass.
-            </p>
-            <div className="flex items-center justify-end gap-3 pt-2">
-              <button
-                onClick={() => setShowConfirmModal(false)}
-                className="px-4 py-2 rounded-xl text-xs font-semibold bg-[#27272a] hover:bg-[#3f3f46] text-[#e4e4e7] transition-all"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={executeRunCrawlNow}
-                className="px-4 py-2 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-500 text-white shadow-md transition-all"
-              >
-                Run Crawl
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* 8-Hour Schedule & Daily Limit Banner */}
       {schedule && (
-        <div className="p-4 rounded-2xl border border-indigo-500/20 bg-indigo-500/5 grid grid-cols-1 sm:grid-cols-4 gap-4 text-xs">
+        <div className="p-4 rounded-2xl border border-indigo-500/20 bg-indigo-500/5 grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
           <div>
             <p className="text-[10px] font-bold text-indigo-300 uppercase tracking-wider">Automatic Runs Today</p>
             <p className="text-lg font-bold text-white tabular-nums mt-0.5">{schedule.automaticRunsToday} / {schedule.maxAutomaticRuns}</p>
           </div>
           <div>
-            <p className="text-[10px] font-bold text-indigo-300 uppercase tracking-wider">Manual Runs Today</p>
-            <p className="text-lg font-bold text-indigo-300 tabular-nums mt-0.5">{schedule.manualRunsToday}</p>
-          </div>
-          <div>
-            <p className="text-[10px] font-bold text-indigo-300 uppercase tracking-wider">Remaining Auto Runs</p>
+            <p className="text-[10px] font-bold text-indigo-300 uppercase tracking-wider">Remaining Runs</p>
             <p className="text-lg font-bold text-emerald-400 tabular-nums mt-0.5">{schedule.remainingAutomaticRuns}</p>
           </div>
           <div>
@@ -405,78 +334,11 @@ export default function AdminCrawlerMonitoringPage() {
         </div>
       )}
 
-      {/* Provider Cost Protection & Usage Summary */}
-      {providerUsage && providerUsage.providers && (
-        <div className="rounded-2xl border border-[#27272a] bg-[#18181b]/40 p-5 space-y-4">
-          <div className="flex items-center justify-between border-b border-[#27272a]/60 pb-3">
-            <h3 className="text-xs font-bold text-[#f4f4f5] uppercase tracking-wider flex items-center gap-2">
-              <ShieldCheck className="w-4 h-4 text-emerald-400" /> Provider Cost Protection & Resource Usage
-            </h3>
-            {providerUsage.costSavings && (
-              <span className="text-[10px] text-emerald-400 font-bold bg-emerald-500/10 px-2.5 py-1 rounded-full border border-emerald-500/20">
-                Prevented: {providerUsage.costSavings.duplicateRequestsPrevented} Duplicates • {providerUsage.costSavings.emptyPagesStopped} Empty Pages Stopped
-              </span>
-            )}
-          </div>
-
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead>
-                <tr className="border-b border-[#27272a] text-[#71717a] text-[10px] uppercase font-bold tracking-wider">
-                  <th className="py-2 px-3">Provider</th>
-                  <th className="py-2 px-3">Status</th>
-                  <th className="py-2 px-3 text-right">Attempts</th>
-                  <th className="py-2 px-3 text-right">Success</th>
-                  <th className="py-2 px-3 text-right">Failed</th>
-                  <th className="py-2 px-3 text-right">Skipped</th>
-                  <th className="py-2 px-3 text-right">Retries</th>
-                  <th className="py-2 px-3 text-right">Jobs Fetched</th>
-                  <th className="py-2 px-3">Diagnostics / Reason</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#27272a]/50 text-[#e4e4e7]">
-                {Object.values(providerUsage.providers).map((p: any) => (
-                  <tr key={p.provider} className="hover:bg-[#18181b]/60 transition-colors">
-                    <td className="py-2.5 px-3 font-bold">{p.provider}</td>
-                    <td className="py-2.5 px-3">
-                      <span className={`px-2 py-0.5 rounded text-[9px] font-bold uppercase ${
-                        p.status === "HEALTHY" ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20" :
-                        p.status === "QUOTA_EXHAUSTED" ? "bg-amber-500/10 text-amber-400 border border-amber-500/20" :
-                        p.status === "AUTH_ERROR" ? "bg-rose-500/10 text-rose-400 border border-rose-500/20" :
-                        "bg-[#27272a] text-[#a1a1aa] border border-[#3f3f46]"
-                      }`}>
-                        {p.status}
-                      </span>
-                    </td>
-                    <td className="py-2.5 px-3 text-right tabular-nums">{p.attempts}</td>
-                    <td className="py-2.5 px-3 text-right text-emerald-400 font-bold tabular-nums">{p.successes}</td>
-                    <td className="py-2.5 px-3 text-right text-rose-400 tabular-nums">{p.failures}</td>
-                    <td className="py-2.5 px-3 text-right text-amber-300 tabular-nums">{p.skipped}</td>
-                    <td className="py-2.5 px-3 text-right text-[#a1a1aa] tabular-nums">{p.retries}</td>
-                    <td className="py-2.5 px-3 text-right font-bold text-indigo-300 tabular-nums">{p.jobsFetched}</td>
-                    <td className="py-2.5 px-3 text-[10px] text-[#a1a1aa]">
-                      {p.lastErrorReason || (p.status === "HEALTHY" ? "Proxy operational" : "Active")}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
       {/* Provider Usage Statistics */}
       {providerStats && (
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div className="rounded-xl border border-[#27272a] bg-[#18181b]/40 p-4 space-y-1">
-            <div className="flex items-center justify-between">
-              <p className="text-[10px] font-bold text-indigo-400 uppercase tracking-wider">Apify Actor Calls</p>
-              {providerStats.apify.quotaStatus === "QUOTA_EXHAUSTED" && (
-                <span className="px-2 py-0.5 rounded text-[9px] font-bold bg-amber-500/10 border border-amber-500/20 text-amber-400 uppercase">
-                  Quota Exhausted
-                </span>
-              )}
-            </div>
+            <p className="text-[10px] font-bold text-indigo-400 uppercase tracking-wider">Apify Actor Calls</p>
             <div className="flex items-baseline justify-between pt-1">
               <span className="text-lg font-bold text-white">{providerStats.apify.requests} requests</span>
               <span className="text-xs text-[#a1a1aa]">{providerStats.apify.retries} retries • {providerStats.apify.failures} failed</span>
@@ -503,13 +365,12 @@ export default function AdminCrawlerMonitoringPage() {
 
       {/* Overview KPI Cards */}
       {overview && (
-        <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-8 gap-3">
+        <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-3">
           <KPIBox title="Total Jobs in DB" value={overview.totalJobsInDb} icon={Database} color="text-indigo-400" />
           <KPIBox title="Active Jobs" value={overview.activeJobs} icon={ShieldCheck} color="text-emerald-400" />
-          <KPIBox title="Inactive in DB" value={overview.totalInactiveInDb} icon={Clock} color="text-slate-400" />
           <KPIBox title="New Today" value={overview.newJobsToday} icon={Zap} color="text-blue-400" />
           <KPIBox title="Updated Today" value={overview.updatedJobsToday} icon={RotateCcw} color="text-purple-400" />
-          <KPIBox title="Expired Today" value={overview.expiredJobsRemovedToday} icon={Layers} color="text-amber-400" />
+          <KPIBox title="Expired Removed" value={overview.expiredJobsRemoved} icon={Layers} color="text-amber-400" />
           <KPIBox title="Duplicates Today" value={overview.duplicateJobsToday} icon={FileCheck} color="text-slate-400" />
           <KPIBox title="Failed Jobs" value={overview.failedJobs} icon={AlertTriangle} color="text-rose-400" />
         </div>
@@ -623,62 +484,6 @@ export default function AdminCrawlerMonitoringPage() {
                         `Test ${s.source}`
                       )}
                     </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      {/* Priority Companies Monitoring Table */}
-      <div className="rounded-2xl border border-[#27272a] bg-[#18181b]/30 overflow-hidden space-y-3 p-5">
-        <div className="flex items-center justify-between">
-          <h3 className="text-xs font-bold text-[#f4f4f5] uppercase tracking-wider flex items-center gap-2">
-            <Zap className="w-4 h-4 text-amber-400" /> Priority Companies (First-Page Ranking #1 – #30)
-          </h3>
-          <span className="text-[10px] text-[#71717a] font-medium">30 Priority Global &amp; Indian Tech Employers</span>
-        </div>
-
-        <div className="overflow-x-auto max-h-[420px] overflow-y-auto scrollbar-thin">
-          <table className="w-full text-left text-xs">
-            <thead className="sticky top-0 bg-[#18181b] z-10">
-              <tr className="border-b border-[#27272a] text-[#71717a] text-[10px] uppercase font-bold tracking-wider">
-                <th className="py-2.5 px-3">Rank</th>
-                <th className="py-2.5 px-3">Company Name</th>
-                <th className="py-2.5 px-3">Crawler / Provider</th>
-                <th className="py-2.5 px-3">Status</th>
-                <th className="py-2.5 px-3 text-right">Active DB Jobs</th>
-                <th className="py-2.5 px-3 text-right">Total DB Jobs</th>
-                <th className="py-2.5 px-3 text-right">Careers Link</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#27272a]/50 text-[#e4e4e7]">
-              {priorityCompanies.map((pc) => (
-                <tr key={pc.rank} className="hover:bg-[#18181b]/60 transition-colors">
-                  <td className="py-2.5 px-3 font-bold text-amber-400 tabular-nums">#{pc.rank}</td>
-                  <td className="py-2.5 px-3 font-bold text-[#f4f4f5]">{pc.companyName}</td>
-                  <td className="py-2.5 px-3 text-[#a1a1aa] font-medium">{pc.crawlerProvider}</td>
-                  <td className="py-2.5 px-3">
-                    <span className={`px-2 py-0.5 rounded text-[10px] font-semibold uppercase ${
-                      pc.status === "HEALTHY" ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20" :
-                      pc.status === "NO_ACTIVE_JOBS" ? "bg-amber-500/10 text-amber-400 border border-amber-500/20" :
-                      "bg-slate-500/10 text-slate-400 border border-slate-500/20"
-                    }`}>
-                      {pc.status === "HEALTHY" ? "HEALTHY" : pc.status === "NO_ACTIVE_JOBS" ? "NO ACTIVE JOBS" : "NO JOBS"}
-                    </span>
-                  </td>
-                  <td className="py-2.5 px-3 text-right font-bold text-emerald-400 tabular-nums">{pc.activeJobsInDb}</td>
-                  <td className="py-2.5 px-3 text-right font-bold text-indigo-300 tabular-nums">{pc.totalJobsInDb}</td>
-                  <td className="py-2.5 px-3 text-right">
-                    <a
-                      href={pc.careersUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-[10px] text-indigo-400 hover:text-indigo-300 underline font-medium"
-                    >
-                      Careers Site &rarr;
-                    </a>
                   </td>
                 </tr>
               ))}

@@ -111,7 +111,7 @@ export default function BillingPage() {
 
           <div className="text-right sm:text-left">
             <span className="text-2xl font-extrabold">
-              {isFree ? '₹0' : subscription.planId === 'pro_yearly' ? '₹1,430.40' : '₹149.99'}
+              {isFree ? '₹0' : subscription.planId === 'pro_yearly' ? '₹2,999' : '₹299'}
             </span>
             <span className="text-xs text-muted-foreground">
               /{subscription?.interval === 'yearly' ? 'year' : 'month'}

@@ -30,39 +30,17 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    const { hasProAccess } = await import("@/lib/subscription");
-    const isPro = await hasProAccess(userId);
+    const gateResult = await canApplyToJobPortal(userId, source, sourceCategory);
 
-    // If Free user, check if the requested job is accessible within the 50-job limit
-    if (!isPro && targetJob) {
-      // Query rank/position of this job within its source category dataset
-      const isCareers = targetJob.sourceCategory === "COMPANY_CAREER" || ["careers", "company_career"].includes(targetJob.source?.toLowerCase() || "");
-      const sameCategoryWhere = isCareers
-        ? { OR: [{ sourceCategory: "COMPANY_CAREER" as const }, { source: { in: ["careers", "company_career"] } }] }
-        : { AND: [{ sourceCategory: { not: "COMPANY_CAREER" as const } }, { source: { notIn: ["careers", "company_career"] } }] };
-
-      const newerJobsCount = await prisma.job.count({
-        where: {
-          ...sameCategoryWhere,
-          isActive: true,
-          OR: [
-            { postedAtDate: { gt: targetJob.postedAtDate } },
-            { AND: [{ postedAtDate: targetJob.postedAtDate }, { id: { gt: targetJob.id } }] }
-          ]
-        }
-      });
-
-      const position = newerJobsCount + 1;
-      if (position > 50) {
-        return NextResponse.json(
-          {
-            success: false,
-            code: "FREE_JOB_ACCESS_LIMIT_REACHED",
-            message: "Free users can access only the first 50 jobs. Upgrade to Pro to apply to unlimited jobs.",
-          },
-          { status: 403 }
-        );
-      }
+    if (!gateResult.allowed) {
+      return NextResponse.json(
+        {
+          success: false,
+          code: "PREMIUM_SUBSCRIPTION_REQUIRED",
+          message: "Upgrade to Premium to access this job portal.",
+        },
+        { status: 403 }
+      );
     }
 
     return NextResponse.json({

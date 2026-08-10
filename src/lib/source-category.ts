@@ -34,7 +34,6 @@ export const KNOWN_COMPANY_CAREER_PROVIDERS = new Set([
   "careers",
   "company_career",
   "official_website",
-  "amazon_jobs",
 ]);
 
 export interface ClassifiedSource {

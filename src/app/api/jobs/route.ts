@@ -4,19 +4,12 @@ import { getOrCreateMongoUser } from "@/lib/auth-sync";
 import { validateJobsQuery } from "@/lib/api-validators";
 import { calculateRelevanceScore } from "@/lib/relevance";
 import { queryCareersJobs } from "@/lib/pipeline";
-import { Prisma, Job, JobType, ExperienceLevel, LocationType, JobSourceCategory } from "@prisma/client";
+import { Prisma, Job, JobType, ExperienceLevel, JobSourceCategory } from "@prisma/client";
 
 export const dynamic = "force-dynamic";
 
 function mapJob(job: Job | null) {
   if (!job) return null;
-  const { normalizeJobUrl, isValidJobUrl, validateJobSourceIntegrity } = require("@/lib/job-url-integrity");
-  const rawTargetUrl = job.applyUrl || job.sourceUrl;
-  const cleanUrl = normalizeJobUrl(job.source, rawTargetUrl);
-  const validUrl = cleanUrl && isValidJobUrl(cleanUrl) ? cleanUrl : null;
-  const integrity = validateJobSourceIntegrity(job.source, validUrl);
-  const trueSource = integrity.correctedSource || job.source || "linkedin";
-
   return {
     _id: job.id,
     title: job.title,
@@ -48,10 +41,10 @@ function mapJob(job: Job | null) {
     applicants: job.applicants,
     featured: job.featured,
     category: job.category,
-    source: trueSource,
-    applyUrl: validUrl,
+    source: job.source,
+    applyUrl: job.applyUrl,
     sourceId: job.sourceId,
-    sourceUrl: validUrl,
+    sourceUrl: job.sourceUrl,
     city: job.city,
     country: job.country,
     isRemote: job.isRemote,
@@ -170,48 +163,10 @@ export async function GET(req: NextRequest) {
     const page = validated.page;
     const limit = validated.limit;
     const sortBy = validated.sortBy;
-    const isNewSearch = searchParams.get("isNewSearch") === "true";
-
-    // Enforce server-side user identity & entitlements
-    const { getOrCreateMongoUser } = await import("@/lib/auth-sync");
-    const { checkAndIncrementSearchLimit, validateJobRangeAccess } = await import("@/lib/entitlements");
-    const authUser = await getOrCreateMongoUser();
-    const isProUser = authUser ? (await import("@/lib/subscription")).hasProAccess(authUser.id) : Promise.resolve(false);
-    const isPro = await isProUser;
-
-    // 1. Search Limit Enforcement
-    if (isNewSearch && authUser && !isPro) {
-      const searchCheck = await checkAndIncrementSearchLimit(authUser.id, authUser.clerkId || undefined);
-      if (!searchCheck.allowed) {
-        return NextResponse.json(
-          {
-            success: false,
-            code: searchCheck.code || "FREE_SEARCH_LIMIT_REACHED",
-            error: searchCheck.message || "You've used your 2 free searches today.",
-          },
-          { status: 403 }
-        );
-      }
-    }
-
-    // 2. 50-Job Access Limit Enforcement
-    const startPosition = (page - 1) * limit + 1;
-    const endPosition = page * limit;
-    const rangeCheck = validateJobRangeAccess(isPro, startPosition, endPosition);
-    if (!rangeCheck.allowed) {
-      return NextResponse.json(
-        {
-          success: false,
-          code: rangeCheck.code || "FREE_JOB_ACCESS_LIMIT_REACHED",
-          error: rangeCheck.message || "Free users can access only the first 50 jobs. Upgrade to Pro for unlimited access.",
-        },
-        { status: 403 }
-      );
-    }
 
     const andConditions: Prisma.JobWhereInput[] = [];
 
-    // Full-text search
+    // 1. Full-text search
     if (q) {
       andConditions.push({
         OR: [
@@ -233,14 +188,47 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    if (source) {
+    // 2. Multi-source filter with Backend Subscription Gating
+    let isProUser = false;
+    let allowedSources: string[] | null = null;
+
+    try {
+      const { getOrCreateMongoUser } = await import("@/lib/auth-sync");
+      const { getPermittedJobSources } = await import("@/lib/subscription");
+      const authUser = await getOrCreateMongoUser();
+      if (authUser) {
+        const check = await getPermittedJobSources(authUser.id);
+        isProUser = check.isPro;
+        allowedSources = check.allowedSources;
+      } else {
+        allowedSources = ["linkedin", "wellfound", "careers", "company_career"];
+      }
+    } catch {
+      allowedSources = ["linkedin", "wellfound", "careers", "company_career"];
+    }
+
+    if (!isProUser && allowedSources) {
+      if (source) {
+        const requestedSources = source.split(",").map((s) => s.trim().toLowerCase());
+        const validSources = requestedSources.filter((s) => allowedSources!.includes(s));
+        andConditions.push({
+          OR: [
+            { source: { in: validSources.length > 0 ? validSources : allowedSources } },
+            { sourceCategory: JobSourceCategory.COMPANY_CAREER },
+          ],
+        });
+      } else {
+        andConditions.push({
+          OR: [
+            { source: { in: allowedSources } },
+            { sourceCategory: JobSourceCategory.COMPANY_CAREER },
+          ],
+        });
+      }
+    } else if (source) {
       const sources = source.split(",").map((s) => s.trim().toLowerCase());
       andConditions.push({
         source: { in: sources },
-      });
-    } else if (rawCategoryParam !== "COMPANY_CAREER") {
-      andConditions.push({
-        sourceCategory: { not: JobSourceCategory.COMPANY_CAREER }
       });
     }
 
@@ -278,20 +266,7 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    // 6. Remote toggle & Location Type
-    const locationTypeParam = searchParams.get("locationType") || "";
-    if (locationTypeParam) {
-      const validLocTypes = locationTypeParam
-        .split(",")
-        .map((t) => t.trim().toLowerCase())
-        .filter((t): t is LocationType => ["remote", "hybrid", "onsite"].includes(t as any));
-      if (validLocTypes.length > 0) {
-        andConditions.push({
-          locationType: { in: validLocTypes },
-        });
-      }
-    }
-
+    // 6. Remote toggle
     if (remote === "true") {
       andConditions.push({
         OR: [
@@ -412,7 +387,7 @@ export async function GET(req: NextRequest) {
     }
 
     // Dedicated fast-path for Company Careers using shared queryCareersJobs service
-    if (rawCategoryParam === "COMPANY_CAREER") {
+    if ((source === "careers" || rawCategoryParam === "COMPANY_CAREER") && !q && !location && !jobType && !experienceLevel) {
       // Map sortBy param → sortMode for queryCareersJobs.
       // 'postedAt' (default/latest) → 'latest': pure chronological DESC, null dates last.
       // 'relevance'                  → 'relevance': tier DESC → score DESC → date DESC.
@@ -424,21 +399,26 @@ export async function GET(req: NextRequest) {
         page,
         limit,
         sortMode,
-        q,
-        location,
-        jobType,
-        experienceLevel,
-        locationType: locationTypeParam,
-        remote: remote === "true",
-        salaryMin: salaryMin ? parseInt(salaryMin, 10) : undefined,
-        datePosted,
-        postedAfter,
       });
 
       const total = careersRes.totalFound;
       const totalPages = careersRes.totalPages;
       const pageJobs = careersRes.jobs;
       const jobs = pageJobs.map(mapJob);
+
+      const getSourceCount = async (src: string) => {
+        const baseConditions = andConditions.filter((c) => !c.source);
+        baseConditions.push({ source: src });
+        return prisma.job.count({
+          where: baseConditions.length > 0 ? { AND: baseConditions } : {},
+        });
+      };
+
+      const [wellfoundCount, careersCount, aggregatorCount] = await Promise.all([
+        getSourceCount("wellfound"),
+        getSourceCount("careers"),
+        getSourceCount("aggregator"),
+      ]);
 
       return NextResponse.json({
         success: true,
@@ -447,9 +427,9 @@ export async function GET(req: NextRequest) {
         page,
         totalPages,
         sourceCounts: {
-          wellfound: 0,
-          careers: total,
-          aggregator: 0,
+          wellfound: wellfoundCount,
+          careers: careersCount,
+          aggregator: aggregatorCount,
         },
         meta: {
           careersFreshnessWindowHours: 168,

@@ -55,33 +55,23 @@ export function validateEmailInput(email: string, isSignIn = false): AuthValidat
   if (!trimmed) {
     return {
       isValid: false,
-      error: 'Please enter a valid email address.',
+      error: isSignIn ? 'The email or password you entered is incorrect.' : 'Please complete all required fields.',
     };
   }
   if (trimmed.length > 254) {
     return {
       isValid: false,
-      error: 'Please enter a valid email address.',
+      error: isSignIn ? 'The email or password you entered is incorrect.' : 'Please enter a valid email address.',
     };
   }
-
-  // Reject HTML tags, script tags, angle brackets, or quotes in email
-  if (/[<>'"\\]/.test(trimmed)) {
+  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  if (!emailRegex.test(trimmed)) {
     return {
       isValid: false,
-      error: 'Please enter a valid email address.',
+      error: isSignIn ? 'The email or password you entered is incorrect.' : 'Please enter a valid email address.',
     };
   }
-
-  // Strict email regex: local-part @ domain . tld (min 2 char tld)
-  const strictEmailRegex = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
-  if (!strictEmailRegex.test(trimmed)) {
-    return {
-      isValid: false,
-      error: 'Please enter a valid email address.',
-    };
-  }
-  return { isValid: true, normalizedValue: trimmed.toLowerCase() };
+  return { isValid: true, normalizedValue: trimmed };
 }
 
 /**
@@ -92,61 +82,16 @@ export function validatePasswordInput(password: string, isSignIn = false): AuthV
   if (!password) {
     return {
       isValid: false,
-      error: isSignIn ? 'Invalid email or password.' : 'Please complete all required fields.',
+      error: isSignIn ? 'The email or password you entered is incorrect.' : 'Please complete all required fields.',
     };
   }
   if (password.length < 8 || password.length > 128) {
     return {
       isValid: false,
       error: isSignIn
-        ? 'Invalid email or password.'
+        ? 'The email or password you entered is incorrect.'
         : 'Your password does not meet the minimum requirements.',
     };
   }
   return { isValid: true };
-}
-
-export interface AuthPayloadValidationResult {
-  isValid: boolean;
-  error?: string;
-  sanitizedEmail?: string;
-  sanitizedPassword?: string;
-}
-
-/**
- * Server-side validation of raw authentication request payloads.
- * Protects against malformed objects, non-string types, oversized payloads, and prototype pollution.
- */
-export function validateAuthPayload(payload: any, isSignIn = false): AuthPayloadValidationResult {
-  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
-    return {
-      isValid: false,
-      error: isSignIn ? 'Invalid email or password.' : 'Invalid request payload format.',
-    };
-  }
-
-  const { email, password } = payload;
-
-  if (typeof email !== 'string' || typeof password !== 'string') {
-    return {
-      isValid: false,
-      error: isSignIn ? 'Invalid email or password.' : 'Email and password must be text strings.',
-    };
-  }
-
-  const emailVal = validateEmailInput(email, isSignIn);
-  if (!emailVal.isValid) {
-    return { isValid: false, error: isSignIn ? 'Invalid email or password.' : emailVal.error };
-  }
-
-  const passVal = validatePasswordInput(password, isSignIn);
-  if (!passVal.isValid) {
-    return { isValid: false, error: isSignIn ? 'Invalid email or password.' : passVal.error };
-  }
-
-  return {
-    isValid: true,
-    sanitizedEmail: emailVal.normalizedValue,
-    sanitizedPassword: password,
-  };
 }

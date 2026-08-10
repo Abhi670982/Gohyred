@@ -72,15 +72,13 @@ export class WellfoundPortalAdapter extends BasePortalAdapter {
       if (parsed) postedAt = parsed.timestamp;
     }
 
-    const { normalizeJobUrl, isValidJobUrl } = require("@/lib/job-url-integrity");
-    const cleanApplyUrl = normalizeJobUrl(this.source, raw.applyUrl);
-    const validUrl = cleanApplyUrl && isValidJobUrl(cleanApplyUrl) ? cleanApplyUrl : null;
+    const applyUrl = raw.applyUrl || "https://wellfound.com";
 
     return {
       sourceId: raw.sourceId || dedupeHash.substring(0, 12),
       source: this.source,
-      sourceUrl: validUrl,
-      applyUrl: validUrl,
+      sourceUrl: applyUrl,
+      applyUrl,
       title,
       company,
       logo: raw.thumbnail || null,
