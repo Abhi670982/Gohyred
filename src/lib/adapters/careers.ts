@@ -276,12 +276,16 @@ export class CareersAdapter implements SourceAdapter {
     const city = raw.parsedLocation?.city || location.split(",")[0]?.trim() || null;
     const country = raw.parsedLocation?.countryCode === "IN" ? "India" : (location.split(",").pop()?.trim() || null);
 
+    const { normalizeJobUrl, isValidJobUrl } = require("@/lib/job-url-integrity");
+    const cleanUrl = normalizeJobUrl(this.source, rawApplyUrl || raw.url);
+    const validUrl = cleanUrl && isValidJobUrl(cleanUrl) ? cleanUrl : null;
+
     return {
       sourceJobId,
       sourceId: sourceJobId || dedupeHash.substring(0, 12),
       source: this.source,
-      sourceUrl: canonicalizeUrl(raw.url) || "",
-      applyUrl,
+      sourceUrl: validUrl,
+      applyUrl: validUrl,
       title,
       company,
       companyLogoUrl: null,

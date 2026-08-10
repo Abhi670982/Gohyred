@@ -80,7 +80,7 @@ export class DirectPortalProvider implements JobProvider {
             company: j.companyName || j.company || "Hiring Company",
             location: j.jobGeo || j.location || "India",
             description: j.jobDescription || j.description || "",
-            url: j.url || j.jobUrl || "https://jobicy.com",
+            url: j.url || j.jobUrl || "",
             postedDate: j.pubDate || "Recently",
             salary: j.annualSalaryMin ? `${j.annualSalaryMin} ${j.salaryCurrency || "USD"}` : null,
           }));

@@ -477,7 +477,22 @@ export async function runSourceSync(
 
             const matchedSkill = unified.skills?.[0] || null;
 
-            const classified = classifySourceCategory(source);
+            const { normalizeJobUrl, isValidJobUrl, validateJobSourceIntegrity } = require("./job-url-integrity");
+            const targetRawUrl = unified.applyUrl || unified.sourceUrl;
+            const cleanUrl = normalizeJobUrl(source, targetRawUrl);
+
+            if (!cleanUrl || !isValidJobUrl(cleanUrl)) {
+              // Step 3 Requirement: Reject job record if valid job-specific URL cannot be determined
+              continue;
+            }
+
+            const integrity = validateJobSourceIntegrity(source, cleanUrl);
+            if (integrity.isHomepage || integrity.isInvalidUrl) {
+              continue;
+            }
+
+            const finalSource = integrity.correctedSource;
+            const classified = classifySourceCategory(finalSource);
 
             try {
               const existingJob = await prisma.job.findUnique({
@@ -644,15 +659,25 @@ export async function runSourceSync(
           const unified = adapter.mapToUnified(raw);
           const matchedSkill: string | null = raw._matchedSkill || null;
 
-          if (!unified.dedupeHash) {
-            throw new Error("Missing dedupeHash from adapter mapping");
+          const { normalizeJobUrl, isValidJobUrl, validateJobSourceIntegrity } = require("./job-url-integrity");
+          const rawTargetUrl = unified.applyUrl || unified.sourceUrl;
+          const cleanUrl = normalizeJobUrl(source, rawTargetUrl);
+
+          if (!cleanUrl || !isValidJobUrl(cleanUrl)) {
+            continue;
           }
+
+          const integrity = validateJobSourceIntegrity(source, cleanUrl);
+          if (integrity.isHomepage || integrity.isInvalidUrl) {
+            continue;
+          }
+
+          const finalSource = integrity.correctedSource;
+          const classified = classifySourceCategory(finalSource);
 
           // RULE 1: Parse the posted date; fall back to now if unparseable so the job still enters DB
           let jobDate = unified.postedAt ? new Date(unified.postedAt) : null;
           if (!jobDate || isNaN(jobDate.getTime())) {
-            // If we can't parse the date, use the current time as a conservative fallback
-            // (job will appear as "just now" which is better than being silently dropped)
             jobDate = new Date();
           }
           const ageMs = Date.now() - jobDate.getTime();

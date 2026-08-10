@@ -112,11 +112,15 @@ export class LinkedInAdapter implements SourceAdapter {
         }
       }
 
+      const { normalizeJobUrl, isValidJobUrl } = require("@/lib/job-url-integrity");
+      const cleanUrl = normalizeJobUrl(this.source, raw.applyUrl);
+      const validUrl = cleanUrl && isValidJobUrl(cleanUrl) ? cleanUrl : null;
+
       return {
         sourceId,
         source: this.source,
-        sourceUrl: raw.applyUrl || `https://www.linkedin.com`,
-        applyUrl: raw.applyUrl || null,
+        sourceUrl: validUrl,
+        applyUrl: validUrl,
         title,
         company,
         companyLogoUrl: null,
@@ -185,11 +189,16 @@ export class LinkedInAdapter implements SourceAdapter {
     const plainDescription = description.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
     const postedAt = raw.job_posted_at_timestamp ? new Date(raw.job_posted_at_timestamp * 1000) : new Date();
 
+    const { normalizeJobUrl, isValidJobUrl } = require("@/lib/job-url-integrity");
+    const rawTargetUrl = raw.job_apply_link || raw.job_google_link || (raw.job_id ? `https://www.linkedin.com/jobs/view/${raw.job_id}` : null);
+    const cleanUrl = normalizeJobUrl(this.source, rawTargetUrl);
+    const validUrl = cleanUrl && isValidJobUrl(cleanUrl) ? cleanUrl : null;
+
     return {
       sourceId: raw.job_id || dedupeHash.substring(0, 12),
       source: this.source,
-      sourceUrl: raw.job_google_link || raw.job_apply_link || `https://www.linkedin.com/jobs/view/${raw.job_id}`,
-      applyUrl: raw.job_apply_link || null,
+      sourceUrl: validUrl,
+      applyUrl: validUrl,
       title,
       company,
       companyLogoUrl: raw.employer_logo || null,

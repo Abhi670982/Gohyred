@@ -218,11 +218,15 @@ export class WellfoundAdapter implements SourceAdapter {
         .replace(/\s+/g, " ")
         .trim();
 
+      const { normalizeJobUrl, isValidJobUrl } = require("@/lib/job-url-integrity");
+      const cleanUrl = normalizeJobUrl(this.source, raw.applyUrl);
+      const validUrl = cleanUrl && isValidJobUrl(cleanUrl) ? cleanUrl : null;
+
       return {
         sourceId: dedupeHash.substring(0, 12),
         source: this.source,
-        sourceUrl: raw.applyUrl || `https://wellfound.com`,
-        applyUrl: raw.applyUrl || null,
+        sourceUrl: validUrl,
+        applyUrl: validUrl,
         title,
         company,
         companyLogoUrl: null,
@@ -325,11 +329,16 @@ export class WellfoundAdapter implements SourceAdapter {
       .replace(/\s+/g, " ")
       .trim();
 
+    const { normalizeJobUrl, isValidJobUrl } = require("@/lib/job-url-integrity");
+    const rawTargetUrl = raw.applyUrl || (raw.id ? `https://wellfound.com/jobs/${raw.id}` : null);
+    const cleanUrl = normalizeJobUrl(this.source, rawTargetUrl);
+    const validUrl = cleanUrl && isValidJobUrl(cleanUrl) ? cleanUrl : null;
+
     return {
       sourceId: raw.id || dedupeHash.substring(0, 12),
       source: this.source,
-      sourceUrl: raw.applyUrl || `https://wellfound.com/jobs/${raw.id}`,
-      applyUrl: raw.applyUrl || `https://wellfound.com/jobs/${raw.id}`,
+      sourceUrl: validUrl,
+      applyUrl: validUrl,
       title,
       company,
       companyLogoUrl: raw.company?.logoUrl || null,

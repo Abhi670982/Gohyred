@@ -153,11 +153,15 @@ export class IndeedAdapter implements SourceAdapter {
 
     const plainDescription = description.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
 
+    const { normalizeJobUrl, isValidJobUrl } = require("@/lib/job-url-integrity");
+    const cleanUrl = normalizeJobUrl(this.source, applyUrl || raw.link);
+    const validUrl = cleanUrl && isValidJobUrl(cleanUrl) ? cleanUrl : null;
+
     return {
       sourceId: raw.job_id || dedupeHash.substring(0, 12),
       source: this.source,
-      sourceUrl: raw.link || applyUrl || `https://www.indeed.com`,
-      applyUrl,
+      sourceUrl: validUrl,
+      applyUrl: validUrl,
       title,
       company,
       companyLogoUrl: raw.thumbnail || null,
@@ -212,11 +216,15 @@ export class IndeedAdapter implements SourceAdapter {
     const salaryMin = 1400000;
     const salaryMax = 2800000;
 
+    const { normalizeJobUrl, isValidJobUrl } = require("@/lib/job-url-integrity");
+    const cleanUrl = normalizeJobUrl(this.source, raw.url);
+    const validUrl = cleanUrl && isValidJobUrl(cleanUrl) ? cleanUrl : null;
+
     return {
       sourceId: String(raw.id) || dedupeHash.substring(0, 12),
       source: this.source,
-      sourceUrl: raw.url || "https://www.indeed.com",
-      applyUrl: raw.url || null,
+      sourceUrl: validUrl,
+      applyUrl: validUrl,
       title,
       company,
       companyLogoUrl: raw.companyLogo || null,

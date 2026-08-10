@@ -197,30 +197,42 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    const formattedJobs = dbJobs.map((j) => ({
-      id: j.id,
-      sourceId: j.sourceId || j.id,
-      source: j.source || "linkedin",
-      sourcePortal: j.source || "linkedin",
-      sourceUrl: j.sourceUrl || j.applyUrl || "",
-      applyUrl: j.applyUrl || j.sourceUrl || "",
-      title: j.title,
-      company: j.company,
-      logo: j.companyLogo || null,
-      companyLogo: j.companyLogo || null,
-      location: j.location,
-      isRemote: j.isRemote,
-      employmentType: j.type === "full_time" ? "full-time" : j.type === "part_time" ? "part-time" : (j.type as any),
-      experience: j.experienceLevel as any,
-      salary: j.salary,
-      salaryMin: j.salaryMin || null,
-      salaryMax: j.salaryMax || null,
-      description: j.description || "",
-      postedDate: j.postedAtDate ? j.postedAtDate.toISOString() : "",
-      postedAtISO: j.postedAtDate ? j.postedAtDate.toISOString() : "",
-      skills: j.skills,
-      matchedSkills: j.skills,
-    }));
+    const { normalizeJobUrl, isValidJobUrl, validateJobSourceIntegrity } = require("@/lib/job-url-integrity");
+
+    const formattedJobs = dbJobs
+      .map((j) => {
+        const rawTargetUrl = j.applyUrl || j.sourceUrl;
+        const cleanUrl = normalizeJobUrl(j.source, rawTargetUrl);
+        const validUrl = cleanUrl && isValidJobUrl(cleanUrl) ? cleanUrl : null;
+        const integrity = validateJobSourceIntegrity(j.source, validUrl);
+        const trueSource = integrity.correctedSource || j.source || "linkedin";
+
+        return {
+          id: j.id,
+          sourceId: j.sourceId || j.id,
+          source: trueSource,
+          sourcePortal: trueSource,
+          sourceUrl: validUrl,
+          applyUrl: validUrl,
+          title: j.title,
+          company: j.company,
+          logo: j.companyLogo || null,
+          companyLogo: j.companyLogo || null,
+          location: j.location,
+          isRemote: j.isRemote,
+          employmentType: j.type === "full_time" ? "full-time" : j.type === "part_time" ? "part-time" : (j.type as any),
+          experience: j.experienceLevel as any,
+          salary: j.salary,
+          salaryMin: j.salaryMin || null,
+          salaryMax: j.salaryMax || null,
+          description: j.description || "",
+          postedDate: j.postedAtDate ? j.postedAtDate.toISOString() : "",
+          postedAtISO: j.postedAtDate ? j.postedAtDate.toISOString() : "",
+          skills: j.skills,
+          matchedSkills: j.skills,
+        };
+      })
+      .filter((j) => j.applyUrl !== null); // Filter out jobs with invalid/homepage URLs
 
     return NextResponse.json({
       success: true,

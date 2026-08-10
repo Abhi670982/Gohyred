@@ -146,11 +146,15 @@ export class LinkedInPortalAdapter extends BasePortalAdapter {
       if (parsed) postedAt = parsed.timestamp;
     }
 
+    const { normalizeJobUrl, isValidJobUrl } = require("@/lib/job-url-integrity");
+    const cleanApplyUrl = normalizeJobUrl(this.source, raw.applyUrl);
+    const validUrl = cleanApplyUrl && isValidJobUrl(cleanApplyUrl) ? cleanApplyUrl : null;
+
     return {
       sourceId,
       source: this.source,
-      sourceUrl: raw.applyUrl || "https://www.linkedin.com",
-      applyUrl: raw.applyUrl || null,
+      sourceUrl: validUrl,
+      applyUrl: validUrl,
       title,
       company,
       logo: null,

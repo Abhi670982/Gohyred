@@ -13,22 +13,29 @@ export async function GET(req: NextRequest) {
     const skills = skillsParam ? skillsParam.split(",").map(s => s.trim()).filter(Boolean) : [];
     const limit = limitParam ? parseInt(limitParam, 10) : DEFAULT_RESULT_TARGET;
     const page = pageParam ? parseInt(pageParam, 10) : 1;
-
     // Strict server-side boundary: ONLY source == "careers" and active within 7 days
     const result = await queryCareersJobs({ userSkills: skills, page, limit });
+
+    const { validateJobSourceIntegrity } = require("@/lib/job-url-integrity");
+    const safeJobs = result.jobs.filter((j: any) => {
+      const targetUrl = j.applyUrl || j.sourceUrl;
+      if (!targetUrl) return false;
+      const integrity = validateJobSourceIntegrity("careers", targetUrl);
+      return integrity.isValid && !integrity.isHomepage && integrity.correctedSource === "careers";
+    });
 
     return NextResponse.json({
       success: true,
       source: "careers",
-      count: result.jobs.length,
-      totalFound: result.totalFound,
-      totalPages: result.totalPages,
+      count: safeJobs.length,
+      totalFound: safeJobs.length,
+      totalPages: Math.ceil(safeJobs.length / limit) || 1,
       page: result.page,
       limit: result.limit,
       expandedBuckets: result.expandedBuckets,
-      newestJobAt: result.newestJobAt,
-      oldestJobAt: result.oldestJobAt,
-      jobs: result.jobs,
+      newestJobAt: safeJobs[0]?.postedAtDate ?? result.newestJobAt,
+      oldestJobAt: safeJobs[safeJobs.length - 1]?.postedAtDate ?? result.oldestJobAt,
+      jobs: safeJobs,
     });
   } catch (error: any) {
     console.error("[Company Careers API] Error:", error);

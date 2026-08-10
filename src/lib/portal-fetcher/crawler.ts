@@ -505,6 +505,24 @@ export async function crawlPortalJobs(options: CrawlOptions = {}) {
         const unified = adapter.mapToUnified(jobWrap.raw);
         if (!unified || !unified.title || !unified.company) continue;
 
+        const { normalizeJobUrl, isValidJobUrl, validateJobSourceIntegrity } = require("../job-url-integrity");
+        const rawTargetUrl = unified.applyUrl || unified.sourceUrl;
+        const cleanUrl = normalizeJobUrl(unified.source, rawTargetUrl);
+
+        if (!cleanUrl || !isValidJobUrl(cleanUrl)) {
+          // Reject invalid / homepage URLs
+          continue;
+        }
+
+        const integrity = validateJobSourceIntegrity(unified.source, cleanUrl);
+        if (integrity.isHomepage || integrity.isInvalidUrl) {
+          continue;
+        }
+
+        unified.source = integrity.correctedSource;
+        unified.applyUrl = cleanUrl;
+        unified.sourceUrl = cleanUrl;
+
         unified.experience = normalizeExperienceLevel(unified.experience as any);
 
         let isDateless = true;

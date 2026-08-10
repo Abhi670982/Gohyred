@@ -110,13 +110,15 @@ export class IndeedPortalAdapter extends BasePortalAdapter {
       if (parsed) postedAt = parsed.timestamp;
     }
 
-    const applyUrl = raw.applyUrl || "https://in.indeed.com";
+    const { normalizeJobUrl, isValidJobUrl } = require("@/lib/job-url-integrity");
+    const cleanApplyUrl = normalizeJobUrl(this.source, raw.applyUrl);
+    const validUrl = cleanApplyUrl && isValidJobUrl(cleanApplyUrl) ? cleanApplyUrl : null;
 
     return {
       sourceId: raw.sourceId || dedupeHash.substring(0, 12),
       source: this.source,
-      sourceUrl: applyUrl,
-      applyUrl,
+      sourceUrl: validUrl,
+      applyUrl: validUrl,
       title,
       company,
       logo: validateExternalUrl(raw.thumbnail) || null,

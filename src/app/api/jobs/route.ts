@@ -10,6 +10,13 @@ export const dynamic = "force-dynamic";
 
 function mapJob(job: Job | null) {
   if (!job) return null;
+  const { normalizeJobUrl, isValidJobUrl, validateJobSourceIntegrity } = require("@/lib/job-url-integrity");
+  const rawTargetUrl = job.applyUrl || job.sourceUrl;
+  const cleanUrl = normalizeJobUrl(job.source, rawTargetUrl);
+  const validUrl = cleanUrl && isValidJobUrl(cleanUrl) ? cleanUrl : null;
+  const integrity = validateJobSourceIntegrity(job.source, validUrl);
+  const trueSource = integrity.correctedSource || job.source || "linkedin";
+
   return {
     _id: job.id,
     title: job.title,
@@ -41,10 +48,10 @@ function mapJob(job: Job | null) {
     applicants: job.applicants,
     featured: job.featured,
     category: job.category,
-    source: job.source,
-    applyUrl: job.applyUrl,
+    source: trueSource,
+    applyUrl: validUrl,
     sourceId: job.sourceId,
-    sourceUrl: job.sourceUrl,
+    sourceUrl: validUrl,
     city: job.city,
     country: job.country,
     isRemote: job.isRemote,
