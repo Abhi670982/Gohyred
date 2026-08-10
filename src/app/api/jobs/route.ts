@@ -235,9 +235,12 @@ export async function GET(req: NextRequest) {
 
     if (source) {
       const sources = source.split(",").map((s) => s.trim().toLowerCase());
-      const portalOnlySources = sources.filter(s => !["careers", "company_career"].includes(s));
       andConditions.push({
-        source: { in: portalOnlySources },
+        source: { in: sources },
+      });
+    } else if (rawCategoryParam !== "COMPANY_CAREER") {
+      andConditions.push({
+        sourceCategory: { not: JobSourceCategory.COMPANY_CAREER }
       });
     }
 

@@ -447,7 +447,11 @@ export default function JobsPage() {
     setIsFilterFetching(true);
 
     try {
-      const res = await fetch(`/api/jobs?${searchParamsString}`, {
+      const endpoint = isCareers && !searchParamsString.includes('skills=') 
+        ? `/api/company-careers?${searchParamsString}` 
+        : `/api/jobs?${searchParamsString}`;
+
+      const res = await fetch(endpoint, {
         signal: controller.signal,
       });
       const data = await res.json();
