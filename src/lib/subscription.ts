@@ -302,7 +302,8 @@ export async function getPermittedJobSources(userId?: string): Promise<{
   isPro: boolean;
   allowedSources: string[] | null;
 }> {
-  const freeSources = ['linkedin', 'wellfound', 'indeed', 'internshala', 'foundit', 'naukri', 'careers', 'company_career', 'company_website'];
+  // Free users have access to ALL portal sources; access is governed by Search & 50-Job limit instead.
+  const freeSources = ['linkedin', 'wellfound', 'indeed', 'internshala', 'foundit', 'naukri', 'aggregator', 'careers', 'company_career', 'company_website'];
 
   if (!userId) {
     return { isPro: false, allowedSources: freeSources };

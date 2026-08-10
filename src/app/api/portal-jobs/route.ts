@@ -26,19 +26,46 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
     }
 
-    const userId = user._id;
-    const { getPermittedJobSources } = await import("@/lib/subscription");
-    const { allowedSources } = await getPermittedJobSources(userId);
+    const userId = user.id;
+    const { hasProAccess } = await import("@/lib/subscription");
+    const { checkAndIncrementSearchLimit, validateJobRangeAccess } = await import("@/lib/entitlements");
 
-    // 1. Portal Source Filter
-    let portalCondition: Prisma.JobWhereInput = {};
-    if (allowedSources) {
-      if (portal !== "all" && allowedSources.includes(portal)) {
-        portalCondition = { source: portal };
-      } else {
-        portalCondition = { source: { in: allowedSources } };
+    const isPro = await hasProAccess(userId);
+    const isNewSearch = searchParams.get("isNewSearch") === "true";
+
+    // 1. Search Limit Enforcement
+    if (isNewSearch && !isPro) {
+      const searchCheck = await checkAndIncrementSearchLimit(userId, user.clerkId || undefined);
+      if (!searchCheck.allowed) {
+        return NextResponse.json(
+          {
+            success: false,
+            code: searchCheck.code || "FREE_SEARCH_LIMIT_REACHED",
+            error: searchCheck.message || "You've used your 2 free searches today.",
+          },
+          { status: 403 }
+        );
       }
-    } else if (portal !== "all") {
+    }
+
+    // 2. 50-Job Access Limit Enforcement (per portal context)
+    const startPosition = (page - 1) * limit + 1;
+    const endPosition = page * limit;
+    const rangeCheck = validateJobRangeAccess(isPro, startPosition, endPosition);
+    if (!rangeCheck.allowed) {
+      return NextResponse.json(
+        {
+          success: false,
+          code: rangeCheck.code || "FREE_JOB_ACCESS_LIMIT_REACHED",
+          error: rangeCheck.message || "Free users can access only the first 50 jobs. Upgrade to Pro for unlimited access.",
+        },
+        { status: 403 }
+      );
+    }
+
+    // Portal Source Filter
+    let portalCondition: Prisma.JobWhereInput = {};
+    if (portal !== "all") {
       portalCondition = { source: portal };
     } else {
       portalCondition = {

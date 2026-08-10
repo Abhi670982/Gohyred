@@ -170,10 +170,48 @@ export async function GET(req: NextRequest) {
     const page = validated.page;
     const limit = validated.limit;
     const sortBy = validated.sortBy;
+    const isNewSearch = searchParams.get("isNewSearch") === "true";
+
+    // Enforce server-side user identity & entitlements
+    const { getOrCreateMongoUser } = await import("@/lib/auth-sync");
+    const { checkAndIncrementSearchLimit, validateJobRangeAccess } = await import("@/lib/entitlements");
+    const authUser = await getOrCreateMongoUser();
+    const isProUser = authUser ? (await import("@/lib/subscription")).hasProAccess(authUser.id) : Promise.resolve(false);
+    const isPro = await isProUser;
+
+    // 1. Search Limit Enforcement
+    if (isNewSearch && authUser && !isPro) {
+      const searchCheck = await checkAndIncrementSearchLimit(authUser.id, authUser.clerkId || undefined);
+      if (!searchCheck.allowed) {
+        return NextResponse.json(
+          {
+            success: false,
+            code: searchCheck.code || "FREE_SEARCH_LIMIT_REACHED",
+            error: searchCheck.message || "You've used your 2 free searches today.",
+          },
+          { status: 403 }
+        );
+      }
+    }
+
+    // 2. 50-Job Access Limit Enforcement
+    const startPosition = (page - 1) * limit + 1;
+    const endPosition = page * limit;
+    const rangeCheck = validateJobRangeAccess(isPro, startPosition, endPosition);
+    if (!rangeCheck.allowed) {
+      return NextResponse.json(
+        {
+          success: false,
+          code: rangeCheck.code || "FREE_JOB_ACCESS_LIMIT_REACHED",
+          error: rangeCheck.message || "Free users can access only the first 50 jobs. Upgrade to Pro for unlimited access.",
+        },
+        { status: 403 }
+      );
+    }
 
     const andConditions: Prisma.JobWhereInput[] = [];
 
-    // 1. Full-text search
+    // Full-text search
     if (q) {
       andConditions.push({
         OR: [
@@ -195,47 +233,11 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    // 2. Multi-source filter with Backend Subscription Gating
-    let isProUser = false;
-    let allowedSources: string[] | null = null;
-
-    try {
-      const { getOrCreateMongoUser } = await import("@/lib/auth-sync");
-      const { getPermittedJobSources } = await import("@/lib/subscription");
-      const authUser = await getOrCreateMongoUser();
-      if (authUser) {
-        const check = await getPermittedJobSources(authUser.id);
-        isProUser = check.isPro;
-        allowedSources = check.allowedSources;
-      } else {
-        allowedSources = ["linkedin", "wellfound", "careers", "company_career"];
-      }
-    } catch {
-      allowedSources = ["linkedin", "wellfound", "careers", "company_career"];
-    }
-
-    if (!isProUser && allowedSources) {
-      if (source) {
-        const requestedSources = source.split(",").map((s) => s.trim().toLowerCase());
-        const validSources = requestedSources.filter((s) => allowedSources!.includes(s));
-        andConditions.push({
-          OR: [
-            { source: { in: validSources.length > 0 ? validSources : allowedSources } },
-            { sourceCategory: JobSourceCategory.COMPANY_CAREER },
-          ],
-        });
-      } else {
-        andConditions.push({
-          OR: [
-            { source: { in: allowedSources } },
-            { sourceCategory: JobSourceCategory.COMPANY_CAREER },
-          ],
-        });
-      }
-    } else if (source) {
+    if (source) {
       const sources = source.split(",").map((s) => s.trim().toLowerCase());
+      const portalOnlySources = sources.filter(s => !["careers", "company_career"].includes(s));
       andConditions.push({
-        source: { in: sources },
+        source: { in: portalOnlySources },
       });
     }
 
@@ -407,7 +409,7 @@ export async function GET(req: NextRequest) {
     }
 
     // Dedicated fast-path for Company Careers using shared queryCareersJobs service
-    if (source === "careers" || rawCategoryParam === "COMPANY_CAREER") {
+    if (rawCategoryParam === "COMPANY_CAREER") {
       // Map sortBy param → sortMode for queryCareersJobs.
       // 'postedAt' (default/latest) → 'latest': pure chronological DESC, null dates last.
       // 'relevance'                  → 'relevance': tier DESC → score DESC → date DESC.

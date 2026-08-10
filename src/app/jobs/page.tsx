@@ -355,7 +355,7 @@ export default function JobsPage() {
   const [selectedJobTypes, setSelectedJobTypes] = useState<string[]>([]);
   const [selectedExpLevels, setSelectedExpLevels] = useState<string[]>([]);
   const [selectedSkills, setSelectedSkills] = useState<string[]>([]);
-  const [datePosted, setDatePosted] = useState<string>('7d');
+  const [datePosted, setDatePosted] = useState<string>('');
   const [remoteOnly, setRemoteOnly] = useState(false);
   const [salaryRange, setSalaryRange] = useState<number>(0); // Min salary in lakhs
 
@@ -451,6 +451,16 @@ export default function JobsPage() {
         signal: controller.signal,
       });
       const data = await res.json();
+      if (res.status === 403 || data.code === "FREE_SEARCH_LIMIT_REACHED" || data.code === "FREE_JOB_ACCESS_LIMIT_REACHED") {
+        if (data.code === "FREE_SEARCH_LIMIT_REACHED") {
+          setToastMessage(data.error || "You've used your 2 free searches today. Upgrade to Pro for unlimited searches.");
+        } else {
+          setToastMessage(data.error || "Free plan includes access to the first 50 jobs. Upgrade to Pro for unlimited access.");
+        }
+        setShowUpgradeModal(true);
+        setJobs([]);
+        return;
+      }
       if (data.success) {
         setJobs(data.data || []);
         setTotalJobsCount(data.total || 0);
@@ -852,7 +862,7 @@ export default function JobsPage() {
     setSelectedSources([]);
     setSelectedJobTypes([]);
     setSelectedExpLevels([]);
-    setDatePosted('7d');
+    setDatePosted('');
     setRemoteOnly(false);
     setSalaryRange(0);
     setQueryInput('');

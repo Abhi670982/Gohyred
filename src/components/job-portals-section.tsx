@@ -348,6 +348,13 @@ export default function JobPortalsSection({
       });
       const data = await res.json();
 
+      if (res.status === 403 || data.code === "FREE_SEARCH_LIMIT_REACHED" || data.code === "FREE_JOB_ACCESS_LIMIT_REACHED") {
+        setPortalJobs(prev => ({ ...prev, [portal]: [] }));
+        setTargetPortalName(portal.toUpperCase());
+        setShowUpgradeModal(true);
+        return;
+      }
+
       if (data.success) {
         const jobsList: PortalJobDTOV1[] = data.jobs || data.data || [];
         const count = typeof data.totalJobs === 'number' ? data.totalJobs : jobsList.length;

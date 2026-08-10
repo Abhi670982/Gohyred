@@ -76,7 +76,7 @@ async function runReconciliationTestSuite() {
     assert.strictEqual(latestCareersRun?.status, "SUCCESS", "Run status must be SUCCESS");
     assert.strictEqual(latestCareersRun?.newJobs, 26, "newJobs inserted metric must equal 26");
     assert.strictEqual(latestCareersRun?.updatedJobs, 340, "updatedJobs metric must equal 340");
-    assert.ok(latestCareersRun?.sourceRuns.length! > 0, "CrawlerSourceRun record must exist");
+    assert.ok(latestCareersRun.sourceRuns.length > 0, "CrawlerSourceRun record must exist");
     assert.strictEqual(latestCareersRun?.sourceRuns[0].source, "careers", "source must be careers");
     assert.strictEqual(latestCareersRun?.sourceRuns[0].provider, "CAREERS", "provider must be CAREERS");
     console.log(`✅ TEST 4 PASSED: Company Careers run tracked in CrawlerRun (ID: ${latestCareersRun.id}, Inserted: ${latestCareersRun.newJobs}, Updated: ${latestCareersRun.updatedJobs}).`);
