@@ -40,6 +40,8 @@ export class ApifyProvider implements JobProvider {
     const preflight = await checkApifyAccountQuota(token);
     if (!preflight.valid) {
       console.warn(`[ApifyProvider Preflight Blocked] Skipping Actor launch for ${source}: ${preflight.error} (Category: ${preflight.errorCategory})`);
+      const statusCat = preflight.errorCategory === "ACCOUNT_LIMIT" ? "QUOTA_EXHAUSTED" : preflight.errorCategory === "AUTH_ERROR" ? "AUTH_ERROR" : "DISABLED";
+      providerUsageManager.setProviderCanonicalStatus(this.name, statusCat as any, preflight.error || "Preflight failed");
       providerUsageManager.recordFailure(this.name, preflight.errorCategory || "ACCOUNT_LIMIT", preflight.error || "Preflight failed");
       return {
         status: "FAILED",

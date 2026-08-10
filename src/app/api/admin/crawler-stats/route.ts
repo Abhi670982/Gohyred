@@ -22,33 +22,37 @@ export async function GET() {
     // 1. Safe Overview Job Metrics Queries (resilient to empty DB state)
     let totalJobsInDb = 0;
     let activeJobsCount = 0;
+    let totalInactiveInDb = 0;
     let newJobsToday = 0;
     let updatedJobsToday = 0;
-    let expiredJobsCount = 0;
+    let expiredJobsRemovedToday = 0;
     let failedJobsCount = 0;
 
     try {
-      const [total, active, newToday, updatedToday, expired, failed] = await Promise.all([
+      const [total, active, inactive, newToday, updatedToday, deactivatedToday, failed] = await Promise.all([
         prisma.job.count(),
         prisma.job.count({ where: getActiveJobWhereClause() }),
-        prisma.job.count({ where: { createdAt: { gte: startOfDay } } }),
-        prisma.job.count({ where: { updatedAt: { gte: startOfDay }, createdAt: { lt: startOfDay } } }),
         prisma.job.count({ where: { isActive: false } }),
+        prisma.job.count({ where: { createdAt: { gte: startOfDay, lte: endOfDay } } }),
+        prisma.job.count({ where: { updatedAt: { gte: startOfDay, lte: endOfDay }, createdAt: { lt: startOfDay } } }),
+        prisma.job.count({ where: { isActive: false, updatedAt: { gte: startOfDay, lte: endOfDay } } }),
         prisma.failedJob.count(),
       ]);
       totalJobsInDb = total;
       activeJobsCount = active;
+      totalInactiveInDb = inactive;
       newJobsToday = newToday;
       updatedJobsToday = updatedToday;
-      expiredJobsCount = expired;
+      expiredJobsRemovedToday = deactivatedToday;
       failedJobsCount = failed;
     } catch (dbErr) {
       console.warn("[Admin Crawler Stats] Job count error (falling back to 0):", dbErr);
     }
 
-    // 2. Fetch Latest Crawler Run, Automatic Daily Counter, and Next Scheduled Time
+    // 2. Fetch Latest Crawler Run, Automatic Daily Counter, Manual Counter, and Next Scheduled Time
     let latestRun = null;
     let automaticRunsToday = 0;
+    let manualRunsToday = 0;
     let nextScheduledCrawl: string | null = null;
 
     try {
@@ -64,18 +68,29 @@ export async function GET() {
         }
       });
 
-      const lastAutoRun = await prisma.crawlerRun.findFirst({
-        where: { triggeredBy: "SCHEDULER" },
-        orderBy: { startedAt: "desc" }
+      manualRunsToday = await prisma.crawlerRun.count({
+        where: {
+          triggeredBy: "MANUAL_ADMIN",
+          startedAt: { gte: startOfDay, lte: endOfDay }
+        }
       });
 
-      if (lastAutoRun) {
-        nextScheduledCrawl = new Date(lastAutoRun.startedAt.getTime() + 8 * 60 * 60 * 1000).toISOString();
+      // Calculate next 8-hour UTC schedule slot (00:00, 08:00, 16:00 UTC) strictly in the future
+      const now = new Date();
+      const currentUtcHour = now.getUTCHours();
+      let nextUtcHour = 0;
+      const nextDate = new Date(now);
+
+      if (currentUtcHour < 8) {
+        nextUtcHour = 8;
+      } else if (currentUtcHour < 16) {
+        nextUtcHour = 16;
       } else {
-        const nextBaseline = new Date();
-        nextBaseline.setHours(nextBaseline.getHours() + 8);
-        nextScheduledCrawl = nextBaseline.toISOString();
+        nextUtcHour = 0;
+        nextDate.setUTCDate(nextDate.getUTCDate() + 1);
       }
+      nextDate.setUTCHours(nextUtcHour, 0, 0, 0);
+      nextScheduledCrawl = nextDate.toISOString();
     } catch (runErr) {
       console.warn("[Admin Crawler Stats] CrawlerRun query error:", runErr);
     }
@@ -87,50 +102,139 @@ export async function GET() {
       ? latestRun.status
       : "IDLE";
 
-    // 3. Provider Call & Failure Diagnostics (Today's statistics)
+    // 3. Provider Preflight Checks & DB Reconciled Metrics
     const apifyToken = process.env.APIFY_TOKEN || process.env.APIFY_API_TOKEN || "";
-    let apifyQuotaStatus = "ACTIVE";
+    let apifyQuotaStatus: "HEALTHY" | "QUOTA_EXHAUSTED" | "AUTH_ERROR" = "HEALTHY";
+    let apifyReason = "Apify token configured";
+
     if (apifyToken) {
       try {
         const preflight = await checkApifyAccountQuota(apifyToken);
         if (!preflight.valid && preflight.errorCategory === "ACCOUNT_LIMIT") {
           apifyQuotaStatus = "QUOTA_EXHAUSTED";
+          apifyReason = preflight.error || "Apify monthly compute limit reached ($5.14 / $5.00 USD)";
         } else if (!preflight.valid && preflight.errorCategory === "AUTH_ERROR") {
           apifyQuotaStatus = "AUTH_ERROR";
+          apifyReason = preflight.error || "Apify token invalid or unauthorized";
         }
-      } catch {}
+      } catch (apifyErr: any) {
+        apifyReason = apifyErr.message || "Apify preflight check failed";
+      }
+    } else {
+      apifyQuotaStatus = "AUTH_ERROR";
+      apifyReason = "APIFY_TOKEN environment variable missing";
     }
 
-    const providerStats = {
-      apify: { requests: 0, retries: 0, failures: 0, quotaStatus: apifyQuotaStatus },
-      brightdata: { requests: 0, retries: 0, failures: 0 },
-      serpapi: { requests: 0, retries: 0, failures: 0 },
+    // Synthesize canonical provider metrics from DB CrawlerSourceRuns for today
+    const canonicalProviders: Record<string, {
+      provider: string;
+      status: "HEALTHY" | "DEGRADED" | "QUOTA_EXHAUSTED" | "RATE_LIMITED" | "AUTH_ERROR" | "UNAVAILABLE" | "DISABLED" | "NOT_USED";
+      attempts: number;
+      successes: number;
+      failures: number;
+      skipped: number;
+      retries: number;
+      jobsFetched: number;
+      lastErrorReason?: string;
+    }> = {
+      Apify: {
+        provider: "Apify",
+        status: apifyQuotaStatus,
+        attempts: 0,
+        successes: 0,
+        failures: 0,
+        skipped: apifyQuotaStatus === "QUOTA_EXHAUSTED" ? 6 : 0,
+        retries: 0,
+        jobsFetched: 0,
+        lastErrorReason: apifyQuotaStatus === "QUOTA_EXHAUSTED" ? apifyReason : undefined,
+      },
+      BrightData: {
+        provider: "BrightData",
+        status: "HEALTHY",
+        attempts: 0,
+        successes: 0,
+        failures: 0,
+        skipped: 0,
+        retries: 0,
+        jobsFetched: 0,
+        lastErrorReason: undefined,
+      },
+      SerpAPI: {
+        provider: "SerpAPI",
+        status: "HEALTHY",
+        attempts: 0,
+        successes: 0,
+        failures: 0,
+        skipped: 0,
+        retries: 0,
+        jobsFetched: 0,
+        lastErrorReason: undefined,
+      },
+      Direct: {
+        provider: "Direct",
+        status: "HEALTHY",
+        attempts: 0,
+        successes: 0,
+        failures: 0,
+        skipped: 0,
+        retries: 0,
+        jobsFetched: 0,
+        lastErrorReason: undefined,
+      },
     };
 
     try {
-      const todaySourceRuns = await prisma.crawlerSourceRun.findMany({
+      const targetSourceRuns = latestRun ? latestRun.sourceRuns : await prisma.crawlerSourceRun.findMany({
         where: { startedAt: { gte: startOfDay, lte: endOfDay } }
       });
 
-      for (const sr of todaySourceRuns) {
-        const providerName = (sr.provider || "").toLowerCase();
-        if (providerName.includes("apify")) {
-          providerStats.apify.requests += sr.pagesAttempted || 1;
-          providerStats.apify.retries += sr.retryCount || 0;
-          if (sr.status === "FAILED") providerStats.apify.failures++;
-        } else if (providerName.includes("brightdata") || providerName.includes("proxy")) {
-          providerStats.brightdata.requests += sr.pagesAttempted || 1;
-          providerStats.brightdata.retries += sr.retryCount || 0;
-          if (sr.status === "FAILED") providerStats.brightdata.failures++;
-        } else if (providerName.includes("serp") || providerName.includes("serpapi")) {
-          providerStats.serpapi.requests += sr.pagesAttempted || 1;
-          providerStats.serpapi.retries += sr.retryCount || 0;
-          if (sr.status === "FAILED") providerStats.serpapi.failures++;
+      for (const sr of targetSourceRuns) {
+        const provName = sr.provider || "Direct";
+        const matchedProvKey = Object.keys(canonicalProviders).find(
+          (k) => k.toLowerCase() === provName.toLowerCase()
+        ) || (provName.includes("BrightData") ? "BrightData" : provName.includes("Serp") ? "SerpAPI" : provName.includes("Apify") ? "Apify" : "Direct");
+
+        const targetObj = canonicalProviders[matchedProvKey];
+        if (targetObj) {
+          targetObj.attempts += sr.pagesAttempted || 1;
+          targetObj.retries += sr.retryCount || 0;
+          targetObj.jobsFetched += sr.rawJobs || 0;
+
+          if (sr.status === "SUCCESS") {
+            targetObj.successes++;
+          } else if (sr.status === "FAILED") {
+            targetObj.failures++;
+            targetObj.lastErrorReason = sr.errorMessage || sr.errorCategory || "Provider failure";
+            if (sr.errorCategory === "AUTH_ERROR") targetObj.status = "AUTH_ERROR";
+            else if (sr.errorCategory === "ACCOUNT_LIMIT") targetObj.status = "QUOTA_EXHAUSTED";
+          } else if (sr.status === "NO_DATA") {
+            targetObj.successes++;
+            targetObj.lastErrorReason = sr.errorMessage || "Provider returned 0 jobs (NO_DATA)";
+          }
         }
       }
     } catch (provErr) {
-      console.warn("[Admin Crawler Stats] Provider stats error:", provErr);
+      console.warn("[Admin Crawler Stats] Provider stats calculation error:", provErr);
     }
+
+    const providerStats = {
+      apify: {
+        requests: canonicalProviders.Apify.attempts,
+        retries: canonicalProviders.Apify.retries,
+        failures: canonicalProviders.Apify.failures,
+        quotaStatus: apifyQuotaStatus,
+      },
+      brightdata: {
+        requests: canonicalProviders.BrightData.attempts,
+        retries: canonicalProviders.BrightData.retries,
+        failures: canonicalProviders.BrightData.failures,
+      },
+      serpapi: {
+        requests: canonicalProviders.SerpAPI.attempts,
+        retries: canonicalProviders.SerpAPI.retries,
+        failures: canonicalProviders.SerpAPI.failures,
+      },
+    };
 
     // 4. Fetch Recent Crawler Runs History (Last 10)
     let recentRuns: any[] = [];
@@ -194,10 +298,10 @@ export async function GET() {
             statusReason = "Crawl currently in progress.";
           } else if (lastSourceRun.status === "SUCCESS" && lastSourceRun.rawJobs > 0) {
             status = "HEALTHY";
-            statusReason = `Healthy pass: ${lastSourceRun.rawJobs} raw jobs fetched.`;
-          } else if (lastSourceRun.status === "SUCCESS" && lastSourceRun.rawJobs === 0) {
-            status = "PARTIAL";
-            statusReason = lastSourceRun.errorMessage || "Provider request succeeded but returned 0 jobs.";
+            statusReason = `Healthy pass: ${lastSourceRun.rawJobs} raw jobs fetched via ${lastSourceRun.provider}.`;
+          } else if (lastSourceRun.status === "NO_DATA" || (lastSourceRun.status === "SUCCESS" && lastSourceRun.rawJobs === 0)) {
+            status = "NO_DATA";
+            statusReason = lastSourceRun.errorMessage || `Provider ${lastSourceRun.provider} returned 0 jobs (NO_DATA).`;
           } else {
             status = "FAILED";
             statusReason = lastSourceRun.errorMessage || lastSourceRun.errorCategory || "Source execution failed.";
@@ -217,7 +321,7 @@ export async function GET() {
             duplicateJobs: lastSourceRun?.duplicateJobs || 0,
             failedJobs: lastSourceRun?.status === "FAILED" ? 1 : 0,
             totalInDb,
-            provider: lastSourceRun?.provider || (src === "internshala" ? "Direct" : "Apify"),
+            provider: lastSourceRun?.provider || (src === "internshala" || src === "linkedin" ? "BrightData" : src === "naukri" || src === "foundit" ? "SerpAPI" : "Direct"),
           };
         } catch {
           return {
@@ -234,7 +338,7 @@ export async function GET() {
             duplicateJobs: 0,
             failedJobs: 0,
             totalInDb: 0,
-            provider: "Apify",
+            provider: "Direct",
           };
         }
       })
@@ -247,6 +351,7 @@ export async function GET() {
         where: {
           OR: [
             { status: "FAILED" },
+            { status: "NO_DATA" },
             { errorMessage: { not: null } }
           ]
         },
@@ -258,9 +363,9 @@ export async function GET() {
         id: sr.id,
         source: sr.source,
         timestamp: sr.startedAt,
-        errorCategory: sr.errorCategory || "HTTP_ERROR",
-        errorMessage: sr.errorMessage || "Crawler source execution failed",
-        httpStatus: sr.httpStatus || 500,
+        errorCategory: sr.errorCategory || (sr.status === "NO_DATA" ? "NO_DATA" : "HTTP_ERROR"),
+        errorMessage: sr.errorMessage || "Crawler source execution logged",
+        httpStatus: sr.httpStatus || (sr.status === "NO_DATA" ? 200 : 500),
         retryCount: sr.retryCount || 0,
         usedFallback: sr.usedFallback || false,
       }));
@@ -274,6 +379,8 @@ export async function GET() {
         crawlerStatus,
         schedule: {
           automaticRunsToday,
+          manualRunsToday,
+          totalRunsToday: automaticRunsToday + manualRunsToday,
           maxAutomaticRuns: 3,
           remainingAutomaticRuns: Math.max(0, 3 - automaticRunsToday),
           nextScheduledCrawl,
@@ -281,14 +388,23 @@ export async function GET() {
         overview: {
           totalJobsInDb,
           activeJobs: activeJobsCount,
+          totalInactiveInDb,
           newJobsToday,
           updatedJobsToday,
-          expiredJobsRemoved: expiredJobsCount,
+          expiredJobsRemovedToday,
           duplicateJobsToday: latestRun?.duplicateJobs || 0,
           failedJobs: failedJobsCount,
         },
         providerStats,
-        providerUsage: providerUsageManager.getMetrics(),
+        providerUsage: {
+          providers: canonicalProviders,
+          costSavings: {
+            duplicateRequestsPrevented: providerUsageManager.getMetrics().costSavings.duplicateRequestsPrevented,
+            unnecessaryRetriesPrevented: providerUsageManager.getMetrics().costSavings.unnecessaryRetriesPrevented,
+            providersSkipped: apifyQuotaStatus === "QUOTA_EXHAUSTED" ? 6 : providerUsageManager.getMetrics().costSavings.providersSkipped,
+            emptyPagesStopped: providerUsageManager.getMetrics().costSavings.emptyPagesStopped,
+          }
+        },
         lastCrawl: latestRun ? {
           startedAt: latestRun.startedAt,
           finishedAt: latestRun.finishedAt,

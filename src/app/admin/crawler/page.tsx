@@ -22,9 +22,10 @@ import {
 interface OverviewMetrics {
   totalJobsInDb: number;
   activeJobs: number;
+  totalInactiveInDb: number;
   newJobsToday: number;
   updatedJobsToday: number;
-  expiredJobsRemoved: number;
+  expiredJobsRemovedToday: number;
   duplicateJobsToday: number;
   failedJobs: number;
 }
@@ -88,6 +89,8 @@ interface RunHistoryItem {
 
 interface ScheduleInfo {
   automaticRunsToday: number;
+  manualRunsToday: number;
+  totalRunsToday: number;
   maxAutomaticRuns: number;
   remainingAutomaticRuns: number;
   nextScheduledCrawl: string | null;
@@ -243,6 +246,20 @@ export default function AdminCrawlerMonitoringPage() {
             HEALTHY
           </span>
         );
+      case "NO_DATA":
+        return (
+          <span className="flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-blue-500/10 border border-blue-500/20 text-blue-400">
+            <CheckCircle2 className="w-3.5 h-3.5" />
+            NO DATA
+          </span>
+        );
+      case "QUOTA_EXHAUSTED":
+        return (
+          <span className="flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-amber-500/10 border border-amber-500/20 text-amber-400">
+            <AlertTriangle className="w-3.5 h-3.5" />
+            QUOTA EXHAUSTED
+          </span>
+        );
       case "PARTIAL":
       case "PARTIAL_SUCCESS":
         return (
@@ -348,13 +365,17 @@ export default function AdminCrawlerMonitoringPage() {
 
       {/* 8-Hour Schedule & Daily Limit Banner */}
       {schedule && (
-        <div className="p-4 rounded-2xl border border-indigo-500/20 bg-indigo-500/5 grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+        <div className="p-4 rounded-2xl border border-indigo-500/20 bg-indigo-500/5 grid grid-cols-1 sm:grid-cols-4 gap-4 text-xs">
           <div>
             <p className="text-[10px] font-bold text-indigo-300 uppercase tracking-wider">Automatic Runs Today</p>
             <p className="text-lg font-bold text-white tabular-nums mt-0.5">{schedule.automaticRunsToday} / {schedule.maxAutomaticRuns}</p>
           </div>
           <div>
-            <p className="text-[10px] font-bold text-indigo-300 uppercase tracking-wider">Remaining Runs</p>
+            <p className="text-[10px] font-bold text-indigo-300 uppercase tracking-wider">Manual Runs Today</p>
+            <p className="text-lg font-bold text-indigo-300 tabular-nums mt-0.5">{schedule.manualRunsToday}</p>
+          </div>
+          <div>
+            <p className="text-[10px] font-bold text-indigo-300 uppercase tracking-wider">Remaining Auto Runs</p>
             <p className="text-lg font-bold text-emerald-400 tabular-nums mt-0.5">{schedule.remainingAutomaticRuns}</p>
           </div>
           <div>
@@ -407,8 +428,9 @@ export default function AdminCrawlerMonitoringPage() {
                     <td className="py-2.5 px-3">
                       <span className={`px-2 py-0.5 rounded text-[9px] font-bold uppercase ${
                         p.status === "HEALTHY" ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20" :
-                        p.status === "ACCOUNT_LIMIT" ? "bg-amber-500/10 text-amber-400 border border-amber-500/20" :
-                        "bg-rose-500/10 text-rose-400 border border-rose-500/20"
+                        p.status === "QUOTA_EXHAUSTED" ? "bg-amber-500/10 text-amber-400 border border-amber-500/20" :
+                        p.status === "AUTH_ERROR" ? "bg-rose-500/10 text-rose-400 border border-rose-500/20" :
+                        "bg-[#27272a] text-[#a1a1aa] border border-[#3f3f46]"
                       }`}>
                         {p.status}
                       </span>
@@ -468,12 +490,13 @@ export default function AdminCrawlerMonitoringPage() {
 
       {/* Overview KPI Cards */}
       {overview && (
-        <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-3">
+        <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-8 gap-3">
           <KPIBox title="Total Jobs in DB" value={overview.totalJobsInDb} icon={Database} color="text-indigo-400" />
           <KPIBox title="Active Jobs" value={overview.activeJobs} icon={ShieldCheck} color="text-emerald-400" />
+          <KPIBox title="Inactive in DB" value={overview.totalInactiveInDb} icon={Clock} color="text-slate-400" />
           <KPIBox title="New Today" value={overview.newJobsToday} icon={Zap} color="text-blue-400" />
           <KPIBox title="Updated Today" value={overview.updatedJobsToday} icon={RotateCcw} color="text-purple-400" />
-          <KPIBox title="Expired Removed" value={overview.expiredJobsRemoved} icon={Layers} color="text-amber-400" />
+          <KPIBox title="Expired Today" value={overview.expiredJobsRemovedToday} icon={Layers} color="text-amber-400" />
           <KPIBox title="Duplicates Today" value={overview.duplicateJobsToday} icon={FileCheck} color="text-slate-400" />
           <KPIBox title="Failed Jobs" value={overview.failedJobs} icon={AlertTriangle} color="text-rose-400" />
         </div>

@@ -433,46 +433,50 @@ export async function crawlPortalJobs(options: CrawlOptions = {}) {
         return { portal, rawJobs: rawPortalJobs, status: "success" as const, providerUsed, fallbackLevel };
       } else {
         failedRequests++;
-        const errMsg = lastProviderError || "All providers in fallback chain failed";
-        console.warn(`[Source Failure Isolated] All providers failed for ${portal}: ${errMsg}`);
-        errors.push(`${portal}: ${errMsg}`);
-        failedPortals.push(portal);
-        portalStats[portal].status = "failed";
+        const isNoData = lastErrorCategory === "NO_DATA";
+        const sourceStatus = isNoData ? "NO_DATA" : "FAILED";
+        const errMsg = lastProviderError || (isNoData ? "Provider returned 0 jobs (NO_DATA)" : "All providers in fallback chain failed");
+        console.warn(`[Source Execution ${sourceStatus}] ${portal}: ${errMsg}`);
+        if (!isNoData) {
+          errors.push(`${portal}: ${errMsg}`);
+          failedPortals.push(portal);
+        }
+        portalStats[portal].status = isNoData ? "nodata" : "failed";
 
         if (sourceRunId) {
           try {
             await prisma.crawlerSourceRun.update({
               where: { id: sourceRunId },
               data: {
-                status: "FAILED",
+                status: sourceStatus as any,
                 finishedAt: sourceFinishedAt,
                 durationMs: sourceDurationMs,
                 errorMessage: errMsg,
-                errorCategory: lastErrorCategory || "HTTP_ERROR",
+                errorCategory: lastErrorCategory || "NO_DATA",
                 retryCount: totalRetriesUsed,
                 provider: providerUsed,
               }
             });
           } catch (dbErr: any) {
-            console.warn("[Crawler DB Warning] Update failed source run:", dbErr.message);
+            console.warn("[Crawler DB Warning] Update source run failed:", dbErr.message);
           }
         }
 
         sourceRunRecords.push({
           source: portal,
-          status: "FAILED",
-          providerUsed: "All Failed",
+          status: sourceStatus as any,
+          providerUsed: providerUsed || "SerpAPI",
           fallbackLevel: chain.length,
           durationMs: sourceDurationMs,
           rawJobs: 0,
           validJobs: 0,
           rejectedJobs: 0,
-          errorCategory: lastErrorCategory || "HTTP_ERROR",
+          errorCategory: lastErrorCategory || "NO_DATA",
           errorMessage: errMsg,
           retryCount: totalRetriesUsed,
         });
 
-        return { portal, rawJobs: [], status: "failed" as const, error: errMsg, providerUsed: "All Failed", fallbackLevel: chain.length };
+        return { portal, rawJobs: [], status: isNoData ? ("nodata" as const) : ("failed" as const), error: errMsg, providerUsed: providerUsed || "SerpAPI", fallbackLevel: chain.length };
       }
     });
 

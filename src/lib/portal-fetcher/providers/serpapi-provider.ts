@@ -99,19 +99,26 @@ export class SerpApiProvider implements JobProvider {
           // ignore
         }
         const errMessage = errorBody ? `SerpAPI HTTP ${res.status}: ${errorBody}` : `SerpAPI HTTP ${res.status}`;
+        console.warn(`[SerpApiProvider Diagnostics] Provider: SerpAPI | Source: ${source} | Query: "${query}" | HTTP Status: ${res.status} | Error: "${errorBody}"`);
         throw { status: res.status, message: errMessage };
       }
 
       const data = await res.json();
       const rawJobs = data.jobs_results || [];
+      const serpStatus = data.search_metadata?.status || "OK";
+
+      console.log(`[SerpApiProvider Diagnostics] Provider: SerpAPI | Source: ${source} | Query: "${query}" | HTTP Status: ${res.status} (${serpStatus}) | Raw Results: ${rawJobs.length}`);
 
       if (!rawJobs || rawJobs.length === 0) {
         providerUsageManager.recordSuccess(this.name, 0);
+        console.log(`[SerpApiProvider Diagnostics] Zero jobs returned for ${source} query "${query}". Reason: NO_DATA.`);
         return {
           status: "NO_DATA",
           jobs: [],
           provider: this.name,
           source,
+          error: "SerpAPI returned 0 jobs (NO_DATA)",
+          errorCategory: "NO_DATA",
           retryCount,
           requestCount,
         };
@@ -128,6 +135,7 @@ export class SerpApiProvider implements JobProvider {
         sourcePortal: source,
       }));
 
+      console.log(`[SerpApiProvider Diagnostics] Successfully parsed ${mappedJobs.length} valid jobs for ${source}.`);
       providerUsageManager.recordSuccess(this.name, mappedJobs.length);
       return {
         status: "SUCCESS",

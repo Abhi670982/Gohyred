@@ -1,9 +1,19 @@
 import crypto from "crypto";
 import { CrawlerErrorCategory } from "./error-classifier";
 
+export type ProviderCanonicalStatus =
+  | "HEALTHY"
+  | "DEGRADED"
+  | "QUOTA_EXHAUSTED"
+  | "RATE_LIMITED"
+  | "AUTH_ERROR"
+  | "UNAVAILABLE"
+  | "DISABLED"
+  | "NOT_USED";
+
 export interface ProviderUsageMetric {
   provider: string;
-  status: "HEALTHY" | "RATE_LIMITED" | "ACCOUNT_LIMIT" | "QUOTA_EXHAUSTED" | "AUTH_ERROR" | "DISABLED_FOR_RUN";
+  status: ProviderCanonicalStatus;
   attempts: number;
   successes: number;
   failures: number;
@@ -152,12 +162,19 @@ export class ProviderUsageManager {
     m.retries += retriesUsed;
   }
 
+  public setProviderCanonicalStatus(provider: string, status: ProviderCanonicalStatus, reason?: string) {
+    this.initProvider(provider);
+    const m = this.providerMetrics.get(provider)!;
+    m.status = status;
+    if (reason) m.lastErrorReason = reason;
+  }
+
   public recordSuccess(provider: string, jobCount: number) {
     this.initProvider(provider);
     const m = this.providerMetrics.get(provider)!;
     m.successes++;
     m.jobsFetched += jobCount;
-    if (m.status !== "DISABLED_FOR_RUN" && m.status !== "ACCOUNT_LIMIT" && m.status !== "QUOTA_EXHAUSTED") {
+    if (m.status !== "DISABLED" && m.status !== "QUOTA_EXHAUSTED" && m.status !== "AUTH_ERROR") {
       m.status = "HEALTHY";
     }
   }
@@ -170,10 +187,10 @@ export class ProviderUsageManager {
 
     if (category === "ACCOUNT_LIMIT") {
       m.accountLimits++;
-      m.status = "ACCOUNT_LIMIT";
+      m.status = "QUOTA_EXHAUSTED";
       this.disableForRun(provider, category, errorMessage);
     } else if (category === "AUTH_ERROR" || category === "FORBIDDEN") {
-      m.status = category === "AUTH_ERROR" ? "AUTH_ERROR" : "DISABLED_FOR_RUN";
+      m.status = category === "AUTH_ERROR" ? "AUTH_ERROR" : "DISABLED";
       this.disableForRun(provider, category, errorMessage);
     } else if (category === "RATE_LIMITED") {
       m.rateLimits++;
@@ -204,11 +221,11 @@ export class ProviderUsageManager {
     this.runDisabledProviders.set(provider, { category, reason });
     const m = this.providerMetrics.get(provider)!;
     if (category === "ACCOUNT_LIMIT") {
-      m.status = "ACCOUNT_LIMIT";
+      m.status = "QUOTA_EXHAUSTED";
     } else if (category === "AUTH_ERROR") {
       m.status = "AUTH_ERROR";
     } else {
-      m.status = "DISABLED_FOR_RUN";
+      m.status = "DISABLED";
     }
     m.lastErrorReason = reason;
   }
