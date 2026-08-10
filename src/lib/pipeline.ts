@@ -8,6 +8,7 @@ import { extractSkillsFromDB } from "./skills";
 import { calculateRelevanceScore } from "./relevance";
 import { BROAD_TECH_ROLE_TITLES, extractNormalizedSkills } from "./skills-extractor";
 import { calculateCandidateSuitability } from "./candidate-suitability";
+import { getPriorityRankForCompany } from "./jobs/priorityCompanies";
 
 
 // Helper to clean HTML from descriptions
@@ -59,7 +60,7 @@ const TEN_DAYS_MS = 10 * 24 * 60 * 60 * 1000;
 /**
  * Shared Careers Query Service — Single Source of Truth for Company Careers retrieval.
  * Computes dynamic user-specific relevance scoring, supports broad technical title fallbacks,
- * enforces strict 168-hour rolling freshness, and orders results strictly by postedAtDate DESC.
+ * enforces strict 168-hour rolling freshness, and orders results strictly by priorityRank ASC, postedAtDate DESC.
  */
 export async function queryCareersJobs(params: {
   userSkills?: string[];
@@ -67,9 +68,9 @@ export async function queryCareersJobs(params: {
   page?: number;
   limit?: number;
   /**
-   * 'latest'    → pure postedAtDate DESC (null dates last), no tier influence.
-   *               Used when the user has Sort: Latest selected.
-   * 'relevance' → Candidate suitability DESC → postedAtDate DESC → matchScore DESC → id DESC.
+   * 'latest'    → priorityRank ASC → postedAtDate DESC → id DESC.
+   *               Used when the user has Sort: Latest selected (Default).
+   * 'relevance' → matching determines eligibility, then priorityRank ASC → postedAtDate DESC → matchScore DESC → id DESC.
    *               Used when the user has Sort: Relevance selected (Match My Skills).
    * Defaults to 'latest' to be safe — callers must explicitly opt into 'relevance'.
    */
@@ -83,6 +84,7 @@ export async function queryCareersJobs(params: {
   salaryMin?: number;
   datePosted?: string;
   postedAfter?: string;
+  companyFilter?: string;
 }): Promise<{
   jobs: any[];
   totalFound: number;
@@ -233,6 +235,16 @@ export async function queryCareersJobs(params: {
     },
   });
 
+  // 9. Company Filter
+  if (params.companyFilter) {
+    const comp = params.companyFilter.trim();
+    if (comp) {
+      andConditions.push({
+        company: { contains: comp, mode: "insensitive" as const },
+      });
+    }
+  }
+
   const baseWhere = getActiveJobWhereClause({ source: "careers" });
 
   const whereClause: any = {
@@ -264,7 +276,11 @@ export async function queryCareersJobs(params: {
       prisma.job.count({ where: whereClause }),
       prisma.job.findMany({
         where: whereClause,
-        orderBy: [{ postedAtDate: "desc" }, { id: "desc" }],
+        orderBy: [
+          { priorityRank: "asc" },
+          { postedAtDate: "desc" },
+          { id: "desc" },
+        ],
         take: limit,
         skip: offset,
       }),
@@ -299,7 +315,11 @@ export async function queryCareersJobs(params: {
   // --------------------------------------------------------------------------
   const candidateJobs = await prisma.job.findMany({
     where: whereClause,
-    orderBy: [{ postedAtDate: "desc" }, { id: "desc" }],
+    orderBy: [
+      { priorityRank: "asc" },
+      { postedAtDate: "desc" },
+      { id: "desc" },
+    ],
   });
 
   const scoredCandidates = candidateJobs.map((job) => {
@@ -329,15 +349,18 @@ export async function queryCareersJobs(params: {
   // --------------------------------------------------------------------------
   // Sort Mode: 'relevance' (default for skill matching)
   // Filter for relevant jobs (userMatchScore > 0 when user skills are present)
-  // Deterministic Ordering: suitabilityScore DESC → postedAtDate DESC → userMatchScore DESC → id DESC
+  // Matching is an eligibility gate. Once eligible, priority and freshness are
+  // applied before pagination; a high score cannot bypass the priority system.
   // --------------------------------------------------------------------------
   const relevantCandidates = normalizedUserSkills.length > 0
     ? scoredCandidates.filter((j) => j.userMatchScore > 0)
     : scoredCandidates;
 
   relevantCandidates.sort((a, b) => {
-    if (b.suitabilityScore !== a.suitabilityScore) {
-      return b.suitabilityScore - a.suitabilityScore;
+    const aRank = a.priorityRank ?? getPriorityRankForCompany(a.company);
+    const bRank = b.priorityRank ?? getPriorityRankForCompany(b.company);
+    if (aRank !== bRank) {
+      return aRank - bRank;
     }
 
     const aDate = a.postedAtDate ? new Date(a.postedAtDate).getTime() : 0;
@@ -646,7 +669,7 @@ export async function runSourceSync(
             }
 
             const finalSource = integrity.correctedSource;
-            const classified = classifySourceCategory(finalSource);
+            const classified = classifySourceCategory(finalSource, unified.sourceProvider);
 
             try {
               const existingJob = await prisma.job.findUnique({
@@ -674,6 +697,7 @@ export async function runSourceSync(
                     postedAtDate: targetPostedAtDate, // Retains employer ATS posting date; NEVER crawl time!
                     postedAt: toRelativeTimeString(targetPostedAtDate),
                     matchScore: calculatedScore,
+                    priorityRank: getPriorityRankForCompany(unified.company),
                     matchedSkill,
                     isActive: true,
                   },
@@ -729,6 +753,7 @@ export async function runSourceSync(
                     jobType: unified.jobType,
                     skills: unified.skills,
                     matchScore: calculatedScore,
+                    priorityRank: getPriorityRankForCompany(unified.company),
                     postedAt: toRelativeTimeString(jobDate),
                     postedAtDate: jobDate || new Date(),
                     description: unified.description,
@@ -859,6 +884,7 @@ export async function runSourceSync(
                 sourceUrl: unified.sourceUrl || existingJob.sourceUrl,
                 postedAtDate: jobDate,
                 postedAt: toRelativeTimeString(jobDate),
+                priorityRank: getPriorityRankForCompany(unified.company),
                 matchedSkill,
                 expiresAt: new Date(Date.now() + TEN_DAYS_MS),
                 isActive: true,
@@ -909,6 +935,7 @@ export async function runSourceSync(
                 jobType: unified.jobType,
                 skills: unified.skills,
                 matchScore: 70 + Math.floor(Math.random() * 25),
+                priorityRank: getPriorityRankForCompany(unified.company),
                 postedAt: toRelativeTimeString(jobDate),
                 postedAtDate: jobDate,
                 description: unified.description,

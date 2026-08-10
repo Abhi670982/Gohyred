@@ -23,6 +23,8 @@ export interface CompanySource {
   lastFullReconciliationAt?: Date | null;
   consecutiveFailures?: number;
   nextAllowedCrawlAt?: Date | null;
+  /** A verified, official public career feed handled by CareersAdapter. */
+  officialProvider?: "amazon_jobs";
 }
 
 // Backwards compatibility alias
@@ -119,19 +121,17 @@ export const companies: CompanySource[] = [
   { id: "llamaindex", company: "LlamaIndex", careersUrl: "https://www.llamaindex.ai/careers", atsType: "ashby", slug: "llamaindex", country: "IN", enabled: true, priority: "P2", category: "AI Framework" },
 
   // ─────────────────────────────────────────────────────────────────────────
-  // PRIORITY COMPANIES — Tracked but NOT Crawled (atsType: "unknown")
+  // PRIORITY COMPANIES — only verified official public sources are crawled.
   // These 30 companies are priority-ranked (#1–#30) in the priority system.
-  // Their jobs reach the DB via portal sources (linkedin/indeed/wellfound/aggregator).
-  // All use proprietary ATS (Workday, Avature, SAP SuccessFactors, RippleHire,
-  // custom enterprise portals) with no publicly accessible job board APIs.
-  // They are listed here for admin dashboard tracking and future integration.
+  // The remaining unknown entries are tracking-only until their official source
+  // is independently verified. Portal records retain their portal attribution.
   // CareersAdapter automatically skips entries with atsType: "unknown".
   // ─────────────────────────────────────────────────────────────────────────
 
   // #1–#5: FAANG / Big Tech (Proprietary ATS or Workday)
   { id: "google",    company: "Google",    careersUrl: "https://www.google.com/about/careers/applications/", atsType: "unknown", slug: "google",    country: "IN", enabled: true, priority: "P3", category: "Big Tech — Proprietary ATS" },
   { id: "microsoft", company: "Microsoft", careersUrl: "https://careers.microsoft.com/",                    atsType: "unknown", slug: "microsoft", country: "IN", enabled: true, priority: "P3", category: "Big Tech — Proprietary ATS" },
-  { id: "amazon",    company: "Amazon",    careersUrl: "https://www.amazon.jobs/",                          atsType: "unknown", slug: "amazon",    country: "IN", enabled: true, priority: "P3", category: "Big Tech — Proprietary ATS" },
+  { id: "amazon",    company: "Amazon",    careersUrl: "https://www.amazon.jobs/",                          atsType: "custom", slug: "amazon",    officialProvider: "amazon_jobs", country: "IN", enabled: true, priority: "P3", category: "Big Tech — Official public jobs API" },
   { id: "apple",     company: "Apple",     careersUrl: "https://jobs.apple.com/",                           atsType: "unknown", slug: "apple",     country: "IN", enabled: true, priority: "P3", category: "Big Tech — Proprietary ATS" },
   { id: "meta",      company: "Meta",      careersUrl: "https://www.metacareers.com/",                      atsType: "unknown", slug: "meta",      country: "IN", enabled: true, priority: "P3", category: "Big Tech — Proprietary ATS" },
 
@@ -158,7 +158,7 @@ export const companies: CompanySource[] = [
   { id: "kpmg",      company: "KPMG",      careersUrl: "https://kpmg.com/in/en/home/careers.html",      atsType: "unknown", slug: "kpmg",      country: "IN", enabled: true, priority: "P3", category: "Consulting — Proprietary" },
 
   // #22–#30: Indian IT Services / Tech Giants (RippleHire / Custom / Proprietary)
-  { id: "tcs",           company: "TCS",           careersUrl: "https://www.tcs.com/careers",                        atsType: "unknown", slug: "tcs",           country: "IN", enabled: true, priority: "P3", category: "IT Services — Proprietary" },
+  { id: "tcs",           company: "Tata Consultancy Services", careersUrl: "https://www.tcs.com/careers",        atsType: "unknown", slug: "tcs",           country: "IN", enabled: true, priority: "P3", category: "IT Services — Proprietary" },
   { id: "infosys",       company: "Infosys",       careersUrl: "https://www.infosys.com/careers/",                   atsType: "unknown", slug: "infosys",       country: "IN", enabled: true, priority: "P3", category: "IT Services — Proprietary" },
   { id: "wipro",         company: "Wipro",         careersUrl: "https://careers.wipro.com/",                         atsType: "unknown", slug: "wipro",         country: "IN", enabled: true, priority: "P3", category: "IT Services — Proprietary" },
   { id: "hcltech",       company: "HCLTech",       careersUrl: "https://www.hcltech.com/careers",                    atsType: "unknown", slug: "hcltech",       country: "IN", enabled: true, priority: "P3", category: "IT Services — Proprietary" },

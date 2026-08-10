@@ -373,6 +373,47 @@ export async function GET() {
       console.warn("[Admin Crawler Stats] Error logs query error:", errLogsErr);
     }
 
+    // 7. Priority Companies Monitoring Breakdown
+    const { PRIORITY_COMPANIES, companyAliasMatch } = await import("@/lib/jobs/priorityCompanies");
+    const priorityCompaniesStats = await Promise.all(
+      PRIORITY_COMPANIES.map(async (comp) => {
+        try {
+          const aliasJobConditions = comp.aliases
+            .map(companyAliasMatch)
+            .filter((c): c is NonNullable<typeof c> => c !== null);
+
+          const [totalInDb, activeInDb] = await Promise.all([
+            prisma.job.count({ where: { OR: aliasJobConditions } }),
+            prisma.job.count({ where: { OR: aliasJobConditions, isActive: true } }),
+          ]);
+
+          const status = activeInDb > 0 ? "HEALTHY" : totalInDb > 0 ? "NO_ACTIVE_JOBS" : "NO_JOBS";
+
+          return {
+            rank: comp.rank,
+            companyName: comp.companyName,
+            careersUrl: comp.careersUrl,
+            crawlerProvider: comp.crawlerProvider,
+            enabled: comp.enabled,
+            status,
+            totalJobsInDb: totalInDb,
+            activeJobsInDb: activeInDb,
+          };
+        } catch {
+          return {
+            rank: comp.rank,
+            companyName: comp.companyName,
+            careersUrl: comp.careersUrl,
+            crawlerProvider: comp.crawlerProvider,
+            enabled: comp.enabled,
+            status: "NO_JOBS",
+            totalJobsInDb: 0,
+            activeJobsInDb: 0,
+          };
+        }
+      })
+    );
+
     return NextResponse.json({
       success: true,
       data: {
@@ -420,6 +461,7 @@ export async function GET() {
           triggeredBy: latestRun.triggeredBy,
         } : null,
         sourceBreakdown,
+        priorityCompaniesStats,
         recentRuns,
         errorLogs,
       }

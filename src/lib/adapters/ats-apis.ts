@@ -23,6 +23,7 @@ export interface RawATSJob {
   postedAt?: string;
   dateConfidence?: "exact" | "estimated" | "unknown";
   jobType?: string;
+  description?: string;
 }
 
 export function parseIndiaLocation(rawLocation: string, atsCountryObj?: string): ParsedLocation {

@@ -10,6 +10,8 @@ import {
   fetchSmartRecruitersJobs,
   fetchRecruiteeJobs,
 } from "./ats-apis";
+import { fetchAmazonIndiaJobs } from "./official-company-apis";
+import { normalizeCompanyName } from "../jobs/priorityCompanies";
 import { canonicalizeUrl } from "../url-cleaner";
 import { normalizeEmploymentType } from "../utils/normalizeEmploymentType";
 import { normalizeExperienceLevel } from "../utils/normalizeExperienceLevel";
@@ -84,7 +86,7 @@ export class CareersAdapter implements SourceAdapter {
     const seenHashes = new Set<string>();
 
     const activeAtsCompanies = companies.filter(
-      (c: CompanySource) => c.enabled !== false && c.atsType !== "unknown"
+      (c: CompanySource) => c.enabled !== false && (c.atsType !== "unknown" || c.officialProvider)
     );
 
     console.log(
@@ -130,6 +132,8 @@ export class CareersAdapter implements SourceAdapter {
               rawJobs = await getCachedApiJobs(companyName, () => fetchSmartRecruitersJobs(slug));
             } else if (company.atsType === "recruitee") {
               rawJobs = await getCachedApiJobs(companyName, () => fetchRecruiteeJobs(slug));
+            } else if (company.officialProvider === "amazon_jobs") {
+              rawJobs = await getCachedApiJobs(companyName, () => fetchAmazonIndiaJobs());
             }
 
             rawPostingsFetched += rawJobs.length;
@@ -140,7 +144,7 @@ export class CareersAdapter implements SourceAdapter {
             for (const job of rawJobs) {
               const mapped = this.mapToUnified({
                 ...job,
-                company: companyName,
+                company: normalizeCompanyName(companyName),
                 _isCareersCrawled: true,
               });
 
@@ -148,7 +152,7 @@ export class CareersAdapter implements SourceAdapter {
                 seenHashes.add(mapped.dedupeHash);
                 allJobs.push({
                   ...job,
-                  company: companyName,
+                  company: normalizeCompanyName(companyName),
                   _isCareersCrawled: true,
                   _mappedHash: mapped.dedupeHash,
                 });
@@ -189,7 +193,7 @@ export class CareersAdapter implements SourceAdapter {
 
   mapToUnified(raw: any): UnifiedJob {
     const title = (raw.title || "").trim();
-    const company = (raw.company || "").trim();
+    const company = normalizeCompanyName(raw.company || "");
     const location = (raw.location || "Remote").trim();
 
     const sourceJobId = raw.sourceJobId ? String(raw.sourceJobId).trim() : undefined;
@@ -261,6 +265,7 @@ export class CareersAdapter implements SourceAdapter {
       sourceJobId,
       sourceId: sourceJobId || dedupeHash.substring(0, 12),
       source: this.source,
+      sourceProvider: typeof raw._officialProvider === "string" ? raw._officialProvider : undefined,
       sourceUrl: validUrl,
       applyUrl: validUrl,
       title,

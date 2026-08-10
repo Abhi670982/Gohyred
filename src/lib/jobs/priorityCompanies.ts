@@ -13,7 +13,7 @@ export const PRIORITY_COMPANIES: PriorityCompanyConfig[] = [
   // ── FAANG / Big Tech (Proprietary ATS — not crawlable via public API) ──────
   { rank: 1,  companyName: "Google",         aliases: ["Google", "Google LLC", "Alphabet", "Google India", "Google Operations Center"],             careersUrl: "https://www.google.com/about/careers/applications/", enabled: true, crawlerProvider: "Portal/Aggregator", atsType: "unknown" },
   { rank: 2,  companyName: "Microsoft",      aliases: ["Microsoft", "Microsoft Corporation", "Microsoft India"],                                    careersUrl: "https://careers.microsoft.com/",                    enabled: true, crawlerProvider: "Portal/Aggregator", atsType: "unknown" },
-  { rank: 3,  companyName: "Amazon",         aliases: ["Amazon", "Amazon.com", "AWS", "Amazon Development Centre", "Amazon India"],                 careersUrl: "https://www.amazon.jobs/",                          enabled: true, crawlerProvider: "Portal/Aggregator", atsType: "unknown" },
+  { rank: 3,  companyName: "Amazon",         aliases: ["Amazon", "Amazon.com", "AWS", "Amazon Development Centre", "Amazon India"],                 careersUrl: "https://www.amazon.jobs/",                          enabled: true, crawlerProvider: "Amazon Jobs official API", atsType: "custom" },
   { rank: 4,  companyName: "Apple",          aliases: ["Apple", "Apple Inc", "Apple India"],                                                        careersUrl: "https://jobs.apple.com/",                           enabled: true, crawlerProvider: "Portal/Aggregator", atsType: "unknown" },
   { rank: 5,  companyName: "Meta",           aliases: ["Meta", "Facebook", "Meta Platforms"],                                                       careersUrl: "https://www.metacareers.com/",                      enabled: true, crawlerProvider: "Portal/Aggregator", atsType: "unknown" },
 
@@ -40,7 +40,7 @@ export const PRIORITY_COMPANIES: PriorityCompanyConfig[] = [
   { rank: 21, companyName: "KPMG",           aliases: ["KPMG", "KPMG India"],                                                                       careersUrl: "https://kpmg.com/in/en/home/careers.html",        enabled: true, crawlerProvider: "Portal/Aggregator", atsType: "unknown" },
 
   // ── Indian IT Services / Tech Giants (Proprietary / RippleHire / Workday) ──
-  { rank: 22, companyName: "TCS",            aliases: ["Tata Consultancy Services", "TCS"],                                                         careersUrl: "https://www.tcs.com/careers",                     enabled: true, crawlerProvider: "Portal/Aggregator", atsType: "unknown" },
+  { rank: 22, companyName: "Tata Consultancy Services", aliases: ["Tata Consultancy Services", "TCS"],                                              careersUrl: "https://www.tcs.com/careers",                     enabled: true, crawlerProvider: "Portal/Aggregator", atsType: "unknown" },
   { rank: 23, companyName: "Infosys",        aliases: ["Infosys", "Infosys Limited"],                                                               careersUrl: "https://www.infosys.com/careers/",                enabled: true, crawlerProvider: "Portal/Aggregator", atsType: "unknown" },
   { rank: 24, companyName: "Wipro",          aliases: ["Wipro", "Wipro Limited"],                                                                   careersUrl: "https://careers.wipro.com/",                      enabled: true, crawlerProvider: "Portal/Aggregator", atsType: "unknown" },
   { rank: 25, companyName: "HCLTech",        aliases: ["HCLTech", "HCL Technologies", "HCL"],                                                       careersUrl: "https://www.hcltech.com/careers",                 enabled: true, crawlerProvider: "Portal/Aggregator", atsType: "unknown" },
@@ -71,18 +71,47 @@ export function getPriorityRankForCompany(companyName: string | null | undefined
     }
   }
 
-  // Substring fallback for company names like "Microsoft Corporation" or "Accenture in India"
+  // Word-boundary fallback for company names like "Accenture in India" or "Microsoft Corporation Ltd".
+  // Uses \b boundaries (never substring-contains) so "Intellect Design Arena" is NOT matched by
+  // "Intel", and "GreyOrange" is NOT matched by "EY".
   for (const config of PRIORITY_COMPANIES) {
     if (!config.enabled) continue;
     for (const alias of config.aliases) {
-      const aliasLower = alias.toLowerCase();
-      if (aliasLower.length >= 4 && (cleaned.includes(aliasLower) || aliasLower.includes(cleaned))) {
+      const aliasLower = alias.toLowerCase().trim();
+      if (!aliasLower) continue;
+      // Match either direction: the alias appears as a whole phrase in the company
+      // name, or the company name appears as a whole phrase in the alias (only for
+      // substantive names — guards against generic words like "Systems" or "India").
+      if (matchesAsWholePhrase(cleaned, aliasLower) || (cleaned.length >= 4 && matchesAsWholePhrase(aliasLower, cleaned))) {
         return config.rank;
       }
     }
   }
 
   return 999;
+}
+
+/**
+ * True when `phrase` appears inside `text` delimited by word boundaries
+ * (e.g. "ey" in "ey gds india", but NOT in "greyorange").
+ */
+function matchesAsWholePhrase(text: string, phrase: string): boolean {
+  const escaped = phrase.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`\\b${escaped}\\b`).test(text);
+}
+
+/**
+ * Builds a Prisma company filter for a priority alias.
+ * Short aliases (<= 3 chars, e.g. "EY", "AWS", "HCL", "TCS") use exact `equals` matching to
+ * avoid substring false positives like "GreyOrange" matching "EY".
+ */
+export function companyAliasMatch(alias: string) {
+  const trimmed = alias.trim();
+  if (!trimmed) return null;
+  if (trimmed.length <= 3) {
+    return { company: { equals: trimmed, mode: "insensitive" as const } };
+  }
+  return { company: { contains: trimmed, mode: "insensitive" as const } };
 }
 
 /**

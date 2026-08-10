@@ -9,6 +9,7 @@ export async function GET(req: NextRequest) {
     const skillsParam = searchParams.get("skills") || "";
     const limitParam = searchParams.get("limit");
     const pageParam = searchParams.get("page");
+    const companyParam = searchParams.get("company") || "";
 
     const q = searchParams.get("q") || "";
     const location = searchParams.get("location") || "";
@@ -20,8 +21,8 @@ export async function GET(req: NextRequest) {
     const salaryMin = salaryMinParam ? parseInt(salaryMinParam, 10) : undefined;
     const datePosted = searchParams.get("datePosted") || "";
     const postedAfter = searchParams.get("postedAfter") || "";
-    const sortBy = searchParams.get("sortBy") || "";
-    const sortMode: 'latest' | 'relevance' = sortBy === "relevance" ? "relevance" : "latest";
+    const sortParam = searchParams.get("sort") || searchParams.get("sortBy") || "";
+    const sortMode: 'latest' | 'relevance' = sortParam === "relevance" ? "relevance" : "latest";
 
     const skills = skillsParam ? skillsParam.split(",").map(s => s.trim()).filter(Boolean) : [];
     const limit = limitParam ? parseInt(limitParam, 10) : DEFAULT_RESULT_TARGET;
@@ -42,6 +43,7 @@ export async function GET(req: NextRequest) {
       salaryMin,
       datePosted,
       postedAfter,
+      companyFilter: companyParam,
     });
 
     const { validateJobSourceIntegrity } = require("@/lib/job-url-integrity");
@@ -56,8 +58,8 @@ export async function GET(req: NextRequest) {
       success: true,
       source: "careers",
       count: safeJobs.length,
-      totalFound: safeJobs.length,
-      totalPages: Math.ceil(safeJobs.length / limit) || 1,
+      totalFound: result.totalFound,
+      totalPages: result.totalPages,
       page: result.page,
       limit: result.limit,
       expandedBuckets: result.expandedBuckets,

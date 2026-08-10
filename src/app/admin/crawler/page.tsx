@@ -109,6 +109,17 @@ interface ProviderStats {
   serpapi: ProviderMetric;
 }
 
+interface PriorityCompanyStat {
+  rank: number;
+  companyName: string;
+  careersUrl: string;
+  crawlerProvider: string;
+  enabled: boolean;
+  status: string;
+  totalJobsInDb: number;
+  activeJobsInDb: number;
+}
+
 export default function AdminCrawlerMonitoringPage() {
   const [crawlerStatus, setCrawlerStatus] = useState<string>("IDLE");
   const [schedule, setSchedule] = useState<ScheduleInfo | null>(null);
@@ -116,9 +127,10 @@ export default function AdminCrawlerMonitoringPage() {
   const [providerStats, setProviderStats] = useState<ProviderStats | null>(null);
   const [lastCrawl, setLastCrawl] = useState<LastCrawlData | null>(null);
   const [sources, setSources] = useState<SourceBreakdownItem[]>([]);
+  const [priorityCompanies, setPriorityCompanies] = useState<PriorityCompanyStat[]>([]);
   const [errorLogs, setErrorLogs] = useState<ErrorLogItem[]>([]);
   const [recentRuns, setRecentRuns] = useState<RunHistoryItem[]>([]);
-  
+
   const [loading, setLoading] = useState(true);
   const [triggering, setTriggering] = useState(false);
   const [testingSource, setTestingSource] = useState<string | null>(null);
@@ -150,6 +162,7 @@ export default function AdminCrawlerMonitoringPage() {
         setProviderUsage(json.data.providerUsage || null);
         setLastCrawl(json.data.lastCrawl || null);
         setSources(json.data.sourceBreakdown || []);
+        setPriorityCompanies(json.data.priorityCompaniesStats || []);
         setErrorLogs(json.data.errorLogs || []);
         setRecentRuns(json.data.recentRuns || []);
       }
@@ -610,6 +623,62 @@ export default function AdminCrawlerMonitoringPage() {
                         `Test ${s.source}`
                       )}
                     </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Priority Companies Monitoring Table */}
+      <div className="rounded-2xl border border-[#27272a] bg-[#18181b]/30 overflow-hidden space-y-3 p-5">
+        <div className="flex items-center justify-between">
+          <h3 className="text-xs font-bold text-[#f4f4f5] uppercase tracking-wider flex items-center gap-2">
+            <Zap className="w-4 h-4 text-amber-400" /> Priority Companies (First-Page Ranking #1 – #30)
+          </h3>
+          <span className="text-[10px] text-[#71717a] font-medium">30 Priority Global &amp; Indian Tech Employers</span>
+        </div>
+
+        <div className="overflow-x-auto max-h-[420px] overflow-y-auto scrollbar-thin">
+          <table className="w-full text-left text-xs">
+            <thead className="sticky top-0 bg-[#18181b] z-10">
+              <tr className="border-b border-[#27272a] text-[#71717a] text-[10px] uppercase font-bold tracking-wider">
+                <th className="py-2.5 px-3">Rank</th>
+                <th className="py-2.5 px-3">Company Name</th>
+                <th className="py-2.5 px-3">Crawler / Provider</th>
+                <th className="py-2.5 px-3">Status</th>
+                <th className="py-2.5 px-3 text-right">Active DB Jobs</th>
+                <th className="py-2.5 px-3 text-right">Total DB Jobs</th>
+                <th className="py-2.5 px-3 text-right">Careers Link</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#27272a]/50 text-[#e4e4e7]">
+              {priorityCompanies.map((pc) => (
+                <tr key={pc.rank} className="hover:bg-[#18181b]/60 transition-colors">
+                  <td className="py-2.5 px-3 font-bold text-amber-400 tabular-nums">#{pc.rank}</td>
+                  <td className="py-2.5 px-3 font-bold text-[#f4f4f5]">{pc.companyName}</td>
+                  <td className="py-2.5 px-3 text-[#a1a1aa] font-medium">{pc.crawlerProvider}</td>
+                  <td className="py-2.5 px-3">
+                    <span className={`px-2 py-0.5 rounded text-[10px] font-semibold uppercase ${
+                      pc.status === "HEALTHY" ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20" :
+                      pc.status === "NO_ACTIVE_JOBS" ? "bg-amber-500/10 text-amber-400 border border-amber-500/20" :
+                      "bg-slate-500/10 text-slate-400 border border-slate-500/20"
+                    }`}>
+                      {pc.status === "HEALTHY" ? "HEALTHY" : pc.status === "NO_ACTIVE_JOBS" ? "NO ACTIVE JOBS" : "NO JOBS"}
+                    </span>
+                  </td>
+                  <td className="py-2.5 px-3 text-right font-bold text-emerald-400 tabular-nums">{pc.activeJobsInDb}</td>
+                  <td className="py-2.5 px-3 text-right font-bold text-indigo-300 tabular-nums">{pc.totalJobsInDb}</td>
+                  <td className="py-2.5 px-3 text-right">
+                    <a
+                      href={pc.careersUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-[10px] text-indigo-400 hover:text-indigo-300 underline font-medium"
+                    >
+                      Careers Site &rarr;
+                    </a>
                   </td>
                 </tr>
               ))}

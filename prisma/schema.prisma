@@ -110,6 +110,7 @@ model Job {
   fetchedAt        DateTime        @default(now())
   dedupeHash       String?         @unique
   isActive         Boolean         @default(true)
+  priorityRank     Int             @default(999)
   matchedSkill     String?
   createdAt        DateTime        @default(now())
   updatedAt        DateTime        @updatedAt
@@ -123,6 +124,8 @@ model Job {
   @@index([sourceCategory])
   @@index([sourceCategory, postedAtDate(sort: Desc)])
   @@index([sourceCategory, isActive])
+  @@index([priorityRank])
+  @@index([source, isActive, priorityRank, postedAtDate(sort: Desc)])
   @@index([title])
   @@index([company])
   @@index([location])
