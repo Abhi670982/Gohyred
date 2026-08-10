@@ -27,7 +27,6 @@ import JobCard from '@/components/job-card';
 import JobPortalsSection from '@/components/job-portals-section';
 import { JobsErrorBoundary } from '@/components/error-boundary';
 import { UpgradeModal } from '@/components/pricing/UpgradeModal';
-import { PremiumPortalModal } from '@/components/pricing/PremiumPortalModal';
 import { cn } from '@/lib/utils';
 import {
   fetchCurrentUser,
@@ -376,8 +375,6 @@ export default function JobsPage() {
 
   // Usage tracking and Modals
   const [showUpgradeModal, setShowUpgradeModal] = useState(false);
-  const [showPremiumPortalModal, setShowPremiumPortalModal] = useState(false);
-  const [targetPortalName, setTargetPortalName] = useState('Premium Portal');
   const [usageStats, setUsageStats] = useState<any>(null);
   const [isPro, setIsPro] = useState(false);
 
@@ -1435,10 +1432,6 @@ export default function JobsPage() {
                       initialIsSaved={savedJobIds.has(job._id)}
                       initialIsApplied={appliedJobIds.has(job._id)}
                       onSavedToggle={handleSavedToggle}
-                      onRequirePremiumPortal={(pName) => {
-                        setTargetPortalName(pName);
-                        setShowPremiumPortalModal(true);
-                      }}
                       onLimitReached={() => setShowUpgradeModal(true)}
                     />
                   ))
@@ -1706,11 +1699,7 @@ export default function JobsPage() {
         featureName="Match My Skills"
       />
 
-      <PremiumPortalModal
-        open={showPremiumPortalModal}
-        onClose={() => setShowPremiumPortalModal(false)}
-        portalName={targetPortalName}
-      />
+
     </>
   );
 }

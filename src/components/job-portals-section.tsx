@@ -26,7 +26,6 @@ import { parsePostedDate } from '@/lib/parse-posted-date';
 import Link from 'next/link';
 import { JobsErrorBoundary } from '@/components/error-boundary';
 import { UpgradeModal } from '@/components/pricing/UpgradeModal';
-import { PremiumPortalModal } from '@/components/pricing/PremiumPortalModal';
 
 // ─── Types & Config ───────────────────────────────────────────────────────────
 
@@ -194,8 +193,6 @@ export default function JobPortalsSection({
   const [currentPage, setCurrentPage] = useState(1);
   const [isPro, setIsPro] = useState(false);
   const [showUpgradeModal, setShowUpgradeModal] = useState(false);
-  const [showPremiumPortalModal, setShowPremiumPortalModal] = useState(false);
-  const [targetPortalName, setTargetPortalName] = useState('Premium Portal');
 
   useEffect(() => {
     fetch('/api/user-plan/status')
@@ -695,45 +692,27 @@ export default function JobPortalsSection({
           <div className="flex overflow-x-auto gap-2 pb-2 flex-1 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
             {PORTAL_TABS.map((tab) => {
               const isActive = tab.id === activePortal;
-              const isLocked = !isPro && ['indeed', 'internshala', 'foundit', 'naukri'].includes(tab.id);
               return (
                 <button
                   key={tab.id}
-                  onClick={() => {
-                    if (isLocked) {
-                      setShowUpgradeModal(true);
-                      return;
-                    }
-                    handleTabChange(tab.id);
-                  }}
+                  onClick={() => handleTabChange(tab.id)}
                   aria-pressed={isActive}
                   className={cn(
                     'flex flex-shrink-0 whitespace-nowrap items-center gap-2 px-3.5 py-2 rounded-xl border text-xs font-semibold transition-all duration-200',
                     'focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50',
-                    isLocked
-                      ? 'border-border/40 bg-muted/20 text-muted-foreground/70 cursor-pointer hover:border-amber-500/40 hover:bg-amber-500/5'
-                      : isActive
-                        ? `${tab.activeBg} ${tab.activeBorder} ${tab.activeText} shadow-sm`
-                        : 'border-border/60 bg-card/50 text-muted-foreground hover:border-border hover:bg-card hover:text-foreground'
+                    isActive
+                      ? `${tab.activeBg} ${tab.activeBorder} ${tab.activeText} shadow-sm`
+                      : 'border-border/60 bg-card/50 text-muted-foreground hover:border-border hover:bg-card hover:text-foreground'
                   )}
                 >
-                  {isLocked ? (
-                    <Lock className="w-3 h-3 text-amber-500 flex-shrink-0" />
-                  ) : (
-                    <span className={cn(
-                      'flex-shrink-0',
-                      tab.id === 'all'
-                        ? `w-2 h-2 rounded-full bg-gradient-to-r ${tab.gradient} ${isActive ? '' : 'opacity-50'}`
-                        : `w-2 h-2 rounded-full ${tab.dotColor} ${isActive ? 'animate-pulse' : 'opacity-40'}`
-                    )} />
-                  )}
+                  <span className={cn(
+                    'flex-shrink-0',
+                    tab.id === 'all'
+                      ? `w-2 h-2 rounded-full bg-gradient-to-r ${tab.gradient} ${isActive ? '' : 'opacity-50'}`
+                      : `w-2 h-2 rounded-full ${tab.dotColor} ${isActive ? 'animate-pulse' : 'opacity-40'}`
+                  )} />
                   {tab.label}
-                  {isLocked && (
-                    <span className="px-1.5 py-0 rounded bg-amber-500/10 text-amber-600 dark:text-amber-400 text-[9px] font-extrabold border border-amber-500/20">
-                      PRO
-                    </span>
-                  )}
-                  {!isLocked && isActive && !isAnyLoading && (portalJobs[tab.id]?.length || Object.values(portalJobs).flat().length) > 0 && (
+                  {isActive && !isAnyLoading && (portalJobs[tab.id]?.length || Object.values(portalJobs).flat().length) > 0 && (
                     <span className={cn('px-1.5 py-0 rounded-full text-[10px] font-bold', tab.activeBg, tab.activeText)}>
                       {tab.id === 'all' ? Object.values(portalJobs).flat().length : portalJobs[tab.id]?.length}
                     </span>
@@ -804,10 +783,7 @@ export default function JobPortalsSection({
                         job={job}
                         index={i}
                         isPro={isPro}
-                        onRequirePremiumPortal={(pName) => {
-                          setTargetPortalName(pName);
-                          setShowPremiumPortalModal(true);
-                        }}
+                        onLimitReached={() => setShowUpgradeModal(true)}
                       />
                     ))}
                   </motion.div>
@@ -908,7 +884,6 @@ export default function JobPortalsSection({
       </div>
 
       <UpgradeModal open={showUpgradeModal} onClose={() => setShowUpgradeModal(false)} />
-      <PremiumPortalModal open={showPremiumPortalModal} onClose={() => setShowPremiumPortalModal(false)} portalName={targetPortalName} />
     </div>
   );
 }

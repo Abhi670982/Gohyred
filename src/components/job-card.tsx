@@ -14,10 +14,7 @@ import { DbJob, saveJob, unsaveJob, logActivity } from '@/lib/api-helper';
 import { trackVisitedJob } from '@/lib/visited-jobs';
 import { openJob } from '@/lib/open-job';
 
-import { isPremiumPortal } from '@/lib/portal-gating';
 import { trackMonetizationEvent } from '@/lib/analytics';
-import { Lock } from 'lucide-react';
-
 import { useAuthGuard } from '@/hooks/use-auth-guard';
 
 interface JobCardProps {
@@ -29,7 +26,6 @@ interface JobCardProps {
   initialIsSaved?: boolean;
   initialIsApplied?: boolean;
   onSavedToggle?: (jobId: string, nowSaved: boolean) => void;
-  onRequirePremiumPortal?: (portalName: string) => void;
   onLimitReached?: () => void;
 }
 
@@ -41,7 +37,7 @@ const locationTypeConfig = {
 
 export default function JobCard({
   job, index = 0, userId, isPro = false,
-  initialIsSaved = false, initialIsApplied = false, onSavedToggle, onRequirePremiumPortal, onLimitReached
+  initialIsSaved = false, initialIsApplied = false, onSavedToggle, onLimitReached
 }: JobCardProps) {
   const [saved, setSaved] = useState(initialIsSaved);
   const [loading, setLoading] = useState(false);
@@ -50,18 +46,13 @@ export default function JobCard({
 
   useEffect(() => { setSaved(initialIsSaved); }, [initialIsSaved]);
 
-  const isPremium = isPremiumPortal(job.source, job.sourceCategory);
-  const isLocked = isPremium && !isPro;
+
 
   const processJobApply = async (e: React.MouseEvent) => {
     e.stopPropagation();
     trackVisitedJob(job);
     if (userId) {
       logActivity({ type: 'viewed', jobId: job._id, jobTitle: job.title, company: job.company }).catch(() => {});
-    }
-
-    if (isLocked) {
-      trackMonetizationEvent('Premium Job Click', { jobId: job._id, portal: job.source, title: job.title });
     }
 
     // Always validate on backend apply-gate for security
@@ -78,8 +69,6 @@ export default function JobCard({
         
         if (data.code === 'FREE_JOB_LIMIT_REACHED' && onLimitReached) {
           onLimitReached();
-        } else if (onRequirePremiumPortal) {
-          onRequirePremiumPortal(job.source || 'Premium');
         }
         return;
       }
@@ -90,9 +79,7 @@ export default function JobCard({
         router.push(`/jobs/${job._id}`);
       }
     } catch {
-      if (isLocked && onRequirePremiumPortal) {
-        onRequirePremiumPortal(job.source || 'Premium');
-      } else if (job.applyUrl) {
+      if (job.applyUrl) {
         openJob(job.applyUrl);
       } else {
         router.push(`/jobs/${job._id}`);
@@ -201,11 +188,7 @@ export default function JobCard({
                 {job.featured && (
                   <Badge className="text-[10px] h-4 px-1.5 gradient-brand text-white border-0 flex-shrink-0 rounded-full">Featured</Badge>
                 )}
-                {isLocked && (
-                  <Badge className="text-[9px] h-4 px-1.5 bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30 flex-shrink-0 rounded-full font-bold gap-0.5">
-                    <Lock className="w-2.5 h-2.5" /> Premium Portal
-                  </Badge>
-                )}
+
                 {initialIsApplied && (
                   <Badge className="text-[10px] h-4 px-1.5 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20 flex-shrink-0 rounded-full">Visited</Badge>
                 )}

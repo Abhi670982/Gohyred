@@ -14,7 +14,7 @@ interface PortalJobCardProps {
   job: PortalJobDTOV1;
   index?: number;
   isPro?: boolean;
-  onRequirePremiumPortal?: (portalName: string) => void;
+  onLimitReached?: () => void;
 }
 
 const portalSourceConfig: Record<string, { label: string; bg: string; text: string; border: string; dot: string }> = {
@@ -42,7 +42,7 @@ function formatRelativeTime(dateISO: string | null | undefined): string | null {
   return `${diffMonths}mo ago`;
 }
 
-export default function PortalJobCard({ job, index = 0, isPro = false, onRequirePremiumPortal }: PortalJobCardProps) {
+export default function PortalJobCard({ job, index = 0, isPro = false, onLimitReached }: PortalJobCardProps) {
   const portalKey = (job.sourcePortal || 'linkedin').toLowerCase();
   const srcConfig = portalSourceConfig[portalKey] ?? {
     label: job.sourcePortal,
@@ -52,18 +52,13 @@ export default function PortalJobCard({ job, index = 0, isPro = false, onRequire
     dot: 'bg-muted-foreground',
   };
 
-  const isPremium = isPremiumPortal(portalKey, "JOB_PORTAL");
-  const isLocked = isPremium && !isPro;
+
 
   const postedStr = formatRelativeTime(job.postedAtISO);
   const displaySkills = job.matchedSkills?.slice(0, 4) ?? [];
 
   const handleApply = async (e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
-
-    if (isLocked) {
-      trackMonetizationEvent('Premium Job Click', { portal: portalKey, title: job.title });
-    }
 
     try {
       const res = await fetch('/api/jobs/apply-gate', {
@@ -75,19 +70,15 @@ export default function PortalJobCard({ job, index = 0, isPro = false, onRequire
 
       if (!res.ok || !data.allowed) {
         trackMonetizationEvent('Portal Click Attempt', { portal: portalKey, allowed: false });
-        if (onRequirePremiumPortal) {
-          onRequirePremiumPortal(portalKey || 'Premium');
+        if (data.code === 'FREE_JOB_LIMIT_REACHED' && onLimitReached) {
+          onLimitReached();
         }
         return;
       }
 
       openJob(data.applyUrl || job.applyUrl);
     } catch {
-      if (isLocked && onRequirePremiumPortal) {
-        onRequirePremiumPortal(portalKey || 'Premium');
-      } else {
-        openJob(job.applyUrl);
-      }
+      openJob(job.applyUrl);
     }
   };
 
@@ -137,11 +128,7 @@ export default function PortalJobCard({ job, index = 0, isPro = false, onRequire
                 <h3 className="font-semibold text-sm leading-tight group-hover:text-primary transition-colors line-clamp-1" title={job.title}>
                   {job.title}
                 </h3>
-                {isLocked && (
-                  <Badge className="text-[9px] h-4 px-1.5 bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30 flex-shrink-0 rounded-full font-bold gap-0.5">
-                    <Lock className="w-2.5 h-2.5" /> Premium
-                  </Badge>
-                )}
+
                 {/* Portal Badge */}
                 <span className={cn(
                   'inline-flex items-center gap-1 text-[9px] h-4 font-bold uppercase tracking-wide px-1.5 rounded-full border flex-shrink-0',
