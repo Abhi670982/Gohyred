@@ -24,10 +24,6 @@ redisConnection.on("connect", () => {
   registerCareersScheduler().catch((err) => {
     console.error("[Crawl Worker] Failed to register careers scheduler:", err.message);
   });
-  // Register recurring Job Portals 1x/day schedule idempotently
-  registerPortalsScheduler().catch((err) => {
-    console.error("[Crawl Worker] Failed to register portals scheduler:", err.message);
-  });
 });
 
 redisConnection.on("error", (err) => {

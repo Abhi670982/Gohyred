@@ -371,9 +371,10 @@ model FetchLog {
 
 model CrawlerRun {
   id                String             @id @default(uuid())
+  sourceCategory    String             @default("JOB_PORTAL") // JOB_PORTAL, COMPANY_CAREER
   startedAt         DateTime           @default(now())
   finishedAt        DateTime?
-  status            String             @default("RUNNING") // RUNNING, SUCCESS, PARTIAL_SUCCESS, FAILED
+  status            String             @default("RUNNING") // RUNNING, SUCCESS, PARTIAL_SUCCESS, FAILED, SKIPPED
   durationMs        Int                @default(0)
   triggeredBy       String             @default("SCHEDULER") // SCHEDULER, MANUAL_ADMIN, MANUAL_CLI
   totalSources      Int                @default(0)
@@ -392,6 +393,7 @@ model CrawlerRun {
 
   @@index([status])
   @@index([startedAt(sort: Desc)])
+  @@index([sourceCategory, startedAt(sort: Desc)])
   @@map("crawler_runs")
 }
 

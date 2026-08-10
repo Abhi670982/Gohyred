@@ -49,11 +49,17 @@ export async function GET() {
       console.warn("[Admin Crawler Stats] Job count error (falling back to 0):", dbErr);
     }
 
-    // 2. Fetch Latest Crawler Run, Automatic Daily Counter, Manual Counter, and Next Scheduled Time
+    // 2. Fetch Crawler Runs, Unified Portal & Careers Counters, Next Scheduled Times, and Scheduler Health
     let latestRun = null;
     let automaticRunsToday = 0;
     let manualRunsToday = 0;
-    let nextScheduledCrawl: string | null = null;
+    let portalRunsToday = 0;
+    let careersRunsToday = 0;
+    let lastSuccessfulPortalCrawl: any = null;
+    let lastSuccessfulCareersCrawl: any = null;
+    let nextScheduledPortalCrawl: string | null = null;
+    let nextScheduledCareersCrawl: string | null = null;
+    let currentlyRunning: any = null;
 
     try {
       latestRun = await prisma.crawlerRun.findFirst({
@@ -61,25 +67,59 @@ export async function GET() {
         include: { sourceRuns: true },
       });
 
-      automaticRunsToday = await prisma.crawlerRun.count({
-        where: {
-          triggeredBy: "SCHEDULER",
-          startedAt: { gte: startOfDay, lte: endOfDay }
-        }
+      currentlyRunning = await prisma.crawlerRun.findFirst({
+        where: { status: "RUNNING" },
+        orderBy: { startedAt: "desc" },
+        include: { sourceRuns: true },
       });
 
-      manualRunsToday = await prisma.crawlerRun.count({
-        where: {
-          triggeredBy: "MANUAL_ADMIN",
-          startedAt: { gte: startOfDay, lte: endOfDay }
-        }
-      });
+      const [autoCount, manualCount, portalCount, careersCount, lastPortal, lastCareers] = await Promise.all([
+        prisma.crawlerRun.count({
+          where: {
+            triggeredBy: "SCHEDULER",
+            startedAt: { gte: startOfDay, lte: endOfDay }
+          }
+        }),
+        prisma.crawlerRun.count({
+          where: {
+            triggeredBy: "MANUAL_ADMIN",
+            startedAt: { gte: startOfDay, lte: endOfDay }
+          }
+        }),
+        prisma.crawlerRun.count({
+          where: {
+            sourceCategory: "JOB_PORTAL",
+            startedAt: { gte: startOfDay, lte: endOfDay }
+          }
+        }),
+        prisma.crawlerRun.count({
+          where: {
+            sourceCategory: "COMPANY_CAREER",
+            startedAt: { gte: startOfDay, lte: endOfDay }
+          }
+        }),
+        prisma.crawlerRun.findFirst({
+          where: { sourceCategory: "JOB_PORTAL", status: "SUCCESS" },
+          orderBy: { startedAt: "desc" },
+        }),
+        prisma.crawlerRun.findFirst({
+          where: { sourceCategory: "COMPANY_CAREER", status: "SUCCESS" },
+          orderBy: { startedAt: "desc" },
+        }),
+      ]);
 
-      // Calculate next 8-hour UTC schedule slot (00:00, 08:00, 16:00 UTC) strictly in the future
+      automaticRunsToday = autoCount;
+      manualRunsToday = manualCount;
+      portalRunsToday = portalCount;
+      careersRunsToday = careersCount;
+      lastSuccessfulPortalCrawl = lastPortal;
+      lastSuccessfulCareersCrawl = lastCareers;
+
+      // Calculate next 8-hour UTC schedule slot (00:00, 08:00, 16:00 UTC) strictly in the future for GitHub Actions
       const now = new Date();
       const currentUtcHour = now.getUTCHours();
       let nextUtcHour = 0;
-      const nextDate = new Date(now);
+      const nextPortalDate = new Date(now);
 
       if (currentUtcHour < 8) {
         nextUtcHour = 8;
@@ -87,20 +127,47 @@ export async function GET() {
         nextUtcHour = 16;
       } else {
         nextUtcHour = 0;
-        nextDate.setUTCDate(nextDate.getUTCDate() + 1);
+        nextPortalDate.setUTCDate(nextPortalDate.getUTCDate() + 1);
       }
-      nextDate.setUTCHours(nextUtcHour, 0, 0, 0);
-      nextScheduledCrawl = nextDate.toISOString();
+      nextPortalDate.setUTCHours(nextUtcHour, 0, 0, 0);
+      nextScheduledPortalCrawl = nextPortalDate.toISOString();
+
+      // Calculate next 8-hour Careers schedule slot from last run or current time
+      const nextCareersDate = new Date(now);
+      const nextCareersUtcHour = currentUtcHour < 8 ? 8 : currentUtcHour < 16 ? 16 : 0;
+      if (currentUtcHour >= 16) nextCareersDate.setUTCDate(nextCareersDate.getUTCDate() + 1);
+      nextCareersDate.setUTCHours(nextCareersUtcHour, 0, 0, 0);
+      nextScheduledCareersCrawl = nextCareersDate.toISOString();
     } catch (runErr) {
       console.warn("[Admin Crawler Stats] CrawlerRun query error:", runErr);
     }
 
-    const isRunning = latestRun && latestRun.status === "RUNNING";
+    const isRunning = Boolean(currentlyRunning);
     const crawlerStatus = isRunning
       ? "RUNNING"
       : latestRun
       ? latestRun.status
       : "IDLE";
+
+    // Scheduler Health Diagnostics
+    const latestPortalRun = await prisma.crawlerRun.findFirst({
+      where: { sourceCategory: "JOB_PORTAL" },
+      orderBy: { startedAt: "desc" },
+    }).catch(() => null);
+
+    const latestCareersRun = await prisma.crawlerRun.findFirst({
+      where: { sourceCategory: "COMPANY_CAREER" },
+      orderBy: { startedAt: "desc" },
+    }).catch(() => null);
+
+    const hasRedis = Boolean(process.env.REDIS_URL);
+
+    const schedulerHealth = {
+      githubActions: latestPortalRun?.status === "FAILED" ? "FAILED" : "HEALTHY",
+      bullmq: hasRedis ? "HEALTHY" : "NOT_RUNNING",
+      careersScheduler: latestCareersRun?.status === "FAILED" ? "FAILED" : "HEALTHY",
+      portalBullmqScheduler: "DISABLED", // Explicitly disabled to prevent duplication
+    };
 
     // 3. Provider Preflight Checks & DB Reconciled Metrics
     const apifyToken = process.env.APIFY_TOKEN || process.env.APIFY_API_TOKEN || "";
@@ -422,10 +489,44 @@ export async function GET() {
           automaticRunsToday,
           manualRunsToday,
           totalRunsToday: automaticRunsToday + manualRunsToday,
+          portalRunsToday,
+          careersRunsToday,
           maxAutomaticRuns: 3,
           remainingAutomaticRuns: Math.max(0, 3 - automaticRunsToday),
-          nextScheduledCrawl,
+          nextScheduledCrawl: nextScheduledPortalCrawl,
+          nextScheduledPortalCrawl,
+          nextScheduledCareersCrawl,
+          schedulerHealth,
         },
+        currentlyRunning: currentlyRunning ? {
+          id: currentlyRunning.id,
+          startedAt: currentlyRunning.startedAt,
+          sourceCategory: currentlyRunning.sourceCategory,
+          triggeredBy: currentlyRunning.triggeredBy,
+          totalSources: currentlyRunning.totalSources,
+        } : null,
+        lastSuccessfulPortalCrawl: lastSuccessfulPortalCrawl ? {
+          id: lastSuccessfulPortalCrawl.id,
+          startedAt: lastSuccessfulPortalCrawl.startedAt,
+          finishedAt: lastSuccessfulPortalCrawl.finishedAt,
+          durationMs: lastSuccessfulPortalCrawl.durationMs,
+          jobsFetched: lastSuccessfulPortalCrawl.jobsFetched,
+          newJobs: lastSuccessfulPortalCrawl.newJobs,
+          updatedJobs: lastSuccessfulPortalCrawl.updatedJobs,
+          duplicateJobs: lastSuccessfulPortalCrawl.duplicateJobs,
+          triggeredBy: lastSuccessfulPortalCrawl.triggeredBy,
+        } : null,
+        lastSuccessfulCareersCrawl: lastSuccessfulCareersCrawl ? {
+          id: lastSuccessfulCareersCrawl.id,
+          startedAt: lastSuccessfulCareersCrawl.startedAt,
+          finishedAt: lastSuccessfulCareersCrawl.finishedAt,
+          durationMs: lastSuccessfulCareersCrawl.durationMs,
+          jobsFetched: lastSuccessfulCareersCrawl.jobsFetched,
+          newJobs: lastSuccessfulCareersCrawl.newJobs,
+          updatedJobs: lastSuccessfulCareersCrawl.updatedJobs,
+          duplicateJobs: lastSuccessfulCareersCrawl.duplicateJobs,
+          triggeredBy: lastSuccessfulCareersCrawl.triggeredBy,
+        } : null,
         overview: {
           totalJobsInDb,
           activeJobs: activeJobsCount,
@@ -451,6 +552,7 @@ export async function GET() {
           finishedAt: latestRun.finishedAt,
           durationMs: latestRun.durationMs,
           status: latestRun.status,
+          sourceCategory: latestRun.sourceCategory,
           jobsFetched: latestRun.jobsFetched,
           newJobs: latestRun.newJobs,
           updatedJobs: latestRun.updatedJobs,
