@@ -638,7 +638,7 @@ export default function JobPortalsSection({
           </Button>
 
           <p className="text-xs text-muted-foreground font-semibold">
-            Found <strong className="text-foreground text-sm">{effectiveTotalCount.toLocaleString()}</strong> {optimizeWithSkills ? "matching" : "live"} portal jobs
+            <strong className="text-foreground text-sm">{effectiveTotalCount.toLocaleString()}</strong> jobs
           </p>
 
           <div className="flex items-center gap-3.5">

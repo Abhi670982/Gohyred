@@ -185,10 +185,12 @@ export async function GET(req: NextRequest) {
       if (postedAfter) intentHashParams.set("postedAfter", postedAfter);
       if (category) intentHashParams.set("category", category);
       
+      const isDefaultSearch = intentHashParams.size === 0 || (intentHashParams.size === 1 && intentHashParams.has("source"));
+      
       const searchHash = require("crypto").createHash("sha256").update(intentHashParams.toString()).digest("hex");
       
       const { checkSearchEntitlement } = await import("@/lib/entitlements");
-      const searchEntitlement = await checkSearchEntitlement(authUser.id, searchHash);
+      const searchEntitlement = await checkSearchEntitlement(authUser.id, searchHash, isDefaultSearch);
       if (!searchEntitlement.allowed) {
         return NextResponse.json(
           { success: false, error: searchEntitlement.code, code: searchEntitlement.code },

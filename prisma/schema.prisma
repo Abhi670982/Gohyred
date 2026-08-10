@@ -853,3 +853,15 @@ model UserSearchLog {
   @@index([userId, usageDate])
   @@map("user_search_logs")
 }
+
+model UserJobVisitLog {
+  id        String   @id @default(uuid())
+  userId    String
+  jobId     String
+  usageDate String
+  createdAt DateTime @default(now())
+
+  @@unique([userId, usageDate, jobId])
+  @@index([userId, usageDate])
+  @@map("user_job_visit_logs")
+}

@@ -142,7 +142,15 @@ export default function DashboardPage() {
             fetch('/api/user-plan/current').then(r => r.json())
           ]);
           if (actRes) { setActivities(actRes.recentActivities || []); setChartData(actRes.chartData || []); }
-          if (matchRes) setMatchesCount(matchRes.totalMatches || 0);
+          
+          // Use last match count from localStorage if available, otherwise fallback to API
+          const storedMatchCount = typeof window !== 'undefined' ? localStorage.getItem('gohyred_last_match_count') : null;
+          if (storedMatchCount !== null) {
+            setMatchesCount(parseInt(storedMatchCount, 10));
+          } else if (matchRes) {
+            setMatchesCount(matchRes.totalMatches || 0);
+          }
+          
           if (subRes && subRes.subscription) setSubscription(subRes.subscription);
         } else {
           router.push('/sign-in');
@@ -191,8 +199,7 @@ export default function DashboardPage() {
         <Skeleton className="h-32 w-full rounded-2xl bg-muted/70 skeleton-shimmer" />
 
         {/* Stats Grid Skeleton */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4">
-          <StatCardSkeleton />
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
           <StatCardSkeleton />
           <StatCardSkeleton />
           <StatCardSkeleton />
@@ -429,12 +436,11 @@ export default function DashboardPage() {
       )}
 
       {/* ── Stats Grid ── */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         {loading ? (
-          Array.from({ length: 5 }).map((_, i) => <StatCardSkeleton key={i} />)
+          Array.from({ length: 4 }).map((_, i) => <StatCardSkeleton key={i} />)
         ) : (
           <>
-            <StatCard icon={Send} label="Applied Jobs" value={stats.appliedCount} color="#ec4899" href="/applications" />
             <StatCard icon={Zap} label="Matches Found" value={matchesCount} color="#f59e0b" href="/jobs" />
             <StatCard icon={Bookmark} label="Saved Jobs" value={stats.savedCount} color="#8b5cf6" href="/jobs/saved" />
             <StatCard icon={Eye} label="Visited Openings" value={stats.visitedCount} color="#6366f1" />

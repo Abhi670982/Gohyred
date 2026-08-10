@@ -89,8 +89,8 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const { checkApplicationEntitlement } = await import("@/lib/entitlements");
-    const entitlement = await checkApplicationEntitlement(userId);
+    const { checkJobVisitEntitlement } = await import("@/lib/entitlements");
+    const entitlement = await checkJobVisitEntitlement(userId, jobId);
 
     if (!entitlement.allowed) {
       return NextResponse.json(

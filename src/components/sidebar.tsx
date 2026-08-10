@@ -40,7 +40,15 @@ const bottomItems: NavItem[] = [
 function NavLink({ item, collapsed, pathname, onClick }: {
   item: NavItem; collapsed: boolean; pathname: string; onClick?: () => void;
 }) {
-  const isActive = pathname === item.href || (item.href !== '/jobs' && pathname.startsWith(item.href + '/'));
+  const allItems = [...navItems, ...bottomItems];
+  const isActive = pathname === item.href || (
+    pathname.startsWith(item.href + '/') &&
+    !allItems.some(other => 
+      other.href !== item.href && 
+      other.href.startsWith(item.href + '/') && 
+      (pathname === other.href || pathname.startsWith(other.href + '/'))
+    )
+  );
   const Icon = item.icon;
 
   const link = (

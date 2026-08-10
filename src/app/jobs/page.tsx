@@ -8,7 +8,7 @@ import {
   Search, SlidersHorizontal, X, MapPin,
   LayoutGrid, List, Target, Sparkles,
   Building2, AlertTriangle, Check,
-  Activity, ArrowRight, ArrowLeft, Globe, Upload, FileText
+  Activity, ArrowRight, ArrowLeft, Globe, Upload, FileText, Loader2
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -326,6 +326,7 @@ function PortalStatusText() {
 export default function JobsPage() {
   const router = useRouter();
   const [loading, setLoading] = useState(true); // true on mount — resolved instantly from cache or after fetch
+  const [isSearching, setIsSearching] = useState(false);
   const [profileLoading, setProfileLoading] = useState(true);
   const [user, setUser] = useState<DbUser | null>(null);
   const [profile, setProfile] = useState<DbProfile | null>(null);
@@ -340,7 +341,9 @@ export default function JobsPage() {
 
   // Input states
   const [queryInput, setQueryInput] = useState('');
+  const [activeQuery, setActiveQuery] = useState('');
   const [locationInput, setLocationInput] = useState('');
+  const [activeLocation, setActiveLocation] = useState('');
   const [skillSearch, setSkillSearch] = useState('');
 
   // Layout states
@@ -405,6 +408,7 @@ export default function JobsPage() {
  
   // 2. Fetch jobs — Stale-While-Revalidate for Company Careers to prevent pre-crawl lock-in
   const fetchFilteredJobs = async (searchParamsString: string) => {
+    setIsSearching(true);
     const cacheKey = JOBS_CACHE_PREFIX + searchParamsString;
     const cached = sessionStorage.getItem(cacheKey);
 
@@ -426,6 +430,7 @@ export default function JobsPage() {
         // For non-careers sources: if cache is fresh (< 5 min), skip background API call.
         // For Company Careers: ALWAYS revalidate in background so fresh crawl results replace cached pre-crawl responses.
         if (!isCareers && isFresh) {
+          setIsSearching(false);
           return;
         }
       } catch {
@@ -456,11 +461,19 @@ export default function JobsPage() {
         }
       } else if (data.code === 'FREE_SEARCH_LIMIT_REACHED') {
         setShowUpgradeModal(true);
+        // Clear active filters to revert to default state without consuming credit
+        setQueryInput('');
+        setActiveQuery('');
+        setLocationInput('');
+        setActiveLocation('');
+        // Re-fetch default careers
+        fetchFilteredJobs('source=careers&sortBy=postedAt&order=desc');
       }
     } catch (err) {
       console.error("Failed to fetch jobs from API:", err);
     } finally {
       setLoading(false);
+      setIsSearching(false);
     }
   };
 
@@ -534,8 +547,14 @@ export default function JobsPage() {
         }
 
         // Restore filter UI state from URL params
-        if (params.get('q')) setQueryInput(params.get('q') || '');
-        if (params.get('location')) setLocationInput(params.get('location') || '');
+        if (params.get('q')) {
+          setQueryInput(params.get('q') || '');
+          setActiveQuery(params.get('q') || '');
+        }
+        if (params.get('location')) {
+          setLocationInput(params.get('location') || '');
+          setActiveLocation(params.get('location') || '');
+        }
         if (params.get('remote') === 'true') setRemoteOnly(true);
         if (params.get('sortBy')) setSortBy(params.get('sortBy') as any);
         if (params.get('order')) setOrder(params.get('order') as any);
@@ -585,12 +604,14 @@ export default function JobsPage() {
 
   // 3. Build search params, update browser URL, and trigger fetch
   // currentRelevanceMode is passed explicitly so callers can override the state
-  // (React state updates are asynchronous — the caller may have just changed it).
-  const handleFilterChange = (page = currentPage, currentRelevanceMode = relevanceMode) => {
+  const handleFilterChange = (page = currentPage, currentRelevanceMode = relevanceMode, qOverride?: string, locOverride?: string) => {
     const params = new URLSearchParams();
 
-    if (queryInput) params.set('q', queryInput);
-    if (locationInput) params.set('location', locationInput);
+    const qToUse = qOverride !== undefined ? qOverride : activeQuery;
+    const locToUse = locOverride !== undefined ? locOverride : activeLocation;
+
+    if (qToUse) params.set('q', qToUse);
+    if (locToUse) params.set('location', locToUse);
     if (remoteOnly) params.set('remote', 'true');
 
     // Forward the authenticated user's id so the server resolves their specific
@@ -644,8 +665,10 @@ export default function JobsPage() {
   };
 
   const handleManualSearch = () => {
+    setActiveQuery(queryInput);
+    setActiveLocation(locationInput);
     setCurrentPage(1);
-    handleFilterChange(1);
+    handleFilterChange(1, undefined, queryInput, locationInput);
   };
 
   // 5. Trigger filter update immediately when checkbox / dropdown filters change
@@ -767,6 +790,7 @@ export default function JobsPage() {
       setJobs(returnedJobs);
       setTotalJobsCount(data.total || returnedJobs.length);
       setTotalPages(data.totalPages || 1);
+      localStorage.setItem('gohyred_last_match_count', String(data.total || returnedJobs.length));
 
       // Cache the relevance-mode response.
       sessionStorage.setItem(
@@ -824,7 +848,9 @@ export default function JobsPage() {
     setRemoteOnly(false);
     setSalaryRange(0);
     setQueryInput('');
+    setActiveQuery('');
     setLocationInput('');
+    setActiveLocation('');
     setSortBy('postedAt');
     setOrder('desc');
     // Also exit relevance mode so the sort dropdown shows "Latest" again.
@@ -904,9 +930,9 @@ export default function JobsPage() {
                 ? 'Searching opportunities...'
                 : activeTab === 'careers'
                 ? hasResumeSkills
-                  ? `${totalJobsCount} company career opportunities`
+                  ? `${totalJobsCount} jobs`
                   : 'Upload your resume to discover relevant opportunities'
-                : 'Live results from external job portals'
+                : `${totalJobsCount} jobs`
               }
             </p>
           </div>
@@ -977,9 +1003,27 @@ export default function JobsPage() {
                 placeholder="City, country or remote..." 
                 className="border-0 bg-transparent shadow-none focus-visible:ring-0 h-9 px-0 text-sm" 
               />
-              <Button onClick={handleManualSearch} size="sm" className="rounded-xl ml-2 gradient-brand text-white font-semibold">
-                Search
+              <Button onClick={handleManualSearch} size="sm" disabled={isSearching} className="rounded-xl ml-2 gradient-brand text-white font-semibold">
+                {isSearching ? <Loader2 className="w-4 h-4 mr-1.5 animate-spin" /> : null}
+                {isSearching ? 'Searching...' : 'Search'}
               </Button>
+              {(queryInput || locationInput || activeQuery || activeLocation) && (
+                <Button 
+                  onClick={() => {
+                    setQueryInput('');
+                    setLocationInput('');
+                    setActiveQuery('');
+                    setActiveLocation('');
+                    setCurrentPage(1);
+                    handleFilterChange(1, undefined, '', '');
+                  }} 
+                  size="icon" 
+                  variant="ghost" 
+                  className="rounded-full h-8 w-8 ml-1 shrink-0 bg-muted/50 hover:bg-muted/80 hover:text-foreground transition-colors"
+                >
+                  <X className="w-4 h-4" />
+                </Button>
+              )}
             </div>
           </div>
         </div>
@@ -1282,14 +1326,14 @@ export default function JobsPage() {
                   ) : activeTab === 'careers' ? (
                     hasResumeSkills ? (
                       <>
-                        Found <strong className="text-foreground text-xs sm:text-sm">{totalJobsCount}</strong> relevant company jobs
+                        <strong className="text-foreground text-xs sm:text-sm">{totalJobsCount}</strong> jobs
                       </>
                     ) : (
                       'Add your skills to see matching jobs'
                     )
                   ) : (
                     <>
-                      Found <strong className="text-foreground text-xs sm:text-sm">{totalJobsCount}</strong> portal jobs
+                      <strong className="text-foreground text-xs sm:text-sm">{totalJobsCount}</strong> jobs
                     </>
                   )}
                 </p>
