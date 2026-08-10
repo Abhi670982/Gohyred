@@ -4,7 +4,7 @@ import { motion } from 'framer-motion';
 
 const companies = [
   { name: 'Accenture', domain: 'accenture.com', color: '#A100FF' },
-  { name: 'IBM', domain: 'ibm.com', color: '#054ADA', logoUrl: '/logos/ibm.svg' },
+  { name: 'IBM', domain: 'ibm.com', color: '#054ADA' },
   { name: 'Cisco', domain: 'cisco.com', color: '#00BCEB' },
   { name: 'Deloitte', domain: 'deloitte.com', color: '#86BC25' },
   { name: 'Google', domain: 'google.com', color: '#4285F4' },
@@ -15,9 +15,9 @@ const companies = [
   { name: 'Meta', domain: 'meta.com', color: '#0082FB' },
   { name: 'Adobe', domain: 'adobe.com', color: '#FF0000' },
   { name: 'Oracle', domain: 'oracle.com', color: '#C74634' },
-  { name: 'TCS', domain: 'tcs.com', color: '#E31837', logoUrl: '/logos/tcs.svg' },
+  { name: 'TCS', domain: 'tcs.com', color: '#E31837' },
   { name: 'Infosys', domain: 'infosys.com', color: '#007CC3' },
-  { name: 'HCLTech', domain: 'hcltech.com', color: '#0064C8', logoUrl: '/logos/hcltech.svg' },
+  { name: 'HCLTech', domain: 'hcltech.com', color: '#0064C8' },
   { name: 'Wipro', domain: 'wipro.com', color: '#00A2E8' },
   { name: 'Tech Mahindra', domain: 'techmahindra.com', color: '#E4223A' },
   { name: 'LTIMindtree', domain: 'ltimindtree.com', color: '#0A73B6' },
@@ -52,7 +52,7 @@ export function CompanyMarquee() {
               className="flex items-center gap-3 mx-12 transition-all duration-300 opacity-80 hover:opacity-100 hover:scale-105"
             >
               <img
-                src={company.logoUrl || `https://www.google.com/s2/favicons?domain=${company.domain}&sz=128`}
+                src={`https://www.google.com/s2/favicons?domain=${company.domain}&sz=128`}
                 alt={company.name}
                 className="w-8 h-8 object-contain"
                 onError={(e) => {

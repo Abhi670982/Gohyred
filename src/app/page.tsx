@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { motion, useScroll, useTransform } from 'framer-motion';
+import { motion } from 'framer-motion';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
@@ -33,7 +33,7 @@ const iconMap: Record<string, React.ComponentType<any>> = {
 const howItWorks = [
   { step: '01', title: 'Build Your Profile', description: 'Upload your resume — our AI extracts skills, detects your domain, and builds your career DNA automatically.', icon: FileText, color: 'from-blue-500 to-indigo-600' },
   { step: '02', title: 'AI Finds Matches', description: 'Our engine scans LinkedIn, Indeed, Wellfound, Internshala and company career pages, scoring each role against your profile.', icon: Brain, color: 'from-purple-500 to-violet-600' },
-  { step: '03', title: 'Apply Smarter', description: 'One-click apply, save roles for later, track your pipeline, and get real-time insights — all in a unified command center.', icon: Zap, color: 'from-emerald-500 to-teal-600' },
+  { step: '03', title: 'Apply Smarter', description: 'Save roles for later, track your pipeline, and get real-time insights — all in a unified command center.', icon: Zap, color: 'from-emerald-500 to-teal-600' },
 ];
 
 const CARD_PLANS = [
@@ -138,9 +138,6 @@ export default function LandingPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [location, setLocation] = useState('');
   const [, setStats] = useState({ totalJobs: 0, activeSources: 4, addedLast24h: 0, isLoaded: false });
-  const { scrollY } = useScroll();
-  const heroOpacity = useTransform(scrollY, [0, 400], [1, 0]);
-  const heroY = useTransform(scrollY, [0, 400], [0, 80]);
 
   useEffect(() => {
     fetch('/api/jobs/stats').then(r => r.json()).then(j => {
@@ -162,7 +159,7 @@ export default function LandingPage() {
           {/* Premium Animated Hero Background */}
           <HeroBackground />
 
-          <motion.div style={{ opacity: heroOpacity, y: heroY }} className="relative z-10 max-w-5xl mx-auto text-center">
+          <div className="relative z-10 max-w-5xl mx-auto text-center">
 
 
 
@@ -263,7 +260,7 @@ export default function LandingPage() {
               <CompanyMarquee />
             </motion.div>
 
-          </motion.div>
+          </div>
 
 
         </section>
@@ -384,7 +381,7 @@ export default function LandingPage() {
             <div className="text-center">
               <Link href="/pricing">
                 <Button className="bg-blue-600 hover:bg-blue-700 text-white dark:bg-blue-600 dark:text-white dark:hover:bg-blue-700 font-semibold px-8 py-6 rounded-2xl shadow-sm text-base group transition-all border-none">
-                  Explore all features
+                  Compare all features
                   <ArrowRight className="w-5 h-5 ml-2 text-white group-hover:translate-x-1 transition-transform" />
                 </Button>
               </Link>

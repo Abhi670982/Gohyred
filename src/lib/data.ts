@@ -256,7 +256,7 @@ export const features = [
     icon: 'brain',
     title: 'AI Skill Match Engine',
     description: 'Compare your skills against job requirements dynamically to calculate precise match compatibility scores.',
-    highlight: 'Gemini-powered compatibility match',
+    highlight: 'AI-powered compatibility match',
   },
   {
     icon: 'history',
@@ -269,6 +269,12 @@ export const features = [
     title: 'Dashboard Analytics',
     description: 'Visualize your job search activity, visits, and application status over the last 7 days with clear interactive charts.',
     highlight: 'Interactive activity charts',
+  },
+  {
+    icon: 'target',
+    title: 'ATS Resume Optimization',
+    description: 'Optimize your resume with AI to match job requirements perfectly and dramatically increase your Applicant Tracking System (ATS) pass rate.',
+    highlight: 'Boost interview chances',
   },
 ];
 

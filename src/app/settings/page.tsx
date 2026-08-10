@@ -12,6 +12,8 @@ import { useClerk } from '@clerk/nextjs';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { AutocompleteInput } from '@/components/ui/autocomplete';
+import { fetchLocationSuggestions } from '@/lib/location-service';
 import { Textarea } from '@/components/ui/textarea';
 import { Separator } from '@/components/ui/separator';
 import {
@@ -84,7 +86,6 @@ export default function SettingsPage() {
   const [editBio, setEditBio] = useState('');
   const [editLocation, setEditLocation] = useState('');
   const [editExperience, setEditExperience] = useState('');
-  const [editExpectedSalary, setEditExpectedSalary] = useState('');
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<{ type: 'success' | 'error'; title: string; message: string } | null>(null);
 
@@ -104,7 +105,6 @@ export default function SettingsPage() {
             setEditBio(prof.bio || '');
             setEditLocation(prof.location || '');
             setEditExperience(prof.experience || '');
-            setEditExpectedSalary(prof.expectedSalary || '');
           }
         }
       } catch (err) {
@@ -130,7 +130,6 @@ export default function SettingsPage() {
         bio: editBio,
         location: editLocation,
         experience: editExperience,
-        expectedSalary: editExpectedSalary,
       });
       if (updated) {
         setProfile(updated);
@@ -280,12 +279,6 @@ export default function SettingsPage() {
                     {profile.experience || 'Not Specified'}
                   </span>
                 </div>
-                {profile.expectedSalary && (
-                  <div>
-                    <span className="text-muted-foreground block text-[10px] uppercase tracking-wider mb-0.5">Expected Salary</span>
-                    <span className="text-foreground text-sm font-bold block mt-0.5">₹{profile.expectedSalary}</span>
-                  </div>
-                )}
               </div>
             </div>
 
@@ -453,16 +446,22 @@ export default function SettingsPage() {
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label htmlFor="location" className="text-xs font-semibold text-muted-foreground uppercase">Location</Label>
-                <Input id="location" value={editLocation} onChange={(e: React.ChangeEvent<HTMLInputElement>) => setEditLocation(e.target.value)} placeholder="e.g. Bengaluru, India" className="rounded-xl" />
+                <AutocompleteInput 
+                  id="location" 
+                  value={editLocation} 
+                  onChange={(e: React.ChangeEvent<HTMLInputElement>) => setEditLocation(e.target.value)} 
+                  onSelect={(val) => setEditLocation(val)}
+                  dataSource={fetchLocationSuggestions}
+                  debounceDelay={500}
+                  dropdownDirection="up"
+                  placeholder="e.g. Greater Noida, Uttar Pradesh, India" 
+                  className="rounded-xl" 
+                />
               </div>
               <div className="space-y-2">
                 <Label htmlFor="experience" className="text-xs font-semibold text-muted-foreground uppercase">Total Experience</Label>
                 <Input id="experience" value={editExperience} onChange={(e: React.ChangeEvent<HTMLInputElement>) => setEditExperience(e.target.value)} placeholder="e.g. 6 years" className="rounded-xl" />
               </div>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="salary" className="text-xs font-semibold text-muted-foreground uppercase">Expected Salary</Label>
-              <Input id="salary" value={editExpectedSalary} onChange={(e: React.ChangeEvent<HTMLInputElement>) => setEditExpectedSalary(e.target.value)} placeholder="e.g. 2800000" className="rounded-xl" />
             </div>
           </div>
           <DialogFooter className="gap-2">

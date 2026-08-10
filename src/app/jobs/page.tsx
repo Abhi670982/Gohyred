@@ -1562,10 +1562,10 @@ export default function JobsPage() {
 
         {/* Premium Upgrade Banner for Free Users */}
         {!isPro && (
-          <div className="mt-12 p-6 sm:p-8 rounded-3xl bg-gradient-to-r from-indigo-900/40 via-purple-900/40 to-card border border-indigo-500/30 shadow-2xl relative overflow-hidden text-center sm:text-left flex flex-col sm:flex-row items-center justify-between gap-6">
-            <div className="absolute -right-12 -top-12 w-48 h-48 bg-primary/10 rounded-full blur-3xl pointer-events-none" />
+          <div className="mt-12 p-6 sm:p-8 rounded-3xl bg-white dark:bg-card border border-border shadow-md relative overflow-hidden text-center sm:text-left flex flex-col sm:flex-row items-center justify-between gap-6">
+            <div className="absolute -right-12 -top-12 w-48 h-48 bg-primary/5 rounded-full blur-3xl pointer-events-none" />
             <div className="space-y-2 max-w-xl relative z-10">
-              <span className="px-3 py-1 rounded-full bg-indigo-500/20 text-indigo-400 text-xs font-black uppercase tracking-wider border border-indigo-500/30 inline-flex items-center gap-1.5">
+              <span className="px-3 py-1 rounded-full bg-primary/10 text-primary dark:bg-primary/20 dark:text-primary text-xs font-black uppercase tracking-wider border border-primary/20 inline-flex items-center gap-1.5">
                 <Sparkles className="w-3.5 h-3.5" /> Unlock All Platforms
               </span>
               <h3 className="text-lg sm:text-xl font-bold text-foreground leading-snug">
@@ -1585,7 +1585,7 @@ export default function JobsPage() {
               <Button
                 variant="outline"
                 onClick={() => router.push('/pricing')}
-                className="flex-1 sm:flex-none rounded-xl border-border h-11 px-6 font-semibold"
+                className="flex-1 sm:flex-none rounded-xl border-border bg-background dark:bg-transparent h-11 px-6 font-semibold"
               >
                 Compare Plans
               </Button>
