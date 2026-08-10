@@ -1,6 +1,6 @@
 'use client';
 
-import { Search, Clock, Database, MonitorSmartphone, GraduationCap } from 'lucide-react';
+import { Search, Clock, Database, MonitorSmartphone, GraduationCap, ShieldCheck } from 'lucide-react';
 
 export default function AboutContent() {
   const whyChooseUs = [
@@ -29,6 +29,11 @@ export default function AboutContent() {
       description: 'Designed for students, freshers, and experienced professionals.',
       icon: GraduationCap,
     },
+    {
+      title: 'Trusted Platform',
+      description: 'Reliable and verified job listings you can trust.',
+      icon: ShieldCheck,
+    },
   ];
 
   return (
@@ -38,7 +43,7 @@ export default function AboutContent() {
         {/* Hero Section */}
         <div className="text-center mb-20 mt-10">
           <h1 className="text-5xl md:text-6xl font-bold mb-6 tracking-tight" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
-            About <span className="text-white">Gohyred</span>
+            About <span className="text-primary">Gohyred</span>
           </h1>
           <p className="text-xl text-foreground font-medium mb-8">
             Your career journey starts with one search.
