@@ -457,6 +457,8 @@ export default function JobsPage() {
         } else {
           sessionStorage.removeItem(cacheKey);
         }
+      } else if (data.code === 'FREE_SEARCH_LIMIT_REACHED') {
+        setShowUpgradeModal(true);
       }
     } catch (err) {
       console.error("Failed to fetch jobs from API:", err);
@@ -644,22 +646,10 @@ export default function JobsPage() {
     fetchFilteredJobs(newQueryString);
   };
 
-  // 4. Trigger filter update with 300ms debouncing when query or location inputs change
-  useEffect(() => {
-    if (!initialDataLoaded.current) return;
-
-    if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
-
-    debounceTimerRef.current = setTimeout(() => {
-      setCurrentPage(1);
-      handleFilterChange(1);
-    }, 300);
-
-    return () => {
-      if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [queryInput, locationInput]);
+  const handleManualSearch = () => {
+    setCurrentPage(1);
+    handleFilterChange(1);
+  };
 
   // 5. Trigger filter update immediately when checkbox / dropdown filters change
   useEffect(() => {
@@ -974,7 +964,8 @@ export default function JobsPage() {
               <Search className="w-4 h-4 text-muted-foreground flex-shrink-0" />
               <Input 
                 value={queryInput} 
-                onChange={(e) => setQueryInput(e.target.value)} 
+                onChange={(e) => setQueryInput(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && handleManualSearch()}
                 placeholder="Role, title, or company..." 
                 className="border-0 bg-transparent shadow-none focus-visible:ring-0 h-9 px-0 text-sm" 
               />
@@ -984,10 +975,14 @@ export default function JobsPage() {
               <MapPin className="w-4 h-4 text-muted-foreground flex-shrink-0" />
               <Input 
                 value={locationInput} 
-                onChange={(e) => setLocationInput(e.target.value)} 
+                onChange={(e) => setLocationInput(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && handleManualSearch()}
                 placeholder="City, country or remote..." 
                 className="border-0 bg-transparent shadow-none focus-visible:ring-0 h-9 px-0 text-sm" 
               />
+              <Button onClick={handleManualSearch} size="sm" className="rounded-xl ml-2 gradient-brand text-white font-semibold">
+                Search
+              </Button>
             </div>
           </div>
         </div>
@@ -1444,6 +1439,7 @@ export default function JobsPage() {
                         setTargetPortalName(pName);
                         setShowPremiumPortalModal(true);
                       }}
+                      onLimitReached={() => setShowUpgradeModal(true)}
                     />
                   ))
                 )}

@@ -164,6 +164,46 @@ export async function GET(req: NextRequest) {
     const limit = validated.limit;
     const sortBy = validated.sortBy;
 
+    // Retrieve user for entitlement check and personalization
+    const { getOrCreateMongoUser } = await import("@/lib/auth-sync");
+    const authUser = await getOrCreateMongoUser();
+    let isProUser = false;
+    let allowedSources: string[] | null = null;
+
+    if (authUser) {
+      // Intent hash excludes pagination/sorting
+      const intentHashParams = new URLSearchParams();
+      if (q) intentHashParams.set("q", q);
+      if (source) intentHashParams.set("source", source);
+      if (location) intentHashParams.set("location", location);
+      if (jobType) intentHashParams.set("jobType", jobType);
+      if (experienceLevel) intentHashParams.set("experienceLevel", experienceLevel);
+      if (remote) intentHashParams.set("remote", remote);
+      if (salaryMin) intentHashParams.set("salaryMin", salaryMin);
+      if (salaryMax) intentHashParams.set("salaryMax", salaryMax);
+      if (skills) intentHashParams.set("skills", skills);
+      if (postedAfter) intentHashParams.set("postedAfter", postedAfter);
+      if (category) intentHashParams.set("category", category);
+      
+      const searchHash = require("crypto").createHash("sha256").update(intentHashParams.toString()).digest("hex");
+      
+      const { checkSearchEntitlement } = await import("@/lib/entitlements");
+      const searchEntitlement = await checkSearchEntitlement(authUser.id, searchHash);
+      if (!searchEntitlement.allowed) {
+        return NextResponse.json(
+          { success: false, error: searchEntitlement.code, code: searchEntitlement.code },
+          { status: 403 }
+        );
+      }
+
+      const { getPermittedJobSources } = await import("@/lib/subscription");
+      const check = await getPermittedJobSources(authUser.id);
+      isProUser = check.isPro;
+      allowedSources = check.allowedSources;
+    } else {
+      allowedSources = ["linkedin", "wellfound", "indeed", "internshala", "foundit", "naukri", "careers", "company_career"];
+    }
+
     const andConditions: Prisma.JobWhereInput[] = [];
 
     // 1. Full-text search
@@ -188,25 +228,7 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    // 2. Multi-source filter with Backend Subscription Gating
-    let isProUser = false;
-    let allowedSources: string[] | null = null;
-
-    try {
-      const { getOrCreateMongoUser } = await import("@/lib/auth-sync");
-      const { getPermittedJobSources } = await import("@/lib/subscription");
-      const authUser = await getOrCreateMongoUser();
-      if (authUser) {
-        const check = await getPermittedJobSources(authUser.id);
-        isProUser = check.isPro;
-        allowedSources = check.allowedSources;
-      } else {
-        allowedSources = ["linkedin", "wellfound", "careers", "company_career"];
-      }
-    } catch {
-      allowedSources = ["linkedin", "wellfound", "careers", "company_career"];
-    }
-
+    // 2. Multi-source filter with Backend Subscription Gating (Handled above)
     if (!isProUser && allowedSources) {
       if (source) {
         const requestedSources = source.split(",").map((s) => s.trim().toLowerCase());

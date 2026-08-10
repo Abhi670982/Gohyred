@@ -30,14 +30,15 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    const gateResult = await canApplyToJobPortal(userId, source, sourceCategory);
+    const { checkApplicationEntitlement } = await import("@/lib/entitlements");
+    const entitlement = await checkApplicationEntitlement(userId);
 
-    if (!gateResult.allowed) {
+    if (!entitlement.allowed) {
       return NextResponse.json(
         {
           success: false,
-          code: "PREMIUM_SUBSCRIPTION_REQUIRED",
-          message: "Upgrade to Premium to access this job portal.",
+          code: entitlement.code,
+          message: entitlement.message,
         },
         { status: 403 }
       );

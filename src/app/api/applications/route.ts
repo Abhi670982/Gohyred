@@ -89,6 +89,20 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const { checkApplicationEntitlement } = await import("@/lib/entitlements");
+    const entitlement = await checkApplicationEntitlement(userId);
+
+    if (!entitlement.allowed) {
+      return NextResponse.json(
+        {
+          success: false,
+          code: entitlement.code,
+          message: entitlement.message,
+        },
+        { status: 403 }
+      );
+    }
+
     let pgStatus: ApplicationStatus = ApplicationStatus.Applied;
     if (status === "Under Review") pgStatus = ApplicationStatus.Under_Review;
     else if (status) pgStatus = status as ApplicationStatus;

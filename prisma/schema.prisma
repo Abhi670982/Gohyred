@@ -840,3 +840,16 @@ model TrackedSkill {
 
 
 
+
+
+model UserSearchLog {
+  id        String   @id @default(uuid())
+  userId    String
+  searchHash String
+  usageDate String
+  createdAt DateTime @default(now())
+
+  @@unique([userId, usageDate, searchHash])
+  @@index([userId, usageDate])
+  @@map("user_search_logs")
+}

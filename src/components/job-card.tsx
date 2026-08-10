@@ -30,6 +30,7 @@ interface JobCardProps {
   initialIsApplied?: boolean;
   onSavedToggle?: (jobId: string, nowSaved: boolean) => void;
   onRequirePremiumPortal?: (portalName: string) => void;
+  onLimitReached?: () => void;
 }
 
 const locationTypeConfig = {
@@ -40,7 +41,7 @@ const locationTypeConfig = {
 
 export default function JobCard({
   job, index = 0, userId, isPro = false,
-  initialIsSaved = false, initialIsApplied = false, onSavedToggle, onRequirePremiumPortal
+  initialIsSaved = false, initialIsApplied = false, onSavedToggle, onRequirePremiumPortal, onLimitReached
 }: JobCardProps) {
   const [saved, setSaved] = useState(initialIsSaved);
   const [loading, setLoading] = useState(false);
@@ -74,7 +75,10 @@ export default function JobCard({
 
       if (!res.ok || !data.allowed) {
         trackMonetizationEvent('Portal Click Attempt', { jobId: job._id, portal: job.source, allowed: false });
-        if (onRequirePremiumPortal) {
+        
+        if (data.code === 'FREE_JOB_LIMIT_REACHED' && onLimitReached) {
+          onLimitReached();
+        } else if (onRequirePremiumPortal) {
           onRequirePremiumPortal(job.source || 'Premium');
         }
         return;
