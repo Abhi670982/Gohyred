@@ -59,8 +59,7 @@ const JOB_TYPES = [
 const DATE_POSTED = [
   { label: 'Last 24 Hours', value: '24h' },
   { label: 'Last 3 Days', value: '3d' },
-  { label: 'Last 7 Days', value: '7d' },
-  { label: 'Last 30 Days', value: '30d' }
+  { label: 'Last 7 Days', value: '7d' }
 ];
 
 function PremiumJobsLoader() {
@@ -356,7 +355,7 @@ export default function JobsPage() {
   const [selectedJobTypes, setSelectedJobTypes] = useState<string[]>([]);
   const [selectedExpLevels, setSelectedExpLevels] = useState<string[]>([]);
   const [selectedSkills, setSelectedSkills] = useState<string[]>([]);
-  const [datePosted, setDatePosted] = useState<string>('');
+  const [datePosted, setDatePosted] = useState<string>('7d');
   const [remoteOnly, setRemoteOnly] = useState(false);
   const [salaryRange, setSalaryRange] = useState<number>(0); // Min salary in lakhs
 
@@ -373,6 +372,7 @@ export default function JobsPage() {
    * Reset to false whenever the user explicitly selects a different sort.
    */
   const [relevanceMode, setRelevanceMode] = useState(false);
+  const [isFilterFetching, setIsFilterFetching] = useState(false);
 
   // Usage tracking and Modals
   const [showUpgradeModal, setShowUpgradeModal] = useState(false);
@@ -394,6 +394,7 @@ export default function JobsPage() {
   }, []);
 
   const debounceTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const filterAbortControllerRef = useRef<AbortController | null>(null);
   const initialDataLoaded = useRef(false);
   /**
    * Suppresses the filter-change effect for exactly ONE firing cycle.
@@ -406,7 +407,7 @@ export default function JobsPage() {
   const JOBS_CACHE_PREFIX = 'gohyred_jobs_cache_';
   const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes — skip re-fetch entirely if cache is fresh
  
-  // 2. Fetch jobs — Stale-While-Revalidate for Company Careers to prevent pre-crawl lock-in
+  // 2. Fetch jobs — Stale-While-Revalidate with AbortController for zero-latency filter cancellation
   const fetchFilteredJobs = async (searchParamsString: string) => {
     const cacheKey = JOBS_CACHE_PREFIX + searchParamsString;
     const cached = sessionStorage.getItem(cacheKey);
@@ -427,17 +428,28 @@ export default function JobsPage() {
         setLoading(false);
 
         // For non-careers sources: if cache is fresh (< 5 min), skip background API call.
-        // For Company Careers: ALWAYS revalidate in background so fresh crawl results replace cached pre-crawl responses.
-        if (!isCareers && isFresh) {
+        // For Company Careers: if cache is fresh (< 5 min), skip background API call as well.
+        if (isFresh) {
           return;
         }
       } catch {
         /* ignore corrupt cache, fall through to fetch */
       }
     }
-    // No cache (or revalidating Careers) — fetch from API to get fresh results
+
+    // Cancel any previous in-flight request to prevent race conditions and stale overwrites
+    if (filterAbortControllerRef.current) {
+      filterAbortControllerRef.current.abort();
+    }
+    const controller = new AbortController();
+    filterAbortControllerRef.current = controller;
+
+    setIsFilterFetching(true);
+
     try {
-      const res = await fetch(`/api/jobs?${searchParamsString}`);
+      const res = await fetch(`/api/jobs?${searchParamsString}`, {
+        signal: controller.signal,
+      });
       const data = await res.json();
       if (data.success) {
         setJobs(data.data || []);
@@ -458,9 +470,16 @@ export default function JobsPage() {
           sessionStorage.removeItem(cacheKey);
         }
       }
-    } catch (err) {
+    } catch (err: any) {
+      if (err.name === 'AbortError') {
+        // Silently ignore aborted stale requests
+        return;
+      }
       console.error("Failed to fetch jobs from API:", err);
     } finally {
+      if (filterAbortControllerRef.current === controller) {
+        setIsFilterFetching(false);
+      }
       setLoading(false);
     }
   };
@@ -833,7 +852,7 @@ export default function JobsPage() {
     setSelectedSources([]);
     setSelectedJobTypes([]);
     setSelectedExpLevels([]);
-    setDatePosted('');
+    setDatePosted('7d');
     setRemoteOnly(false);
     setSalaryRange(0);
     setQueryInput('');
@@ -1199,7 +1218,7 @@ export default function JobsPage() {
                       type="radio"
                       id={`date-${item.value}`}
                       name="datePosted"
-                      checked={datePosted === item.value}
+                      checked={datePosted === item.value || (!datePosted && item.value === '7d')}
                       onChange={() => setDatePosted(item.value)}
                       className="w-3.5 h-3.5 text-primary border-border focus:ring-primary cursor-pointer accent-primary"
                     />
@@ -1208,19 +1227,6 @@ export default function JobsPage() {
                     </Label>
                   </div>
                 ))}
-                <div className="flex items-center gap-2.5">
-                  <input
-                    type="radio"
-                    id="date-all"
-                    name="datePosted"
-                    checked={datePosted === ''}
-                    onChange={() => setDatePosted('')}
-                    className="w-3.5 h-3.5 text-primary border-border focus:ring-primary cursor-pointer accent-primary"
-                  />
-                  <Label htmlFor="date-all" className="text-xs font-semibold cursor-pointer">
-                    Any Time
-                  </Label>
-                </div>
               </div>
             </div>
 
@@ -1283,7 +1289,10 @@ export default function JobsPage() {
                 {filtersCollapsed ? 'Show Filters' : 'Hide Filters'}
               </Button>
 
-              <div className="flex-1 flex justify-center px-2 sm:px-6 overflow-hidden">
+              <div className="flex-1 flex justify-center items-center gap-2 px-2 sm:px-6 overflow-hidden">
+                {isFilterFetching && (
+                  <Activity className="w-3.5 h-3.5 text-primary animate-spin flex-shrink-0" />
+                )}
                 <p className="text-[11px] sm:text-xs text-muted-foreground font-semibold text-center truncate">
                   {profileLoading || loading ? (
                     'Searching opportunities...'

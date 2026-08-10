@@ -11,6 +11,9 @@ import {
   fetchRecruiteeJobs,
 } from "./ats-apis";
 import { canonicalizeUrl } from "../url-cleaner";
+import { normalizeEmploymentType } from "../utils/normalizeEmploymentType";
+import { normalizeExperienceLevel } from "../utils/normalizeExperienceLevel";
+import { determineRemoteType } from "../utils/parseLocation";
 import {
   isCompanyInBackoff,
   recordCompanyCrawlSuccess,
@@ -214,42 +217,16 @@ export class CareersAdapter implements SourceAdapter {
     }
     const extractedSkills = extractNormalizedSkills(title, description, explicitAtsSkills);
 
-    const isRemote =
-      location.toLowerCase().includes("remote") ||
-      location.toLowerCase().includes("anywhere") ||
-      location.toLowerCase().includes("work from home");
+    const parsedRemoteType = raw.parsedLocation?.remoteType || determineRemoteType(location);
+    const isRemote = parsedRemoteType === "remote" || raw.parsedLocation?.remoteEligible || false;
 
-    let experienceLevel: "entry" | "mid" | "senior" | "lead" | null = null;
-    const titleLower = title.toLowerCase();
-    if (titleLower.includes("senior") || titleLower.includes("sr.") || titleLower.includes("sr "))
-      experienceLevel = "senior";
-    else if (titleLower.includes("lead") || titleLower.includes("principal") || titleLower.includes("staff"))
-      experienceLevel = "lead";
-    else if (
-      titleLower.includes("junior") ||
-      titleLower.includes("jr.") ||
-      titleLower.includes("intern") ||
-      titleLower.includes("entry")
-    )
-      experienceLevel = "entry";
-    else experienceLevel = "mid";
+    const rawExpLevel = raw.experienceLevel || raw.level || raw.experience || null;
+    const normExp = normalizeExperienceLevel(rawExpLevel, title);
+    const experienceLevel: "entry" | "mid" | "senior" | "lead" | null =
+      normExp === "executive" ? "lead" : (normExp || "mid");
 
-    let jobType:
-      | "full-time"
-      | "part-time"
-      | "contract"
-      | "internship"
-      | "freelance"
-      | null = "full-time";
-    
-    const rawType = String(raw.jobType || "").toLowerCase();
-    if (titleLower.includes("intern") || rawType.includes("intern")) {
-      jobType = "internship";
-    } else if (titleLower.includes("contract") || rawType.includes("contract") || rawType.includes("temporary")) {
-      jobType = "contract";
-    } else if (titleLower.includes("part-time") || titleLower.includes("part time") || rawType.includes("part")) {
-      jobType = "part-time";
-    }
+    const rawType = raw.jobType || raw.employmentType || raw.type || null;
+    const jobType = normalizeEmploymentType(rawType, title) || "full-time";
 
     let postedAtDate: Date | null = null;
     let dateConfidence: "exact" | "estimated" | "unknown" = "unknown";

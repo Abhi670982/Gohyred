@@ -74,6 +74,15 @@ export async function queryCareersJobs(params: {
    * Defaults to 'latest' to be safe — callers must explicitly opt into 'relevance'.
    */
   sortMode?: 'latest' | 'relevance';
+  q?: string;
+  location?: string;
+  jobType?: string;
+  experienceLevel?: string;
+  locationType?: string;
+  remote?: boolean;
+  salaryMin?: number;
+  datePosted?: string;
+  postedAfter?: string;
 }): Promise<{
   jobs: any[];
   totalFound: number;
@@ -97,29 +106,202 @@ export async function queryCareersJobs(params: {
     ? extractNormalizedSkills(userSkills.join(" "))
     : [];
 
-  // For 'latest' mode we fetch ALL active careers jobs and sort purely by date.
-  // For 'relevance' mode we pre-filter to skill-matching candidates, then tier-sort.
-  const candidateJobs = await prisma.job.findMany({
-    where: getActiveJobWhereClause({
-      source: "careers",
-      // Only apply skill pre-filtering for relevance mode — latest shows everything.
+  const andConditions: any[] = [];
+
+  // 1. Text Search (q)
+  if (params.q) {
+    const term = params.q.trim();
+    if (term) {
+      andConditions.push({
+        OR: [
+          { title: { contains: term, mode: "insensitive" } },
+          { company: { contains: term, mode: "insensitive" } },
+          { description: { contains: term, mode: "insensitive" } },
+        ],
+      });
+    }
+  }
+
+  // 2. Location Search
+  if (params.location) {
+    const loc = params.location.trim();
+    if (loc) {
+      andConditions.push({
+        OR: [
+          { location: { contains: loc, mode: "insensitive" } },
+          { city: { contains: loc, mode: "insensitive" } },
+          { country: { contains: loc, mode: "insensitive" } },
+        ],
+      });
+    }
+  }
+
+  // 3. Canonical Job Type Filter (full-time, part-time, contract, internship, freelance)
+  if (params.jobType) {
+    const rawTypes = params.jobType.split(",").map((t) => t.trim().toLowerCase()).filter(Boolean);
+    const validCanonicalTypes = ["full-time", "part-time", "contract", "internship", "freelance"];
+    const types = rawTypes.filter((t) => validCanonicalTypes.includes(t));
+
+    if (types.length > 0) {
+      const enumTypes = types.map((t) => {
+        if (t === "full-time") return "full_time";
+        if (t === "part-time") return "part_time";
+        return t;
+      });
+
+      andConditions.push({
+        OR: [
+          { type: { in: enumTypes as any[] } },
+          { jobType: { in: types } },
+        ],
+      });
+    }
+  }
+
+  // 4. Canonical Experience Level Filter (entry, mid, senior, lead, executive)
+  if (params.experienceLevel) {
+    const rawLevels = params.experienceLevel.split(",").map((l) => l.trim().toLowerCase()).filter(Boolean);
+    const validLevels = ["entry", "mid", "senior", "lead", "executive"];
+    const levels = rawLevels.filter((l) => validLevels.includes(l));
+
+    if (levels.length > 0) {
+      andConditions.push({
+        experienceLevel: { in: levels as any[] },
+      });
+    }
+  }
+
+  // 5. Canonical Work Mode / Location Type Filter (remote, hybrid, onsite)
+  if (params.locationType) {
+    const rawLocTypes = params.locationType.split(",").map((t) => t.trim().toLowerCase()).filter(Boolean);
+    const validLocTypes = ["remote", "hybrid", "onsite"];
+    const locTypes = rawLocTypes.filter((t) => validLocTypes.includes(t));
+
+    if (locTypes.length > 0) {
+      andConditions.push({
+        locationType: { in: locTypes as any[] },
+      });
+    }
+  }
+
+  // 6. Remote Toggle Filter
+  if (params.remote) {
+    andConditions.push({
+      OR: [
+        { isRemote: true },
+        { locationType: "remote" },
+      ],
+    });
+  }
+
+  // 7. Salary Min Filter
+  if (params.salaryMin && params.salaryMin > 0) {
+    andConditions.push({
+      OR: [
+        { salaryMax: { gte: params.salaryMin } },
+        { salaryMin: { gte: params.salaryMin } },
+        { salaryMin: 0 },
+      ],
+    });
+  }
+
+  // 8. Date Posted Filter Enforcement: STRICT 7-DAY MAXIMUM VISIBILITY WINDOW
+  const now = new Date();
+  const clockSkewTolerance = new Date(now.getTime() + 5 * 60 * 1000);
+  const max7DayCutoff = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+
+  let effectiveCutoff = max7DayCutoff;
+
+  const rawDateFilter = params.datePosted || "";
+  if (rawDateFilter === "24h") {
+    effectiveCutoff = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+  } else if (rawDateFilter === "3d") {
+    effectiveCutoff = new Date(now.getTime() - 3 * 24 * 60 * 60 * 1000);
+  } else if (rawDateFilter === "7d") {
+    effectiveCutoff = max7DayCutoff;
+  } else if (params.postedAfter) {
+    const parsed = new Date(params.postedAfter);
+    if (!isNaN(parsed.getTime()) && parsed > max7DayCutoff) {
+      effectiveCutoff = parsed;
+    }
+  }
+
+  andConditions.push({
+    postedAtDate: {
+      gte: effectiveCutoff,
+      lte: clockSkewTolerance,
+    },
+  });
+
+  const baseWhere = getActiveJobWhereClause({ source: "careers" });
+
+  const whereClause: any = {
+    AND: [
+      baseWhere,
+      ...andConditions,
       ...(sortMode === 'relevance' && normalizedUserSkills.length > 0
-        ? {
-            OR: [
-              { skills: { hasSome: normalizedUserSkills } },
-              ...BROAD_TECH_ROLE_TITLES.map((role) => ({
-                title: { contains: role, mode: "insensitive" as const },
-              })),
-            ],
-          }
-        : {}),
-    }),
-    // DB-level order: newest first (for latest mode this is the final order;
-    // for relevance mode we re-sort in memory after scoring).
+        ? [
+            {
+              OR: [
+                { skills: { hasSome: normalizedUserSkills } },
+                ...BROAD_TECH_ROLE_TITLES.map((role) => ({
+                  title: { contains: role, mode: "insensitive" as const },
+                })),
+              ],
+            },
+          ]
+        : []),
+    ],
+  };
+
+  // --------------------------------------------------------------------------
+  // Sort Mode: 'latest' (Default)
+  // Highly optimized database-level pagination and count.
+  // --------------------------------------------------------------------------
+  if (sortMode === 'latest') {
+    const offset = (page - 1) * limit;
+    const [totalFound, pageJobs] = await Promise.all([
+      prisma.job.count({ where: whereClause }),
+      prisma.job.findMany({
+        where: whereClause,
+        orderBy: [{ postedAtDate: "desc" }, { id: "desc" }],
+        take: limit,
+        skip: offset,
+      }),
+    ]);
+
+    const totalPages = Math.ceil(totalFound / limit) || 1;
+
+    const now2 = Date.now();
+    let expandedBuckets2 = 0;
+    if (pageJobs.length > 0) {
+      const oldest = pageJobs[pageJobs.length - 1];
+      const oldestCandidateDate = oldest.postedAtDate ? new Date(oldest.postedAtDate).getTime() : now2;
+      const ageMs2 = now2 - oldestCandidateDate;
+      expandedBuckets2 = Math.min(7, Math.max(1, Math.ceil(ageMs2 / (24 * 60 * 60 * 1000))));
+    }
+
+    return {
+      jobs: pageJobs,
+      totalFound,
+      totalPages,
+      page,
+      limit,
+      expandedBuckets: expandedBuckets2,
+      newestJobAt: pageJobs[0]?.postedAtDate ?? null,
+      oldestJobAt: pageJobs[pageJobs.length - 1]?.postedAtDate ?? null,
+    };
+  }
+
+  // --------------------------------------------------------------------------
+  // Sort Mode: 'relevance' (Match My Skills)
+  // Fetch skill-matching candidates and calculate relevance suitability scores
+  // --------------------------------------------------------------------------
+  const candidateJobs = await prisma.job.findMany({
+    where: whereClause,
     orderBy: [{ postedAtDate: "desc" }, { id: "desc" }],
   });
 
-  // Calculate dynamic user-specific suitability score
   const scoredCandidates = candidateJobs.map((job) => {
     const suitability = calculateCandidateSuitability(
       {
@@ -143,42 +325,6 @@ export async function queryCareersJobs(params: {
       rankingMetadata: suitability.metadata,
     };
   });
-
-  // --------------------------------------------------------------------------
-  // Sort Mode: 'latest'
-  // Pure chronological descending — no tier, no score influence.
-  // Jobs with null/invalid postedAtDate sort to the bottom.
-  // --------------------------------------------------------------------------
-  if (sortMode === 'latest') {
-    const withDate = scoredCandidates.filter((j) => j.postedAtDate != null);
-    const withoutDate = scoredCandidates.filter((j) => j.postedAtDate == null);
-    const relevantCandidates = [...withDate, ...withoutDate];
-
-    const totalFound = relevantCandidates.length;
-    const totalPages = Math.ceil(totalFound / limit) || 1;
-    const offset = (page - 1) * limit;
-    const pageJobs = relevantCandidates.slice(offset, offset + limit);
-
-    const now2 = Date.now();
-    let expandedBuckets2 = 0;
-    if (relevantCandidates.length > 0) {
-      const oldest = relevantCandidates[relevantCandidates.length - 1];
-      const oldestCandidateDate = oldest.postedAtDate ? new Date(oldest.postedAtDate).getTime() : now2;
-      const ageMs2 = now2 - oldestCandidateDate;
-      expandedBuckets2 = Math.min(7, Math.max(1, Math.ceil(ageMs2 / (24 * 60 * 60 * 1000))));
-    }
-
-    return {
-      jobs: pageJobs,
-      totalFound,
-      totalPages,
-      page,
-      limit,
-      expandedBuckets: expandedBuckets2,
-      newestJobAt: pageJobs[0]?.postedAtDate ?? null,
-      oldestJobAt: pageJobs[pageJobs.length - 1]?.postedAtDate ?? null,
-    };
-  }
 
   // --------------------------------------------------------------------------
   // Sort Mode: 'relevance' (default for skill matching)
@@ -213,11 +359,11 @@ export async function queryCareersJobs(params: {
   const pageJobs = relevantCandidates.slice(offset, offset + limit);
 
   // Calculate expanded daily buckets
-  const now = Date.now();
+  const nowTime = Date.now();
   let expandedBuckets = 0;
   if (relevantCandidates.length > 0) {
-    const oldestCandidateDate = new Date(relevantCandidates[relevantCandidates.length - 1].postedAtDate || now).getTime();
-    const ageMs = now - oldestCandidateDate;
+    const oldestCandidateDate = new Date(relevantCandidates[relevantCandidates.length - 1].postedAtDate || nowTime).getTime();
+    const ageMs = nowTime - oldestCandidateDate;
     expandedBuckets = Math.min(7, Math.max(1, Math.ceil(ageMs / (24 * 60 * 60 * 1000))));
   }
 
@@ -305,6 +451,8 @@ export async function runSourceSync(
   source: JobSource,
   keywords: string[]
 ): Promise<{ success: boolean; count: number; addedJobs?: number; updatedJobs?: number; skippedJobs?: number; newJobs?: any[]; metrics?: any; error?: string }> {
+  let crawlRunId: string | null = null;
+  const { startCrawlRun, updateCrawlRunSuccess, updateCrawlRunFailure } = await import("./crawl-logger");
   try {
     console.log(`[Pipeline] Starting sync for source: ${source}`);
 
@@ -375,6 +523,12 @@ export async function runSourceSync(
         : activeKeywords.slice(0, 5);
 
     console.log(`[Pipeline] Keywords selected for ${source} sync:`, keywordsToSearch);
+
+    crawlRunId = await startCrawlRun({
+      category: source === "careers" ? "COMPANY_CAREER" as any : "JOB_PORTAL" as any,
+      provider: source.toUpperCase(),
+      companiesTargeted: source === "careers" ? 509 : 1,
+    });
 
     let successCount = 0;
     let jobsAdded = 0;
@@ -565,7 +719,7 @@ export async function runSourceSync(
                     companyLogo: unified.companyLogoUrl || unified.company.charAt(0),
                     companyColor: getCompanyColor(source),
                     location: unified.location || "Remote, India",
-                    locationType: unified.isRemote ? "remote" : "onsite",
+                    locationType: (unified.location?.toLowerCase().includes("hybrid") ? "hybrid" : (unified.isRemote ? "remote" : "onsite")) as any,
                     salary: salaryString,
                     salaryMin: unified.salaryMin || 0,
                     salaryMax: unified.salaryMax || 0,
@@ -745,7 +899,7 @@ export async function runSourceSync(
                 companyLogo: unified.companyLogoUrl || unified.company.charAt(0),
                 companyColor: getCompanyColor(source),
                 location: unified.location || "Remote, India",
-                locationType: unified.isRemote ? "remote" : "onsite",
+                locationType: (unified.location?.toLowerCase().includes("hybrid") ? "hybrid" : (unified.isRemote ? "remote" : "onsite")) as any,
                 salary: salaryString,
                 salaryMin: unified.salaryMin || 0,
                 salaryMax: unified.salaryMax || 0,
@@ -852,6 +1006,20 @@ export async function runSourceSync(
 
     console.log(`\n[Pipeline Acquisition Metrics Summary for ${source}]`, metrics);
 
+    if (crawlRunId) {
+      await updateCrawlRunSuccess(crawlRunId, {
+        companiesTargeted: source === "careers" ? 509 : 1,
+        companiesProcessed: source === "careers" ? 509 : 1,
+        fetched: rawFetchedCount,
+        normalized: normalizedCount,
+        inserted: jobsAdded,
+        updated: jobsUpdated,
+        deduplicated: duplicatesRemovedCount,
+        rejected: rejectedNoDate + rejectedTooOld + rejectedNoSkill,
+        failed: 0,
+      });
+    }
+
     return { 
       success: true, 
       count: successCount,
@@ -863,6 +1031,10 @@ export async function runSourceSync(
     };
   } catch (error: any) {
     console.error(`[Pipeline] Fatal error syncing ${source}:`, error.message);
+
+    if (typeof crawlRunId !== "undefined" && crawlRunId) {
+      await updateCrawlRunFailure(crawlRunId, error.message);
+    }
 
     const fetchStatus = error.message?.includes("CAPTCHA") ? "captcha" : "failed";
     try {

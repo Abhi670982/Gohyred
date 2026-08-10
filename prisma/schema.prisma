@@ -486,6 +486,39 @@ enum CrawlStatus {
   success
 }
 
+enum CrawlRunStatus {
+  RUNNING
+  SUCCESS
+  FAILED
+  INTERRUPTED
+}
+
+model CrawlRun {
+  id                 String            @id @default(uuid())
+  category           JobSourceCategory @default(COMPANY_CAREER)
+  provider           String            @default("CAREERS")
+  status             CrawlRunStatus    @default(RUNNING)
+  startedAt          DateTime          @default(now())
+  completedAt        DateTime?
+  durationMs         Int?
+  companiesTargeted  Int               @default(0)
+  companiesProcessed Int               @default(0)
+  jobsFetched        Int               @default(0)
+  jobsNormalized     Int               @default(0)
+  jobsInserted       Int               @default(0)
+  jobsUpdated        Int               @default(0)
+  jobsDeduplicated   Int               @default(0)
+  jobsRejected       Int               @default(0)
+  jobsFailed         Int               @default(0)
+  errorMessage       String?
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+
+  @@index([category, status])
+  @@index([startedAt(sort: Desc)])
+  @@map("crawl_runs")
+}
+
 enum JobSourceCategory {
   COMPANY_CAREER
   JOB_PORTAL

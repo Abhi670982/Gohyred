@@ -247,11 +247,9 @@ export default function CustomSignInPage() {
     setError('');
 
     let hasValidationError = false;
-    if (!email.trim()) {
-      setEmailError('Email is required.');
-      hasValidationError = true;
-    } else if (!/\S+@\S+\.\S+/.test(email.trim())) {
-      setEmailError('Please enter a valid email address.');
+    const emailVal = validateEmailInput(email, true);
+    if (!emailVal.isValid) {
+      setEmailError(emailVal.error || 'Please enter a valid email address.');
       hasValidationError = true;
     }
 
@@ -264,15 +262,9 @@ export default function CustomSignInPage() {
       return;
     }
 
-    const emailVal = validateEmailInput(email, true);
-    if (!emailVal.isValid) {
-      setError(emailVal.error || 'The email or password you entered is incorrect.');
-      return;
-    }
-
     const passVal = validatePasswordInput(password, true);
     if (!passVal.isValid) {
-      setError(passVal.error || 'The email or password you entered is incorrect.');
+      setError(passVal.error || 'Invalid email or password.');
       return;
     }
 
@@ -285,7 +277,7 @@ export default function CustomSignInPage() {
       });
 
       if (signInErr) {
-        setError(signInErr.message || 'Invalid email or password.');
+        setError(mapSignInError(signInErr));
         handleFailedAttempt();
         setLoading(false);
         return;
@@ -294,7 +286,7 @@ export default function CustomSignInPage() {
       await handlePostAuthStatus();
     } catch (err: any) {
       console.error('Email sign-in error:', err);
-      setError(err.message || 'An unexpected error occurred.');
+      setError(mapSignInError(err));
       handleFailedAttempt();
       setLoading(false);
     }

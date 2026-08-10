@@ -4,7 +4,7 @@ import { getOrCreateMongoUser } from "@/lib/auth-sync";
 import { validateJobsQuery } from "@/lib/api-validators";
 import { calculateRelevanceScore } from "@/lib/relevance";
 import { queryCareersJobs } from "@/lib/pipeline";
-import { Prisma, Job, JobType, ExperienceLevel, JobSourceCategory } from "@prisma/client";
+import { Prisma, Job, JobType, ExperienceLevel, LocationType, JobSourceCategory } from "@prisma/client";
 
 export const dynamic = "force-dynamic";
 
@@ -273,7 +273,20 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    // 6. Remote toggle
+    // 6. Remote toggle & Location Type
+    const locationTypeParam = searchParams.get("locationType") || "";
+    if (locationTypeParam) {
+      const validLocTypes = locationTypeParam
+        .split(",")
+        .map((t) => t.trim().toLowerCase())
+        .filter((t): t is LocationType => ["remote", "hybrid", "onsite"].includes(t as any));
+      if (validLocTypes.length > 0) {
+        andConditions.push({
+          locationType: { in: validLocTypes },
+        });
+      }
+    }
+
     if (remote === "true") {
       andConditions.push({
         OR: [
@@ -394,7 +407,7 @@ export async function GET(req: NextRequest) {
     }
 
     // Dedicated fast-path for Company Careers using shared queryCareersJobs service
-    if ((source === "careers" || rawCategoryParam === "COMPANY_CAREER") && !q && !location && !jobType && !experienceLevel) {
+    if (source === "careers" || rawCategoryParam === "COMPANY_CAREER") {
       // Map sortBy param → sortMode for queryCareersJobs.
       // 'postedAt' (default/latest) → 'latest': pure chronological DESC, null dates last.
       // 'relevance'                  → 'relevance': tier DESC → score DESC → date DESC.
@@ -406,26 +419,21 @@ export async function GET(req: NextRequest) {
         page,
         limit,
         sortMode,
+        q,
+        location,
+        jobType,
+        experienceLevel,
+        locationType: locationTypeParam,
+        remote: remote === "true",
+        salaryMin: salaryMin ? parseInt(salaryMin, 10) : undefined,
+        datePosted,
+        postedAfter,
       });
 
       const total = careersRes.totalFound;
       const totalPages = careersRes.totalPages;
       const pageJobs = careersRes.jobs;
       const jobs = pageJobs.map(mapJob);
-
-      const getSourceCount = async (src: string) => {
-        const baseConditions = andConditions.filter((c) => !c.source);
-        baseConditions.push({ source: src });
-        return prisma.job.count({
-          where: baseConditions.length > 0 ? { AND: baseConditions } : {},
-        });
-      };
-
-      const [wellfoundCount, careersCount, aggregatorCount] = await Promise.all([
-        getSourceCount("wellfound"),
-        getSourceCount("careers"),
-        getSourceCount("aggregator"),
-      ]);
 
       return NextResponse.json({
         success: true,
@@ -434,9 +442,9 @@ export async function GET(req: NextRequest) {
         page,
         totalPages,
         sourceCounts: {
-          wellfound: wellfoundCount,
-          careers: careersCount,
-          aggregator: aggregatorCount,
+          wellfound: 0,
+          careers: total,
+          aggregator: 0,
         },
         meta: {
           careersFreshnessWindowHours: 168,
