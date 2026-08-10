@@ -12,6 +12,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
+import { AutocompleteInput } from '@/components/ui/autocomplete';
+import { fetchLocationSuggestions } from '@/lib/location-service';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useUser } from '@clerk/nextjs';
 import { fetchCurrentUser, fetchProfile, updateProfile, DbUser, DbProfile } from '@/lib/api-helper';
@@ -36,7 +38,6 @@ export default function OnboardingPage() {
   // Step 1: Professional Info
   const [headline, setHeadline] = useState('');
   const [experienceLevel, setExperienceLevel] = useState('mid');
-  const [expectedSalary, setExpectedSalary] = useState('');
 
   // Step 2: Location & Education
   const [location, setLocation] = useState('');
@@ -72,7 +73,6 @@ export default function OnboardingPage() {
           if (prof) {
             setHeadline(prof.headline || '');
             setLocation(prof.location || '');
-            setExpectedSalary(prof.expectedSalary || '');
             if (prof.skills) setSkills(prof.skills);
             if (prof.resumeName) {
               setResumeName(prof.resumeName);
@@ -198,7 +198,6 @@ export default function OnboardingPage() {
     const payload = {
       headline,
       location,
-      expectedSalary,
       skills,
       resumeUrl,
       resumeName,
@@ -340,17 +339,6 @@ export default function OnboardingPage() {
                         </SelectContent>
                       </Select>
                     </div>
-
-                    <div className="space-y-2">
-                      <Label htmlFor="expectedSalary">Expected Salary (Optional)</Label>
-                      <Input
-                        id="expectedSalary"
-                        value={expectedSalary}
-                        onChange={(e) => setExpectedSalary(e.target.value)}
-                        placeholder="e.g. ₹15L – ₹25L or $120,000"
-                        className="rounded-xl h-11"
-                      />
-                    </div>
                   </div>
                 </motion.div>
               )}
@@ -378,12 +366,16 @@ export default function OnboardingPage() {
                     <div className="space-y-2">
                       <Label htmlFor="location">Your Location</Label>
                       <div className="relative">
-                        <MapPin className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-                        <Input
+                        <MapPin className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground z-10 pointer-events-none" />
+                        <AutocompleteInput
                           id="location"
                           value={location}
-                          onChange={(e) => setLocation(e.target.value)}
-                          placeholder="e.g. Bengaluru, Karnataka or London, UK"
+                          onChange={(e: React.ChangeEvent<HTMLInputElement>) => setLocation(e.target.value)}
+                          onSelect={(val) => setLocation(val)}
+                          dataSource={fetchLocationSuggestions}
+                          debounceDelay={500}
+                          dropdownDirection="down"
+                          placeholder="e.g. Greater Noida, Uttar Pradesh, India"
                           className="pl-10 rounded-xl h-11"
                           required
                         />
