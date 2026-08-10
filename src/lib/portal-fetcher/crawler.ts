@@ -7,6 +7,8 @@ import crypto from "crypto";
 import { getProviderChainForSource } from "./provider-chains";
 import { classifyCrawlerError } from "./error-classifier";
 import { JobProviderResult } from "./providers/job-provider.interface";
+import { checkApifyAccountQuota } from "../apify-config";
+import { providerUsageManager } from "./provider-usage-manager";
 
 export interface CrawlOptions {
   portal?: JobPortalSource | "all";
@@ -241,6 +243,29 @@ export async function crawlPortalJobs(options: CrawlOptions = {}) {
     // Run-level Circuit Breaker map (providers disabled for remaining sources in current run)
     const runDisabledProviders = new Set<string>();
 
+    providerUsageManager.resetRunState();
+
+    const apifyToken = process.env.APIFY_TOKEN || process.env.APIFY_API_TOKEN || "";
+    if (apifyToken) {
+      const apifyPreflight = await checkApifyAccountQuota(apifyToken);
+      if (!apifyPreflight.valid && (apifyPreflight.errorCategory === "ACCOUNT_LIMIT" || apifyPreflight.errorCategory === "AUTH_ERROR" || apifyPreflight.errorCategory === "FORBIDDEN")) {
+        console.log("========================================");
+        console.log("APIFY PROVIDER PRE-FLIGHT");
+        console.log("========================================");
+        console.log(`Status: ${apifyPreflight.errorCategory}`);
+        console.log(`Action: DISABLE APIFY FOR CURRENT RUN (${apifyPreflight.error})`);
+        console.log("========================================");
+        runDisabledProviders.add("Apify");
+        providerUsageManager.disableForRun("Apify", apifyPreflight.errorCategory, apifyPreflight.error || "Preflight quota limit");
+      } else if (apifyPreflight.valid) {
+        console.log("========================================");
+        console.log("APIFY PROVIDER PRE-FLIGHT");
+        console.log("========================================");
+        console.log("Status: PASS (Account compute credit available)");
+        console.log("========================================");
+      }
+    }
+
     const crawlPromises = portalsToCrawl.map(async (portal) => {
       portalStats[portal] = { pagesCrawled: 0, jobsFetched: 0, status: "pending" };
       const sourceStartedAt = new Date();
@@ -276,8 +301,10 @@ export async function crawlPortalJobs(options: CrawlOptions = {}) {
       for (let pIdx = 0; pIdx < chain.length; pIdx++) {
         const provider = chain[pIdx];
 
-        if (runDisabledProviders.has(provider.name)) {
-          console.log(`[Circuit Breaker] Skipping provider ${provider.name} for ${portal} (Disabled for current crawl pass)`);
+        if (runDisabledProviders.has(provider.name) || providerUsageManager.isProviderDisabled(provider.name)) {
+          const reason = providerUsageManager.getDisabledReason(provider.name) || lastErrorCategory || "ACCOUNT_LIMIT";
+          console.log(`[${portal}] ${provider.name} → SKIPPED (${reason})`);
+          providerUsageManager.recordSkipped(provider.name, reason);
           continue;
         }
 
@@ -289,6 +316,7 @@ export async function crawlPortalJobs(options: CrawlOptions = {}) {
         for (const currentKeyword of keywords) {
           let currentPage = startPage;
           let hasMore = true;
+          let consecutiveEmptyPages = 0;
 
           while (currentPage <= maxPagesLimit && hasMore) {
             const reqKey = `${provider.name}:${portal}:${currentKeyword.toLowerCase()}:${currentPage}`;
@@ -314,10 +342,17 @@ export async function crawlPortalJobs(options: CrawlOptions = {}) {
               if (res.status === "SUCCESS" && res.jobs && res.jobs.length > 0) {
                 providerAttemptJobs.push(...res.jobs);
                 console.log(`[Multi-Provider] ${portal} [${provider.name}] page ${currentPage}: fetched ${res.jobs.length} jobs`);
+                consecutiveEmptyPages = 0;
                 currentPage++;
               } else if (res.status === "NO_DATA") {
-                hasMore = false;
-                break;
+                consecutiveEmptyPages++;
+                if (consecutiveEmptyPages >= 2) {
+                  console.log(`[Early Stopping] ${portal} [${provider.name}] returned empty results for ${consecutiveEmptyPages} consecutive pages. Stopping further page fetches.`);
+                  providerUsageManager.recordEmptyPageStopped();
+                  hasMore = false;
+                } else {
+                  currentPage++;
+                }
               } else {
                 providerError = res.error || "Provider failed";
                 providerErrCat = res.errorCategory || "UNKNOWN_ERROR";
@@ -565,6 +600,7 @@ export async function crawlPortalJobs(options: CrawlOptions = {}) {
         failedSources: failedCount,
         status: runStatus,
         durationMs: runDurationMs,
+        providerUsage: providerUsageManager.getMetrics(),
       },
     };
   } finally {

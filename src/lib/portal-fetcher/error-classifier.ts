@@ -48,12 +48,23 @@ export function classifyCrawlerError(error: any): ErrorClassification {
 
   // 2. Account Limit / Quota Hard Limits
   if (
+    status === 402 ||
     lower.includes("apify_quota_exceeded") ||
+    lower.includes("apify_preflight_quota_exceeded") ||
     lower.includes("monthly usage hard limit exceeded") ||
+    lower.includes("user-over-monthly-usage-limit") ||
     lower.includes("account_limit") ||
     lower.includes("credit limit") ||
     lower.includes("usage limit exceeded") ||
-    lower.includes("billing limit")
+    lower.includes("billing limit") ||
+    lower.includes("insufficient credit") ||
+    lower.includes("insufficient funds") ||
+    lower.includes("insufficient balance") ||
+    lower.includes("quota_exceeded") ||
+    lower.includes("payment_required") ||
+    lower.includes("platform-feature-disabled") ||
+    lower.includes("account limits were reached") ||
+    (status === 403 && (lower.includes("limit") || lower.includes("quota") || lower.includes("credit") || lower.includes("usage")))
   ) {
     return {
       category: "ACCOUNT_LIMIT",

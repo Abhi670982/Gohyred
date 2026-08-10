@@ -18,6 +18,8 @@ export interface JobProviderResult {
   errorCategory?: CrawlerErrorCategory;
   retryCount: number;
   requestCount: number;
+  skipped?: boolean;
+  skipReason?: string;
 }
 
 export interface JobProvider {

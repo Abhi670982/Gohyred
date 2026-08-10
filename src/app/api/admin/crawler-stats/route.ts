@@ -5,6 +5,8 @@ import { prisma } from "@/lib/prisma";
 import { getActiveJobWhereClause } from "@/lib/job-freshness";
 import { crawlPortalJobs, getTodayDateBounds } from "@/lib/portal-fetcher/crawler";
 import { persistPortalJobs } from "@/lib/portal-jobs-persist";
+import { checkApifyAccountQuota } from "@/lib/apify-config";
+import { providerUsageManager } from "@/lib/portal-fetcher/provider-usage-manager";
 
 export const dynamic = "force-dynamic";
 
@@ -86,8 +88,21 @@ export async function GET() {
       : "IDLE";
 
     // 3. Provider Call & Failure Diagnostics (Today's statistics)
+    const apifyToken = process.env.APIFY_TOKEN || process.env.APIFY_API_TOKEN || "";
+    let apifyQuotaStatus = "ACTIVE";
+    if (apifyToken) {
+      try {
+        const preflight = await checkApifyAccountQuota(apifyToken);
+        if (!preflight.valid && preflight.errorCategory === "ACCOUNT_LIMIT") {
+          apifyQuotaStatus = "QUOTA_EXHAUSTED";
+        } else if (!preflight.valid && preflight.errorCategory === "AUTH_ERROR") {
+          apifyQuotaStatus = "AUTH_ERROR";
+        }
+      } catch {}
+    }
+
     const providerStats = {
-      apify: { requests: 0, retries: 0, failures: 0 },
+      apify: { requests: 0, retries: 0, failures: 0, quotaStatus: apifyQuotaStatus },
       brightdata: { requests: 0, retries: 0, failures: 0 },
       serpapi: { requests: 0, retries: 0, failures: 0 },
     };
@@ -273,6 +288,7 @@ export async function GET() {
           failedJobs: failedJobsCount,
         },
         providerStats,
+        providerUsage: providerUsageManager.getMetrics(),
         lastCrawl: latestRun ? {
           startedAt: latestRun.startedAt,
           finishedAt: latestRun.finishedAt,
@@ -352,7 +368,7 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // Full Crawl Trigger Mode
+    // Full Crawl Trigger Mode: Check running status & manual cooldown
     const runningRun = await prisma.crawlerRun.findFirst({
       where: { status: "RUNNING" }
     });
@@ -369,6 +385,20 @@ export async function POST(req: NextRequest) {
           triggeredBy: runningRun.triggeredBy,
         }
       }, { status: 409 });
+    }
+
+    const recentManualRun = await prisma.crawlerRun.findFirst({
+      where: { triggeredBy: "MANUAL_ADMIN" },
+      orderBy: { startedAt: "desc" },
+    });
+
+    if (recentManualRun && Date.now() - recentManualRun.startedAt.getTime() < 3 * 60 * 1000) {
+      const waitSec = Math.ceil((3 * 60 * 1000 - (Date.now() - recentManualRun.startedAt.getTime())) / 1000);
+      return NextResponse.json({
+        success: false,
+        status: "CRAWL_COOLDOWN",
+        message: `Manual crawl cooldown active. Please wait ${waitSec}s before initiating another manual crawl pass.`,
+      }, { status: 429 });
     }
 
     const crawlerRun = await prisma.crawlerRun.create({

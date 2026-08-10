@@ -1,6 +1,7 @@
 import { JobPortalSource } from "../adapters/base-adapter";
 import { classifyCrawlerError } from "../error-classifier";
 import { JobProvider, JobProviderFetchParams, JobProviderResult } from "./job-provider.interface";
+import { providerUsageManager } from "../provider-usage-manager";
 
 export class DirectPortalProvider implements JobProvider {
   readonly name = "Direct";
@@ -10,8 +11,30 @@ export class DirectPortalProvider implements JobProvider {
   }
 
   async fetchJobs(params: JobProviderFetchParams): Promise<JobProviderResult> {
-    const { source, keywords, page } = params;
+    const { source, keywords, location, page } = params;
     const keywordStr = keywords[0] || "Software Engineer";
+
+    // Central usage & circuit breaker check
+    const check = providerUsageManager.canUseProvider(this.name, source, keywordStr, location || "India", page);
+    if (!check.allowed) {
+      console.log(`[DirectPortalProvider Usage Blocked] ${source} -> ${check.reason}`);
+      return {
+        status: "FAILED",
+        jobs: [],
+        provider: this.name,
+        source,
+        error: check.reason,
+        errorCategory: "ACCOUNT_LIMIT",
+        retryCount: 0,
+        requestCount: 0,
+        skipped: true,
+        skipReason: check.reason,
+      };
+    }
+
+    providerUsageManager.markFingerprintRequested(this.name, source, keywordStr, location || "India", page);
+    providerUsageManager.recordAttempt(this.name, 0);
+
     let requestCount = 1;
     let retryCount = 0;
 
@@ -65,6 +88,7 @@ export class DirectPortalProvider implements JobProvider {
       }
 
       if (!rawJobs || rawJobs.length === 0) {
+        providerUsageManager.recordSuccess(this.name, 0);
         return {
           status: "NO_DATA",
           jobs: [],
@@ -75,6 +99,7 @@ export class DirectPortalProvider implements JobProvider {
         };
       }
 
+      providerUsageManager.recordSuccess(this.name, rawJobs.length);
       return {
         status: "SUCCESS",
         jobs: rawJobs,
@@ -86,6 +111,7 @@ export class DirectPortalProvider implements JobProvider {
     } catch (err: any) {
       const classification = classifyCrawlerError(err);
       console.warn(`[DirectPortalProvider Failed] ${source}: ${classification.message}`);
+      providerUsageManager.recordFailure(this.name, classification.category, classification.message);
 
       return {
         status: "FAILED",

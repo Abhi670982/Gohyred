@@ -6,6 +6,7 @@
 
 import { apifyActors, verifyApifyActor } from "./apify-config";
 import { isAuthorizedCrawlerExecution } from "./portal-fetcher/crawler";
+import { classifyCrawlerError } from "./portal-fetcher/error-classifier";
 
 export interface ApifyCrawlParams {
   keyword: string;
@@ -63,9 +64,9 @@ export async function runApifyActor(
       if (!res.ok) {
         const errorText = await res.text().catch(() => "Unknown error");
 
-        // FAST BYPASS: Detect Apify Monthly Quota Hard Limit (HTTP 403) immediately on attempt 1!
-        if (res.status === 403 || errorText.includes("Monthly usage hard limit exceeded") || errorText.includes("platform-feature-disabled")) {
-          console.error(`[Apify Quota Exceeded] Apify monthly usage limit reached for actor "${actorId}" (HTTP 403). Bypassing retries immediately.`);
+        // FAST BYPASS: Detect Apify Monthly Quota Hard Limit immediately on attempt 1!
+        if (res.status === 402 || res.status === 403 || errorText.includes("Monthly usage hard limit exceeded") || errorText.includes("platform-feature-disabled") || errorText.includes("user-over-monthly-usage-limit")) {
+          console.error(`[Apify Quota Exceeded] Apify monthly usage limit reached for actor "${actorId}" (HTTP ${res.status}). Bypassing retries immediately.`);
           throw new Error(`APIFY_QUOTA_EXCEEDED: Monthly usage hard limit exceeded for ${actorId}`);
         }
 
@@ -83,8 +84,9 @@ export async function runApifyActor(
     } catch (err: any) {
       clearTimeout(timer);
 
-      // Immediately throw without retrying if Quota Limit was exceeded or Pre-flight failed
-      if (err.message?.includes("APIFY_QUOTA_EXCEEDED") || err.message?.includes("APIFY_PREFLIGHT_FAILED")) {
+      const classification = classifyCrawlerError(err);
+      if (classification.isHardFailure || err.message?.includes("APIFY_QUOTA_EXCEEDED") || err.message?.includes("APIFY_PREFLIGHT_FAILED")) {
+        console.warn(`[Apify Hard Failure] Bypassing retries for "${actorId}" (Category: ${classification.category}): ${err.message}`);
         throw err;
       }
 
