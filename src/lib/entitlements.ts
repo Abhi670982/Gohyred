@@ -6,7 +6,7 @@ export const FREE_JOB_VISIT_LIMIT = 50;
 /**
  * Checks if a user is allowed to access more jobs.
  * Pro users have unlimited access.
- * Free users are capped at 50 unique job visits per day.
+ * Free users are capped at 50 job visits per day (allows multiple clicks on same job).
  */
 export async function checkJobVisitEntitlement(userId: string, jobId: string): Promise<{
   allowed: boolean;
@@ -25,15 +25,7 @@ export async function checkJobVisitEntitlement(userId: string, jobId: string): P
   const today = new Date(kolkataTime);
   const usageDate = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
 
-  // Idempotency check: Did the user already visit this job today?
-  const existingVisit = await prisma.userJobVisitLog.findFirst({
-    where: { userId, usageDate, jobId }
-  });
-  if (existingVisit) {
-    return { allowed: true, currentCount: 0, limit: FREE_JOB_VISIT_LIMIT };
-  }
-
-  // Count distinct jobs visited today
+  // Count total job visits today (including multiple visits to same job)
   const currentCount = await prisma.userJobVisitLog.count({
     where: { userId, usageDate }
   });
@@ -48,7 +40,7 @@ export async function checkJobVisitEntitlement(userId: string, jobId: string): P
     };
   }
 
-  // Log the new visit
+  // Always log the visit (even if it's the same job clicked multiple times)
   await prisma.userJobVisitLog.create({
     data: { userId, jobId, usageDate }
   });

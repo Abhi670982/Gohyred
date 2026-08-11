@@ -158,6 +158,7 @@ interface JobPortalsSectionProps {
   setFiltersCollapsed: React.Dispatch<React.SetStateAction<boolean>>;
   viewMode: 'grid' | 'list';
   setViewMode: React.Dispatch<React.SetStateAction<'grid' | 'list'>>;
+  combinedJobsCount?: number;
 }
 
 export default function JobPortalsSection({
