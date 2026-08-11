@@ -13,12 +13,23 @@ import {
   ToggleRight,
   Save,
   Mail,
+  Megaphone,
+  Link as LinkIcon,
+  Calendar,
 } from "lucide-react";
 
 interface FeatureFlags {
   aiRecommendations: boolean;
   scraperEnabled: boolean;
   resumeParsing: boolean;
+}
+
+interface AnnouncementConfig {
+  message: string;
+  link: string;
+  isActive: boolean;
+  startDate: string;
+  endDate: string;
 }
 
 interface SettingsPayload {
@@ -30,8 +41,46 @@ interface SettingsPayload {
   futureIntegrations: Record<string, any>;
 }
 
+/** Parse the stored homepageAnnouncement string into an AnnouncementConfig */
+function parseAnnouncement(raw: string): AnnouncementConfig {
+  const defaults: AnnouncementConfig = {
+    message: "",
+    link: "",
+    isActive: false,
+    startDate: "",
+    endDate: "",
+  };
+  if (!raw) return defaults;
+  try {
+    const parsed = JSON.parse(raw);
+    return {
+      message: parsed.message ?? "",
+      link: parsed.link ?? "",
+      isActive: parsed.isActive ?? false,
+      startDate: parsed.startDate ? parsed.startDate.slice(0, 10) : "",
+      endDate: parsed.endDate ? parsed.endDate.slice(0, 10) : "",
+    };
+  } catch {
+    // Legacy plain string
+    return { ...defaults, message: raw, isActive: true };
+  }
+}
+
+/** Serialize AnnouncementConfig back to a JSON string for storage */
+function serializeAnnouncement(cfg: AnnouncementConfig): string {
+  if (!cfg.message.trim()) return "";
+  return JSON.stringify({
+    message: cfg.message.trim(),
+    link: cfg.link.trim() || null,
+    isActive: cfg.isActive,
+    startDate: cfg.startDate || null,
+    endDate: cfg.endDate || null,
+  });
+}
+
 export default function AdminSettings() {
   const [settings, setSettings] = useState<SettingsPayload | null>(null);
+  const [announcement, setAnnouncement] = useState<AnnouncementConfig>(parseAnnouncement(""));
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -43,6 +92,7 @@ export default function AdminSettings() {
       const json = await res.json();
       if (json.success) {
         setSettings(json.data);
+        setAnnouncement(parseAnnouncement(json.data.homepageAnnouncement ?? ""));
       } else {
         setError(json.error || "Failed to load global configurations.");
       }
@@ -62,15 +112,20 @@ export default function AdminSettings() {
     setSaving(true);
     setSuccessMsg("");
     try {
+      const payload: SettingsPayload = {
+        ...settings,
+        homepageAnnouncement: serializeAnnouncement(announcement),
+      };
       const res = await fetch("/api/admin/settings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(settings),
+        body: JSON.stringify(payload),
       });
       const json = await res.json();
       if (json.success) {
         setSuccessMsg("Settings updated successfully!");
         setSettings(json.data);
+        setAnnouncement(parseAnnouncement(json.data.homepageAnnouncement ?? ""));
       } else {
         alert(json.error || "Failed to update configuration settings.");
       }
@@ -91,6 +146,9 @@ export default function AdminSettings() {
       },
     });
   };
+
+  const updateAnnouncement = (patch: Partial<AnnouncementConfig>) =>
+    setAnnouncement((prev) => ({ ...prev, ...patch }));
 
   if (loading) {
     return (
@@ -166,14 +224,69 @@ export default function AdminSettings() {
             </div>
 
             {/* Homepage Announcement */}
-            <div className="space-y-2 pt-2">
-              <label className="text-xs font-bold text-[#e4e4e7] block">Homepage Announcement Banner</label>
+            <div className="space-y-3 pt-2">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-bold text-[#e4e4e7] flex items-center gap-1.5">
+                  <Megaphone className="w-3.5 h-3.5 text-indigo-400" />
+                  Homepage Announcement Banner
+                </label>
+                {/* Active toggle */}
+                <button
+                  onClick={() => updateAnnouncement({ isActive: !announcement.isActive })}
+                  className="p-0.5 text-[#71717a] hover:text-[#f4f4f5] transition-all touch-auto"
+                  aria-label={announcement.isActive ? "Deactivate banner" : "Activate banner"}
+                >
+                  {announcement.isActive ? (
+                    <ToggleRight className="w-7 h-7 text-indigo-400" />
+                  ) : (
+                    <ToggleLeft className="w-7 h-7 text-[#52525b]" />
+                  )}
+                </button>
+              </div>
+
+              {/* Message */}
               <textarea
-                value={settings.homepageAnnouncement}
-                onChange={(e) => setSettings({ ...settings, homepageAnnouncement: e.target.value })}
-                placeholder="Alert banners displayed at the top of the landing page. Leave empty to hide..."
-                className="w-full h-20 bg-[#09090b]/60 border border-[#27272a] hover:border-[#3f3f46] text-xs text-[#f4f4f5] p-3 rounded-xl outline-none transition-all placeholder-[#71717a] resize-none"
+                value={announcement.message}
+                onChange={(e) => updateAnnouncement({ message: e.target.value })}
+                placeholder="🚀 New Feature Alert! Try AI Resume Analyzer now and boost your job search!"
+                rows={3}
+                className="w-full bg-[#09090b]/60 border border-[#27272a] hover:border-[#3f3f46] text-xs text-[#f4f4f5] p-3 rounded-xl outline-none transition-all placeholder-[#71717a] resize-none"
               />
+
+              {/* Link */}
+              <div className="flex items-center gap-2">
+                <LinkIcon className="w-3.5 h-3.5 text-[#71717a] flex-shrink-0" />
+                <input
+                  type="url"
+                  value={announcement.link}
+                  onChange={(e) => updateAnnouncement({ link: e.target.value })}
+                  placeholder="https://gohyred.com/resume (optional — makes banner clickable)"
+                  className="flex-1 bg-[#09090b]/60 border border-[#27272a] hover:border-[#3f3f46] text-xs text-[#f4f4f5] px-3 py-2 rounded-xl outline-none transition-all placeholder-[#71717a]"
+                />
+              </div>
+
+              {/* Date range */}
+              <div className="flex items-center gap-2">
+                <Calendar className="w-3.5 h-3.5 text-[#71717a] flex-shrink-0" />
+                <input
+                  type="date"
+                  value={announcement.startDate}
+                  onChange={(e) => updateAnnouncement({ startDate: e.target.value })}
+                  className="flex-1 bg-[#09090b]/60 border border-[#27272a] hover:border-[#3f3f46] text-xs text-[#f4f4f5] px-3 py-2 rounded-xl outline-none transition-all [color-scheme:dark]"
+                  title="Start date (optional)"
+                />
+                <span className="text-[10px] text-[#71717a]">to</span>
+                <input
+                  type="date"
+                  value={announcement.endDate}
+                  onChange={(e) => updateAnnouncement({ endDate: e.target.value })}
+                  className="flex-1 bg-[#09090b]/60 border border-[#27272a] hover:border-[#3f3f46] text-xs text-[#f4f4f5] px-3 py-2 rounded-xl outline-none transition-all [color-scheme:dark]"
+                  title="End date (optional)"
+                />
+              </div>
+              <p className="text-[9px] text-[#71717a]">
+                Leave message empty to hide the banner. Date range is optional — omit to show indefinitely.
+              </p>
             </div>
           </div>
 

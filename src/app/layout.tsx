@@ -7,6 +7,7 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import LayoutWrapper from '@/components/layout-wrapper';
 import GlobalParticles from '@/components/global-particles';
 import { Toaster } from 'sonner';
+import AnnouncementBanner from '@/components/announcement-banner';
 
 const inter = Inter({
   subsets: ['latin'],
@@ -72,6 +73,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           </TooltipProvider>
           </ThemeProvider>
           <Toaster position="bottom-right" richColors className="max-lg:mb-20" />
+          <AnnouncementBanner />
         </ClerkProvider>
       </body>
     </html>
