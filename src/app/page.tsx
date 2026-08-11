@@ -40,7 +40,7 @@ const CARD_PLANS = [
   {
     id: 'free' as const,
     name: 'Free',
-    description: 'Perfect for getting started with your job search.',
+    description: 'Essential tools and access to help you find your next opportunity.',
     monthlyPrice: 0,
     yearlyPrice: 0,
     buttonText: 'Get Started Free',
@@ -50,7 +50,7 @@ const CARD_PLANS = [
   {
     id: 'pro_monthly' as const,
     name: 'Pro Monthly',
-    description: 'Unlock the full power of AI-driven job search.',
+    description: 'Unlimited tools and access to accelerate your job search.',
     monthlyPrice: 299,
     yearlyPrice: null,
     buttonText: 'Upgrade Monthly',
@@ -60,7 +60,7 @@ const CARD_PLANS = [
   {
     id: 'pro_yearly' as const,
     name: 'Pro Yearly',
-    description: 'Best value for long-term career growth.',
+    description: 'Maximum value and unlimited access for long-term career growth.',
     monthlyPrice: null,
     yearlyPrice: 2999,
     badge: 'Most Popular',

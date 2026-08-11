@@ -28,7 +28,7 @@ const CARD_PLANS = [
   {
     id: 'free' as const,
     name: 'Free',
-    description: 'Perfect for getting started with your job search.',
+    description: 'Essential tools and access to help you find your next opportunity.',
     monthlyPrice: 0,
     yearlyPrice: 0,
     buttonText: 'Get Started Free',
@@ -38,7 +38,7 @@ const CARD_PLANS = [
   {
     id: 'pro_monthly' as const,
     name: 'Pro Monthly',
-    description: 'Unlock the full power of AI-driven job search.',
+    description: 'Unlimited tools and access to accelerate your job search.',
     monthlyPrice: 299,
     yearlyPrice: null,
     buttonText: 'Upgrade Monthly',
@@ -48,7 +48,7 @@ const CARD_PLANS = [
   {
     id: 'pro_yearly' as const,
     name: 'Pro Yearly',
-    description: 'Best value for long-term career growth.',
+    description: 'Maximum value and unlimited access for long-term career growth.',
     monthlyPrice: null,
     yearlyPrice: 2999,
     badge: 'Most Popular',
@@ -164,39 +164,43 @@ export default function PricingPage() {
             transition={{ delay: 0.5 }}
             className="text-center text-xs text-muted-foreground mt-8"
           >
-            <span className="font-semibold text-foreground/80">No hidden fees.</span>{' '}
-            Cancel anytime. All prices are in Indian Rupees (INR) and inclusive of applicable taxes.
+            All prices are in Indian Rupees (INR) and inclusive of applicable taxes.
           </motion.p>
         </div>
       </section>
 
-      {/* ── TRUST BADGES ── */}
+      {/* ── TRUST STRIP ── */}
       <section
-        className="py-10 border-y border-border bg-muted/20"
+        className="py-5 border-y border-border bg-muted/20"
         aria-label="Trust and security information"
       >
-        <div className="max-w-5xl mx-auto px-4 sm:px-6">
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-6">
-            {TRUST_BADGES.map(({ iconName, label, sub }) => {
+        <div className="max-w-lg mx-auto px-4 sm:px-6">
+          <div className="flex items-center justify-center gap-0">
+            {TRUST_BADGES.map(({ iconName, label, sub }, idx) => {
               const Icon = ICON_MAP[iconName as keyof typeof ICON_MAP];
               return (
-                <motion.div
-                  key={label}
-                  initial={{ opacity: 0, y: 12 }}
-                  whileInView={{ opacity: 1, y: 0 }}
-                  viewport={{ once: true }}
-                  className="flex flex-col sm:flex-row items-center sm:items-start gap-3 text-center sm:text-left"
-                >
-                  {Icon && (
-                    <div className="w-9 h-9 rounded-xl bg-primary/8 flex items-center justify-center flex-shrink-0">
-                      <Icon className="w-4 h-4 text-primary" aria-hidden="true" />
+                <div key={label} className="flex items-center">
+                  <motion.div
+                    initial={{ opacity: 0, y: 8 }}
+                    whileInView={{ opacity: 1, y: 0 }}
+                    viewport={{ once: true }}
+                    transition={{ delay: idx * 0.08 }}
+                    className="flex items-center gap-2.5 px-6"
+                  >
+                    {Icon && (
+                      <div className="w-7 h-7 rounded-lg bg-primary/8 flex items-center justify-center flex-shrink-0">
+                        <Icon className="w-3.5 h-3.5 text-primary" aria-hidden="true" />
+                      </div>
+                    )}
+                    <div>
+                      <p className="text-xs font-semibold leading-tight">{label}</p>
+                      <p className="text-[11px] text-muted-foreground leading-tight mt-0.5">{sub}</p>
                     </div>
+                  </motion.div>
+                  {idx < TRUST_BADGES.length - 1 && (
+                    <div className="w-px h-8 bg-border flex-shrink-0" aria-hidden="true" />
                   )}
-                  <div>
-                    <p className="text-sm font-semibold">{label}</p>
-                    <p className="text-xs text-muted-foreground mt-0.5">{sub}</p>
-                  </div>
-                </motion.div>
+                </div>
               );
             })}
           </div>

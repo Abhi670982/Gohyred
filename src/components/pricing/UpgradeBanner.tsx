@@ -17,7 +17,7 @@ interface UpgradeBannerProps {
  * Inline upgrade banner for use within pages to nudge free users.
  */
 export function UpgradeBanner({
-  message = 'Unlock unlimited AI features, ATS optimization, and more.',
+  message = 'Get unlimited job searches, unlimited job visits, unlimited resume uploads, unlimited Match My Skills, and unlimited ATS optimization.',
   className,
   dismissible = true,
 }: UpgradeBannerProps) {
@@ -63,7 +63,7 @@ export function UpgradeBanner({
           className="rounded-xl gradient-brand text-white border-0 text-xs font-semibold hover:opacity-90 shadow-sm"
           aria-label="Upgrade to Pro plan"
         >
-          Upgrade — ₹299/mo
+          Upgrade to Pro
         </Button>
         <Link href="/pricing">
           <Button

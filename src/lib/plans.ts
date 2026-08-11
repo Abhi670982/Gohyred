@@ -11,18 +11,24 @@ import type { PricingPlan } from '@/types/subscription';
 export type { PricingPlan };
 
 export const FREE_PLAN_FEATURES = [
-  'Job Role Matching (Career Pages, LinkedIn, Wellfound)',
-  'Limited Resume Analysis',
-  'Limited ATS Resume Optimization',
-  'Save up to 20 Jobs',
+  'Access to all jobs and applications',
+  '2 job searches per day',
+  '50 job visits per day',
+  '2 resume uploads per day',
+  'Resume analysis',
+  'Save up to 20 jobs',
+  'Match My Skills: 2 times per day',
 ];
 
 export const PRO_PLAN_FEATURES = [
-  'Unlimited Job Role Matching',
-  'Unlimited Resume Analysis',
-  'Unlimited ATS Resume Optimization',
-  'Unlimited Saved Jobs',
-  'Unlimited AI Features',
+  'Unlimited job searches',
+  'Unlimited job visits',
+  'Full access to all jobs',
+  'Unlimited resume uploads',
+  'Unlimited resume analysis',
+  'Unlimited ATS optimization',
+  'Unlimited saved jobs',
+  'Unlimited Match My Skills',
 ];
 
 export const RECRUITER_PLAN_FEATURES = [
@@ -40,7 +46,7 @@ export const PLANS: PricingPlan[] = [
   {
     id: 'free',
     name: 'Free',
-    description: 'Perfect for getting started with your job search.',
+    description: 'Essential tools and access to help you find your next opportunity.',
     monthlyPrice: 0,
     yearlyPrice: 0,
     buttonText: 'Get Started Free',
@@ -53,7 +59,7 @@ export const PLANS: PricingPlan[] = [
   {
     id: 'pro_monthly',
     name: 'Pro',
-    description: 'Unlock the full power of AI-driven job search.',
+    description: 'Unlimited tools and access to accelerate your job search.',
     monthlyPrice: 299,
     yearlyPrice: 2999,
     badge: 'Most Popular',
@@ -94,12 +100,15 @@ export interface ComparisonRow {
 
 export const COMPARISON_ROWS: ComparisonRow[] = [
   // Core
-  { feature: 'Job Role Matching (Career pages, LinkedIn, Wellfound)', category: 'Core', free: true, pro: 'Unlimited', recruiter: 'Unlimited' },
+  { feature: 'Access to all jobs and applications', category: 'Core', free: true, pro: true, recruiter: true },
+  { feature: 'Job searches per day', category: 'Core', free: '2', pro: 'Unlimited', recruiter: 'Unlimited' },
+  { feature: 'Job visits per day', category: 'Core', free: '50', pro: 'Unlimited', recruiter: 'Unlimited' },
+  { feature: 'Resume uploads per day', category: 'Core', free: '2', pro: 'Unlimited', recruiter: 'Unlimited' },
   { feature: 'Saved Jobs', category: 'Core', free: '20 max', pro: 'Unlimited', recruiter: 'Unlimited' },
+  { feature: 'Match My Skills per day', category: 'Core', free: '2', pro: 'Unlimited', recruiter: 'Unlimited' },
   // AI Features
-  { feature: 'Resume Analysis', category: 'AI', free: 'Limited', pro: 'Unlimited', recruiter: 'Unlimited' },
-  { feature: 'ATS Resume Optimization', category: 'AI', free: 'Limited', pro: 'Unlimited', recruiter: 'Unlimited' },
-  { feature: 'Unlimited AI Features', category: 'AI', free: false, pro: true, recruiter: true },
+  { feature: 'Resume Analysis', category: 'AI', free: true, pro: 'Unlimited', recruiter: 'Unlimited' },
+  { feature: 'ATS Resume Optimization', category: 'AI', free: false, pro: 'Unlimited', recruiter: 'Unlimited' },
   // Enterprise
   { feature: 'Email Support', category: 'Support', free: false, pro: true, recruiter: true },
   { feature: 'Priority Support', category: 'Support', free: false, pro: false, recruiter: true },
@@ -111,24 +120,9 @@ export const COMPARISON_ROWS: ComparisonRow[] = [
 
 export const FAQ_ITEMS = [
   {
-    question: 'Can I cancel my subscription at any time?',
-    answer:
-      'Yes. You can cancel your Pro subscription at any time. You will continue to have access until the end of your current billing period, and you will not be charged again after that.',
-  },
-  {
-    question: 'Is my payment information secure?',
-    answer:
-      'Absolutely. Payments are processed by Dodo Payments, a PCI-DSS compliant payment processor. Gohyred never stores your card details.',
-  },
-  {
     question: 'What is the difference between monthly and yearly billing?',
     answer:
       'Yearly billing saves you 17% compared to monthly billing (₹2,999/year vs ₹299/month × 12 = ₹3,588). You are billed once a year and get all Pro features for the entire year.',
-  },
-  {
-    question: 'Can I switch plans at any time?',
-    answer:
-      'Yes. You can upgrade or downgrade your plan at any time. Upgrades take effect immediately. Downgrades take effect at the end of your current billing period.',
   },
   {
     question: 'What payment methods are accepted?',
@@ -140,11 +134,16 @@ export const FAQ_ITEMS = [
     answer:
       'We are working on introducing a free trial for the Pro plan. For now, the Free plan gives you a generous set of features to evaluate whether Pro is right for you.',
   },
+  {
+    question: 'Is my payment information secure?',
+    answer:
+      'Absolutely. Payments are processed by Dodo Payments, a PCI-DSS compliant payment processor. Gohyred never stores your card details.',
+  },
 ];
 
 export const TRUST_BADGES = [
-  { iconName: 'Shield' as const, label: 'Secure Payments', sub: 'PCI-DSS compliant' },
-  { iconName: 'Zap' as const,    label: 'Instant Access',  sub: 'Pro unlocks immediately' },
+  { iconName: 'Shield' as const, label: 'Secure Payments', sub: 'Safe & protected transactions' },
+  { iconName: 'Zap' as const,    label: 'Instant Access',  sub: 'Pro access activated instantly' },
 ];
 
 export const TESTIMONIALS = [
