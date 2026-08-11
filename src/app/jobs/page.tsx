@@ -952,19 +952,12 @@ export default function JobsPage() {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <h1 className="text-xl sm:text-2xl font-bold mb-1" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
-              {activeTab === 'careers' && !hasResumeSkills && !profileLoading && !loading
-                ? 'Find Your Next Role'
-                : 'Find Your Next Role'
-              }
+              Find Your Next Role
             </h1>
             <p className="text-muted-foreground text-sm">
               {profileLoading || loading
                 ? 'Searching opportunities...'
-                : activeTab === 'careers'
-                ? hasResumeSkills
-                  ? `${totalJobsCount} jobs from ${combinedJobsCount.toLocaleString()} total opportunities`
-                  : `${combinedJobsCount.toLocaleString()} total opportunities available - upload your resume to discover relevant ones`
-                : `${totalJobsCount} jobs from ${combinedJobsCount.toLocaleString()} total opportunities`
+                : `${combinedJobsCount.toLocaleString()} jobs`
               }
             </p>
           </div>
@@ -1355,17 +1348,9 @@ export default function JobsPage() {
                 <p className="text-[11px] sm:text-xs text-muted-foreground font-semibold text-center truncate">
                   {profileLoading || loading ? (
                     'Searching opportunities...'
-                  ) : activeTab === 'careers' ? (
-                    hasResumeSkills ? (
-                      <>
-                        <strong className="text-foreground text-xs sm:text-sm">{totalJobsCount}</strong> jobs from <strong className="text-foreground">{combinedJobsCount.toLocaleString()}</strong> total
-                      </>
-                    ) : (
-                      `${combinedJobsCount.toLocaleString()} total opportunities - add skills to see matches`
-                    )
                   ) : (
                     <>
-                      <strong className="text-foreground text-xs sm:text-sm">{totalJobsCount}</strong> jobs from <strong className="text-foreground">{combinedJobsCount.toLocaleString()}</strong> total
+                      <strong className="text-foreground text-xs sm:text-sm">{totalJobsCount.toLocaleString()}</strong> jobs
                     </>
                   )}
                 </p>
