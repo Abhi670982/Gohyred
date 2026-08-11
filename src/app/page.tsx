@@ -33,7 +33,7 @@ const iconMap: Record<string, React.ComponentType<any>> = {
 const howItWorks = [
   { step: '01', title: 'Build Your Profile', description: 'Upload your resume — our AI extracts skills, detects your domain, and builds your career DNA automatically.', icon: FileText, color: 'from-blue-500 to-indigo-600' },
   { step: '02', title: 'AI Finds Matches', description: 'Our engine scans LinkedIn, Indeed, Wellfound, Internshala and company career pages, scoring each role against your profile.', icon: Brain, color: 'from-purple-500 to-violet-600' },
-  { step: '03', title: 'Apply Smarter', description: 'Save roles for later, track your pipeline, and get real-time insights — all in a unified command center.', icon: Zap, color: 'from-emerald-500 to-teal-600' },
+  { step: '03', title: 'Apply Smarter', description: 'Save roles for later, and get real-time insights — all in a unified command center.', icon: Zap, color: 'from-emerald-500 to-teal-600' },
 ];
 
 const CARD_PLANS = [
@@ -51,7 +51,7 @@ const CARD_PLANS = [
     id: 'pro_monthly' as const,
     name: 'Pro Monthly',
     description: 'Unlimited tools and access to accelerate your job search.',
-    monthlyPrice: 109,
+    monthlyPrice: 117,
     yearlyPrice: null,
     buttonText: 'Upgrade Monthly',
     buttonVariant: 'outline' as const,
@@ -62,7 +62,7 @@ const CARD_PLANS = [
     name: 'Pro Yearly',
     description: 'Maximum value and unlimited access for long-term career growth.',
     monthlyPrice: null,
-    yearlyPrice: 1099,
+    yearlyPrice: 1179,
     badge: 'Most Popular',
     recommended: true,
     buttonText: 'Upgrade Yearly',
