@@ -4,13 +4,15 @@ import { prisma } from "../lib/prisma";
 
 async function main() {
   const args = process.argv.slice(2);
-  let trigger: "SCHEDULER" | "MANUAL_ADMIN" = "SCHEDULER";
+  let trigger = "GH_ACTIONS_SCHEDULED";
 
   for (const arg of args) {
     if (arg.startsWith("--trigger=")) {
       const val = arg.split("=")[1].toLowerCase();
       if (val === "manual" || val === "manual_admin") {
-        trigger = "MANUAL_ADMIN";
+        trigger = "GH_ACTIONS_MANUAL";
+      } else if (val === "scheduled") {
+        trigger = "GH_ACTIONS_SCHEDULED";
       }
     }
   }
@@ -72,7 +74,7 @@ async function main() {
 
     automaticRunsToday = await prisma.crawlerRun.count({
       where: {
-        triggeredBy: "SCHEDULER",
+        triggeredBy: "GH_ACTIONS_SCHEDULED",
         startedAt: { gte: startOfDay, lte: endOfDay }
       }
     });

@@ -72,13 +72,13 @@ export class WellfoundPortalAdapter extends BasePortalAdapter {
       if (parsed) postedAt = parsed.timestamp;
     }
 
-    const applyUrl = raw.applyUrl || "https://wellfound.com";
+    const applyUrl = raw.applyUrl || raw.url || "https://wellfound.com";
 
     return {
       sourceId: raw.sourceId || dedupeHash.substring(0, 12),
       source: this.source,
       sourceUrl: applyUrl,
-      applyUrl,
+      applyUrl: raw.applyUrl || raw.url || null,
       title,
       company,
       logo: raw.thumbnail || null,

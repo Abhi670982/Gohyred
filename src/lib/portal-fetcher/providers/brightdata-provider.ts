@@ -13,7 +13,7 @@ export class BrightDataProxyProvider implements JobProvider {
   }
 
   async fetchJobs(params: JobProviderFetchParams): Promise<JobProviderResult> {
-    const { source, keywords, page } = params;
+    const { source, keywords, location, page } = params;
     const keywordStr = keywords.join(" ");
     const encodedKeyword = encodeURIComponent(keywordStr);
 
@@ -25,11 +25,14 @@ export class BrightDataProxyProvider implements JobProvider {
     } else if (source === "indeed") {
       targetUrl = `https://in.indeed.com/jobs?q=${encodedKeyword}&l=India&start=${(page - 1) * 10}`;
     } else if (source === "naukri") {
-      targetUrl = `https://www.naukri.com/${encodedKeyword.toLowerCase()}-jobs-in-india-${page}`;
+      const slug = keywordStr.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+      targetUrl = page === 1
+        ? `https://www.naukri.com/${slug}-jobs-in-india`
+        : `https://www.naukri.com/${slug}-jobs-in-india-${page}`;
     } else if (source === "wellfound") {
       targetUrl = `https://wellfound.com/jobs?q=${encodedKeyword}`;
     } else if (source === "foundit") {
-      targetUrl = `https://www.foundit.in/srp/results?query=${encodedKeyword}&start=${(page - 1) * 15}`;
+      targetUrl = `https://www.foundit.in/seeker/job-search?query=${encodedKeyword}&locations=${encodeURIComponent(location || "India")}&start=${(page - 1) * 15}`;
     }
 
     let requestCount = 1;

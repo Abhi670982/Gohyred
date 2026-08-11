@@ -91,6 +91,7 @@ interface ScheduleInfo {
   maxAutomaticRuns: number;
   remainingAutomaticRuns: number;
   nextScheduledCrawl: string | null;
+  manualRunsToday?: number;
 }
 
 interface ProviderMetric {
@@ -250,6 +251,13 @@ export default function AdminCrawlerMonitoringPage() {
             FAILED
           </span>
         );
+      case "SKIPPED":
+        return (
+          <span className="flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-amber-500/10 border border-amber-500/20 text-amber-400">
+            <Clock className="w-3.5 h-3.5" />
+            SKIPPED
+          </span>
+        );
       case "NEVER_RUN":
         return (
           <span className="flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-[#27272a] border border-[#3f3f46] text-[#a1a1aa]">
@@ -311,18 +319,22 @@ export default function AdminCrawlerMonitoringPage() {
 
       {/* 8-Hour Schedule & Daily Limit Banner */}
       {schedule && (
-        <div className="p-4 rounded-2xl border border-indigo-500/20 bg-indigo-500/5 grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+        <div className="p-4 rounded-2xl border border-indigo-500/20 bg-indigo-500/5 grid grid-cols-1 sm:grid-cols-4 gap-4 text-xs">
           <div>
             <p className="text-[10px] font-bold text-indigo-300 uppercase tracking-wider">Automatic Runs Today</p>
             <p className="text-lg font-bold text-white tabular-nums mt-0.5">{schedule.automaticRunsToday} / {schedule.maxAutomaticRuns}</p>
+          </div>
+          <div>
+            <p className="text-[10px] font-bold text-indigo-300 uppercase tracking-wider">Manual Runs Today</p>
+            <p className="text-lg font-bold text-white tabular-nums mt-0.5">{schedule.manualRunsToday ?? 0}</p>
           </div>
           <div>
             <p className="text-[10px] font-bold text-indigo-300 uppercase tracking-wider">Remaining Runs</p>
             <p className="text-lg font-bold text-emerald-400 tabular-nums mt-0.5">{schedule.remainingAutomaticRuns}</p>
           </div>
           <div>
-            <p className="text-[10px] font-bold text-indigo-300 uppercase tracking-wider">Next Scheduled Crawl</p>
-            <p className="text-xs font-bold text-white mt-1">{schedule.nextScheduledCrawl ? new Date(schedule.nextScheduledCrawl).toLocaleString() : "Every 8 hours"}</p>
+            <p className="text-[10px] font-bold text-indigo-300 uppercase tracking-wider">Next Portal Crawl (Asia/Kolkata)</p>
+            <p className="text-xs font-bold text-white mt-1">{schedule.nextScheduledCrawl ? new Date(schedule.nextScheduledCrawl).toLocaleString() : "Every 8 hours"} <span className="text-[9px] text-[#a1a1aa] block">(Source: GitHub Actions)</span></p>
           </div>
         </div>
       )}

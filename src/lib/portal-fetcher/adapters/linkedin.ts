@@ -149,8 +149,8 @@ export class LinkedInPortalAdapter extends BasePortalAdapter {
     return {
       sourceId,
       source: this.source,
-      sourceUrl: raw.applyUrl || "https://www.linkedin.com",
-      applyUrl: raw.applyUrl || null,
+      sourceUrl: raw.applyUrl || raw.url || "https://www.linkedin.com",
+      applyUrl: raw.applyUrl || raw.url || null,
       title,
       company,
       logo: null,

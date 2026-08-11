@@ -36,6 +36,14 @@ export async function GET() {
     const visitedCount = visitedJobs.length;
     const appliedCount = appliedCountResult || 0;
 
+    const kolkataTime = new Date().toLocaleString("en-US", { timeZone: "Asia/Kolkata" });
+    const today = new Date(kolkataTime);
+    const usageDate = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+
+    const todayJobVisits = await prisma.userJobVisitLog.count({
+      where: { userId: userIdStr, usageDate }
+    });
+
     const mappedProfile = profile ? {
       _id: profile.id,
       userId: profile.userId,
@@ -75,6 +83,7 @@ export async function GET() {
         skillsCount: profile?.skills?.length || 0,
         savedCount,
         appliedCount,
+        todayJobVisits,
       },
     });
   } catch (error: unknown) {

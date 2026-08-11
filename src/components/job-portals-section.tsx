@@ -177,18 +177,24 @@ export default function JobPortalsSection({
     indeed: [],
     internshala: [],
     wellfound: [],
+    naukri: [],
+    foundit: [],
   });
   const [portalLoading, setPortalLoading] = useState<Record<string, boolean>>({
     linkedin: false,
     indeed: false,
     internshala: false,
     wellfound: false,
+    naukri: false,
+    foundit: false,
   });
   const [portalErrors, setPortalErrors] = useState<Record<string, string | null>>({
     linkedin: null,
     indeed: null,
     internshala: null,
     wellfound: null,
+    naukri: null,
+    foundit: null,
   });
   const [currentPage, setCurrentPage] = useState(1);
   const [isPro, setIsPro] = useState(false);
@@ -228,8 +234,16 @@ export default function JobPortalsSection({
   const abortControllersRef = useRef<Record<string, AbortController | null>>({});
 
   const [totalJobsCount, setTotalJobsCount] = useState<number>(0);
-  const [totalPagesCount, setTotalPagesCount] = useState<number>(1);
   const [portalTotalCounts, setPortalTotalCounts] = useState<Record<string, number>>({});
+  const [portalTotalPages, setPortalTotalPages] = useState<Record<string, number>>({});
+
+  const totalPagesCount = useMemo(() => {
+    if (activePortal === 'all') {
+      const pageVals = Object.values(portalTotalPages);
+      return pageVals.length > 0 ? Math.max(...pageVals, 1) : 1;
+    }
+    return portalTotalPages[activePortal] ?? 1;
+  }, [activePortal, portalTotalPages]);
 
   const effectiveTotalCount = useMemo(() => {
     if (activePortal === 'all') {
@@ -305,9 +319,9 @@ export default function JobPortalsSection({
             const cachedCount = typeof totalJobs === 'number' ? totalJobs : (jobs || []).length;
             setPortalJobs(prev => ({ ...prev, [portal]: jobs || [] }));
             setPortalTotalCounts(prev => ({ ...prev, [portal]: cachedCount }));
+            setPortalTotalPages(prev => ({ ...prev, [portal]: totalPages || 1 }));
             if (portal === activePortal) {
               setTotalJobsCount(cachedCount);
-              setTotalPagesCount(totalPages || 1);
             }
             setPortalLoading(prev => ({ ...prev, [portal]: false }));
             setPortalErrors(prev => ({ ...prev, [portal]: null }));
@@ -364,9 +378,9 @@ export default function JobPortalsSection({
         const count = typeof data.totalJobs === 'number' ? data.totalJobs : jobsList.length;
         setPortalJobs(prev => ({ ...prev, [portal]: jobsList }));
         setPortalTotalCounts(prev => ({ ...prev, [portal]: count }));
+        setPortalTotalPages(prev => ({ ...prev, [portal]: data.totalPages || 1 }));
         if (portal === activePortal || activePortal === 'all') {
           setTotalJobsCount(prev => (portal === activePortal ? count : prev));
-          setTotalPagesCount(data.totalPages || 1);
         }
         
         sessionStorage.setItem(cacheKey, JSON.stringify({
@@ -440,7 +454,7 @@ export default function JobPortalsSection({
   const doRefresh = () => {
     const PORTAL_CACHE_PREFIX = 'gohyred_portal_cache_';
     const portalsToFetch = activePortal === 'all'
-      ? ['linkedin', 'internshala', 'wellfound', 'indeed']
+      ? ['linkedin', 'internshala', 'wellfound', 'indeed', 'naukri', 'foundit']
       : [activePortal];
 
     portalsToFetch.forEach(p => {
@@ -692,6 +706,10 @@ export default function JobPortalsSection({
           <div className="flex overflow-x-auto gap-2 pb-2 flex-1 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
             {PORTAL_TABS.map((tab) => {
               const isActive = tab.id === activePortal;
+              const tabCount = tab.id === 'all'
+                ? Object.values(portalTotalCounts).reduce((acc, curr) => acc + (curr || 0), 0)
+                : portalTotalCounts[tab.id];
+
               return (
                 <button
                   key={tab.id}
@@ -712,9 +730,12 @@ export default function JobPortalsSection({
                       : `w-2 h-2 rounded-full ${tab.dotColor} ${isActive ? 'animate-pulse' : 'opacity-40'}`
                   )} />
                   {tab.label}
-                  {isActive && !isAnyLoading && (portalJobs[tab.id]?.length || Object.values(portalJobs).flat().length) > 0 && (
-                    <span className={cn('px-1.5 py-0 rounded-full text-[10px] font-bold', tab.activeBg, tab.activeText)}>
-                      {tab.id === 'all' ? Object.values(portalJobs).flat().length : portalJobs[tab.id]?.length}
+                  {!isAnyLoading && tabCount !== undefined && tabCount > 0 && (
+                    <span className={cn(
+                      'px-1.5 py-0 rounded-full text-[10px] font-bold ml-1',
+                      isActive ? `${tab.activeBg} ${tab.activeText}` : 'bg-muted text-muted-foreground'
+                    )}>
+                      {tabCount.toLocaleString()}
                     </span>
                   )}
                 </button>

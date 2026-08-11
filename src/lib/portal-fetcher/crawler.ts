@@ -18,7 +18,8 @@ export interface CrawlOptions {
   crawlTo?: Date;
   experience?: string;
   remoteOnly?: boolean;
-  triggeredBy?: "SCHEDULER" | "MANUAL_ADMIN" | "MANUAL_CLI";
+  triggeredBy?: string;
+  crawlerRunId?: string;
 }
 
 function normalizeExperienceLevel(exp: string | undefined): "entry" | "mid" | "senior" | "lead" {
@@ -96,20 +97,119 @@ export async function crawlPortalJobs(options: CrawlOptions = {}) {
   const location = options.location || "India";
   const startPage = 1;
   const maxPagesLimit = options.maxPages || 3;
-  const rawTrigger = options.triggeredBy || "SCHEDULER";
-  const isAutomatic = rawTrigger === "SCHEDULER";
-  const triggeredBy = isAutomatic ? "SCHEDULER" : "MANUAL_ADMIN";
+  
+  // Normalize triggers:
+  const rawTrigger = options.triggeredBy || "GH_ACTIONS_SCHEDULED";
+  let triggeredBy = "GH_ACTIONS_SCHEDULED";
+  if (rawTrigger === "MANUAL_ADMIN" || rawTrigger === "ADMIN_MANUAL") {
+    triggeredBy = "ADMIN_MANUAL";
+  } else if (rawTrigger === "GH_ACTIONS_MANUAL" || rawTrigger === "manual") {
+    triggeredBy = "GH_ACTIONS_MANUAL";
+  } else if (rawTrigger === "CAREERS_SCHEDULER") {
+    triggeredBy = "CAREERS_SCHEDULER";
+  } else if (rawTrigger === "SCHEDULER" || rawTrigger === "scheduled") {
+    triggeredBy = "GH_ACTIONS_SCHEDULED";
+  }
+  const isAutomatic = triggeredBy === "GH_ACTIONS_SCHEDULED";
 
   const { startOfDay, endOfDay, dateString } = getTodayDateBounds();
 
-  // 1. Check Daily Automatic Limit BEFORE creating any run or calling any external API!
+  // 1. Recover Stale Locks (Running for more than 30 minutes)
+  const STALE_THRESHOLD_MS = 30 * 60 * 1000;
+  try {
+    const staleCutoff = new Date(Date.now() - STALE_THRESHOLD_MS);
+    const runningStaleRuns = await prisma.crawlerRun.findMany({
+      where: {
+        status: "RUNNING",
+        startedAt: { lt: staleCutoff }
+      },
+      select: { id: true }
+    });
+
+    if (runningStaleRuns.length > 0) {
+      const ids = runningStaleRuns.map(r => r.id);
+      await prisma.crawlerSourceRun.updateMany({
+        where: {
+          crawlerRunId: { in: ids },
+          status: "RUNNING"
+        },
+        data: {
+          status: "FAILED",
+          finishedAt: new Date(),
+          errorMessage: "Run timed out / stale lock reclaimed"
+        }
+      });
+
+      await prisma.crawlerRun.updateMany({
+        where: { id: { in: ids } },
+        data: {
+          status: "FAILED",
+          finishedAt: new Date(),
+        }
+      });
+      console.log(`[Stale Lock Recovery] Reclaimed ${ids.length} stale running crawl records.`);
+    }
+  } catch (err: any) {
+    console.warn("[Stale Lock Recovery Warning] Failed to recover stale locks:", err.message);
+  }
+
+  const rawSkills = options.skills || [];
+  let keywords: string[] = [];
+
+  if (options.keywords && options.keywords.length > 0) {
+    keywords = options.keywords;
+  } else if (rawSkills.length > 0) {
+    keywords = expandSkillsToQueries(rawSkills);
+  } else {
+    keywords = ["Software Engineer", "Full Stack Developer", "Frontend Engineer"];
+  }
+
+  const registeredPortals = portalRegistry.getRegisteredSources();
+  const portalsToCrawl: JobPortalSource[] =
+    portalParam === "all" ? registeredPortals : [portalParam];
+
+  // 2. Resolve / Pre-create DB record for CrawlerRun BEFORE lock check
+  let crawlerRunId = options.crawlerRunId || null;
+  const runStartedAt = new Date();
+  
+  if (!crawlerRunId) {
+    try {
+      const dbRun = await prisma.crawlerRun.create({
+        data: {
+          startedAt: runStartedAt,
+          status: "RUNNING",
+          triggeredBy,
+          totalSources: portalsToCrawl.length,
+        }
+      });
+      crawlerRunId = dbRun.id;
+    } catch (dbErr: any) {
+      console.warn("[Crawler DB Warning] Could not record CrawlerRun start:", dbErr.message);
+    }
+  } else {
+    try {
+      await prisma.crawlerRun.update({
+        where: { id: crawlerRunId },
+        data: {
+          startedAt: runStartedAt,
+          totalSources: portalsToCrawl.length,
+        }
+      });
+    } catch (dbErr: any) {
+      console.warn("[Crawler DB Warning] Could not update pre-created CrawlerRun:", dbErr.message);
+    }
+  }
+
+  // 3. Check Daily Automatic Limit
   if (isAutomatic) {
     let automaticRunsToday = 0;
     try {
       automaticRunsToday = await prisma.crawlerRun.count({
         where: {
-          triggeredBy: "SCHEDULER",
-          startedAt: { gte: startOfDay, lte: endOfDay }
+          triggeredBy: "GH_ACTIONS_SCHEDULED",
+          startedAt: { gte: startOfDay, lte: endOfDay },
+          status: { in: ["SUCCESS", "PARTIAL_SUCCESS", "FAILED"] },
+          id: crawlerRunId ? { not: crawlerRunId } : undefined
         }
       });
     } catch (err: any) {
@@ -117,9 +217,19 @@ export async function crawlPortalJobs(options: CrawlOptions = {}) {
     }
 
     if (automaticRunsToday >= 3) {
-      console.log(`[Daily Limit Enforced] Maximum 3 automatic crawler cycles reached for today (${dateString}: ${automaticRunsToday}/3). Aborting run gracefully.`);
+      console.log(`[Daily Limit Enforced] Maximum 3 automatic crawler cycles reached for today (${dateString}: ${automaticRunsToday}/3). Aborting run.`);
+      if (crawlerRunId) {
+        await prisma.crawlerRun.update({
+          where: { id: crawlerRunId },
+          data: {
+            status: "SKIPPED",
+            finishedAt: new Date(),
+            durationMs: 0,
+          }
+        }).catch(() => {});
+      }
       return {
-        crawlerRunId: null,
+        crawlerRunId,
         jobs: [],
         dtoJobs: [],
         errors: ["DAILY_LIMIT_REACHED: The maximum of 3 automatic crawler runs for today has already been reached."],
@@ -143,15 +253,28 @@ export async function crawlPortalJobs(options: CrawlOptions = {}) {
     }
   }
 
-  // 2. Prevent Concurrent Crawler Execution (Concurrency Lock)
+  // 4. Prevent Concurrent Crawler Execution (Concurrency Lock - excluding self)
   try {
     const activeRunning = await prisma.crawlerRun.findFirst({
-      where: { status: "RUNNING" }
+      where: {
+        status: "RUNNING",
+        id: crawlerRunId ? { not: crawlerRunId } : undefined
+      }
     });
     if (activeRunning) {
       console.warn(`[Crawler Concurrency Lock] Crawl run ${activeRunning.id} is already in progress. Aborting duplicate request.`);
+      if (crawlerRunId) {
+        await prisma.crawlerRun.update({
+          where: { id: crawlerRunId },
+          data: {
+            status: "SKIPPED",
+            finishedAt: new Date(),
+            durationMs: 0,
+          }
+        }).catch(() => {});
+      }
       return {
-        crawlerRunId: activeRunning.id,
+        crawlerRunId,
         jobs: [],
         dtoJobs: [],
         errors: ["ALREADY_RUNNING: A crawler pass is currently in progress."],
@@ -173,38 +296,6 @@ export async function crawlPortalJobs(options: CrawlOptions = {}) {
     }
   } catch (lockErr: any) {
     console.warn("[Crawler Lock Warning] Could not verify running crawl lock:", lockErr.message);
-  }
-
-  const rawSkills = options.skills || [];
-  let keywords: string[] = [];
-
-  if (options.keywords && options.keywords.length > 0) {
-    keywords = options.keywords;
-  } else if (rawSkills.length > 0) {
-    keywords = expandSkillsToQueries(rawSkills);
-  } else {
-    keywords = ["Software Engineer", "Full Stack Developer", "Frontend Engineer"];
-  }
-
-  const registeredPortals = portalRegistry.getRegisteredSources();
-  const portalsToCrawl: JobPortalSource[] =
-    portalParam === "all" ? registeredPortals : [portalParam];
-
-  // 3. Create DB record for CrawlerRun BEFORE starting external API requests
-  let crawlerRunId: string | null = null;
-  const runStartedAt = new Date();
-  try {
-    const dbRun = await prisma.crawlerRun.create({
-      data: {
-        startedAt: runStartedAt,
-        status: "RUNNING",
-        triggeredBy,
-        totalSources: portalsToCrawl.length,
-      }
-    });
-    crawlerRunId = dbRun.id;
-  } catch (dbErr: any) {
-    console.warn("[Crawler DB Warning] Could not record CrawlerRun start:", dbErr.message);
   }
 
   // Set authorized execution context flag for the duration of this crawl
@@ -241,7 +332,7 @@ export async function crawlPortalJobs(options: CrawlOptions = {}) {
     // Run-level Circuit Breaker map (providers disabled for remaining sources in current run)
     const runDisabledProviders = new Set<string>();
 
-    const crawlPromises = portalsToCrawl.map(async (portal) => {
+    const executeSinglePortal = async (portal: JobPortalSource) => {
       portalStats[portal] = { pagesCrawled: 0, jobsFetched: 0, status: "pending" };
       const sourceStartedAt = new Date();
 
@@ -439,13 +530,11 @@ export async function crawlPortalJobs(options: CrawlOptions = {}) {
 
         return { portal, rawJobs: [], status: "failed" as const, error: errMsg, providerUsed: "All Failed", fallbackLevel: chain.length };
       }
-    });
+    };
 
-    const results = await Promise.allSettled(crawlPromises);
-
-    for (const res of results) {
-      if (res.status === "fulfilled") {
-        const data = res.value;
+    for (const portal of portalsToCrawl) {
+      try {
+        const data = await executeSinglePortal(portal);
         if (data.status === "success") {
           for (const r of data.rawJobs) {
             allRawJobs.push({ source: data.portal, raw: r });
@@ -453,8 +542,9 @@ export async function crawlPortalJobs(options: CrawlOptions = {}) {
         } else {
           partial = true;
         }
-      } else {
+      } catch (err: any) {
         partial = true;
+        console.error(`[Crawler Single Portal Error] ${portal} execution failed:`, err.message || err);
       }
     }
 

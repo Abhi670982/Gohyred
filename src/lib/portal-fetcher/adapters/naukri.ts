@@ -167,8 +167,8 @@ export class NaukriPortalAdapter extends BasePortalAdapter {
     return {
       sourceId: raw.sourceId || dedupeHash.substring(0, 12),
       source: this.source,
-      sourceUrl: raw.applyUrl || `https://www.naukri.com`,
-      applyUrl: raw.applyUrl || null,
+      sourceUrl: raw.applyUrl || raw.url || `https://www.naukri.com`,
+      applyUrl: raw.applyUrl || raw.url || null,
       title,
       company,
       logo: null,

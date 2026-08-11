@@ -120,7 +120,7 @@ export default function DashboardPage() {
   const [loading, setLoading] = useState(true);
   const [user, setUser] = useState<DbUser | null>(null);
   const [profile, setProfile] = useState<DbProfile | null>(null);
-  const [stats, setStats] = useState<any>({ visitedCount: 0, skillsCount: 0, savedCount: 0, appliedCount: 0 });
+  const [stats, setStats] = useState<any>({ visitedCount: 0, skillsCount: 0, savedCount: 0, appliedCount: 0, todayJobVisits: 0 });
   const [activities, setActivities] = useState<any[]>([]);
   const [chartData, setChartData] = useState<any[]>([]);
   const [matchesCount, setMatchesCount] = useState(0);
@@ -313,7 +313,7 @@ export default function DashboardPage() {
         className="card-premium p-5"
         aria-label="Subscription and billing information"
       >
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
           {/* Plan info */}
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-primary/8 flex items-center justify-center flex-shrink-0">
@@ -326,48 +326,44 @@ export default function DashboardPage() {
                   {subscription?.status || 'Active'}
                 </span>
               </div>
-              <p className="text-xs text-muted-foreground mt-0.5">
+              <p className="text-xs text-muted-foreground mt-1">
                 {subscription?.features?.hasProAccess 
-                  ? 'Unlimited AI Resume Builder · Smart Matching · Priority Support' 
-                  : '5 AI operations/month · 20 saved jobs · Basic ATS'}
+                  ? 'Unlimited job visits across all portals' 
+                  : '50 job visits limit across Company Careers and Live Job Portals'}
               </p>
             </div>
           </div>
 
-          {/* AI & Portal Usage Metrics */}
-          <div className="hidden sm:block flex-1 max-w-[240px]">
+          {/* Job Visits Progress */}
+          <div className="flex-1 max-w-[280px] w-full">
             <div className="flex justify-between text-[10px] text-muted-foreground mb-1">
-              <span>Daily Resume Analysis</span>
+              <span>Daily Job Visits</span>
               <span className="font-bold text-foreground">
                 {subscription?.features?.hasProAccess 
                   ? 'Unlimited' 
-                  : `${stats?.monetization?.todayResumeAnalysisCount ?? 0} / 2 used`}
+                  : `${stats?.todayJobVisits ?? 0} / 50 used`}
               </span>
             </div>
-            <div className="h-1.5 bg-muted rounded-full overflow-hidden mb-2" role="progressbar" aria-label="Resume analysis daily usage">
+            <div className="h-1.5 bg-muted rounded-full overflow-hidden" role="progressbar" aria-label="Job visits daily usage">
               <div 
                 className="h-full bg-primary rounded-full transition-all" 
                 style={{ 
                   width: `${subscription?.features?.hasProAccess 
                     ? 100 
-                    : Math.min(100, Math.round(((stats?.monetization?.todayResumeAnalysisCount ?? 0) / 2) * 100))}%` 
+                    : Math.min(100, Math.round(((stats?.todayJobVisits ?? 0) / 50) * 100))}%` 
                 }} 
               />
-            </div>
-            <div className="flex items-center justify-between text-[9px] text-muted-foreground">
-              <span>Sources: <strong className="text-foreground">{subscription?.features?.hasProAccess ? 'All 6+' : 'LinkedIn, Wellfound'}</strong></span>
-              {!subscription?.features?.hasProAccess && <span className="text-amber-500 font-bold">4 Locked</span>}
             </div>
           </div>
 
           {/* Actions */}
-          <div className="flex items-center justify-between sm:justify-end gap-4 w-full sm:w-auto mt-2 sm:mt-0 flex-shrink-0">
+          <div className="flex items-center gap-3 w-full sm:w-auto justify-end flex-shrink-0">
             {!subscription?.features?.hasProAccess && (
               <Link href="/pricing">
                 <Button
                   id="dashboard-upgrade-btn"
                   size="sm"
-                  className="rounded-xl gradient-brand text-white border-0 font-semibold text-[11px] px-3 hover:opacity-90 shadow-sm h-8"
+                  className="rounded-xl gradient-brand text-white border-0 font-semibold text-[11px] px-4 hover:opacity-90 shadow-sm h-8"
                   aria-label="Upgrade to Pro plan"
                 >
                   <Sparkles className="w-3 h-3 mr-1.5" aria-hidden="true" />
@@ -380,7 +376,7 @@ export default function DashboardPage() {
                 id="dashboard-manage-sub-btn"
                 size="sm"
                 variant="outline"
-                className="rounded-xl text-[11px] px-3 h-8"
+                className="rounded-xl text-[11px] px-4 h-8"
                 aria-label="Manage subscription"
               >
                 Manage Billing
@@ -388,28 +384,6 @@ export default function DashboardPage() {
             </Link>
           </div>
         </div>
-
-        {/* Pro features teaser */}
-        {!subscription?.features?.hasProAccess && (
-          <div className="mt-4 pt-4 border-t border-border/60">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground mb-2.5">Unlock with Pro</p>
-            <div className="flex flex-wrap gap-2">
-              {[
-                { icon: Sparkles, label: 'AI Resume Builder' },
-                { icon: FileText, label: 'Cover Letters' },
-                { icon: User,     label: 'Interview Prep' },
-                { icon: Zap,      label: 'Smart Matching' },
-              ].map(({ icon: Icon, label }) => (
-                <Link key={label} href="/pricing" className="touch-auto">
-                  <span className="flex items-center gap-1.5 text-[11px] px-2.5 py-1 rounded-full bg-muted/60 text-muted-foreground hover:bg-primary/8 hover:text-primary transition-colors border border-border/40 cursor-pointer">
-                    <Icon className="w-3 h-3" aria-hidden="true" />
-                    {label}
-                  </span>
-                </Link>
-              ))}
-            </div>
-          </div>
-        )}
       </motion.div>
 
 

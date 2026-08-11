@@ -131,8 +131,8 @@ export class FounditPortalAdapter extends BasePortalAdapter {
     return {
       sourceId: raw.sourceId || dedupeHash.substring(0, 12),
       source: this.source,
-      sourceUrl: raw.applyUrl || `https://www.foundit.in`,
-      applyUrl: raw.applyUrl || null,
+      sourceUrl: raw.applyUrl || raw.url || `https://www.foundit.in`,
+      applyUrl: raw.applyUrl || raw.url || null,
       title,
       company,
       logo: null,

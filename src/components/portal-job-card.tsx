@@ -18,10 +18,15 @@ interface PortalJobCardProps {
 }
 
 const portalSourceConfig: Record<string, { label: string; bg: string; text: string; border: string; dot: string }> = {
-  linkedin:    { label: 'LinkedIn',    bg: 'bg-blue-500/10',   text: 'text-blue-600 dark:text-blue-400',   border: 'border-blue-500/20',   dot: 'bg-blue-500' },
-  indeed:      { label: 'Indeed',      bg: 'bg-violet-500/10', text: 'text-violet-600 dark:text-violet-400', border: 'border-violet-500/20', dot: 'bg-violet-500' },
-  internshala: { label: 'Internshala', bg: 'bg-orange-500/10', text: 'text-orange-600 dark:text-orange-400', border: 'border-orange-500/20', dot: 'bg-orange-500' },
-  wellfound:   { label: 'Wellfound',   bg: 'bg-teal-500/10',   text: 'text-teal-600 dark:text-teal-400',   border: 'border-teal-500/20',   dot: 'bg-teal-500' },
+  linkedin:       { label: 'LinkedIn',    bg: 'bg-blue-500/10',   text: 'text-blue-600 dark:text-blue-400',   border: 'border-blue-500/20',   dot: 'bg-blue-500' },
+  indeed:         { label: 'Indeed',      bg: 'bg-violet-500/10', text: 'text-violet-600 dark:text-violet-400', border: 'border-violet-500/20', dot: 'bg-violet-500' },
+  internshala:    { label: 'Internshala', bg: 'bg-orange-500/10', text: 'text-orange-600 dark:text-orange-400', border: 'border-orange-500/20', dot: 'bg-orange-500' },
+  wellfound:      { label: 'Wellfound',   bg: 'bg-teal-500/10',   text: 'text-teal-600 dark:text-teal-400',   border: 'border-teal-500/20',   dot: 'bg-teal-500' },
+  naukri:         { label: 'Naukri',      bg: 'bg-emerald-500/10', text: 'text-emerald-600 dark:text-emerald-400', border: 'border-emerald-500/20', dot: 'bg-emerald-500' },
+  foundit:        { label: 'Foundit',     bg: 'bg-rose-500/10',   text: 'text-rose-600 dark:text-rose-400',   border: 'border-rose-500/20',   dot: 'bg-rose-500' },
+  careers:        { label: 'Careers',     bg: 'bg-gray-500/10',   text: 'text-gray-600 dark:text-gray-400',   border: 'border-gray-500/20',   dot: 'bg-gray-500' },
+  company_career: { label: 'Careers',     bg: 'bg-gray-500/10',   text: 'text-gray-600 dark:text-gray-400',   border: 'border-gray-500/20',   dot: 'bg-gray-500' },
+  aggregator:     { label: 'Aggregator',  bg: 'bg-slate-500/10',  text: 'text-slate-600 dark:text-slate-400', border: 'border-slate-500/20', dot: 'bg-slate-500' },
 };
 
 function formatRelativeTime(dateISO: string | null | undefined): string | null {
@@ -43,9 +48,9 @@ function formatRelativeTime(dateISO: string | null | undefined): string | null {
 }
 
 export default function PortalJobCard({ job, index = 0, isPro = false, onLimitReached }: PortalJobCardProps) {
-  const portalKey = (job.sourcePortal || 'linkedin').toLowerCase();
+  const portalKey = (job.source || job.sourcePortal || 'linkedin').toLowerCase();
   const srcConfig = portalSourceConfig[portalKey] ?? {
-    label: job.sourcePortal,
+    label: job.sourcePortal || job.source || 'LinkedIn',
     bg: 'bg-muted',
     text: 'text-muted-foreground',
     border: 'border-border',

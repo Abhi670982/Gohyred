@@ -9,7 +9,6 @@ import {
   AnalyzingScreen,
   AnalyzerDashboard,
   PremiumAccessModal,
-  ResumePreview,
   ActionPlayground
 } from '@/components/resume-analyzer';
 import type { AnalysisReport } from '@/lib/resume-analyzer';
@@ -132,7 +131,6 @@ export default function ResumeAnalyzerPage() {
   const [pageState, setPageState] = useState<PageState>('loading');
   const [status, setStatus] = useState<StatusData | null>(null);
   const [report, setReport] = useState<AnalysisReport | null>(null);
-  const [resumeText, setResumeText] = useState<string>('');
   const [cached, setCached] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [premiumModalOpen, setPremiumModalOpen] = useState(false);
@@ -174,12 +172,7 @@ export default function ResumeAnalyzerPage() {
       setReport(data.data as AnalysisReport);
       setCached(data.cached ?? false);
 
-      // Fetch profile details to show Left Pane text preview
-      const profileRes = await fetch('/api/profile');
-      const profileData = await profileRes.json();
-      if (profileData.success && profileData.data?.resumeText) {
-        setResumeText(profileData.data.resumeText);
-      }
+
 
       setPageState('results');
     } catch (err) {
@@ -221,20 +214,7 @@ export default function ResumeAnalyzerPage() {
 
   const handleReanalyze = () => runAnalysis(true);
 
-  // Parse audit bullet highlights from experience and project lists
-  const auditBullets: Array<{ original: string; type: 'experience' | 'project' | 'summary' }> = [];
-  if (report) {
-    (report.experienceAnalysis || []).forEach(job => {
-      (job.bulletSuggestions || []).forEach(s => {
-        auditBullets.push({ original: s.original, type: 'experience' });
-      });
-    });
-    (report.projectAnalysis || []).forEach(proj => {
-      (proj.suggestions || []).forEach(s => {
-        auditBullets.push({ original: s.original, type: 'project' });
-      });
-    });
-  }
+
 
   // Right pane callback selecting highlighted text
   const handleSelectText = (text: string, type: 'experience' | 'project' | 'summary') => {
@@ -424,19 +404,9 @@ export default function ResumeAnalyzerPage() {
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              className="grid grid-cols-1 lg:grid-cols-2 gap-6 h-[calc(100vh-190px)] min-h-[600px] items-stretch pb-4"
+              className="h-[calc(100vh-190px)] min-h-[600px] items-stretch pb-4"
             >
-              {/* Left Pane (Scrollable text highlights) */}
-              <div className="h-full overflow-hidden">
-                <ResumePreview
-                  resumeText={resumeText}
-                  auditBullets={auditBullets}
-                  selectedText={selectedAudit ? selectedAudit.originalText : null}
-                  onSelectText={handleSelectText}
-                />
-              </div>
-
-              {/* Right Pane (Dashboard tabbed audit, seniority charts, action playgrounds) */}
+              {/* Main Pane (Dashboard tabbed audit, seniority charts, action playgrounds) */}
               <div className="h-full overflow-hidden flex flex-col space-y-4">
                 {selectedAudit ? (
                   <div className="flex-1 overflow-y-auto">

@@ -44,36 +44,96 @@ export async function GET() {
       console.warn("[Admin Crawler Stats] Job count error (falling back to 0):", dbErr);
     }
 
-    // 2. Fetch Latest Crawler Run, Automatic Daily Counter, and Next Scheduled Time
+    // 2. Recover Stale Locks on-the-fly and Query Crawler Runs
+    const STALE_THRESHOLD_MS = 30 * 60 * 1000;
+    try {
+      const staleCutoff = new Date(Date.now() - STALE_THRESHOLD_MS);
+      const runningStaleRuns = await prisma.crawlerRun.findMany({
+        where: {
+          status: "RUNNING",
+          startedAt: { lt: staleCutoff }
+        },
+        select: { id: true }
+      });
+
+      if (runningStaleRuns.length > 0) {
+        const ids = runningStaleRuns.map(r => r.id);
+        await prisma.crawlerSourceRun.updateMany({
+          where: {
+            crawlerRunId: { in: ids },
+            status: "RUNNING"
+          },
+          data: {
+            status: "FAILED",
+            finishedAt: new Date(),
+            errorMessage: "Run timed out / stale lock reclaimed"
+          }
+        });
+
+        await prisma.crawlerRun.updateMany({
+          where: { id: { in: ids } },
+          data: {
+            status: "FAILED",
+            finishedAt: new Date(),
+          }
+        });
+        console.log(`[Stale Lock Recovery Stats] Reclaimed ${ids.length} stale running crawl records.`);
+      }
+    } catch (err: any) {
+      console.warn("[Stale Lock Recovery Stats Warning] Failed to recover stale locks:", err.message);
+    }
+
     let latestRun = null;
     let automaticRunsToday = 0;
+    let manualRunsToday = 0;
     let nextScheduledCrawl: string | null = null;
 
     try {
+      // Find the last attempted non-skipped run
       latestRun = await prisma.crawlerRun.findFirst({
+        where: { status: { not: "SKIPPED" } },
         orderBy: { startedAt: "desc" },
         include: { sourceRuns: true },
       });
 
       automaticRunsToday = await prisma.crawlerRun.count({
         where: {
-          triggeredBy: "SCHEDULER",
-          startedAt: { gte: startOfDay, lte: endOfDay }
+          triggeredBy: { in: ["GH_ACTIONS_SCHEDULED", "SCHEDULER"] },
+          startedAt: { gte: startOfDay, lte: endOfDay },
+          status: { in: ["SUCCESS", "PARTIAL_SUCCESS", "FAILED"] }
         }
       });
 
-      const lastAutoRun = await prisma.crawlerRun.findFirst({
-        where: { triggeredBy: "SCHEDULER" },
-        orderBy: { startedAt: "desc" }
+      manualRunsToday = await prisma.crawlerRun.count({
+        where: {
+          triggeredBy: { in: ["ADMIN_MANUAL", "MANUAL_ADMIN", "GH_ACTIONS_MANUAL", "MANUAL_CLI"] },
+          startedAt: { gte: startOfDay, lte: endOfDay },
+          status: { in: ["SUCCESS", "PARTIAL_SUCCESS", "FAILED"] }
+        }
       });
 
-      if (lastAutoRun) {
-        nextScheduledCrawl = new Date(lastAutoRun.startedAt.getTime() + 8 * 60 * 60 * 1000).toISOString();
-      } else {
-        const nextBaseline = new Date();
-        nextBaseline.setHours(nextBaseline.getHours() + 8);
-        nextScheduledCrawl = nextBaseline.toISOString();
-      }
+      const getNextScheduledCrawlUTC = (): Date => {
+        const now = new Date();
+        const year = now.getUTCFullYear();
+        const month = now.getUTCMonth();
+        const date = now.getUTCDate();
+        
+        const candidates = [
+          new Date(Date.UTC(year, month, date, 0, 0, 0)),
+          new Date(Date.UTC(year, month, date, 8, 0, 0)),
+          new Date(Date.UTC(year, month, date, 16, 0, 0)),
+          new Date(Date.UTC(year, month, date + 1, 0, 0, 0)),
+        ];
+        
+        for (const time of candidates) {
+          if (time.getTime() > now.getTime()) {
+            return time;
+          }
+        }
+        return candidates[0];
+      };
+      
+      nextScheduledCrawl = getNextScheduledCrawlUTC().toISOString();
     } catch (runErr) {
       console.warn("[Admin Crawler Stats] CrawlerRun query error:", runErr);
     }
@@ -262,6 +322,7 @@ export async function GET() {
           maxAutomaticRuns: 3,
           remainingAutomaticRuns: Math.max(0, 3 - automaticRunsToday),
           nextScheduledCrawl,
+          manualRunsToday,
         },
         overview: {
           totalJobsInDb,
@@ -352,6 +413,44 @@ export async function POST(req: NextRequest) {
       });
     }
 
+    // Reclaim stale locks first
+    const STALE_THRESHOLD_MS = 30 * 60 * 1000;
+    try {
+      const staleCutoff = new Date(Date.now() - STALE_THRESHOLD_MS);
+      const runningStaleRuns = await prisma.crawlerRun.findMany({
+        where: {
+          status: "RUNNING",
+          startedAt: { lt: staleCutoff }
+        },
+        select: { id: true }
+      });
+
+      if (runningStaleRuns.length > 0) {
+        const ids = runningStaleRuns.map(r => r.id);
+        await prisma.crawlerSourceRun.updateMany({
+          where: {
+            crawlerRunId: { in: ids },
+            status: "RUNNING"
+          },
+          data: {
+            status: "FAILED",
+            finishedAt: new Date(),
+            errorMessage: "Run timed out / stale lock reclaimed"
+          }
+        });
+
+        await prisma.crawlerRun.updateMany({
+          where: { id: { in: ids } },
+          data: {
+            status: "FAILED",
+            finishedAt: new Date(),
+          }
+        });
+      }
+    } catch (err: any) {
+      console.warn("[Stale Lock Recovery POST Warning] Failed to recover stale locks:", err.message);
+    }
+
     // Full Crawl Trigger Mode
     const runningRun = await prisma.crawlerRun.findFirst({
       where: { status: "RUNNING" }
@@ -374,7 +473,7 @@ export async function POST(req: NextRequest) {
     const crawlerRun = await prisma.crawlerRun.create({
       data: {
         status: "RUNNING",
-        triggeredBy: "MANUAL_ADMIN",
+        triggeredBy: "ADMIN_MANUAL",
         startedAt: new Date(),
         totalSources: 6,
       }
@@ -389,7 +488,8 @@ export async function POST(req: NextRequest) {
           portal: "all",
           location: "India",
           maxPages: 3,
-          triggeredBy: "MANUAL_ADMIN",
+          triggeredBy: "ADMIN_MANUAL",
+          crawlerRunId: crawlerRun.id,
         });
 
         const persistRes = await persistPortalJobs(crawlRes.jobs, undefined, [], crawlerRun.id);

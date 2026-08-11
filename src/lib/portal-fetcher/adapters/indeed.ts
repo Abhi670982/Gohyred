@@ -110,13 +110,13 @@ export class IndeedPortalAdapter extends BasePortalAdapter {
       if (parsed) postedAt = parsed.timestamp;
     }
 
-    const applyUrl = raw.applyUrl || "https://in.indeed.com";
+    const applyUrl = raw.applyUrl || raw.url || "https://in.indeed.com";
 
     return {
       sourceId: raw.sourceId || dedupeHash.substring(0, 12),
       source: this.source,
       sourceUrl: applyUrl,
-      applyUrl,
+      applyUrl: raw.applyUrl || raw.url || null,
       title,
       company,
       logo: validateExternalUrl(raw.thumbnail) || null,

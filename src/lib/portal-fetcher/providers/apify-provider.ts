@@ -36,11 +36,13 @@ export class ApifyProvider implements JobProvider {
     } else if (source === "indeed") {
       input = { position: keywordStr, location: location || "India", maxItems: 30 };
     } else if (source === "naukri") {
-      input = { keyword: keywordStr, location: location || "India", maxItems: 30 };
+      const naukriUrl = `https://www.naukri.com/${encodeURIComponent(keywordStr.toLowerCase().replace(/[^a-z0-9]+/g, "-"))}-jobs-in-india`;
+      input = { urls: [naukriUrl], maxJobs: 30 };
     } else if (source === "wellfound") {
       input = { keyword: keywordStr, maxItems: 30 };
     } else if (source === "foundit") {
-      input = { keyword: keywordStr, location: location || "India", maxItems: 30 };
+      const founditUrl = `https://www.foundit.in/seeker/job-search?query=${encodeURIComponent(keywordStr)}&locations=${encodeURIComponent(location || "India")}`;
+      input = { searchUrl: founditUrl, maxJobs: 30 };
     }
 
     let requestCount = 1;
