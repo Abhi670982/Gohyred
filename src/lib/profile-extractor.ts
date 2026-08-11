@@ -182,7 +182,7 @@ export async function extractProfileDetails(text: string, config?: AIProviderCon
 You are an expert resume parsing assistant. Analyze the following resume text.
 Extract the contact details, career intelligence, and profile sections:
 1. Phone number (format nicely like '+91 XXXXX XXXXX' or similar).
-2. Location (City, State/Country like 'Bengaluru, India' or 'San Francisco, CA').
+2. Location (Format strictly as 'City, State' like 'Greater Noida, Uttar Pradesh' or 'San Francisco, CA'). If no location is explicitly found in the resume, leave this field completely empty. NEVER put the bio or summary here.
 3. Portfolio website URL (personal website, portfolio).
 4. LinkedIn URL.
 5. GitHub URL.
@@ -193,7 +193,7 @@ Extract the contact details, career intelligence, and profile sections:
    - What We Found (array of 2-3 bullet points highlighting strong aspects of their resume, e.g. key projects, long tenure, relevant degree).
    - Missing Sections (array of 1-3 bullet points highlighting sections or crucial info they might have omitted, e.g. certifications, portfolio links, detailed project descriptions).
    - Tips to Improve (array of 2-3 actionable tips to improve the ATS compatibility or impact of their resume).
-10. About Me (Bio) - a brief, professional summary paragraph introducing the candidate's background and core expertise (about 3-4 sentences).
+10. About Me (Bio) - a brief, professional summary paragraph introducing the candidate's background. If the resume has a summary or bio section, extract it here. If the resume does NOT have a summary/bio, leave this completely empty.
 11. Work Experience - list of previous jobs:
     - Company Name
     - Role / Job Title
