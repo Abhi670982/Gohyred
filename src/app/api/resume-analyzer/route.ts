@@ -20,23 +20,6 @@ export async function POST(req: NextRequest) {
     const rateLimitError = checkRateLimit(req, { limit: 10, windowMs: 15 * 60 * 1000, identifier: mongoUser.id });
     if (rateLimitError) return rateLimitError;
 
-    const body = await req.json().catch(() => ({}));
-    const { forceReanalyze = false, jobDescription = "" } = body;
-
-    const rawConfig = await getAIConfig(
-      mongoUser.id,
-      "resume-analyzer",
-      mongoUser.clerkId || undefined,
-      "gemini"
-    );
-
-    if (!rawConfig.allowed) {
-      return NextResponse.json(
-        { success: false, code: "AI_LIMIT_REACHED", error: rawConfig.error },
-        { status: 403 }
-      );
-    }
-
     const subscription = await prisma.subscription.findUnique({
       where: { userId: mongoUser.id },
       include: { plan: true },
@@ -57,6 +40,24 @@ export async function POST(req: NextRequest) {
         { status: 403 }
       );
     }
+
+    const body = await req.json().catch(() => ({}));
+    const { forceReanalyze = false, jobDescription = "" } = body;
+
+    const rawConfig = await getAIConfig(
+      mongoUser.id,
+      "resume-analyzer",
+      mongoUser.clerkId || undefined,
+      "gemini"
+    );
+
+    if (!rawConfig.allowed) {
+      return NextResponse.json(
+        { success: false, code: "AI_LIMIT_REACHED", error: rawConfig.error },
+        { status: 403 }
+      );
+    }
+
 
     const profile = await prisma.profile.findUnique({
       where: { userId: mongoUser.id },

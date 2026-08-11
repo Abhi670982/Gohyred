@@ -76,21 +76,21 @@ export function ActionPlayground({ originalText, sectionType, suggestedBullet, s
       </div>
 
       {/* Selected Text Context */}
-      <div className="p-3 bg-muted/40 border border-border rounded-xl space-y-1.5">
-        <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Original Line selected:</p>
-        <p className="text-xs italic text-foreground leading-relaxed">"{originalText}"</p>
+      <div className="p-3.5 bg-muted/40 border border-border rounded-xl space-y-1.5">
+        <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Original Line selected:</p>
+        <p className="text-sm sm:text-base italic text-foreground leading-relaxed sm:leading-7">"{originalText}"</p>
       </div>
 
       {/* Static Suggestions if provided by analyzer */}
       {suggestedBullet && customSuggestions.length === 0 && !loading && (
         <div className="p-4 bg-emerald-500/5 border border-emerald-500/20 rounded-xl space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider">Default Audit Rewrite:</span>
+            <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider">Default Audit Rewrite:</span>
             <Button
               variant="ghost"
               size="sm"
               onClick={() => copyToClipboard(suggestedBullet, -1)}
-              className="h-6 gap-1 text-[10px] hover:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 touch-auto"
+              className="h-6 gap-1 text-xs hover:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 touch-auto"
             >
               {copiedIndex === -1 ? (
                 <><Check className="w-3 h-3" />Copied</>
@@ -99,14 +99,15 @@ export function ActionPlayground({ originalText, sectionType, suggestedBullet, s
               )}
             </Button>
           </div>
-          <p className="text-xs text-foreground font-semibold leading-relaxed">"{suggestedBullet}"</p>
+          <p className="text-sm sm:text-base text-foreground font-semibold leading-relaxed sm:leading-7">"{suggestedBullet}"</p>
           {suggestedRationale && (
-            <p className="text-[10px] text-muted-foreground leading-relaxed pt-1.5 border-t border-emerald-500/10">
+            <p className="text-xs text-muted-foreground leading-relaxed pt-1.5 border-t border-emerald-500/10">
               💡 {suggestedRationale}
             </p>
           )}
         </div>
       )}
+
 
       {/* Live Actions Toolbox */}
       <div className="space-y-2">

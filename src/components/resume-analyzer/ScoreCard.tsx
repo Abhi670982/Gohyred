@@ -106,19 +106,20 @@ export function ScoreCard({ label, score, explanation, tips = [], icon, delay = 
       </div>
 
       {/* Explanation */}
-      <p className="text-xs text-muted-foreground leading-relaxed">{explanation}</p>
+      <p className="text-sm sm:text-base text-muted-foreground leading-relaxed sm:leading-7">{explanation}</p>
 
       {/* Tips */}
       {tips.length > 0 && (
-        <ul className="space-y-1.5 pt-1 border-t border-border">
+        <ul className="space-y-2 pt-2 border-t border-border/40">
           {tips.slice(0, 2).map((tip, i) => (
-            <li key={i} className="flex items-start gap-1.5 text-xs text-muted-foreground">
+            <li key={i} className="flex items-start gap-2 text-xs sm:text-sm text-muted-foreground">
               <span className="text-primary mt-0.5 flex-shrink-0">→</span>
               <span className="leading-relaxed">{tip}</span>
             </li>
           ))}
         </ul>
       )}
+
     </motion.div>
   );
 }

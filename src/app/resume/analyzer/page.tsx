@@ -77,16 +77,22 @@ function NoResumeState() {
 
 function ReadyToAnalyzeState({
   status,
+  jobDescription,
+  onJobDescriptionChange,
   onAnalyze,
 }: {
   status: StatusData;
+  jobDescription: string;
+  onJobDescriptionChange: (val: string) => void;
   onAnalyze: () => void;
 }) {
+  const [showJdInput, setShowJdInput] = useState(false);
+
   return (
     <motion.div
       initial={{ opacity: 0, y: 20 }}
       animate={{ opacity: 1, y: 0 }}
-      className="card-premium p-10 text-center space-y-6 max-w-lg mx-auto"
+      className="card-premium p-8 sm:p-10 text-center space-y-6 max-w-lg mx-auto"
     >
       <motion.div
         animate={{ scale: [1, 1.04, 1] }}
@@ -106,6 +112,33 @@ function ReadyToAnalyzeState({
         </p>
       </div>
 
+      {/* Optional Target Job Description Section */}
+      <div className="text-left space-y-2">
+        <button
+          type="button"
+          onClick={() => setShowJdInput(!showJdInput)}
+          className="flex items-center justify-between w-full text-xs font-semibold text-primary hover:text-primary/80 transition-colors p-2.5 rounded-xl bg-primary/5 border border-primary/10 touch-auto"
+        >
+          <span className="flex items-center gap-1.5">
+            <Target className="w-3.5 h-3.5" />
+            <span>Target Job Description (Optional)</span>
+          </span>
+          <span className="text-[10px] text-muted-foreground font-medium">
+            {showJdInput ? 'Hide' : jobDescription.trim().length > 0 ? 'Added' : '+ Add'}
+          </span>
+        </button>
+
+        {(showJdInput || jobDescription.trim().length > 0) && (
+          <textarea
+            value={jobDescription}
+            onChange={(e) => onJobDescriptionChange(e.target.value)}
+            placeholder="Paste the job description here to match your resume against specific keywords and role requirements..."
+            rows={4}
+            className="w-full rounded-xl border border-border bg-card p-3 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary/40 scrollbar-thin resize-none"
+          />
+        )}
+      </div>
+
       <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full border bg-muted/50 text-xs font-semibold text-muted-foreground">
         <span className="w-2 h-2 rounded-full bg-emerald-500" />
         Powered by Gohyred AI
@@ -117,13 +150,14 @@ function ReadyToAnalyzeState({
         id="start-analysis-btn"
       >
         <Brain className="w-5 h-5 mr-2" />
-        Analyze My Resume
+        {jobDescription.trim().length > 30 ? 'Analyze Against Target JD' : 'Analyze My Resume'}
       </Button>
 
       <p className="text-xs text-muted-foreground">Usually takes 15–30 seconds</p>
     </motion.div>
   );
 }
+
 
 // ── Main Page Controller ──────────────────────────────────────────────────────
 
@@ -388,9 +422,15 @@ export default function ResumeAnalyzerPage() {
 
           {pageState === 'idle' && status && (
             <motion.div key="idle" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-              <ReadyToAnalyzeState status={status} onAnalyze={() => runAnalysis(false)} />
+              <ReadyToAnalyzeState
+                status={status}
+                jobDescription={jobDescription}
+                onJobDescriptionChange={setJobDescription}
+                onAnalyze={() => runAnalysis(false)}
+              />
             </motion.div>
           )}
+
 
           {pageState === 'analyzing' && (
             <motion.div key="analyzing" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
@@ -404,34 +444,49 @@ export default function ResumeAnalyzerPage() {
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              className="h-[calc(100vh-190px)] min-h-[600px] items-stretch pb-4"
+              className="w-full pb-6 relative"
             >
-              {/* Main Pane (Dashboard tabbed audit, seniority charts, action playgrounds) */}
-              <div className="h-full overflow-hidden flex flex-col space-y-4">
-                {selectedAudit ? (
-                  <div className="flex-1 overflow-y-auto">
-                    <ActionPlayground
-                      originalText={selectedAudit.originalText}
-                      sectionType={selectedAudit.sectionType}
-                      suggestedBullet={selectedAudit.suggestedBullet}
-                      suggestedRationale={selectedAudit.suggestedRationale}
-                      onClose={() => setSelectedAudit(null)}
-                    />
-                  </div>
-                ) : (
-                  <div className="flex-1 overflow-hidden">
-                    <AnalyzerDashboard
-                      report={report}
-                      cached={cached}
-                      onReanalyze={handleReanalyze}
-                      reanalyzing={false}
-                      onSelectBullet={handleSelectText}
-                    />
+              {/* Main Pane (Dashboard tabbed audit, seniority charts) */}
+              <div className="w-full">
+                <AnalyzerDashboard
+                  report={report}
+                  cached={cached}
+                  onReanalyze={handleReanalyze}
+                  reanalyzing={false}
+                  onSelectBullet={handleSelectText}
+                />
+              </div>
+
+              {/* Action Playground Overlay Modal */}
+              <AnimatePresence>
+                {selectedAudit && (
+                  <div
+                    className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-sm overflow-y-auto"
+                    onClick={() => setSelectedAudit(null)}
+                  >
+                    <motion.div
+                      initial={{ opacity: 0, scale: 0.95, y: 12 }}
+                      animate={{ opacity: 1, scale: 1, y: 0 }}
+                      exit={{ opacity: 0, scale: 0.95, y: 12 }}
+                      transition={{ duration: 0.2, ease: 'easeOut' }}
+                      className="w-full max-w-3xl my-auto max-h-[90vh] overflow-y-auto scrollbar-thin rounded-2xl shadow-2xl bg-card border border-border"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <ActionPlayground
+                        originalText={selectedAudit.originalText}
+                        sectionType={selectedAudit.sectionType}
+                        suggestedBullet={selectedAudit.suggestedBullet}
+                        suggestedRationale={selectedAudit.suggestedRationale}
+                        onClose={() => setSelectedAudit(null)}
+                      />
+                    </motion.div>
                   </div>
                 )}
-              </div>
+              </AnimatePresence>
             </motion.div>
           )}
+
+
 
           {pageState === 'error' && !report && (
             <motion.div

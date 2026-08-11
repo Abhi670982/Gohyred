@@ -62,9 +62,9 @@ export function PremiumAccessModal({ open, onClose }: PremiumAccessModalProps) {
                   >
                     <Brain className="w-7 h-7 text-white" />
                   </motion.div>
-                  <h2 className="text-xl font-bold mb-1">Resume Analysis Limit Reached</h2>
+                  <h2 className="text-xl font-bold mb-1">Unlock the Full Power of AI Resume Analysis</h2>
                   <p className="text-white/85 text-xs max-w-sm mx-auto leading-relaxed">
-                    Free users can analyze up to 2 resumes per day. Upgrade to Premium for unlimited AI Resume Analysis.
+                    Upgrade to Pro to unlock deep AI resume reviews, target job description matching, ATS scoring, and actionable bullet rewrites.
                   </p>
                 </div>
               </div>
@@ -78,47 +78,40 @@ export function PremiumAccessModal({ open, onClose }: PremiumAccessModalProps) {
                 <X className="w-4 h-4 text-white" />
               </button>
 
-              {/* Comparison */}
+              {/* Benefits */}
               <div className="p-6">
-                <div className="grid grid-cols-2 gap-3 mb-6">
-                  {/* FREE column */}
-                  <div className="rounded-xl border border-border bg-muted/30 p-4">
-                    <div className="flex items-center gap-2 mb-3">
-                      <div className="w-5 h-5 rounded-full bg-muted-foreground/20 flex items-center justify-center">
-                        <span className="text-[9px] font-extrabold text-muted-foreground">F</span>
-                      </div>
-                      <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Free</span>
+                <div className="rounded-xl border border-primary/25 bg-gradient-to-br from-primary/8 via-primary/4 to-transparent p-4 mb-6">
+                  <div className="flex items-center gap-2 mb-3">
+                    <div className="w-5 h-5 rounded-full gradient-brand flex items-center justify-center">
+                      <Sparkles className="w-3 h-3 text-white" />
                     </div>
-                    <ul className="space-y-2">
-                      <li className="flex items-start gap-1.5 text-xs text-muted-foreground">
-                        <div className="w-3 h-3 rounded-full border border-muted-foreground/30 flex-shrink-0 mt-0.5" />
-                        2 Analyses / day
-                      </li>
-                      <li className="flex items-start gap-1.5 text-xs text-muted-foreground">
-                        <div className="w-3 h-3 rounded-full border border-muted-foreground/30 flex-shrink-0 mt-0.5" />
-                        LinkedIn & Wellfound Jobs
-                      </li>
-                    </ul>
+                    <span className="text-xs font-bold text-primary uppercase tracking-wider">Included with Pro</span>
                   </div>
-
-                  {/* PREMIUM column */}
-                  <div className="rounded-xl border border-primary/30 bg-primary/5 p-4">
-                    <div className="flex items-center gap-2 mb-3">
-                      <div className="w-5 h-5 rounded-full gradient-brand flex items-center justify-center">
-                        <Sparkles className="w-2.5 h-2.5 text-white" />
-                      </div>
-                      <span className="text-xs font-bold text-primary uppercase tracking-wider">Premium</span>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div className="flex items-center gap-2 text-xs font-medium text-foreground">
+                      <Check className="w-3.5 h-3.5 text-primary flex-shrink-0" />
+                      <span>Unlimited AI Resume Analysis</span>
                     </div>
-                    <ul className="space-y-2">
-                      <li className="flex items-center gap-1.5 text-xs font-medium text-foreground">
-                        <Check className="w-3 h-3 text-primary flex-shrink-0" />
-                        Unlimited AI Analyses
-                      </li>
-                      <li className="flex items-center gap-1.5 text-xs font-medium text-foreground">
-                        <Check className="w-3 h-3 text-primary flex-shrink-0" />
-                        All 6+ Job Sources
-                      </li>
-                    </ul>
+                    <div className="flex items-center gap-2 text-xs font-medium text-foreground">
+                      <Check className="w-3.5 h-3.5 text-primary flex-shrink-0" />
+                      <span>Target Job Description Matching</span>
+                    </div>
+                    <div className="flex items-center gap-2 text-xs font-medium text-foreground">
+                      <Check className="w-3.5 h-3.5 text-primary flex-shrink-0" />
+                      <span>ATS Score & Recruiter Pass Insights</span>
+                    </div>
+                    <div className="flex items-center gap-2 text-xs font-medium text-foreground">
+                      <Check className="w-3.5 h-3.5 text-primary flex-shrink-0" />
+                      <span>STAR Bullet Point Rewriter</span>
+                    </div>
+                    <div className="flex items-center gap-2 text-xs font-medium text-foreground">
+                      <Check className="w-3.5 h-3.5 text-primary flex-shrink-0" />
+                      <span>Keyword Gap & Skills Analysis</span>
+                    </div>
+                    <div className="flex items-center gap-2 text-xs font-medium text-foreground">
+                      <Check className="w-3.5 h-3.5 text-primary flex-shrink-0" />
+                      <span>Seniority & Career Benchmark</span>
+                    </div>
                   </div>
                 </div>
 
@@ -139,10 +132,11 @@ export function PremiumAccessModal({ open, onClose }: PremiumAccessModalProps) {
                     id="analyzer-upgrade-cta"
                   >
                     <Sparkles className="w-4 h-4 mr-2" />
-                    Upgrade Now
+                    Upgrade to Pro Now
                   </Button>
                 </div>
               </div>
+
             </motion.div>
           </div>
         </>

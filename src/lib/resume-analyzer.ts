@@ -429,7 +429,8 @@ function runDeterministicAnalysis(text: string): DeterministicResult {
 // ── Part 2: AI Prompt Design ──────────────────────────────────────────────────
 
 function buildAIPrompt(resumeText: string, jobDescription?: string): string {
-  const truncated = resumeText.length > 6000 ? resumeText.slice(0, 6000) + '\n[Resume truncated]' : resumeText;
+  const truncated = resumeText.length > 12000 ? resumeText.slice(0, 12000) + '\n[Resume truncated]' : resumeText;
+
 
   let targetText = '';
   if (jobDescription && jobDescription.trim().length > 30) {
