@@ -57,12 +57,12 @@ export async function ensurePlansExist() {
 
     if (pid === PlanId.pro_monthly) {
       name = "Pro Monthly";
-      price = 29900; // in paise
+      price = 10900; // in paise
       interval = BillingInterval.monthly;
       features = ["AI Resume Builder", "Smart Matching", "Interview Prep"];
     } else if (pid === PlanId.pro_yearly) {
       name = "Pro Yearly";
-      price = 299900; // in paise
+      price = 109900; // in paise
       interval = BillingInterval.yearly;
       features = ["AI Resume Builder", "Smart Matching", "Interview Prep"];
     } else if (pid === PlanId.recruiter) {

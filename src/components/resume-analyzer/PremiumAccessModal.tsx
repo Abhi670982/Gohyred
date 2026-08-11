@@ -125,10 +125,10 @@ export function PremiumAccessModal({ open, onClose }: PremiumAccessModalProps) {
                 {/* Price */}
                 <div className="text-center mb-5">
                   <div className="flex items-end justify-center gap-1">
-                    <span className="text-3xl font-extrabold">₹299</span>
+                    <span className="text-3xl font-extrabold">₹109</span>
                     <span className="text-muted-foreground mb-1">/month</span>
                   </div>
-                  <p className="text-xs text-muted-foreground mt-0.5">or ₹2,999/year · Cancel anytime</p>
+                  <p className="text-xs text-muted-foreground mt-0.5">or ₹1,099/year · Cancel anytime</p>
                 </div>
 
                 {/* CTAs */}

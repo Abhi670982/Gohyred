@@ -104,10 +104,10 @@ export function UpgradeModal({
               <div className="p-6">
                 <div className="text-center mb-6">
                   <div className="flex items-end justify-center gap-1">
-                    <span className="text-4xl font-extrabold">₹299</span>
+                    <span className="text-4xl font-extrabold">₹109</span>
                     <span className="text-muted-foreground mb-1.5">/month</span>
                   </div>
-                  <p className="text-xs text-muted-foreground mt-1">or ₹2,999/year · Save 17%</p>
+                  <p className="text-xs text-muted-foreground mt-1">or ₹1,099/year · Save 16%</p>
                 </div>
 
                 {/* Features */}

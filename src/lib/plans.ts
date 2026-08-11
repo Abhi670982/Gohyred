@@ -60,8 +60,8 @@ export const PLANS: PricingPlan[] = [
     id: 'pro_monthly',
     name: 'Pro',
     description: 'Unlimited tools and access to accelerate your job search.',
-    monthlyPrice: 299,
-    yearlyPrice: 2999,
+    monthlyPrice: 109,
+    yearlyPrice: 1099,
     badge: 'Most Popular',
     recommended: true,
     buttonText: 'Upgrade to Pro',
@@ -122,7 +122,7 @@ export const FAQ_ITEMS = [
   {
     question: 'What is the difference between monthly and yearly billing?',
     answer:
-      'Yearly billing saves you 17% compared to monthly billing (₹2,999/year vs ₹299/month × 12 = ₹3,588). You are billed once a year and get all Pro features for the entire year.',
+      'Yearly billing saves you 16% compared to monthly billing (₹1,099/year vs ₹109/month × 12 = ₹1,308). You are billed once a year and get all Pro features for the entire year.',
   },
   {
     question: 'What payment methods are accepted?',
