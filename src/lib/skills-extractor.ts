@@ -324,7 +324,7 @@ export function extractSkills(text: string): { name: string; level: number }[] {
 }
 
 // ── Gemini AI Skill Extractor (Free Tier) ────────────────────────────────────
-// Uses gemini-1.5-flash — Free: 15 RPM, 1M tokens/day, 1500 req/day
+// Uses gemini-2.5-flash — Free: 15 RPM, 1M tokens/day, 1500 req/day
 // Reuses the existing GEMINI_API_KEY already configured in the project.
 
 /**

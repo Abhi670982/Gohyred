@@ -11,7 +11,7 @@ export async function generateAIJson<T>(prompt: string, config: AIProviderConfig
     let rawJsonText = "";
 
     if (provider === "gemini") {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${key}`;
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${key}`;
       const response = await fetch(url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -116,7 +116,7 @@ export async function generateAISimpleText(prompt: string, config: AIProviderCon
     let outputText = "";
 
     if (provider === "gemini") {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${key}`;
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${key}`;
       const response = await fetch(url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -184,4 +184,55 @@ export async function generateAISimpleText(prompt: string, config: AIProviderCon
     throw error;
   }
 }
+
+export async function generateAIMultimodalText(
+  prompt: string,
+  inlineData: { mimeType: string; data: string },
+  config: AIProviderConfig
+): Promise<string> {
+  const { provider, key } = config;
+
+  if (!key) {
+    throw new Error(`[AI Client] No API key provided for ${provider}`);
+  }
+
+  try {
+    let outputText = "";
+
+    if (provider === "gemini") {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${key}`;
+      const response = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [
+            {
+              parts: [
+                {
+                  inlineData: {
+                    mimeType: inlineData.mimeType,
+                    data: inlineData.data,
+                  },
+                },
+                { text: prompt },
+              ],
+            },
+          ],
+        }),
+      });
+
+      if (!response.ok) throw new Error(`Gemini API error: ${response.status}`);
+      const data = await response.json();
+      outputText = data.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
+    } else {
+      throw new Error(`[AI Client] Multimodal input is currently only supported for gemini provider`);
+    }
+
+    return outputText.trim();
+  } catch (error: any) {
+    console.error(`[AI Client] Error generating multimodal text with ${provider}:`, error?.message || error);
+    throw error;
+  }
+}
+
 
