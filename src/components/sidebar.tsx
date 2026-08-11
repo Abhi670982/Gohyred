@@ -186,7 +186,10 @@ export default function Sidebar() {
                   Upgrade to Pro
                 </h4>
                 <p className="text-[10px] text-muted-foreground leading-tight mt-0.5">
-                  Unlock all job portals & AI features
+                  • Unlimited job searches & visits<br/>
+                  • Unlimited resume uploads<br/>
+                  • Unlimited Match My Skills<br/>
+                  • Full access to all jobs
                 </p>
               </div>
             </div>
@@ -195,7 +198,7 @@ export default function Sidebar() {
                 size="sm"
                 className="w-full h-8 rounded-xl gradient-brand text-white border-0 font-semibold text-xs hover:opacity-90 shadow-sm transition-all"
               >
-                Upgrade
+                Upgrade to Pro
                 <Sparkles className="w-3 h-3 ml-1" />
               </Button>
             </Link>

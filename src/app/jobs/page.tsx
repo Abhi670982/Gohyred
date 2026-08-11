@@ -1504,7 +1504,6 @@ export default function JobsPage() {
                       job={job}
                       index={i}
                       userId={user?._id}
-                      isPro={isPro}
                       initialIsSaved={savedJobIds.has(job._id)}
                       initialIsApplied={appliedJobIds.has(job._id)}
                       onSavedToggle={handleSavedToggle}

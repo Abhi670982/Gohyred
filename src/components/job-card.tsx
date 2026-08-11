@@ -22,7 +22,6 @@ interface JobCardProps {
   index?: number;
   variant?: 'default' | 'compact';
   userId?: string;
-  isPro?: boolean;
   initialIsSaved?: boolean;
   initialIsApplied?: boolean;
   onSavedToggle?: (jobId: string, nowSaved: boolean) => void;
@@ -36,7 +35,7 @@ const locationTypeConfig = {
 };
 
 export default function JobCard({
-  job, index = 0, userId, isPro = false,
+  job, index = 0, userId,
   initialIsSaved = false, initialIsApplied = false, onSavedToggle, onLimitReached
 }: JobCardProps) {
   const [saved, setSaved] = useState(initialIsSaved);

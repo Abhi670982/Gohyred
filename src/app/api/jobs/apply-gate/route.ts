@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from "next/server";
-import { canApplyToJobPortal } from "@/lib/subscription";
 import { prisma } from "@/lib/prisma";
 import { requireAuthUser, safeErrorResponse } from "@/lib/security";
 
@@ -17,17 +16,23 @@ export async function POST(req: NextRequest) {
     const userId = user.id;
 
     const body = await req.json().catch(() => ({}));
-    const { jobId, source: bodySource, sourceCategory: bodyCat } = body;
-    let source = bodySource;
-    let sourceCategory = bodyCat;
+    const { jobId } = body;
+
+    // Validate jobId is provided
+    if (!jobId) {
+      return NextResponse.json(
+        {
+          success: false,
+          code: "INVALID_JOB_ID",
+          message: "Job ID is required",
+        },
+        { status: 400 }
+      );
+    }
 
     let targetJob = null;
     if (jobId) {
       targetJob = await prisma.job.findUnique({ where: { id: jobId } });
-      if (targetJob) {
-        source = source || targetJob.source;
-        sourceCategory = sourceCategory || targetJob.sourceCategory;
-      }
     }
 
     const { checkJobVisitEntitlement } = await import("@/lib/entitlements");
@@ -37,6 +42,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         {
           success: false,
+          allowed: false,
           code: entitlement.code,
           message: entitlement.message,
         },

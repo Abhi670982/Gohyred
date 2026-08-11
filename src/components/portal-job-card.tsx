@@ -1,19 +1,17 @@
 'use client';
 
 import { motion } from 'framer-motion';
-import { MapPin, Clock, ExternalLink, Building2, Wifi, Star, DollarSign, Lock, Zap } from 'lucide-react';
+import { MapPin, Clock, Building2, Wifi, Zap } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { PortalUnifiedJob as PortalJobDTOV1 } from '@/lib/portal-fetcher/adapters/base-adapter';
 import { openJob } from '@/lib/open-job';
-import { isPremiumPortal } from '@/lib/portal-gating';
 import { trackMonetizationEvent } from '@/lib/analytics';
 
 interface PortalJobCardProps {
   job: PortalJobDTOV1;
   index?: number;
-  isPro?: boolean;
   onLimitReached?: () => void;
 }
 
@@ -47,7 +45,7 @@ function formatRelativeTime(dateISO: string | null | undefined): string | null {
   return `${diffMonths}mo ago`;
 }
 
-export default function PortalJobCard({ job, index = 0, isPro = false, onLimitReached }: PortalJobCardProps) {
+export default function PortalJobCard({ job, index = 0, onLimitReached }: PortalJobCardProps) {
   const portalKey = (job.source || job.sourcePortal || 'linkedin').toLowerCase();
   const srcConfig = portalSourceConfig[portalKey] ?? {
     label: job.sourcePortal || job.source || 'LinkedIn',
@@ -69,7 +67,11 @@ export default function PortalJobCard({ job, index = 0, isPro = false, onLimitRe
       const res = await fetch('/api/jobs/apply-gate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ jobId: job.id, source: portalKey }),
+        body: JSON.stringify({ 
+          jobId: job.id, 
+          source: portalKey, 
+          sourceCategory: 'JOB_PORTAL' 
+        }),
       });
       const data = await res.json();
 

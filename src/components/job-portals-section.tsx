@@ -5,7 +5,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   RefreshCw, AlertTriangle, ChevronLeft, ChevronRight,
   SlidersHorizontal, X, MapPin,
-  LayoutGrid, List, Activity, Sparkles, Lock
+  LayoutGrid, List, Activity, Sparkles
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -198,7 +198,6 @@ export default function JobPortalsSection({
     foundit: null,
   });
   const [currentPage, setCurrentPage] = useState(1);
-  const [isPro, setIsPro] = useState(false);
   const [showUpgradeModal, setShowUpgradeModal] = useState(false);
 
   useEffect(() => {
@@ -208,7 +207,7 @@ export default function JobPortalsSection({
         return r.json();
       })
       .then((data) => {
-        if (data && (data.status?.isPro || data.isPro)) setIsPro(true);
+        // Subscription data loaded successfully
       })
       .catch(() => {});
   }, []);
@@ -804,7 +803,6 @@ export default function JobPortalsSection({
                         key={`${job.id || `${job.title}-${i}`}`}
                         job={job}
                         index={i}
-                        isPro={isPro}
                         onLimitReached={() => setShowUpgradeModal(true)}
                       />
                     ))}
