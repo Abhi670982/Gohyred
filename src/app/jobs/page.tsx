@@ -327,11 +327,14 @@ export default function JobsPage() {
   const router = useRouter();
   const [loading, setLoading] = useState(true); // true on mount — resolved instantly from cache or after fetch
   const [isSearching, setIsSearching] = useState(false);
+  const [isManualSearching, setIsManualSearching] = useState(false); // Only for user-initiated searches
   const [profileLoading, setProfileLoading] = useState(true);
   const [user, setUser] = useState<DbUser | null>(null);
   const [profile, setProfile] = useState<DbProfile | null>(null);
   const [jobs, setJobs] = useState<DbJob[]>([]);
   const [totalJobsCount, setTotalJobsCount] = useState(0);
+  const [totalPortalJobsCount, setTotalPortalJobsCount] = useState(0);
+  const [combinedJobsCount, setCombinedJobsCount] = useState(0);
   const [savedJobIds, setSavedJobIds] = useState<Set<string>>(new Set());
   const [appliedJobIds, setAppliedJobIds] = useState<Set<string>>(new Set());
 
@@ -393,6 +396,26 @@ export default function JobsPage() {
       .catch(() => {});
   }, []);
 
+  // Fetch total jobs count from both sources
+  const fetchTotalJobsCount = async () => {
+    try {
+      // Fetch company careers count
+      const careersRes = await fetch('/api/jobs?source=careers&limit=1');
+      const careersData = await careersRes.json();
+      const careersCount = careersData.success ? careersData.total || 0 : 0;
+
+      // Fetch portal jobs count
+      const portalRes = await fetch('/api/portal-jobs?portal=all&limit=1');
+      const portalData = await portalRes.json();
+      const portalCount = portalData.success ? portalData.totalJobs || 0 : 0;
+
+      setTotalPortalJobsCount(portalCount);
+      const combined = careersCount + portalCount;
+      setCombinedJobsCount(combined);
+    } catch (error) {
+      console.error('Failed to fetch total jobs count:', error);
+    }
+  };
   const debounceTimerRef = useRef<NodeJS.Timeout | null>(null);
   const initialDataLoaded = useRef(false);
   /**
@@ -405,10 +428,18 @@ export default function JobsPage() {
   // Cache key for sessionStorage based on the current query string
   const JOBS_CACHE_PREFIX = 'gohyred_jobs_cache_';
   const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes — skip re-fetch entirely if cache is fresh
+
+  // Fetch total jobs count on component mount
+  useEffect(() => {
+    fetchTotalJobsCount();
+  }, []);
  
   // 2. Fetch jobs — Stale-While-Revalidate for Company Careers to prevent pre-crawl lock-in
-  const fetchFilteredJobs = async (searchParamsString: string) => {
+  const fetchFilteredJobs = async (searchParamsString: string, isManual = false) => {
     setIsSearching(true);
+    if (isManual) {
+      setIsManualSearching(true);
+    }
     const cacheKey = JOBS_CACHE_PREFIX + searchParamsString;
     const cached = sessionStorage.getItem(cacheKey);
 
@@ -467,13 +498,14 @@ export default function JobsPage() {
         setLocationInput('');
         setActiveLocation('');
         // Re-fetch default careers
-        fetchFilteredJobs('source=careers&sortBy=postedAt&order=desc');
+        fetchFilteredJobs('source=careers&sortBy=postedAt&order=desc', false);
       }
     } catch (err) {
       console.error("Failed to fetch jobs from API:", err);
     } finally {
       setLoading(false);
       setIsSearching(false);
+      setIsManualSearching(false);
     }
   };
 
@@ -505,7 +537,7 @@ export default function JobsPage() {
           params.get('skills') || params.get('salaryMin');
         
         const optimisticQuery = hasExplicitFilters ? params.toString() : 'source=careers&sortBy=postedAt&order=desc';
-        const optimisticFetchPromise = fetchFilteredJobs(optimisticQuery);
+        const optimisticFetchPromise = fetchFilteredJobs(optimisticQuery, false);
 
         // ── PARALLEL AUTH + DATA FETCH ─────────────────────────────────────────
         let profVal: DbProfile | null = null;
@@ -579,7 +611,7 @@ export default function JobsPage() {
 
           // Default load: fetch all fresh Company Careers inventory without restrictive AND gate
           setSkillWarning(false);
-          await fetchFilteredJobs('source=careers&sortBy=postedAt&order=desc');
+          await fetchFilteredJobs('source=careers&sortBy=postedAt&order=desc', false);
 
         } else if (!hasExplicitFilters && !profVal) {
           // No profile at all — optimistic fetch already covers this
@@ -604,7 +636,7 @@ export default function JobsPage() {
 
   // 3. Build search params, update browser URL, and trigger fetch
   // currentRelevanceMode is passed explicitly so callers can override the state
-  const handleFilterChange = (page = currentPage, currentRelevanceMode = relevanceMode, qOverride?: string, locOverride?: string) => {
+  const handleFilterChange = (page = currentPage, currentRelevanceMode = relevanceMode, qOverride?: string, locOverride?: string, isManual = false) => {
     const params = new URLSearchParams();
 
     const qToUse = qOverride !== undefined ? qOverride : activeQuery;
@@ -661,14 +693,14 @@ export default function JobsPage() {
     window.history.pushState(null, '', newUrl);
 
     // Fetch jobs
-    fetchFilteredJobs(newQueryString);
+    fetchFilteredJobs(newQueryString, isManual);
   };
 
   const handleManualSearch = () => {
     setActiveQuery(queryInput);
     setActiveLocation(locationInput);
     setCurrentPage(1);
-    handleFilterChange(1, undefined, queryInput, locationInput);
+    handleFilterChange(1, undefined, queryInput, locationInput, true); // Pass true to indicate manual search
   };
 
   // 5. Trigger filter update immediately when checkbox / dropdown filters change
@@ -930,9 +962,9 @@ export default function JobsPage() {
                 ? 'Searching opportunities...'
                 : activeTab === 'careers'
                 ? hasResumeSkills
-                  ? `${totalJobsCount} jobs`
-                  : 'Upload your resume to discover relevant opportunities'
-                : `${totalJobsCount} jobs`
+                  ? `${totalJobsCount} jobs from ${combinedJobsCount.toLocaleString()} total opportunities`
+                  : `${combinedJobsCount.toLocaleString()} total opportunities available - upload your resume to discover relevant ones`
+                : `${totalJobsCount} jobs from ${combinedJobsCount.toLocaleString()} total opportunities`
               }
             </p>
           </div>
@@ -1003,9 +1035,9 @@ export default function JobsPage() {
                 placeholder="City, country or remote..." 
                 className="border-0 bg-transparent shadow-none focus-visible:ring-0 h-9 px-0 text-sm" 
               />
-              <Button onClick={handleManualSearch} size="sm" disabled={isSearching} className="rounded-xl ml-2 gradient-brand text-white font-semibold">
-                {isSearching ? <Loader2 className="w-4 h-4 mr-1.5 animate-spin" /> : null}
-                {isSearching ? 'Searching...' : 'Search'}
+              <Button onClick={handleManualSearch} size="sm" disabled={isManualSearching} className="rounded-xl ml-2 gradient-brand text-white font-semibold">
+                {isManualSearching ? <Loader2 className="w-4 h-4 mr-1.5 animate-spin" /> : null}
+                {isManualSearching ? 'Searching...' : 'Search'}
               </Button>
               {(queryInput || locationInput || activeQuery || activeLocation) && (
                 <Button 
@@ -1326,14 +1358,14 @@ export default function JobsPage() {
                   ) : activeTab === 'careers' ? (
                     hasResumeSkills ? (
                       <>
-                        <strong className="text-foreground text-xs sm:text-sm">{totalJobsCount}</strong> jobs
+                        <strong className="text-foreground text-xs sm:text-sm">{totalJobsCount}</strong> jobs from <strong className="text-foreground">{combinedJobsCount.toLocaleString()}</strong> total
                       </>
                     ) : (
-                      'Add your skills to see matching jobs'
+                      `${combinedJobsCount.toLocaleString()} total opportunities - add skills to see matches`
                     )
                   ) : (
                     <>
-                      <strong className="text-foreground text-xs sm:text-sm">{totalJobsCount}</strong> jobs
+                      <strong className="text-foreground text-xs sm:text-sm">{totalJobsCount}</strong> jobs from <strong className="text-foreground">{combinedJobsCount.toLocaleString()}</strong> total
                     </>
                   )}
                 </p>
@@ -1554,6 +1586,7 @@ export default function JobsPage() {
                   setFiltersCollapsed={setFiltersCollapsed}
                   viewMode={viewMode}
                   setViewMode={setViewMode}
+                  combinedJobsCount={combinedJobsCount}
                 />
               )}
             </motion.div>
