@@ -71,9 +71,10 @@ export async function queryCareersJobs(params: {
    *               Used when the user has Sort: Latest selected.
    * 'relevance' → Candidate suitability DESC → postedAtDate DESC → matchScore DESC → id DESC.
    *               Used when the user has Sort: Relevance selected (Match My Skills).
+   * 'oldest'    → pure postedAtDate ASC (oldest dates first), for testing purposes.
    * Defaults to 'latest' to be safe — callers must explicitly opt into 'relevance'.
    */
-  sortMode?: 'latest' | 'relevance';
+  sortMode?: 'latest' | 'relevance' | 'oldest';
 }): Promise<{
   jobs: any[];
   totalFound: number;
@@ -152,6 +153,50 @@ export async function queryCareersJobs(params: {
   if (sortMode === 'latest') {
     const withDate = scoredCandidates.filter((j) => j.postedAtDate != null);
     const withoutDate = scoredCandidates.filter((j) => j.postedAtDate == null);
+    const relevantCandidates = [...withDate, ...withoutDate];
+
+    const totalFound = relevantCandidates.length;
+    const totalPages = Math.ceil(totalFound / limit) || 1;
+    const offset = (page - 1) * limit;
+    const pageJobs = relevantCandidates.slice(offset, offset + limit);
+
+    const now2 = Date.now();
+    let expandedBuckets2 = 0;
+    if (relevantCandidates.length > 0) {
+      const oldest = relevantCandidates[relevantCandidates.length - 1];
+      const oldestCandidateDate = oldest.postedAtDate ? new Date(oldest.postedAtDate).getTime() : now2;
+      const ageMs2 = now2 - oldestCandidateDate;
+      expandedBuckets2 = Math.min(7, Math.max(1, Math.ceil(ageMs2 / (24 * 60 * 60 * 1000))));
+    }
+
+    return {
+      jobs: pageJobs,
+      totalFound,
+      totalPages,
+      page,
+      limit,
+      expandedBuckets: expandedBuckets2,
+      newestJobAt: pageJobs[0]?.postedAtDate ?? null,
+      oldestJobAt: pageJobs[pageJobs.length - 1]?.postedAtDate ?? null,
+    };
+  }
+
+  // --------------------------------------------------------------------------
+  // Sort Mode: 'oldest' (chronological ascending for testing)
+  // Pure chronological ascending — oldest dates first.
+  // Jobs with null/invalid postedAtDate sort to the bottom.
+  // --------------------------------------------------------------------------
+  if (sortMode === 'oldest') {
+    const withDate = scoredCandidates.filter((j) => j.postedAtDate != null);
+    const withoutDate = scoredCandidates.filter((j) => j.postedAtDate == null);
+    
+    // Sort oldest first (ASC)
+    withDate.sort((a, b) => {
+      const aDate = new Date(a.postedAtDate!).getTime();
+      const bDate = new Date(b.postedAtDate!).getTime();
+      return aDate - bDate;
+    });
+
     const relevantCandidates = [...withDate, ...withoutDate];
 
     const totalFound = relevantCandidates.length;

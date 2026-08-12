@@ -8,7 +8,7 @@ export const metadata: Metadata = {
   openGraph: {
     title: 'Gohyred Pricing — Invest in Your Career Growth',
     description:
-      'Free, Pro, and Recruiter plans. Unlock unlimited AI features for ₹109/month or ₹1,099/year.',
+      'Free, Pro, and Recruiter plans. Unlock unlimited AI features for ₹117/month or ₹1,179/year.',
     type: 'website',
   },
 };

@@ -144,7 +144,7 @@ export default function AnnouncementBanner() {
       x: prefersReduced ? 0 : 80,
       y: prefersReduced ? -10 : 0,
       scale: 0.9,
-      transition: { duration: 0.28, ease: "easeIn" },
+      transition: { duration: 0.28, ease: "easeIn" as const },
     },
   };
 
@@ -156,7 +156,7 @@ export default function AnnouncementBanner() {
         duration: 2.8,
         repeat: Infinity,
         repeatType: "loop" as const,
-        ease: "easeInOut",
+        ease: "easeInOut" as const,
       },
     },
   };
@@ -169,7 +169,7 @@ export default function AnnouncementBanner() {
         duration: 2.8,
         repeat: Infinity,
         repeatType: "loop" as const,
-        ease: "easeInOut",
+        ease: "easeInOut" as const,
       },
     },
   };

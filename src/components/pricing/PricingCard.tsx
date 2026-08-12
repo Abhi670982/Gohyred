@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { Check, Sparkles, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -21,6 +21,34 @@ export function PricingCard({ plan, interval, index = 0, currentPlanId }: Pricin
   const price = interval === 'monthly' ? plan.monthlyPrice : plan.yearlyPrice;
   const isCurrentPlan = currentPlanId === plan.id;
   const isContactSales = price === null;
+
+  // Reset loading state when user returns to page (browser back/forward navigation)
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        setLoading(false);
+      }
+    };
+
+    const handlePageShow = (event: PageTransitionEvent) => {
+      // Reset loading state when page is restored from bfcache
+      if (event.persisted) {
+        setLoading(false);
+      }
+    };
+
+    // Listen for visibility changes (tab switching, back navigation)
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    
+    // Listen for pageshow event (handles bfcache restoration)
+    window.addEventListener('pageshow', handlePageShow);
+
+    // Clean up
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('pageshow', handlePageShow);
+    };
+  }, []);
 
   const onUpgradeClick = async () => {
     if (isCurrentPlan || loading) return;
