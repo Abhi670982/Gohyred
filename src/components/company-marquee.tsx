@@ -4,7 +4,7 @@ import { motion } from 'framer-motion';
 
 const companies = [
   { name: 'Accenture', domain: 'accenture.com', color: '#A100FF' },
-  { name: 'IBM', domain: 'ibm.com', color: '#054ADA' },
+  { name: 'IBM', domain: 'ibm.com', color: '#054ADA', logo: 'https://upload.wikimedia.org/wikipedia/commons/5/51/IBM_logo.svg' },
   { name: 'Cisco', domain: 'cisco.com', color: '#00BCEB' },
   { name: 'Deloitte', domain: 'deloitte.com', color: '#86BC25' },
   { name: 'Google', domain: 'google.com', color: '#4285F4' },
@@ -15,12 +15,12 @@ const companies = [
   { name: 'Meta', domain: 'meta.com', color: '#0082FB' },
   { name: 'Adobe', domain: 'adobe.com', color: '#FF0000' },
   { name: 'Oracle', domain: 'oracle.com', color: '#C74634' },
-  { name: 'TCS', domain: 'tcs.com', color: '#E31837' },
+  { name: 'TCS', domain: 'tcs.com', color: '#E31837', logo: 'https://cdn.brandfetch.io/tcs.com/w/400/h/400' },
   { name: 'Infosys', domain: 'infosys.com', color: '#007CC3' },
-  { name: 'HCLTech', domain: 'hcltech.com', color: '#0064C8' },
+  { name: 'HCLTech', domain: 'hcltech.com', color: '#0064C8', logo: 'https://cdn.brandfetch.io/hcltech.com/w/400/h/400' },
   { name: 'Wipro', domain: 'wipro.com', color: '#00A2E8' },
   { name: 'Tech Mahindra', domain: 'techmahindra.com', color: '#E4223A' },
-  { name: 'LTIMindtree', domain: 'ltimindtree.com', color: '#0A73B6' },
+  { name: 'LTIMindtree', domain: 'ltimindtree.com', color: '#0A73B6', logo: 'https://upload.wikimedia.org/wikipedia/commons/3/3a/L%26T_logo.svg' },
   { name: 'Cognizant', domain: 'cognizant.com', color: '#000048' },
   { name: 'Capgemini', domain: 'capgemini.com', color: '#0070AD' },
 ];
@@ -52,13 +52,19 @@ export function CompanyMarquee() {
               className="flex items-center gap-3 mx-12 transition-all duration-300 opacity-80 hover:opacity-100 hover:scale-105"
             >
               <img
-                src={`https://www.google.com/s2/favicons?domain=${company.domain}&sz=128`}
+                src={company.logo || `https://www.google.com/s2/favicons?domain=${company.domain}&sz=128`}
                 alt={company.name}
-                className="w-8 h-8 object-contain"
+                className="w-8 h-8 object-contain rounded-sm"
                 onError={(e) => {
-                  e.currentTarget.onerror = null;
-                  // If all else fails, hide the image and just show the name
-                  e.currentTarget.style.display = 'none';
+                  const target = e.currentTarget;
+                  if (target.src.includes('google.com')) {
+                    target.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(company.name)}&background=random&color=fff&size=128`;
+                  } else if (company.logo && target.src === company.logo) {
+                    // If custom logo fails, fallback to google favicons
+                    target.src = `https://www.google.com/s2/favicons?domain=${company.domain}&sz=128`;
+                  } else {
+                    target.style.display = 'none';
+                  }
                 }}
               />
               <span className="text-lg font-semibold tracking-tight dark:text-white text-black">

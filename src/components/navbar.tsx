@@ -34,7 +34,7 @@ const navLinks: NavLink[] = [
   { href: '/pricing', label: 'Pricing' },
 ];
 
-export default function Navbar() {
+export default function Navbar({ hideLogoOnDesktop = false }: { hideLogoOnDesktop?: boolean }) {
   const pathname = usePathname();
   const router = useRouter();
   const [scrolled, setScrolled] = useState(false);
@@ -44,6 +44,7 @@ export default function Navbar() {
 
   const { isSignedIn, user } = useUser();
   const { signOut } = useClerk();
+  const [isPro, setIsPro] = useState(false);
 
   useEffect(() => { setMounted(true); }, []);
 
@@ -53,7 +54,31 @@ export default function Navbar() {
     return () => window.removeEventListener('scroll', handleScroll);
   }, []);
 
+  useEffect(() => {
+    if (mobileMenuOpen) {
+      document.body.style.overflow = 'hidden';
+    } else {
+      document.body.style.overflow = '';
+    }
+    return () => {
+      document.body.style.overflow = '';
+    };
+  }, [mobileMenuOpen]);
+
   const isLoggedIn = !!isSignedIn;
+
+  useEffect(() => {
+    if (isLoggedIn) {
+      fetch('/api/user-plan/status')
+        .then(res => res.json())
+        .then(data => {
+          if (data?.status) {
+            setIsPro(data.status.isPro);
+          }
+        })
+        .catch(() => {});
+    }
+  }, [isLoggedIn]);
 
   const handleSignOut = async () => {
     await signOut();
@@ -95,7 +120,7 @@ export default function Navbar() {
       )}>
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
           {/* Logo & Brand + Mobile Hamburger */}
-          <div className={cn("flex items-center gap-2 sm:gap-3 flex-shrink-0", isLoggedIn && "lg:hidden")}>
+          <div className={cn("flex items-center gap-2 sm:gap-3 flex-shrink-0", hideLogoOnDesktop && "lg:hidden")}>
             <GohyredLogo
               href="/"
               size="md"
@@ -185,9 +210,14 @@ export default function Navbar() {
                     </AvatarFallback>
                   </Avatar>
                   <span className="text-sm font-medium">{getDisplayName()}</span>
-                  {/* Plan badge — mocked Free; will update from API once Dodo is integrated */}
-                  <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground border border-border/60 ml-0.5" aria-label="Current plan: Free">
-                    Free
+                  {/* Plan badge */}
+                  <span className={cn(
+                    "text-[10px] font-semibold px-1.5 py-0.5 rounded-full border ml-0.5",
+                    isPro 
+                      ? "bg-amber-500/10 text-amber-500 border-amber-500/20" 
+                      : "bg-muted text-muted-foreground border-border/60"
+                  )} aria-label={`Current plan: ${isPro ? 'Pro' : 'Free'}`}>
+                    {isPro ? 'Pro' : 'Free'}
                   </span>
                 </Link>
 
@@ -304,18 +334,18 @@ export default function Navbar() {
           {mobileMenuOpen && !isLoggedIn && (
             <motion.div
               initial={{ opacity: 0, height: 0 }}
-              animate={{ opacity: 1, height: 'auto' }}
+              animate={{ opacity: 1, height: 'calc(100vh - 64px)' }}
               exit={{ opacity: 0, height: 0 }}
               transition={{ duration: 0.2 }}
-              className="md:hidden border-b border-border bg-background/95 backdrop-blur-xl absolute top-16 left-0 right-0 z-40 overflow-hidden shadow-lg"
+              className="md:hidden bg-background fixed top-16 left-0 right-0 z-40 overflow-y-auto"
             >
-              <div className="px-4 py-4 space-y-1 flex flex-col">
+              <div className="px-4 py-4 space-y-1 flex flex-col min-h-full">
                 {/* 1. About Link */}
                 <Link
                   href="/about"
                   onClick={() => setMobileMenuOpen(false)}
                   className={cn(
-                    'px-4 py-2 rounded-xl text-sm font-medium transition-all duration-200',
+                    'px-4 py-3 rounded-xl text-base font-medium transition-all duration-200',
                     pathname === '/about'
                       ? 'text-primary bg-primary/10'
                       : 'text-muted-foreground hover:text-foreground hover:bg-accent'
@@ -329,7 +359,7 @@ export default function Navbar() {
                   href={!isLoggedIn ? '/sign-up' : '/jobs'}
                   onClick={() => setMobileMenuOpen(false)}
                   className={cn(
-                    'px-4 py-2 rounded-xl text-sm font-medium transition-all duration-200',
+                    'px-4 py-3 rounded-xl text-base font-medium transition-all duration-200',
                     pathname === '/jobs'
                       ? 'text-primary bg-primary/10'
                       : 'text-muted-foreground hover:text-foreground hover:bg-accent'
@@ -343,7 +373,7 @@ export default function Navbar() {
                   href="/#features"
                   onClick={() => setMobileMenuOpen(false)}
                   className={cn(
-                    'px-4 py-2 rounded-xl text-sm font-medium transition-all duration-200',
+                    'px-4 py-3 rounded-xl text-base font-medium transition-all duration-200',
                     pathname === '/#features'
                       ? 'text-primary bg-primary/10'
                       : 'text-muted-foreground hover:text-foreground hover:bg-accent'
@@ -357,7 +387,7 @@ export default function Navbar() {
                   href="/pricing"
                   onClick={() => setMobileMenuOpen(false)}
                   className={cn(
-                    'px-4 py-2 rounded-xl text-sm font-medium transition-all duration-200',
+                    'px-4 py-3 rounded-xl text-base font-medium transition-all duration-200',
                     pathname === '/pricing'
                       ? 'text-primary bg-primary/10'
                       : 'text-muted-foreground hover:text-foreground hover:bg-accent'
@@ -365,13 +395,13 @@ export default function Navbar() {
                 >
                   Pricing
                 </Link>
-                <div className="h-px bg-border my-2" />
-                <div className="flex flex-col gap-2 px-4">
+                <div className="h-px bg-border my-4" />
+                <div className="flex flex-col gap-3 px-2 mt-2">
                   <Link href="/sign-in" prefetch={false} onClick={() => setMobileMenuOpen(false)} className="w-full block">
-                    <Button variant="outline" className="w-full rounded-xl font-medium justify-center h-10">Sign In</Button>
+                    <Button variant="outline" className="w-full rounded-xl font-medium justify-center h-12 text-base">Sign In</Button>
                   </Link>
                   <Link href="/sign-up" prefetch={false} onClick={() => setMobileMenuOpen(false)} className="w-full block">
-                    <Button className="w-full rounded-xl gradient-brand text-white border-0 font-medium justify-center h-10 shadow-md">
+                    <Button className="w-full rounded-xl gradient-brand text-white border-0 font-medium justify-center h-12 shadow-md text-base">
                       Get Started
                     </Button>
                   </Link>

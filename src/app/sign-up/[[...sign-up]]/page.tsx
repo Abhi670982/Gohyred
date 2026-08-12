@@ -19,6 +19,7 @@ import {
   validatePasswordInput,
 } from '@/lib/auth-validation';
 import { GohyredLogo } from '@/components/ui/gohyred-logo';
+import { AuthIllustration } from '@/components/auth-illustration';
 
 const perks = [
   'Access aggregated job opportunities',
@@ -278,23 +279,10 @@ export default function CustomSignUpPage() {
     <div className="min-h-screen grid lg:grid-cols-2 bg-background lg:h-screen lg:overflow-hidden">
       {/* Left Panel */}
       <div className="hidden lg:flex flex-col justify-between p-6 xl:p-10 gradient-brand relative overflow-hidden h-full">
-        <div className="absolute inset-0 opacity-10 bg-[radial-gradient(ellipse_at_bottom_right,white,transparent_60%)]" />
 
         <GohyredLogo href="/" size="lg" className="relative z-10" />
 
-        <div className="relative z-10 space-y-4 xl:space-y-5 my-auto">
-          <h2 className="text-xl xl:text-3xl font-extrabold text-white font-sans leading-snug">
-            Start your journey to your dream job.
-          </h2>
-          <div className="space-y-2 xl:space-y-3">
-            {perks.map((perk) => (
-              <div key={perk} className="flex items-center gap-2.5">
-                <CheckCircle2 className="w-4 h-4 xl:w-4.5 xl:h-4.5 text-white/80 flex-shrink-0" />
-                <span className="text-white/80 text-xs xl:text-sm font-medium">{perk}</span>
-              </div>
-            ))}
-          </div>
-        </div>
+        <AuthIllustration />
 
         <p className="text-white/50 text-xs xl:text-sm relative z-10">© 2026 Gohyred Inc.</p>
       </div>
