@@ -157,6 +157,7 @@ export async function GET(req: NextRequest) {
     ]);
 
     const formattedJobs = dbJobs.map((j) => ({
+      id: j.id, // Database UUID for apply-gate compatibility
       sourceId: j.sourceId || j.id,
       source: j.source || "linkedin",
       sourceUrl: j.sourceUrl || j.applyUrl || "",

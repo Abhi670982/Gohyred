@@ -16,10 +16,13 @@ export async function POST(req: NextRequest) {
     const userId = user.id;
 
     const body = await req.json().catch(() => ({}));
-    const { jobId } = body;
+    const { jobId, source, sourceCategory } = body;
+
+    console.log("[Apply Gate Debug] Request body:", { jobId, source, sourceCategory });
 
     // Validate jobId is provided
     if (!jobId) {
+      console.warn("[Apply Gate] Missing jobId in request:", body);
       return NextResponse.json(
         {
           success: false,
@@ -33,12 +36,24 @@ export async function POST(req: NextRequest) {
     let targetJob = null;
     if (jobId) {
       targetJob = await prisma.job.findUnique({ where: { id: jobId } });
+      console.log("[Apply Gate Debug] Job found:", !!targetJob, "ID:", jobId);
+      
+      // If job not found in DB and it's a temporary ID, allow with warning
+      if (!targetJob && jobId.startsWith('temp-')) {
+        console.log("[Apply Gate Debug] Temporary job ID - allowing direct access");
+        return NextResponse.json({
+          success: true,
+          allowed: true,
+          applyUrl: null, // Frontend should use job.applyUrl
+        });
+      }
     }
 
     const { checkJobVisitEntitlement } = await import("@/lib/entitlements");
     const entitlement = await checkJobVisitEntitlement(userId, jobId);
 
     if (!entitlement.allowed) {
+      console.log("[Apply Gate Debug] Entitlement denied:", entitlement.code);
       return NextResponse.json(
         {
           success: false,
@@ -50,12 +65,14 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    console.log("[Apply Gate Debug] Success - applyUrl:", targetJob?.applyUrl || "null");
     return NextResponse.json({
       success: true,
       allowed: true,
       applyUrl: targetJob?.applyUrl || null,
     });
   } catch (error: unknown) {
+    console.error("[Apply Gate Error]:", error);
     return safeErrorResponse(error, "Failed to validate portal access");
   }
 }

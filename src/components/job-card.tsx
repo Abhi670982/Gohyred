@@ -54,17 +54,34 @@ export default function JobCard({
       logActivity({ type: 'viewed', jobId: job._id, jobTitle: job.title, company: job.company }).catch(() => {});
     }
 
+    console.log("[Job Apply Debug] Job object:", { 
+      _id: job._id, 
+      source: job.source, 
+      sourceCategory: job.sourceCategory,
+      title: job.title 
+    });
+
     // Always validate on backend apply-gate for security
     try {
+      const payload = { jobId: job._id, source: job.source, sourceCategory: job.sourceCategory };
+      console.log("[Job Apply Debug] Request payload:", payload);
+
       const res = await fetch('/api/jobs/apply-gate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ jobId: job._id, source: job.source, sourceCategory: job.sourceCategory }),
+        body: JSON.stringify(payload),
       });
       const data = await res.json();
 
+      console.log("[Job Apply Debug] Response:", { status: res.status, data });
+
       if (!res.ok || !data.allowed) {
-        trackMonetizationEvent('Portal Click Attempt', { jobId: job._id, portal: job.source, allowed: false });
+        // Analytics failures should not block the error handling
+        try {
+          trackMonetizationEvent('Portal Click Attempt', { jobId: job._id, portal: job.source, allowed: false });
+        } catch (analyticsError) {
+          console.warn('[Analytics Error]:', analyticsError);
+        }
         
         if (data.code === 'FREE_JOB_LIMIT_REACHED' && onLimitReached) {
           onLimitReached();
@@ -72,12 +89,26 @@ export default function JobCard({
         return;
       }
 
+      // Analytics success tracking - should not block redirect
+      try {
+        trackMonetizationEvent('Portal Click Attempt', { jobId: job._id, portal: job.source, allowed: true });
+      } catch (analyticsError) {
+        console.warn('[Analytics Error]:', analyticsError);
+      }
+
       if (data.applyUrl || job.applyUrl) {
         openJob(data.applyUrl || job.applyUrl);
       } else {
         router.push(`/jobs/${job._id}`);
       }
-    } catch {
+    } catch (error) {
+      console.warn('[Apply Gate Error]:', error);
+      // Analytics error tracking - should not block fallback redirect
+      try {
+        trackMonetizationEvent('Portal Click Attempt', { jobId: job._id, portal: job.source, allowed: false, error: true });
+      } catch (analyticsError) {
+        console.warn('[Analytics Error]:', analyticsError);
+      }
       if (job.applyUrl) {
         openJob(job.applyUrl);
       } else {

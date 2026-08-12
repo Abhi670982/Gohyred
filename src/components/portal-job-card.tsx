@@ -63,28 +63,72 @@ export default function PortalJobCard({ job, index = 0, onLimitReached }: Portal
   const handleApply = async (e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
 
+    // Use database ID if available, otherwise use sourceId, otherwise generate temp ID
+    const jobIdentifier = job.id || job.sourceId || `temp-${Date.now()}`;
+    
+    console.log("[Portal Apply Debug] Job object:", { 
+      id: job.id, 
+      sourceId: job.sourceId, 
+      jobIdentifier,
+      source: portalKey,
+      title: job.title 
+    });
+
+    // For fresh external jobs without database ID, redirect directly
+    if (!job.id && job.applyUrl) {
+      console.log("[Portal Apply Debug] Fresh external job - direct redirect");
+      try {
+        trackMonetizationEvent('Portal Click Attempt', { portal: portalKey, allowed: true, direct: true });
+      } catch (analyticsError) {
+        console.warn('[Analytics Error]:', analyticsError);
+      }
+      openJob(job.applyUrl);
+      return;
+    }
+
     try {
+      const payload = { 
+        jobId: jobIdentifier, 
+        source: portalKey, 
+        sourceCategory: 'JOB_PORTAL' 
+      };
+      console.log("[Portal Apply Debug] Request payload:", payload);
+
       const res = await fetch('/api/jobs/apply-gate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ 
-          jobId: job.id, 
-          source: portalKey, 
-          sourceCategory: 'JOB_PORTAL' 
-        }),
+        body: JSON.stringify(payload),
       });
       const data = await res.json();
 
+      console.log("[Portal Apply Debug] Response:", { status: res.status, data });
+
       if (!res.ok || !data.allowed) {
-        trackMonetizationEvent('Portal Click Attempt', { portal: portalKey, allowed: false });
+        try {
+          trackMonetizationEvent('Portal Click Attempt', { portal: portalKey, allowed: false });
+        } catch (analyticsError) {
+          console.warn('[Analytics Error]:', analyticsError);
+        }
         if (data.code === 'FREE_JOB_LIMIT_REACHED' && onLimitReached) {
           onLimitReached();
         }
         return;
       }
 
+      try {
+        trackMonetizationEvent('Portal Click Attempt', { portal: portalKey, allowed: true });
+      } catch (analyticsError) {
+        console.warn('[Analytics Error]:', analyticsError);
+      }
+      
       openJob(data.applyUrl || job.applyUrl);
-    } catch {
+    } catch (error) {
+      console.warn('[Apply Gate Error]:', error);
+      try {
+        trackMonetizationEvent('Portal Click Attempt', { portal: portalKey, allowed: false, error: true });
+      } catch (analyticsError) {
+        console.warn('[Analytics Error]:', analyticsError);
+      }
       openJob(job.applyUrl);
     }
   };
