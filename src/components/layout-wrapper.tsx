@@ -34,7 +34,7 @@ export default function LayoutWrapper({ children }: { children: React.ReactNode 
     <div className="flex h-screen w-full overflow-hidden bg-background">
       <Sidebar />
       <div className="flex-1 flex flex-col min-w-0 h-screen overflow-y-auto mobile-header-offset page-content">
-        <Navbar />
+        <Navbar hideLogoOnDesktop={true} />
         <main className="flex-1 flex flex-col">
           {children}
         </main>

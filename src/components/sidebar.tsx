@@ -162,8 +162,7 @@ export default function Sidebar() {
       {/* Nav */}
       <div className="flex-1 overflow-y-auto py-4 px-2.5 space-y-0.5 scrollbar-thin">
         {navItems.map((item) => {
-          const displayItem = item.href === '/jobs/saved' ? { ...item, badge: savedCount } : item;
-          return <NavLink key={displayItem.href} item={displayItem} collapsed={collapsed} pathname={pathname} />;
+          return <NavLink key={item.href} item={item} collapsed={collapsed} pathname={pathname} />;
         })}
 
         <div className="my-3 mx-1 border-t border-sidebar-border" />
@@ -298,12 +297,11 @@ export default function Sidebar() {
           const Icon = item.icon;
           const isActive = pathname === item.href || (item.href !== '/jobs' && pathname.startsWith(item.href + '/'));
           const labels: Record<string, string> = { 'Dashboard': 'Home', 'Find Jobs': 'Jobs', 'Saved Jobs': 'Saved', 'Resume': 'Resume' };
-          const displayItem = item.href === '/jobs/saved' ? { ...item, badge: savedCount } : item;
 
           return (
             <Link
-              key={displayItem.href}
-              href={displayItem.href}
+              key={item.href}
+              href={item.href}
               className={cn(
                 'flex flex-col items-center justify-center gap-0.5 py-1 px-3 rounded-xl min-w-[52px] relative transition-all duration-200',
                 isActive ? 'text-primary' : 'text-muted-foreground hover:text-foreground'
@@ -320,7 +318,7 @@ export default function Sidebar() {
               <span className="text-[9px] font-semibold leading-none mt-0.5 relative z-10">
                 {labels[item.label] || item.label}
               </span>
-              {displayItem.badge !== undefined && displayItem.badge > 0 && (
+              {item.badge !== undefined && item.badge > 0 && (
                 <span className="absolute top-0.5 right-1.5 w-2 h-2 rounded-full bg-primary" />
               )}
             </Link>

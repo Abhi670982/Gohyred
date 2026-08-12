@@ -14,6 +14,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { mapSignInError } from '@/lib/auth-errors';
 import { validateEmailInput, validatePasswordInput } from '@/lib/auth-validation';
 import { GohyredLogo } from '@/components/ui/gohyred-logo';
+import { AuthIllustration } from '@/components/auth-illustration';
 
 const GoogleIcon = () => (
   <svg className="w-5 h-5 mr-2" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -363,42 +364,10 @@ export default function CustomSignInPage() {
     <div className="min-h-screen grid lg:grid-cols-2 bg-background lg:h-screen lg:overflow-hidden">
       {/* Left Panel */}
       <div className="hidden lg:flex flex-col justify-between p-6 xl:p-10 gradient-brand relative overflow-hidden h-full">
-        <div className="absolute inset-0 opacity-10 bg-[radial-gradient(ellipse_at_top_left,white,transparent_60%)]" />
-        <div className="absolute bottom-0 right-0 w-96 h-96 rounded-full bg-white/5 blur-3xl" />
 
         <GohyredLogo href="/" size="lg" className="relative z-10" />
 
-        <div className="relative z-10 space-y-6 xl:space-y-8 my-auto">
-          <div>
-            <h2 className="text-2xl xl:text-4xl font-extrabold text-white mb-2 xl:mb-3 font-sans leading-tight">
-              Your next great opportunity awaits.
-            </h2>
-            <p className="text-white/75 text-sm xl:text-base">Find matching positions powered by resume parsing and real-time job aggregation.</p>
-          </div>
-          <div className="space-y-3.5 xl:space-y-5 text-white/90">
-            <div className="flex items-start gap-3">
-              <CheckCircle2 className="w-4.5 h-4.5 xl:w-5 xl:h-5 text-white mt-0.5 flex-shrink-0" />
-              <div>
-                <h4 className="font-semibold text-white text-sm xl:text-base">Gemini AI Sourced Matches</h4>
-                <p className="text-white/70 text-xs xl:text-sm">Direct resume-to-job matching based on actual skills and experience.</p>
-              </div>
-            </div>
-            <div className="flex items-start gap-3">
-              <CheckCircle2 className="w-4.5 h-4.5 xl:w-5 xl:h-5 text-white mt-0.5 flex-shrink-0" />
-              <div>
-                <h4 className="font-semibold text-white text-sm xl:text-base">Unified Sourcing</h4>
-                <p className="text-white/70 text-xs xl:text-sm">Aggregated openings from leading portals in one clean search dashboard.</p>
-              </div>
-            </div>
-            <div className="flex items-start gap-3">
-              <CheckCircle2 className="w-4.5 h-4.5 xl:w-5 xl:h-5 text-white mt-0.5 flex-shrink-0" />
-              <div>
-                <h4 className="font-semibold text-white text-sm xl:text-base">Privacy Focused</h4>
-                <p className="text-white/70 text-xs xl:text-sm">No public profiling. Your job applications and search history remain confidential.</p>
-              </div>
-            </div>
-          </div>
-        </div>
+        <AuthIllustration />
 
         <p className="text-white/50 text-xs xl:text-sm relative z-10">© 2026 Gohyred Inc.</p>
       </div>

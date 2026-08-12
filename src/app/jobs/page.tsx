@@ -1015,7 +1015,7 @@ export default function JobsPage() {
                 onChange={(e) => setQueryInput(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && handleManualSearch()}
                 placeholder="Role, title, or company..." 
-                className="border-0 bg-transparent shadow-none focus-visible:ring-0 h-9 px-0 text-sm" 
+                className="border-0 bg-transparent shadow-none focus-visible:ring-0 focus-visible:ring-offset-0 focus:outline-none focus-visible:outline-none h-9 px-0 text-sm" 
               />
             </div>
             <div className="hidden sm:block w-px bg-border/60 my-2" />
@@ -1026,7 +1026,7 @@ export default function JobsPage() {
                 onChange={(e) => setLocationInput(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && handleManualSearch()}
                 placeholder="City, country or remote..." 
-                className="border-0 bg-transparent shadow-none focus-visible:ring-0 h-9 px-0 text-sm" 
+                className="border-0 bg-transparent shadow-none focus-visible:ring-0 focus-visible:ring-offset-0 focus:outline-none focus-visible:outline-none h-9 px-0 text-sm" 
               />
               <Button onClick={handleManualSearch} size="sm" disabled={isManualSearching} className="rounded-xl ml-2 gradient-brand text-white font-semibold">
                 {isManualSearching ? <Loader2 className="w-4 h-4 mr-1.5 animate-spin" /> : null}
