@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getOrCreateMongoUser } from "@/lib/auth-sync";
 import { prisma } from "@/lib/prisma";
-import { Prisma, JobType, ExperienceLevel } from "@prisma/client";
+import { Prisma, JobType, ExperienceLevel, JobSourceCategory } from "@prisma/client";
 
 export const dynamic = "force-dynamic";
 
@@ -30,65 +30,41 @@ export async function GET(req: NextRequest) {
     const { getPermittedJobSources } = await import("@/lib/subscription");
     const { allowedSources } = await getPermittedJobSources(userId);
 
-    // 1. Portal Source Filter - STRICT: Only JOB_PORTAL category jobs
-    // FALLBACK: Include jobs with NULL sourceCategory if source matches portal sources
+    // 1. Portal Source Filter — STRICTLY live job portals. Company Career jobs
+    // (source='careers' / sourceCategory='COMPANY_CAREER') are NEVER allowed in
+    // this section, even though the subscription gate lists careers sources as
+    // permitted for other endpoints.
+    const PORTAL_SOURCES = ["linkedin", "wellfound", "indeed", "internshala", "naukri", "foundit", "aggregator", "glassdoor", "ziprecruiter"];
     let portalCondition: Prisma.JobWhereInput = {};
     if (allowedSources) {
-      if (portal !== "all" && allowedSources.includes(portal)) {
-        portalCondition = { 
-          AND: [
-            { source: portal },
-            { 
-              OR: [
-                { sourceCategory: "JOB_PORTAL" }, // Correct category
-                { sourceCategory: null }, // Include NULL category jobs
-              ]
-            },
-          ]
-        };
+      // Intersect the user's permitted sources with the known portal list so
+      // careers sources ('careers', 'company_career', 'company_website') drop out.
+      const permittedPortals = allowedSources.filter((s) => PORTAL_SOURCES.includes(s));
+      if (portal !== "all" && PORTAL_SOURCES.includes(portal) && (permittedPortals.length === 0 || permittedPortals.includes(portal))) {
+        portalCondition = { source: portal };
       } else {
-        portalCondition = { 
-          AND: [
-            { source: { in: allowedSources } },
-            { 
-              OR: [
-                { sourceCategory: "JOB_PORTAL" }, // Correct category
-                { sourceCategory: null }, // Include NULL category jobs
-              ]
-            },
-          ]
-        };
+        portalCondition = { source: { in: permittedPortals.length > 0 ? permittedPortals : PORTAL_SOURCES } };
       }
     } else if (portal !== "all") {
-      portalCondition = { 
-        AND: [
-          { source: portal },
-          { 
-            OR: [
-              { sourceCategory: "JOB_PORTAL" }, // Correct category
-              { sourceCategory: null }, // Include NULL category jobs
-            ]
-          },
-        ]
-      };
+      portalCondition = { source: portal };
     } else {
-      portalCondition = {
-        AND: [
-          { source: { in: ["linkedin", "wellfound", "indeed", "internshala", "naukri", "foundit", "aggregator"] } },
-          { 
-            OR: [
-              { sourceCategory: "JOB_PORTAL" }, // Correct category
-              { sourceCategory: null }, // Include NULL category jobs
-            ]
-          },
-        ]
-      };
+      portalCondition = { source: { in: PORTAL_SOURCES } };
     }
+
+    // STRICT: only JOB_PORTAL category jobs belong in this section. Legacy rows
+    // with NULL sourceCategory are included only if their source is a known
+    // portal source.
+    const categoryCondition: Prisma.JobWhereInput = {
+      OR: [
+        { sourceCategory: JobSourceCategory.JOB_PORTAL },
+        { AND: [{ source: { in: PORTAL_SOURCES } }, { sourceCategory: null }] },
+      ],
+    };
 
     const { getActiveJobWhereClause } = await import("@/lib/job-freshness");
     const baseWhere = getActiveJobWhereClause(portalCondition);
 
-    const andConditions: Prisma.JobWhereInput[] = [baseWhere];
+    const andConditions: Prisma.JobWhereInput[] = [baseWhere, categoryCondition];
 
     // 2. Keyword Filter
     if (keyword.trim()) {

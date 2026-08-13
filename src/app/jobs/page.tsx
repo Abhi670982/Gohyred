@@ -39,6 +39,34 @@ import {
   DbProfile,
   DbApplication
 } from '@/lib/api-helper';
+import { PortalUnifiedJob } from '@/lib/portal-fetcher/adapters/base-adapter';
+
+// Convert a /api/jobs DbJob into the PortalUnifiedJob shape used by the
+// portals section, so "Match My Skills" results can render in the portals tab.
+function toPortalJob(j: DbJob): PortalUnifiedJob {
+  return {
+    sourceId: j._id,
+    id: j._id,
+    source: (j.source as PortalUnifiedJob['source']) || 'linkedin',
+    sourceUrl: j.applyUrl || '',
+    applyUrl: j.applyUrl || null,
+    title: j.title,
+    company: j.company,
+    logo: j.companyLogo || null,
+    location: j.location,
+    isRemote: j.locationType === 'remote',
+    employmentType: (j.type as PortalUnifiedJob['employmentType']) ?? null,
+    experience: (j.experienceLevel as PortalUnifiedJob['experience']) ?? null,
+    salary: j.salary,
+    salaryMin: j.salaryMin ?? null,
+    salaryMax: j.salaryMax ?? null,
+    description: j.description || '',
+    postedDate: j.postedAtDate ? new Date(j.postedAtDate).toISOString() : null,
+    postedAtISO: j.postedAtDate ? new Date(j.postedAtDate).toISOString() : null,
+    skills: j.skills || [],
+    matchedSkills: [],
+  };
+}
 
 const EXPERIENCE_LEVELS = [
   { label: 'Entry Level', value: 'entry' },
@@ -333,19 +361,6 @@ const JOBS_CACHE_PREFIX = 'gohyred_jobs_cache_';
 type CachedJobsData = { jobs: DbJob[]; total: number; totalPages: number };
 const jobsMemoryCache = new Map<string, CachedJobsData>();
 
-// Cap the number of distinct cached queries so a long session with many
-// searches cannot grow the in-memory cache without bound.
-const MAX_CACHED_QUERIES = 50;
-
-function cacheJobsResult(cacheKey: string, data: CachedJobsData) {
-  if (jobsMemoryCache.size >= MAX_CACHED_QUERIES) {
-    // Evict the oldest entry — Map preserves insertion order.
-    const oldestKey = jobsMemoryCache.keys().next().value;
-    if (oldestKey !== undefined) jobsMemoryCache.delete(oldestKey);
-  }
-  jobsMemoryCache.set(cacheKey, data);
-}
-
 // In-flight /api/jobs requests per query string, so concurrent calls for the
 // same query (e.g. the optimistic fetch + the post-profile default fetch)
 // share one network request instead of firing duplicates.
@@ -395,6 +410,12 @@ export default function JobsPage() {
 
   // AI Matching States
   const [matching, setMatching] = useState(false);
+  // Ranked "Match My Skills" results for the Live Job Portals tab (null = browsing).
+  const [portalMatchedJobs, setPortalMatchedJobs] = useState<PortalUnifiedJob[] | null>(null);
+  // Pagination metadata for the complete ranked portal match set.
+  const [portalMatchedMeta, setPortalMatchedMeta] = useState<{ total: number; totalPages: number; page: number } | null>(null);
+  // Query string used for the current portal match, reused when paginating.
+  const portalMatchQueryRef = useRef('');
   const [showSuccessToast, setShowSuccessToast] = useState(false);
   const [toastMessage, setToastMessage] = useState('');
   const [filtersCollapsed, setFiltersCollapsed] = useState(false);
@@ -479,7 +500,8 @@ export default function JobsPage() {
       return;
     }
 
-    // 2) Same query already in flight → wait for it instead of duplicating.
+    // 2) Same query already in flight → wait for it instead of duplicating,
+    //    then restore whatever the in-flight fetch just cached.
     const pending = jobsInFlight.get(cacheKey);
     if (pending) {
       await pending;
@@ -488,13 +510,11 @@ export default function JobsPage() {
         setJobs(settled.jobs || []);
         setTotalJobsCount(settled.total || 0);
         setTotalPages(settled.totalPages || 1);
-        setLoading(false);
-        setIsSearching(false);
-        setIsManualSearching(false);
-        return;
       }
-      // The in-flight fetch failed without caching anything — fall through to
-      // a fresh fetch below instead of leaving the page empty.
+      setLoading(false);
+      setIsSearching(false);
+      setIsManualSearching(false);
+      return;
     }
 
     // 3) No cache and no in-flight request → fetch from the API.
@@ -508,7 +528,7 @@ export default function JobsPage() {
           setTotalPages(data.totalPages || 1);
 
           if (data.data && data.data.length > 0) {
-            cacheJobsResult(cacheKey, {
+            jobsMemoryCache.set(cacheKey, {
               jobs: data.data,
               total: data.total || 0,
               totalPages: data.totalPages || 1,
@@ -523,7 +543,7 @@ export default function JobsPage() {
           setActiveQuery('');
           setLocationInput('');
           setActiveLocation('');
-          // Re-fetch default careers with strict category enforcement
+          // Re-fetch default careers
           fetchFilteredJobs('source=careers&sourceCategory=COMPANY_CAREER&sortBy=postedAt&order=desc', false);
         }
       } catch (err) {
@@ -690,17 +710,15 @@ export default function JobsPage() {
     params.set('sortBy', effectiveSortBy);
     if (order) params.set('order', order);
     
-    // CRITICAL: Strict source separation based on activeTab
-    // Company Careers tab → ONLY careers source with COMPANY_CAREER category
-    // Job Portals tab is handled separately by JobPortalsSection component
+    // STRICT source separation — the careers tab always queries ONLY careers
+    // jobs (the backend also enforces sourceCategory=COMPANY_CAREER). The live
+    // portals tab is served by JobPortalsSection via /api/portal-jobs, which
+    // enforces JOB_PORTAL on its own.
     if (activeTab === 'careers') {
-      // Company Careers tab: only careers source
       const effectiveSources = selectedSources.length > 0 ? selectedSources : ['careers'];
       params.set('source', effectiveSources.join(','));
       params.set('sourceCategory', 'COMPANY_CAREER');
     }
-    // Note: portals tab uses JobPortalsSection which calls /api/portal-jobs directly
-    
     if (selectedJobTypes.length > 0) params.set('jobType', selectedJobTypes.join(','));
     if (selectedExpLevels.length > 0) params.set('experienceLevel', selectedExpLevels.join(','));
     if (selectedSkills.length > 0) params.set('skills', selectedSkills.join(','));
@@ -732,7 +750,7 @@ export default function JobsPage() {
     const newUrl = newQueryString ? `?${newQueryString}` : window.location.pathname;
     window.history.pushState(null, '', newUrl);
 
-    // Fetch jobs (only for careers tab - portals tab has its own fetch logic)
+    // Fetch jobs — careers tab only. The portals tab owns its own fetching.
     if (activeTab === 'careers') {
       fetchFilteredJobs(newQueryString, isManual);
     }
@@ -776,7 +794,6 @@ export default function JobsPage() {
 
   // AI Matching with Skills in Profile — Decoupled from global crawling.
   // Queries current PostgreSQL inventory directly, computes user relevance, and applies tier ranking.
-  // STRICTLY SEPARATES Company Careers from Live Job Portals based on activeTab.
   const handleAISearch = async () => {
     if (!user || !profile) {
       setSkillWarning(true);
@@ -810,26 +827,22 @@ export default function JobsPage() {
       if (remoteOnly) params.set('remote', 'true');
       // Always forward the authenticated user's id for reliable skill resolution.
       params.set('userId', user._id);
-      // Request relevance ordering: tier DESC → score DESC → date DESC.
+      // Request relevance ordering: suitability DESC → score DESC → date DESC.
       params.set('sortBy', 'relevance');
       params.set('order', 'desc');
-      
-      // CRITICAL: Strict source separation based on activeTab
-      // Company Careers tab → ONLY careers source with COMPANY_CAREER category
-      // Job Portals tab → ONLY portal sources with JOB_PORTAL category
+      // STRICT source separation based on the active tab — a job from one
+      // section can never appear in the other. The backend enforces this too.
+      const portalSources = ['linkedin', 'wellfound', 'indeed', 'internshala', 'foundit', 'naukri'];
       if (activeTab === 'careers') {
-        // STRICT: Only Company Career jobs
         params.set('source', 'careers');
         params.set('sourceCategory', 'COMPANY_CAREER');
       } else {
-        // STRICT: Only Job Portal jobs
-        const portalSources = selectedSources.length > 0 
-          ? selectedSources.filter(s => s !== 'careers') // Remove 'careers' if accidentally included
-          : ['linkedin', 'wellfound', 'indeed', 'internshala', 'foundit', 'naukri'];
-        params.set('source', portalSources.join(','));
+        const sources = selectedSources.length > 0
+          ? selectedSources.filter((s) => s !== 'careers')
+          : portalSources;
+        params.set('source', sources.join(','));
         params.set('sourceCategory', 'JOB_PORTAL');
       }
-      
       // Also send skill names as a query-param fallback (belt-and-suspenders).
       params.set('skills', userSkills.join(','));
       if (datePosted) params.set('datePosted', datePosted);
@@ -852,32 +865,24 @@ export default function JobsPage() {
 
       if (process.env.NODE_ENV === 'development') {
         console.group('[Match My Skills] Verification');
-        console.log('Active Tab:', activeTab);
         console.log('User skills used:', userSkills);
         console.log('Jobs returned:', returnedJobs.length);
-        console.log('Source filter:', activeTab === 'careers' ? 'careers (COMPANY_CAREER)' : 'portals (JOB_PORTAL)');
         const scores = returnedJobs.map(j => j.matchScore ?? 0);
         console.log('matchScore range:', scores.length > 0 ? `${Math.min(...scores)} – ${Math.max(...scores)}` : 'N/A');
         console.log('Top 10 job titles + scores:',
-          returnedJobs.slice(0, 10).map(j => ({ title: j.title, company: j.company, source: j.source, score: j.matchScore }))
+          returnedJobs.slice(0, 10).map(j => ({ title: j.title, company: j.company, score: j.matchScore }))
         );
         console.groupEnd();
       }
 
       if (returnedJobs.length === 0) {
-        const tabName = activeTab === 'careers' ? 'Company Careers' : 'Live Job Portals';
-        setToastMessage(`No ${tabName} jobs found. Try adjusting your filters or check back later.`);
+        if (activeTab === 'portals') {
+          // Show the dedicated "no matching portal jobs" empty state.
+          setPortalMatchedJobs([]);
+          setPortalMatchedMeta(null);
+        }
+        setToastMessage('No matching jobs found for your skills. Try broadening your skills.');
         setShowSuccessToast(true);
-        // Still update the state to show empty results rather than old data
-        skipNextFilterEffect.current = true;
-        setRelevanceMode(true);
-        setSortBy('relevance');
-        setSelectedSkills(userSkills);
-        setCurrentPage(1);
-        setJobs([]);
-        setTotalJobsCount(0);
-        setTotalPages(1);
-        setMatching(false);
         return;
       }
 
@@ -890,25 +895,67 @@ export default function JobsPage() {
       setSortBy('relevance');
       setSelectedSkills(userSkills);
       setCurrentPage(1);
-      setJobs(returnedJobs);
-      setTotalJobsCount(data.total || returnedJobs.length);
-      setTotalPages(data.totalPages || 1);
+      if (activeTab === 'portals') {
+        // Ranked live-portal matches render in the portals tab, paginated over
+        // the complete ranked set returned by the API.
+        portalMatchQueryRef.current = queryString;
+        setPortalMatchedJobs(returnedJobs.map(toPortalJob));
+        setPortalMatchedMeta({
+          total: data.total || returnedJobs.length,
+          totalPages: data.totalPages || 1,
+          page: 1,
+        });
+      } else {
+        setJobs(returnedJobs);
+        setTotalJobsCount(data.total || returnedJobs.length);
+        setTotalPages(data.totalPages || 1);
+      }
 
       // Cache the relevance-mode response in the in-memory cache.
-      cacheJobsResult('gohyred_jobs_cache_' + queryString, {
+      jobsMemoryCache.set('gohyred_jobs_cache_' + queryString, {
         jobs: returnedJobs,
         total: data.total || returnedJobs.length,
         totalPages: data.totalPages || 1,
       });
-      sessionStorage.setItem('gohyred_filter_query', queryString);
-      window.history.pushState(null, '', `?${queryString}`);
+      if (activeTab === 'careers') {
+        // Only persist careers-tab matches to the URL / filter query. Persisting
+        // a portals query here would restore portal jobs into the careers grid
+        // on remount (the careers tab is the default on load).
+        sessionStorage.setItem('gohyred_filter_query', queryString);
+        window.history.pushState(null, '', `?${queryString}`);
+      }
 
-      setToastMessage(`Matched ${returnedJobs.length} opportunities with your profile skills.`);
+      setToastMessage('Jobs matched to your profile successfully.');
       setShowSuccessToast(true);
     } catch (error: any) {
       console.warn('[Match My Skills] Network/parse error:', error.message);
       setToastMessage('Matching failed. Please check your connection.');
       setShowSuccessToast(true);
+    } finally {
+      setMatching(false);
+    }
+  };
+
+  // Fetch a specific page of the complete ranked portal match set.
+  const handlePortalMatchedPage = async (page: number) => {
+    const baseQuery = portalMatchQueryRef.current;
+    if (!baseQuery) return;
+    setMatching(true);
+    try {
+      const params = new URLSearchParams(baseQuery);
+      params.set('page', String(page));
+      const res = await fetch(`/api/jobs?${params.toString()}`);
+      const data = await res.json();
+      if (data.success && data.data) {
+        setPortalMatchedJobs(data.data.map(toPortalJob));
+        setPortalMatchedMeta({
+          total: data.total || 0,
+          totalPages: data.totalPages || 1,
+          page,
+        });
+      }
+    } catch (err) {
+      console.error('Failed to fetch matched portal jobs page:', err);
     } finally {
       setMatching(false);
     }
@@ -1634,6 +1681,12 @@ export default function JobsPage() {
                   viewMode={viewMode}
                   setViewMode={setViewMode}
                   combinedJobsCount={combinedJobsCount}
+                  matchedJobs={portalMatchedJobs}
+                  isMatching={matching}
+                  onClearMatched={() => { setPortalMatchedJobs(null); setPortalMatchedMeta(null); }}
+                  matchedPage={portalMatchedMeta?.page ?? 1}
+                  matchedTotalPages={portalMatchedMeta?.totalPages ?? 1}
+                  onMatchedPageChange={handlePortalMatchedPage}
                 />
               )}
             </motion.div>

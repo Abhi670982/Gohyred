@@ -3,12 +3,16 @@ import { prisma } from "@/lib/prisma";
 import { getOrCreateMongoUser } from "@/lib/auth-sync";
 import { validateJobsQuery } from "@/lib/api-validators";
 import { calculateRelevanceScore } from "@/lib/relevance";
-import { queryCareersJobs } from "@/lib/pipeline";
+import { calculateCandidateSuitability } from "@/lib/candidate-suitability";
+import { KNOWN_JOB_PORTAL_PROVIDERS } from "@/lib/source-category";
+import { queryCareersJobs, JOB_LIST_SELECT, techRoleFallbackScore } from "@/lib/pipeline";
 import { Prisma, Job, JobType, ExperienceLevel, JobSourceCategory } from "@prisma/client";
 
 export const dynamic = "force-dynamic";
 
-function mapJob(job: Job | null) {
+// Accepts both full Job rows and the lighter JOB_LIST_SELECT projection used
+// when ranking thousands of jobs (sourceProvider / descriptionHtml are excluded).
+function mapJob(job: Partial<Job> | null) {
   if (!job) return null;
   return {
     _id: job.id,
@@ -219,122 +223,83 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    // 1. Strict Source Category Filter - MUST be enforced first to prevent cross-leakage
-    // FALLBACK: If sourceCategory is explicitly requested but some jobs have NULL category,
-    // we also check the source field to include those jobs
+    // ── STRICT SOURCE-CATEGORY SEPARATION ────────────────────────────────────
+    // Company Career jobs and Live Portal jobs are mutually exclusive. The
+    // category is taken from the sourceCategory param, or derived from the
+    // requested sources when the param is absent. A job belongs to a section
+    // ONLY if its category matches OR (legacy rows with NULL category) its
+    // source is unambiguous for that section. Portal jobs can never appear in
+    // the careers section and careers jobs can never appear in the portals
+    // section.
+    const PORTAL_SOURCES = Array.from(KNOWN_JOB_PORTAL_PROVIDERS);
     const rawCategoryParam = (searchParams.get("sourceCategory") || searchParams.get("category") || "").toUpperCase().trim();
-    if (rawCategoryParam === "COMPANY_CAREER" || rawCategoryParam === "CAREERS") {
-      andConditions.push({
-        OR: [
-          { sourceCategory: JobSourceCategory.COMPANY_CAREER },
-          { AND: [{ source: "careers" }, { sourceCategory: null }] }, // Include NULL category careers jobs
-        ],
-      });
-    } else if (rawCategoryParam === "JOB_PORTAL" || rawCategoryParam === "PORTAL") {
-      andConditions.push({
-        OR: [
-          { sourceCategory: JobSourceCategory.JOB_PORTAL },
-          { 
-            AND: [
-              { source: { in: ["linkedin", "wellfound", "indeed", "internshala", "naukri", "foundit", "aggregator"] } },
-              { sourceCategory: null }
-            ]
-          }, // Include NULL category portal jobs
-        ],
-      });
+
+    const requestedSources = source
+      ? source.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean)
+      : [];
+
+    // Derive the category when the caller did not request one explicitly.
+    // The two sections are mutually exclusive, so if the requested sources
+    // mention careers AT ALL (legacy URLs / stale cached queries may mix them
+    // with portals), the request is treated as a careers request — a portal
+    // source can never pull careers jobs into the portals section, or vice-versa.
+    const isCareersOnly =
+      requestedSources.length > 0 &&
+      requestedSources.some((s) => ["careers", "company_career", "company_website"].includes(s));
+    const isPortalOnly =
+      requestedSources.length > 0 &&
+      !isCareersOnly &&
+      requestedSources.every((s) => PORTAL_SOURCES.includes(s));
+    const requestedCategory: JobSourceCategory | null =
+      rawCategoryParam === "COMPANY_CAREER" || rawCategoryParam === "CAREERS"
+        ? JobSourceCategory.COMPANY_CAREER
+        : rawCategoryParam === "JOB_PORTAL" || rawCategoryParam === "PORTAL"
+          ? JobSourceCategory.JOB_PORTAL
+          : isCareersOnly
+            ? JobSourceCategory.COMPANY_CAREER
+            : isPortalOnly
+              ? JobSourceCategory.JOB_PORTAL
+              : null;
+
+    if (requestedCategory) {
+      // Category allowlist — includes legacy rows whose sourceCategory is NULL
+      // but whose source unambiguously belongs to this section.
+      if (requestedCategory === JobSourceCategory.COMPANY_CAREER) {
+        andConditions.push({
+          OR: [
+            { sourceCategory: JobSourceCategory.COMPANY_CAREER },
+            { AND: [{ source: "careers" }, { sourceCategory: null }] },
+          ],
+        });
+      } else {
+        andConditions.push({
+          OR: [
+            { sourceCategory: JobSourceCategory.JOB_PORTAL },
+            { AND: [{ source: { in: PORTAL_SOURCES } }, { sourceCategory: null }] },
+          ],
+        });
+      }
     }
 
-    // 2. Multi-source filter with Backend Subscription Gating
-    // When source filter is applied, also infer and enforce the appropriate sourceCategory
-    // to prevent jobs from one category appearing in the other section.
-    // FALLBACK: Include NULL sourceCategory jobs if they match the source
+    // 2. Multi-source filter with Backend Subscription Gating.
+    // NOTE: no category OR fallback here — a source-filtered request must match
+    // BOTH the source AND (if requested) the category, so a portal source query
+    // can never pull in careers jobs or vice-versa.
     if (!isProUser && allowedSources) {
       if (source) {
-        const requestedSources = source.split(",").map((s) => s.trim().toLowerCase());
         const validSources = requestedSources.filter((s) => allowedSources!.includes(s));
-        
-        // Determine if this is a careers-only request or portal request
-        const isCareersRequest = validSources.length === 1 && validSources[0] === "careers";
-        const isPortalRequest = validSources.length > 0 && validSources.every(s => s !== "careers");
-        
-        if (isCareersRequest) {
-          // Strict careers-only: enforce COMPANY_CAREER category OR NULL
-          andConditions.push({
-            AND: [
-              { source: "careers" },
-              {
-                OR: [
-                  { sourceCategory: JobSourceCategory.COMPANY_CAREER },
-                  { sourceCategory: null }, // Include NULL category careers jobs
-                ],
-              },
-            ],
-          });
-        } else if (isPortalRequest) {
-          // Strict portal-only: enforce JOB_PORTAL category OR NULL
-          andConditions.push({
-            AND: [
-              { source: { in: validSources } },
-              {
-                OR: [
-                  { sourceCategory: JobSourceCategory.JOB_PORTAL },
-                  { sourceCategory: null }, // Include NULL category portal jobs
-                ],
-              },
-            ],
-          });
-        } else {
-          // Mixed request or empty - apply source filter only (fallback)
-          andConditions.push({
-            source: { in: validSources.length > 0 ? validSources : allowedSources },
-          });
-        }
+        andConditions.push({
+          source: { in: validSources.length > 0 ? validSources : allowedSources },
+        });
       } else {
-        // No specific source requested - allow all permitted sources
         andConditions.push({
           source: { in: allowedSources },
         });
       }
     } else if (source) {
-      // Pro user or no subscription gating
-      const sources = source.split(",").map((s) => s.trim().toLowerCase());
-      
-      // Determine if this is a careers-only request or portal request
-      const isCareersRequest = sources.length === 1 && sources[0] === "careers";
-      const isPortalRequest = sources.length > 0 && sources.every(s => s !== "careers");
-      
-      if (isCareersRequest) {
-        // Strict careers-only: enforce COMPANY_CAREER category OR NULL
-        andConditions.push({
-          AND: [
-            { source: "careers" },
-            {
-              OR: [
-                { sourceCategory: JobSourceCategory.COMPANY_CAREER },
-                { sourceCategory: null }, // Include NULL category careers jobs
-              ],
-            },
-          ],
-        });
-      } else if (isPortalRequest) {
-        // Strict portal-only: enforce JOB_PORTAL category OR NULL
-        andConditions.push({
-          AND: [
-            { source: { in: sources } },
-            {
-              OR: [
-                { sourceCategory: JobSourceCategory.JOB_PORTAL },
-                { sourceCategory: null }, // Include NULL category portal jobs
-              ],
-            },
-          ],
-        });
-      } else {
-        // Mixed request - apply source filter only
-        andConditions.push({
-          source: { in: sources },
-        });
-      }
+      andConditions.push({
+        source: { in: requestedSources },
+      });
     }
 
     // 3. Location filter
@@ -405,7 +370,10 @@ export async function GET(req: NextRequest) {
     }
 
     // 8. Skills filter
-    if (skills) {
+    // In relevance mode skills come from the user's profile and drive RANKING,
+    // not eligibility — hard-filtering would silently drop most portal jobs
+    // (which often lack a skills array) before scoring even happens.
+    if (skills && (sortBy as string) !== "relevance") {
       const skillList = skills
         .split(",")
         .map((s) => s.trim())
@@ -545,45 +513,98 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    // Retrieve all active matching candidates for server-side relevance ranking
+    // Retrieve all active matching candidates for server-side relevance ranking.
+    // Only the columns the UI needs are fetched (excludes the large
+    // descriptionHtml blob) so ranking thousands of jobs stays fast.
     const allCandidateJobs = await prisma.job.findMany({
       where: queryConditions,
+      select: JOB_LIST_SELECT,
       orderBy: [{ postedAtDate: "desc" }, { id: "desc" }],
     });
 
-    // Score all candidates against user resume skills
-    const scoredJobs = allCandidateJobs.map((job) => {
-      const score = userResumeSkills.length > 0
-        ? calculateRelevanceScore(
-            {
-              title: job.title,
-              skills: job.skills,
-              description: job.description,
-              requirements: job.requirements,
-            },
-            userResumeSkills
-          )
-        : 0;
+    const isRelevanceMode = (sortBy as string) === "relevance";
 
-      return {
-        ...job,
-        matchScore: score,
-      };
+    // Score all candidates against the user's resume/profile.
+    // Relevance mode uses the SAME suitability engine as the Company Careers
+    // fast-path (skills + experience + freshness), so both sections rank by the
+    // same criteria; matchScore exposed to the UI is the skill-match percentage.
+    const scoredJobs = allCandidateJobs.map((job) => {
+      if (userResumeSkills.length === 0) {
+        return { ...job, matchScore: 0 };
+      }
+
+      if (isRelevanceMode) {
+        const suitability = calculateCandidateSuitability(
+          {
+            title: job.title,
+            company: job.company,
+            skills: job.skills,
+            description: job.description,
+            requirements: job.requirements,
+            postedAtDate: job.postedAtDate,
+          },
+          { userSkills: userResumeSkills }
+        );
+        const baseScore = suitability.baseRelevanceScore;
+        // Company-career crawls rarely tag skills, so a job whose title names a
+        // broad tech role is treated as a related opportunity when it scored 0%
+        // (mirrors the careers fast-path) — engineering roles surface instead of
+        // being buried among unrelated 0% jobs.
+        const score =
+          baseScore > 0
+            ? baseScore
+            : techRoleFallbackScore(job.title, userResumeSkills.length > 0);
+        return {
+          ...job,
+          matchScore: score,
+          suitabilityScore: suitability.suitabilityScore,
+        };
+      }
+
+      const score = calculateRelevanceScore(
+        {
+          title: job.title,
+          skills: job.skills,
+          description: job.description,
+          requirements: job.requirements,
+        },
+        userResumeSkills
+      );
+      return { ...job, matchScore: score };
     });
 
-    // For personalized feed when user resume skills exist:
-    // Sort by relevance score, but DON'T filter out zero-score jobs
-    // Sorting uses Quality Tier Bucket Order (HIGH -> MODERATE -> LOW) then postedAtDate DESC within tier.
     let finalDataset = scoredJobs;
 
-    if (userResumeSkills.length > 0 && (sortBy as string) === 'relevance') {
-      // Sort dataset BEFORE pagination (showing ALL jobs, ranked by score)
-      // Jobs with higher scores appear first, but zero-score jobs still appear at the end
+    if (isRelevanceMode && userResumeSkills.length > 0) {
+      // Rank EVERY job in the section — no eligibility filter, so even low/0%
+      // matches are included (mirrors queryCareersJobs). Pagination below slices
+      // this complete ranked set, and `total` reflects the whole dataset.
       finalDataset = scoredJobs;
 
-      // 2. Sort dataset BEFORE pagination:
-      // Primary: Quality Tier (HIGH >= 70, MODERATE 35-69, LOW < 35)
-      // Secondary: postedAtDate DESC (newest -> oldest within tier)
+      // Best skill matches first (0% matches sink to the bottom, still included):
+      // skill match % DESC → suitability DESC → postedAtDate DESC → id DESC.
+      finalDataset.sort((a: any, b: any) => {
+        if (b.matchScore !== a.matchScore) {
+          return b.matchScore - a.matchScore;
+        }
+
+        if (b.suitabilityScore !== a.suitabilityScore) {
+          return b.suitabilityScore - a.suitabilityScore;
+        }
+
+        const aDate = a.postedAtDate ? new Date(a.postedAtDate).getTime() : 0;
+        const bDate = b.postedAtDate ? new Date(b.postedAtDate).getTime() : 0;
+        if (bDate !== aDate) {
+          return bDate - aDate;
+        }
+        return b.id.localeCompare(a.id);
+      });
+    } else if (userResumeSkills.length > 0) {
+      // Preserve existing personalized-feed behavior for non-relevance requests:
+      // eligibility filter (matchScore > 0) + quality-tier ordering.
+      const relevantJobs = scoredJobs.filter((j) => j.matchScore > 0);
+      finalDataset = relevantJobs;
+
       finalDataset.sort((a, b) => {
         const aTier = a.matchScore >= 70 ? 3 : a.matchScore >= 35 ? 2 : 1;
         const bTier = b.matchScore >= 70 ? 3 : b.matchScore >= 35 ? 2 : 1;

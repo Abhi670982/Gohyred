@@ -1,4 +1,5 @@
 import { prisma } from "./prisma";
+import { JobSourceCategory } from "@prisma/client";
 import { classifySourceCategory } from "./source-category";
 import { JobSource } from "./adapters/types";
 import { WellfoundAdapter } from "./adapters/wellfound";
@@ -6,7 +7,7 @@ import { CareersAdapter } from "./adapters/careers";
 import { AggregatorAdapter } from "./adapters/aggregator";
 import { extractSkillsFromDB } from "./skills";
 import { calculateRelevanceScore } from "./relevance";
-import { BROAD_TECH_ROLE_TITLES, extractNormalizedSkills } from "./skills-extractor";
+import { extractNormalizedSkills, BROAD_TECH_ROLE_TITLES } from "./skills-extractor";
 import { calculateCandidateSuitability } from "./candidate-suitability";
 
 
@@ -54,6 +55,38 @@ export const DEFAULT_RESULT_TARGET = 20;
 export const MAX_RESULT_TARGET = 50;
 export const MAX_AGE_HOURS = 168; // 7 days (168h)
 
+/**
+ * Company-career page crawls rarely tag jobs with skills (most rows have empty
+ * skills arrays and one-line descriptions), so the explicit skill matcher finds
+ * very few matches there. As a fallback, a job whose TITLE names a broad tech
+ * role is treated as a related opportunity and given a low "related role" score
+ * so engineering roles rank above unrelated jobs (finance/sales/support) that
+ * scored 0%. Real explicit matches always outrank the fallback.
+ */
+export function techRoleFallbackScore(
+  title: string | null | undefined,
+  hasUserSkills: boolean
+): number {
+  if (!hasUserSkills || !title) return 0;
+  const t = title.toLowerCase();
+  return BROAD_TECH_ROLE_TITLES.some((role) => t.includes(role)) ? 30 : 0;
+}
+
+// Columns needed to render/map a job in the UI. Deliberately excludes the large
+// descriptionHtml blob — it is never consumed by the frontend, and fetching it
+// for thousands of jobs (Match My Skills ranks EVERY job) dominates latency.
+export const JOB_LIST_SELECT = {
+  id: true, title: true, company: true, companyLogo: true, companyColor: true,
+  location: true, locationType: true, salary: true, salaryMin: true, salaryMax: true,
+  experience: true, experienceLevel: true, type: true, skills: true, matchScore: true,
+  matchedSkill: true, postedAt: true, postedAtDate: true, description: true,
+  requirements: true, responsibilities: true, benefits: true, applicants: true,
+  featured: true, category: true, source: true, sourceCategory: true, applyUrl: true,
+  sourceId: true, sourceUrl: true, city: true, country: true, isRemote: true,
+  jobType: true, salaryCurrency: true, salaryPeriod: true, expiresAt: true,
+  fetchedAt: true, dedupeHash: true, isActive: true, createdAt: true, updatedAt: true,
+} as const;
+
 const TEN_DAYS_MS = 10 * 24 * 60 * 60 * 1000;
 
 /**
@@ -98,20 +131,24 @@ export async function queryCareersJobs(params: {
     ? extractNormalizedSkills(userSkills.join(" "))
     : [];
 
-  // Fetch ALL active careers jobs - no skill pre-filtering
-  // FALLBACK: Include jobs with NULL sourceCategory if source matches
+  // For 'latest' mode we fetch ALL active careers jobs and sort purely by date.
+  // For 'relevance' mode we pre-filter to skill-matching candidates, then tier-sort.
   const candidateJobs = await prisma.job.findMany({
     where: getActiveJobWhereClause({
       AND: [
         { source: "careers" },
+        // Strict category allowlist — a portal job must NEVER appear here, even
+        // if it was mislabeled with source='careers'. Legacy rows with NULL
+        // sourceCategory are included because their source is unambiguous.
         {
           OR: [
-            { sourceCategory: "COMPANY_CAREER" }, // Correct category
-            { sourceCategory: null }, // Include NULL category jobs from careers source
+            { sourceCategory: null },
+            { sourceCategory: JobSourceCategory.COMPANY_CAREER },
           ],
         },
       ],
     }),
+    select: JOB_LIST_SELECT,
     // DB-level order: newest first (for latest mode this is the final order;
     // for relevance mode we re-sort in memory after scoring).
     orderBy: [{ postedAtDate: "desc" }, { id: "desc" }],
@@ -134,9 +171,18 @@ export async function queryCareersJobs(params: {
       }
     );
 
+    const baseScore = suitability.baseRelevanceScore;
+    // Fall back to a broad tech-role title match when the crawl didn't tag
+    // skills, so engineering roles surface instead of unrelated 0% jobs.
+    const score =
+      baseScore > 0
+        ? baseScore
+        : techRoleFallbackScore(job.title, normalizedUserSkills.length > 0);
+
     return {
       ...job,
-      userMatchScore: suitability.baseRelevanceScore,
+      matchScore: score,
+      userMatchScore: score,
       suitabilityScore: suitability.suitabilityScore,
       rankingMetadata: suitability.metadata,
     };
@@ -224,12 +270,18 @@ export async function queryCareersJobs(params: {
 
   // --------------------------------------------------------------------------
   // Sort Mode: 'relevance' (default for skill matching)
-  // IMPORTANT: Show ALL jobs, ranked by relevance - don't filter out zero-score jobs
-  // Deterministic Ordering: suitabilityScore DESC → postedAtDate DESC → userMatchScore DESC → id DESC
+  // EVERY job in the section is a candidate — no eligibility filter, so even
+  // low/0% matches are included and ranked. Deterministic Ordering:
+  // skill match % DESC → suitability DESC → postedAtDate DESC → id DESC
+  // (best skill matches first; 0% matches sink to the bottom, still included).
   // --------------------------------------------------------------------------
-  const relevantCandidates = scoredCandidates; // Show ALL jobs, just ranked by score
+  const relevantCandidates = scoredCandidates;
 
   relevantCandidates.sort((a, b) => {
+    if (b.userMatchScore !== a.userMatchScore) {
+      return b.userMatchScore - a.userMatchScore;
+    }
+
     if (b.suitabilityScore !== a.suitabilityScore) {
       return b.suitabilityScore - a.suitabilityScore;
     }
@@ -238,10 +290,6 @@ export async function queryCareersJobs(params: {
     const bDate = b.postedAtDate ? new Date(b.postedAtDate).getTime() : 0;
     if (bDate !== aDate) {
       return bDate - aDate;
-    }
-
-    if (b.userMatchScore !== a.userMatchScore) {
-      return b.userMatchScore - a.userMatchScore;
     }
 
     return b.id.localeCompare(a.id);
