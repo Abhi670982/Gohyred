@@ -17,7 +17,7 @@ interface UpgradeBannerProps {
  * Inline upgrade banner for use within pages to nudge free users.
  */
 export function UpgradeBanner({
-  message = 'Get unlimited job searches, unlimited job visits, unlimited resume uploads, unlimited Match My Skills, and unlimited ATS optimization.',
+  message = 'Get higher job visit limits, weekly resume uploads, unlimited Match My Skills searches, and ATS optimization.',
   className,
   dismissible = true,
 }: UpgradeBannerProps) {

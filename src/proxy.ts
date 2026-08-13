@@ -13,6 +13,7 @@ const isPublicRoute = createRouteMatcher([
   "/gdpr-compliance(.*)",
   "/contact",
   "/api/contact(.*)",
+  "/api/announcement(.*)",
   "/jobs",
   "/jobs/(.*)",
   "/about-us(.*)",

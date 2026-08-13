@@ -11,25 +11,35 @@ import type { PricingPlan } from '@/types/subscription';
 export type { PricingPlan };
 
 export const FREE_PLAN_FEATURES = [
-  'Access to all jobs and applications',
   '2 job searches per day',
   '50 job visits per day',
   '2 resume uploads per day',
-  'Resume analysis',
   'Save up to 20 jobs',
   'Match My Skills: 2 times per day',
 ];
 
-export const PRO_PLAN_FEATURES = [
+export const PRO_MONTHLY_FEATURES = [
   'Unlimited job searches',
-  'Unlimited job visits',
-  'Full access to all jobs',
-  'Unlimited resume uploads',
-  'Unlimited resume analysis',
+  '200 job visits per month',
+  '5 resume uploads per week',
+  '5 resume analyses per week',
   'Unlimited ATS optimization',
-  'Unlimited saved jobs',
-  'Unlimited Match My Skills',
+  'Unlimited job saving',
+  'Unlimited Match My Skills searches',
 ];
+
+export const PRO_YEARLY_FEATURES = [
+  'Unlimited job searches',
+  '250 job visits per month',
+  '7 resume uploads per week',
+  '7 resume analyses per week',
+  'Unlimited ATS optimization',
+  'Unlimited job saving',
+  'Unlimited Match My Skills searches',
+];
+
+// Fallback export for legacy imports
+export const PRO_PLAN_FEATURES = PRO_MONTHLY_FEATURES;
 
 export const RECRUITER_PLAN_FEATURES = [
   'Everything in Pro',
@@ -52,35 +62,32 @@ export const PLANS: PricingPlan[] = [
     buttonText: 'Get Started Free',
     buttonVariant: 'outline',
     features: FREE_PLAN_FEATURES,
-    // Dodo placeholder — fill in when integrating payments
     dodoMonthlyProductId: '',
     dodoYearlyProductId: '',
   },
   {
     id: 'pro_monthly',
-    name: 'Pro',
+    name: 'Pro Monthly',
     description: 'Unlimited tools and access to accelerate your job search.',
     monthlyPrice: 117,
-    yearlyPrice: 1179,
-    badge: 'Most Popular',
-    recommended: true,
-    buttonText: 'Upgrade to Pro',
-    buttonVariant: 'default',
-    features: PRO_PLAN_FEATURES,
-    // Dodo placeholder — fill in when integrating payments
+    yearlyPrice: null,
+    buttonText: 'Upgrade Monthly',
+    buttonVariant: 'outline',
+    features: PRO_MONTHLY_FEATURES,
     dodoMonthlyProductId: '',
     dodoYearlyProductId: '',
   },
   {
-    id: 'recruiter',
-    name: 'Recruiter',
-    description: 'Custom solutions for hiring teams and enterprises.',
+    id: 'pro_yearly',
+    name: 'Pro Yearly',
+    description: 'Maximum value and access for long-term career growth.',
     monthlyPrice: null,
-    yearlyPrice: null,
-    buttonText: 'Contact Sales',
-    buttonVariant: 'secondary',
-    features: RECRUITER_PLAN_FEATURES,
-    // Dodo placeholder — enterprise pricing managed manually
+    yearlyPrice: 1179,
+    badge: 'Most Popular',
+    recommended: true,
+    buttonText: 'Upgrade Yearly',
+    buttonVariant: 'default',
+    features: PRO_YEARLY_FEATURES,
     dodoMonthlyProductId: '',
     dodoYearlyProductId: '',
   },
@@ -119,6 +126,11 @@ export const COMPARISON_ROWS: ComparisonRow[] = [
 ];
 
 export const FAQ_ITEMS = [
+  {
+    question: 'Is Gohyred really free?',
+    answer:
+      'Yes! We offer a generous free tier that gives you access to basic job matching, resume uploads, jobs saves upto 20. You only pay when you want to unlock advanced features like unlimited matches, Job visits: 200–250, Resume uploads: 5–7 per week, Resume analysis: 3–5 per week',
+  },
   {
     question: 'What is the difference between monthly and yearly billing?',
     answer:

@@ -29,14 +29,14 @@ export function validateFirstName(name: string): AuthValidationResult {
 
 /**
  * Validates and normalizes Last Name.
- * Constraints: Min 1, Max 50 characters. Trims & collapses consecutive spaces.
+ * Optional field — empty is valid. Constraints when provided: Max 50 characters.
  */
 export function validateLastName(name: string): AuthValidationResult {
   const trimmed = name.trim().replace(/\s+/g, ' ');
   if (!trimmed) {
-    return { isValid: false, error: 'Please complete all required fields.' };
+    return { isValid: true, normalizedValue: '' };
   }
-  if (trimmed.length < 1 || trimmed.length > 50) {
+  if (trimmed.length > 50) {
     return { isValid: false, error: 'Last name must be between 1 and 50 characters.' };
   }
   const nameRegex = /^[a-zA-Z\u00C0-\u024F\s'-]+$/;
@@ -47,7 +47,7 @@ export function validateLastName(name: string): AuthValidationResult {
 }
 
 /**
- * Validates Email address.
+ * Validates Email address and handles suspicious inputs safely.
  * Constraints: Max 254 characters.
  */
 export function validateEmailInput(email: string, isSignIn = false): AuthValidationResult {
@@ -55,41 +55,49 @@ export function validateEmailInput(email: string, isSignIn = false): AuthValidat
   if (!trimmed) {
     return {
       isValid: false,
-      error: isSignIn ? 'The email or password you entered is incorrect.' : 'Please complete all required fields.',
+      error: isSignIn ? 'Email or password is incorrect.' : 'Please complete all required fields.',
+    };
+  }
+  // Check for suspicious injection-style strings (<script, SQL syntax, etc.)
+  const containsSuspiciousChars = /<[^>]*>|--|;|\/\*|\*\/|union\s+select/i.test(trimmed);
+  if (containsSuspiciousChars) {
+    return {
+      isValid: false,
+      error: isSignIn ? 'Email or password is incorrect.' : 'Please enter a valid email address.',
     };
   }
   if (trimmed.length > 254) {
     return {
       isValid: false,
-      error: isSignIn ? 'The email or password you entered is incorrect.' : 'Please enter a valid email address.',
+      error: isSignIn ? 'Email or password is incorrect.' : 'Please enter a valid email address.',
     };
   }
   const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
   if (!emailRegex.test(trimmed)) {
     return {
       isValid: false,
-      error: isSignIn ? 'The email or password you entered is incorrect.' : 'Please enter a valid email address.',
+      error: isSignIn ? 'Email or password is incorrect.' : 'Please enter a valid email address.',
     };
   }
   return { isValid: true, normalizedValue: trimmed };
 }
 
 /**
- * Validates Password length.
+ * Validates Password length and handles suspicious inputs.
  * Constraints: Min 8, Max 128 characters.
  */
 export function validatePasswordInput(password: string, isSignIn = false): AuthValidationResult {
   if (!password) {
     return {
       isValid: false,
-      error: isSignIn ? 'The email or password you entered is incorrect.' : 'Please complete all required fields.',
+      error: isSignIn ? 'Email or password is incorrect.' : 'Please complete all required fields.',
     };
   }
   if (password.length < 8 || password.length > 128) {
     return {
       isValid: false,
       error: isSignIn
-        ? 'The email or password you entered is incorrect.'
+        ? 'Email or password is incorrect.'
         : 'Your password does not meet the minimum requirements.',
     };
   }

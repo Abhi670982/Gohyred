@@ -70,4 +70,14 @@ jobs:
 
           npx tsx src/scripts/run-crawler.ts --trigger=$TRIGGER
 
+      # Step 3: Automatic 8-Hour Company Careers Acquisition Execution
+      - name: Run Company Careers Acquisition
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+        run: |
+          echo "Starting Scheduled 8-Hour Company Careers Acquisition..."
+          npx tsx src/scripts/trigger-careers-crawl.ts
+
+
 

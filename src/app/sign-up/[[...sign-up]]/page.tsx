@@ -87,6 +87,7 @@ export default function CustomSignUpPage() {
   const reqLower = /[a-z]/.test(password);
   const reqNum = /[0-9]/.test(password);
   const reqSpecial = /[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?]/.test(password);
+  const isPasswordValid = reqMinLen && reqUpper && reqLower && reqNum && reqSpecial;
 
   // Redirect if already signed in
   useEffect(() => {
@@ -112,9 +113,12 @@ export default function CustomSignUpPage() {
       setFirstNameError('Please enter your first name.');
       hasValidationError = true;
     }
-    if (!lastName.trim()) {
-      setLastNameError('Please enter your last name.');
-      hasValidationError = true;
+    if (lastName.trim()) {
+      const lnameVal = validateLastName(lastName);
+      if (!lnameVal.isValid) {
+        setLastNameError(lnameVal.error || 'Please enter a valid last name.');
+        hasValidationError = true;
+      }
     }
     if (!email.trim()) {
       setEmailError('Email is required.');
@@ -123,8 +127,8 @@ export default function CustomSignUpPage() {
       setEmailError('Please enter a valid email address.');
       hasValidationError = true;
     }
-    if (!password) {
-      setPasswordError('Password is required.');
+    if (!password || !isPasswordValid) {
+      setPasswordError('Please complete the password requirements before continuing.');
       hasValidationError = true;
     }
     if (!termsAccepted) {
@@ -280,7 +284,7 @@ export default function CustomSignUpPage() {
       {/* Left Panel */}
       <div className="hidden lg:flex flex-col justify-between p-6 xl:p-10 gradient-brand relative overflow-hidden h-full">
 
-        <GohyredLogo href="/" size="lg" className="relative z-10" />
+        <GohyredLogo href="/" variant="white-lockup" size="lg" className="relative z-10" />
 
         <AuthIllustration />
 
@@ -331,7 +335,7 @@ export default function CustomSignUpPage() {
               <form onSubmit={handleSubmit} noValidate className="space-y-2 xl:space-y-2.5">
                 <div className="grid grid-cols-2 gap-2 xl:gap-2.5">
                   <div className="space-y-0.5">
-                    <Label htmlFor="fname" className="text-xs">First name</Label>
+                    <Label htmlFor="fname" className="text-xs font-semibold">First Name <span className="font-normal text-muted-foreground text-[11px] ml-0.5">(Required)</span></Label>
                     <Input
                       id="fname"
                       placeholder="Alex"
@@ -354,7 +358,7 @@ export default function CustomSignUpPage() {
                     )}
                   </div>
                   <div className="space-y-0.5">
-                    <Label htmlFor="lname" className="text-xs">Last name</Label>
+                    <Label htmlFor="lname" className="text-xs font-semibold">Last Name <span className="font-normal text-muted-foreground/80 text-[11px] ml-0.5">(Optional)</span></Label>
                     <Input
                       id="lname"
                       placeholder="Morgan"
@@ -379,7 +383,7 @@ export default function CustomSignUpPage() {
                 </div>
 
                 <div className="space-y-0.5">
-                  <Label htmlFor="email" className="text-xs">Email address</Label>
+                  <Label htmlFor="email" className="text-xs font-semibold">Email <span className="font-normal text-muted-foreground text-[11px] ml-0.5">(Required)</span></Label>
                   <div className="relative">
                     <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
                     <Input
@@ -407,7 +411,7 @@ export default function CustomSignUpPage() {
                 </div>
 
                 <div className="space-y-0.5">
-                  <Label htmlFor="password" className="text-xs">Password</Label>
+                  <Label htmlFor="password" className="text-xs font-semibold">Password <span className="font-normal text-muted-foreground text-[11px] ml-0.5">(Required)</span></Label>
                   <div className="relative">
                     <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
                     <Input
@@ -475,7 +479,7 @@ export default function CustomSignUpPage() {
                 </div>
 
                 <div className="space-y-0.5">
-                  <div className="flex items-start gap-2 pt-0.5">
+                  <div className="flex items-start gap-2.5">
                     <Checkbox
                       id="terms"
                       checked={termsAccepted}
@@ -484,9 +488,9 @@ export default function CustomSignUpPage() {
                         if (termsError) setTermsError('');
                       }}
                       disabled={loading}
-                      className="w-[18px] h-[18px] p-0 shrink-0 rounded border-border focus-visible:ring-primary data-[state=checked]:bg-primary transition-all duration-200 mt-0.5 flex-shrink-0 appearance-none"
+                      className="flex-shrink-0 mt-[1px]"
                     />
-                    <Label htmlFor="terms" className="text-xs text-muted-foreground leading-tight cursor-pointer select-none">
+                    <Label htmlFor="terms" className="text-xs text-muted-foreground leading-normal cursor-pointer select-none">
                       I agree to the <Link href="/terms-of-service" className="text-primary font-semibold hover:underline">Terms of Service</Link> and <Link href="/privacy-policy" className="text-primary font-semibold hover:underline">Privacy Policy</Link>
                     </Label>
                   </div>

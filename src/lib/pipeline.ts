@@ -100,6 +100,7 @@ export async function queryCareersJobs(params: {
   page?: number;
   limit?: number;
   /**
+<<<<<<< Updated upstream
    * 'latest'    → pure postedAtDate DESC (null dates last), no tier influence.
    *               Used when the user has Sort: Latest selected.
    * 'relevance' → Candidate suitability DESC → postedAtDate DESC → matchScore DESC → id DESC.
@@ -108,6 +109,22 @@ export async function queryCareersJobs(params: {
    * Defaults to 'latest' to be safe — callers must explicitly opt into 'relevance'.
    */
   sortMode?: 'latest' | 'relevance' | 'oldest';
+=======
+   * 'latest'    → pure postedAtDate DESC (null dates last).
+   * 'oldest'    → pure postedAtDate ASC (null dates last).
+   * Defaults to 'latest'.
+   */
+  sortMode?: 'latest' | 'oldest' | 'relevance';
+  q?: string;
+  location?: string;
+  jobType?: string;
+  experienceLevel?: string;
+  locationType?: string;
+  remote?: boolean;
+  salaryMin?: number;
+  datePosted?: string;
+  postedAfter?: string;
+>>>>>>> Stashed changes
 }): Promise<{
   jobs: any[];
   totalFound: number;
@@ -121,7 +138,6 @@ export async function queryCareersJobs(params: {
   const userSkills = params.userSkills || [];
   const page = Math.max(1, params.page || 1);
   const limit = Math.min(Math.max(1, params.limit || DEFAULT_RESULT_TARGET), MAX_RESULT_TARGET);
-  // Default to 'latest' — callers must explicitly pass 'relevance' to get tier ordering.
   const sortMode = params.sortMode ?? 'latest';
 
   const { getActiveJobWhereClause } = await import("./job-freshness");
@@ -189,9 +205,53 @@ export async function queryCareersJobs(params: {
   });
 
   // --------------------------------------------------------------------------
+<<<<<<< Updated upstream
   // Sort Mode: 'latest'
   // Pure chronological descending — no tier, no score influence.
   // Jobs with null/invalid postedAtDate sort to the bottom.
+=======
+  // Sort Mode: 'oldest'
+  // Highly optimized database-level pagination and count (postedAtDate ASC).
+  // --------------------------------------------------------------------------
+  if (sortMode === 'oldest') {
+    const offset = (page - 1) * limit;
+    const [totalFound, pageJobs] = await Promise.all([
+      prisma.job.count({ where: whereClause }),
+      prisma.job.findMany({
+        where: whereClause,
+        orderBy: [{ postedAtDate: "asc" }, { id: "asc" }],
+        take: limit,
+        skip: offset,
+      }),
+    ]);
+
+    const totalPages = Math.ceil(totalFound / limit) || 1;
+
+    const now2 = Date.now();
+    let expandedBuckets2 = 0;
+    if (pageJobs.length > 0) {
+      const oldest = pageJobs[pageJobs.length - 1];
+      const oldestCandidateDate = oldest.postedAtDate ? new Date(oldest.postedAtDate).getTime() : now2;
+      const ageMs2 = now2 - oldestCandidateDate;
+      expandedBuckets2 = Math.min(7, Math.max(1, Math.ceil(ageMs2 / (24 * 60 * 60 * 1000))));
+    }
+
+    return {
+      jobs: pageJobs,
+      totalFound,
+      totalPages,
+      page,
+      limit,
+      expandedBuckets: expandedBuckets2,
+      newestJobAt: pageJobs[0]?.postedAtDate ?? null,
+      oldestJobAt: pageJobs[pageJobs.length - 1]?.postedAtDate ?? null,
+    };
+  }
+
+  // --------------------------------------------------------------------------
+  // Sort Mode: 'latest' (Default)
+  // Highly optimized database-level pagination and count.
+>>>>>>> Stashed changes
   // --------------------------------------------------------------------------
   if (sortMode === 'latest') {
     const withDate = scoredCandidates.filter((j) => j.postedAtDate != null);

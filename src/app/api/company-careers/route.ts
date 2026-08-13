@@ -10,6 +10,22 @@ export async function GET(req: NextRequest) {
     const limitParam = searchParams.get("limit");
     const pageParam = searchParams.get("page");
 
+<<<<<<< Updated upstream
+=======
+    const q = searchParams.get("q") || "";
+    const location = searchParams.get("location") || "";
+    const jobType = searchParams.get("jobType") || "";
+    const experienceLevel = searchParams.get("experienceLevel") || "";
+    const locationType = searchParams.get("locationType") || "";
+    const remote = searchParams.get("remote") === "true";
+    const salaryMinParam = searchParams.get("salaryMin");
+    const salaryMin = salaryMinParam ? parseInt(salaryMinParam, 10) : undefined;
+    const datePosted = searchParams.get("datePosted") || "";
+    const postedAfter = searchParams.get("postedAfter") || "";
+    const sortBy = searchParams.get("sortBy") || "";
+    const sortMode: 'latest' | 'oldest' | 'relevance' = sortBy === "oldest" ? "oldest" : sortBy === "relevance" ? "relevance" : "latest";
+
+>>>>>>> Stashed changes
     const skills = skillsParam ? skillsParam.split(",").map(s => s.trim()).filter(Boolean) : [];
     const limit = limitParam ? parseInt(limitParam, 10) : DEFAULT_RESULT_TARGET;
     const page = pageParam ? parseInt(pageParam, 10) : 1;
