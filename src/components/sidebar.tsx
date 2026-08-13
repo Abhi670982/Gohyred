@@ -185,10 +185,10 @@ export default function Sidebar() {
                   Upgrade to Pro
                 </h4>
                 <p className="text-[10px] text-muted-foreground leading-tight mt-0.5">
-                  • Unlimited job searches & visits<br/>
-                  • Unlimited resume uploads<br/>
-                  • Unlimited Match My Skills<br/>
-                  • Full access to all jobs
+                  • 200+ job accesses per day<br/>
+                  • Unlimited job searches & Match My Skills<br/>
+                  • More resume uploads every day<br/>
+                  • Resume Analysis & ATS Score
                 </p>
               </div>
             </div>

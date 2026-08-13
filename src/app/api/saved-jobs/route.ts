@@ -100,6 +100,25 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    // Free users are capped at 20 currently saved jobs. Pro users have no
+    // restrictive limit. Backend-enforced so the UI cannot bypass it.
+    const { checkSavedJobEntitlement } = await import("@/lib/entitlements");
+    const savedGate = await checkSavedJobEntitlement(userId);
+    if (!savedGate.allowed) {
+      return NextResponse.json(
+        {
+          success: false,
+          code: savedGate.code,
+          message: savedGate.message,
+          error: savedGate.message,
+          used: savedGate.used,
+          limit: savedGate.limit,
+          upgradeRequired: true,
+        },
+        { status: 403 }
+      );
+    }
+
     const savedJob = await prisma.savedJob.create({
       data: {
         userId,

@@ -25,6 +25,8 @@ export async function GET() {
     const interviewPrepGate = await canUseInterviewPrep(user.id);
     const smartMatchGate = await canUseSmartMatch(user.id);
     const aiUsage = await getAIUsage(user.id);
+    const { getPlanUsageSnapshot } = await import("@/lib/entitlements");
+    const usageSnapshot = await getPlanUsageSnapshot(user.id);
 
     return NextResponse.json({
       subscription: {
@@ -49,7 +51,9 @@ export async function GET() {
             used: aiUsage.used,
             limit: aiUsage.limit,
           },
-          savedJobs: { used: 0, limit: 20 },
+          savedJobs: usageSnapshot.savedJobs,
+          daily: usageSnapshot.daily,
+          weekly: usageSnapshot.weekly,
         },
       }
     });

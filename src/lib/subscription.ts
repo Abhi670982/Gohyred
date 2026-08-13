@@ -255,8 +255,7 @@ export function handleUpgrade(_planId?: PlanId, _interval?: 'monthly' | 'yearly'
 
 /**
  * Check if a user can run an AI Resume Analysis.
- * Free: 2/day limit per calendar day.
- * Premium / BYOK: Unlimited.
+ * Free: not available. Pro Monthly: 3/week. Pro Yearly: 5/week.
  */
 export async function canRunResumeAnalysis(userId?: string): Promise<{
   allowed: boolean;
@@ -268,28 +267,44 @@ export async function canRunResumeAnalysis(userId?: string): Promise<{
   let targetUserId = userId;
   if (!targetUserId) {
     const user = await getOrCreateMongoUser();
-    if (!user) return { allowed: false, isPro: false, used: 0, limit: 2, reason: 'Authentication required.' };
+    if (!user) return { allowed: false, isPro: false, used: 0, limit: 0, reason: 'Authentication required.' };
     targetUserId = user.id;
   }
 
   const isPro = await hasProAccess(targetUserId);
-  if (isPro) {
-    return { allowed: true, isPro: true, used: 0, limit: null };
+
+  // Pure peek — never consumes quota.
+  if (!isPro) {
+    return {
+      allowed: false,
+      isPro: false,
+      used: 0,
+      limit: 0,
+      reason: 'Resume Analysis is a Pro feature. Upgrade to Pro to unlock detailed resume insights and ATS scoring.',
+    };
   }
 
-  const used = await usageService.getTodayUsage(targetUserId, 'resume-analyzer');
-  const limit = 2;
+  const { usageService } = await import("./usageService");
+  const { RESUME_ANALYSIS_FEATURE } = await import("./entitlements");
+  const { getPlanLimits } = await import("./plan-limits");
+  const plan = await getCurrentPlan(targetUserId);
+  const limits = getPlanLimits(plan.planId);
+  const used = await usageService.getWeekUsage(targetUserId, RESUME_ANALYSIS_FEATURE);
+  const limit = limits.resumeAnalysisPerWeek;
 
+  if (limit == null) {
+    return { allowed: true, isPro: true, used, limit: null };
+  }
   if (used < limit) {
-    return { allowed: true, isPro: false, used, limit };
+    return { allowed: true, isPro: true, used, limit };
   }
 
   return {
     allowed: false,
-    isPro: false,
+    isPro: true,
     used,
     limit,
-    reason: 'Free users can analyze up to 2 resumes per day. Upgrade to Premium for unlimited AI Resume Analysis OR connect your own API using BYOK.',
+    reason: "You've used your weekly Resume Analysis allowance. Your allowance resets Monday.",
   };
 }
 

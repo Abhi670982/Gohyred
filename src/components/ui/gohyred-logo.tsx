@@ -15,6 +15,8 @@ interface GohyredLogoProps {
   className?: string;
   /** Whether to hide text on mobile screens (default: false, keeps full brand lockup) */
   hideTextOnMobile?: boolean;
+  /** Override the default icon image path (e.g. "/gohyred-icon-white.png" for light-on-dark panels) */
+  iconSrc?: string;
   /** Optional click handler */
   onClick?: (e: React.MouseEvent<HTMLAnchorElement | HTMLDivElement>) => void;
 }
@@ -25,6 +27,7 @@ export function GohyredLogo({
   href,
   className,
   hideTextOnMobile = false,
+  iconSrc,
   onClick,
 }: GohyredLogoProps) {
   if (variant === 'white-lockup') {
@@ -130,7 +133,7 @@ export function GohyredLogo({
     <div className={cn('inline-flex items-center group select-none', gapClass, className)}>
       {/* 1. BLUE GEOMETRIC HEXAGONAL KEYHOLE LOGO ICON (No circle background) */}
       <Image
-        src="/gohyred-icon.png"
+        src={iconSrc || "/gohyred-icon.png"}
         alt="Gohyred Icon"
         width={iconSize}
         height={iconSize}

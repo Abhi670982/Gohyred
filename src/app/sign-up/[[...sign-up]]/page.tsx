@@ -283,8 +283,7 @@ export default function CustomSignUpPage() {
     <div className="min-h-screen grid lg:grid-cols-2 bg-background lg:h-screen lg:overflow-hidden">
       {/* Left Panel */}
       <div className="hidden lg:flex flex-col justify-between p-6 xl:p-10 gradient-brand relative overflow-hidden h-full">
-
-        <GohyredLogo href="/" variant="white-lockup" size="lg" className="relative z-10" />
+        <GohyredLogo href="/" size="lg" iconSrc="/gohyred-icon-white.png" className="relative z-10" />
 
         <AuthIllustration />
 

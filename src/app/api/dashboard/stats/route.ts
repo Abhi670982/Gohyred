@@ -38,10 +38,16 @@ export async function GET() {
     ]);
 
     const { hasProAccess } = await import("@/lib/subscription");
+    const { getPlanLimits } = await import("@/lib/plan-limits");
+    const { getCurrentPlan } = await import("@/lib/subscription");
     const { usageService } = await import("@/lib/usageService");
+    const { RESUME_ANALYSIS_FEATURE } = await import("@/lib/entitlements");
 
     const isPro = await hasProAccess(userIdStr);
-    const todayUsage = await usageService.getTodayUsage(userIdStr, "resume-analyzer");
+    const planInfo = await getCurrentPlan(userIdStr);
+    const planLimits = getPlanLimits(planInfo.planId);
+    const analysisUsed = await usageService.getWeekUsage(userIdStr, RESUME_ANALYSIS_FEATURE);
+    const analysisLimit = planLimits.resumeAnalysisPerWeek;
 
     const kolkataTime = new Date().toLocaleString("en-US", { timeZone: "Asia/Kolkata" });
     const today = new Date(kolkataTime);
@@ -66,9 +72,10 @@ export async function GET() {
         todayJobVisits,
         monetization: {
           isPro,
-          todayResumeAnalysisCount: todayUsage,
-          dailyLimit: isPro ? null : 2,
-          remainingAnalyses: isPro ? "Unlimited" : Math.max(0, 2 - todayUsage),
+          todayResumeAnalysisCount: analysisUsed,
+          weeklyResumeAnalysisCount: analysisUsed,
+          weeklyAnalysisLimit: analysisLimit,
+          remainingAnalyses: analysisLimit == null ? "Unlimited" : Math.max(0, analysisLimit - analysisUsed),
           availablePortals: isPro ? ["LinkedIn", "Wellfound", "Indeed", "Internshala", "Foundit", "Naukri", "Company Careers"] : ["LinkedIn", "Wellfound"],
           lockedPortalsCount: isPro ? 0 : 4,
         }

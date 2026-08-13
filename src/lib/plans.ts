@@ -11,35 +11,42 @@ import type { PricingPlan } from '@/types/subscription';
 export type { PricingPlan };
 
 export const FREE_PLAN_FEATURES = [
+  '50 job openings accessed per day',
   '2 job searches per day',
-  '50 job visits per day',
+  '2 Match My Skills per day',
   '2 resume uploads per day',
-  'Save up to 20 jobs',
-  'Match My Skills: 2 times per day',
+  '20 saved jobs',
+  'Resume Analysis — Pro',
+  'ATS Score — Pro',
 ];
 
+// Pro Monthly features — authoritative numbers (match backend PLAN_LIMITS).
 export const PRO_MONTHLY_FEATURES = [
+  '200 job openings accessed per day',
   'Unlimited job searches',
-  '200 job visits per month',
-  '5 resume uploads per week',
-  '5 resume analyses per week',
-  'Unlimited ATS optimization',
-  'Unlimited job saving',
-  'Unlimited Match My Skills searches',
+  'Unlimited Match My Skills',
+  '5 resume uploads per day',
+  '3 Resume Analyses per week',
+  '3 ATS Scores per week',
+  'No restrictive saved-job limit',
 ];
+
+// Legacy alias used by several components (UpgradeModal, dashboard etc.)
+export const PRO_PLAN_FEATURES = PRO_MONTHLY_FEATURES;
 
 export const PRO_YEARLY_FEATURES = [
+  '250 job openings accessed per day',
   'Unlimited job searches',
-  '250 job visits per month',
-  '7 resume uploads per week',
-  '7 resume analyses per week',
-  'Unlimited ATS optimization',
-  'Unlimited job saving',
-  'Unlimited Match My Skills searches',
+  'Unlimited Match My Skills',
+  '7 resume uploads per day',
+  '5 Resume Analyses per week',
+  '5 ATS Scores per week',
+  'No restrictive saved-job limit',
+  'Best value — save 16% vs monthly',
 ];
 
-// Fallback export for legacy imports
-export const PRO_PLAN_FEATURES = PRO_MONTHLY_FEATURES;
+// Alias used by the pricing page cards.
+export const PRO_YEARLY_PLAN_FEATURES = PRO_YEARLY_FEATURES;
 
 export const RECRUITER_PLAN_FEATURES = [
   'Everything in Pro',
@@ -107,15 +114,14 @@ export interface ComparisonRow {
 
 export const COMPARISON_ROWS: ComparisonRow[] = [
   // Core
-  { feature: 'Access to all jobs and applications', category: 'Core', free: true, pro: true, recruiter: true },
+  { feature: 'Job openings accessed per day', category: 'Core', free: '50', pro: '200 (yearly: 250)', recruiter: 'Unlimited' },
   { feature: 'Job searches per day', category: 'Core', free: '2', pro: 'Unlimited', recruiter: 'Unlimited' },
-  { feature: 'Job visits per day', category: 'Core', free: '50', pro: 'Unlimited', recruiter: 'Unlimited' },
-  { feature: 'Resume uploads per day', category: 'Core', free: '2', pro: 'Unlimited', recruiter: 'Unlimited' },
-  { feature: 'Saved Jobs', category: 'Core', free: '20 max', pro: 'Unlimited', recruiter: 'Unlimited' },
   { feature: 'Match My Skills per day', category: 'Core', free: '2', pro: 'Unlimited', recruiter: 'Unlimited' },
+  { feature: 'Resume uploads per day', category: 'Core', free: '2', pro: '5 (yearly: 7)', recruiter: 'Unlimited' },
+  { feature: 'Saved Jobs', category: 'Core', free: '20 max', pro: 'No restrictive limit', recruiter: 'No restrictive limit' },
   // AI Features
-  { feature: 'Resume Analysis', category: 'AI', free: true, pro: 'Unlimited', recruiter: 'Unlimited' },
-  { feature: 'ATS Resume Optimization', category: 'AI', free: false, pro: 'Unlimited', recruiter: 'Unlimited' },
+  { feature: 'Resume Analysis per week', category: 'AI', free: false, pro: '3 (yearly: 5)', recruiter: 'Unlimited' },
+  { feature: 'ATS Score per week', category: 'AI', free: false, pro: '3 (yearly: 5)', recruiter: 'Unlimited' },
   // Enterprise
   { feature: 'Email Support', category: 'Support', free: false, pro: true, recruiter: true },
   { feature: 'Priority Support', category: 'Support', free: false, pro: false, recruiter: true },

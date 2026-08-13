@@ -418,7 +418,13 @@ export async function saveJob(userId: string, jobId: string): Promise<DbSavedJob
       body: JSON.stringify({ userId, jobId }),
     });
 
-    if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`);
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      const err: any = new Error(errData.error || `HTTP error! status: ${res.status}`);
+      err.code = errData.code;
+      err.message = errData.message || errData.error;
+      throw err;
+    }
     const data = await res.json();
     if (data.success) {
       savedJobsCache.delete(userId);
@@ -426,6 +432,7 @@ export async function saveJob(userId: string, jobId: string): Promise<DbSavedJob
     }
   } catch (error) {
     console.error(`[Frontend API] Error saving job ${jobId} for user ${userId}:`, error);
+    throw error;
   }
   return null;
 }

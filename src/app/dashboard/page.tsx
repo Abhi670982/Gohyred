@@ -12,6 +12,9 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
+import { PlanBadge } from '@/components/plans/PlanBadge';
+import { UsageCard } from '@/components/plans/UsageCard';
+import { UpgradeToProCard } from '@/components/plans/UpgradeToProCard';
 import {
   AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer
 } from 'recharts';
@@ -125,6 +128,7 @@ export default function DashboardPage() {
   const [chartData, setChartData] = useState<any[]>([]);
   const [matchesCount, setMatchesCount] = useState(0);
   const [subscription, setSubscription] = useState<any>(null);
+  const [usage, setUsage] = useState<any>(null);
 
   useEffect(() => {
     async function loadData() {
@@ -136,12 +140,14 @@ export default function DashboardPage() {
           setProfile(dash.profile);
           setStats(dash.stats);
 
-          const [actRes, subRes, totalCountRes] = await Promise.all([
+          const [actRes, subRes, totalCountRes, usageRes] = await Promise.all([
             fetchDashboardActivity(), 
             fetch('/api/user-plan/current').then(r => r.json()),
-            fetch('/api/jobs/total-count').then(r => r.json())
+            fetch('/api/jobs/total-count').then(r => r.json()),
+            fetch('/api/user/usage').then(r => r.json()).catch(() => null)
           ]);
           if (actRes) { setActivities(actRes.recentActivities || []); setChartData(actRes.chartData || []); }
+          if (usageRes?.success) setUsage(usageRes.data);
           
           // Use unified total count API as single source of truth
           if (totalCountRes && totalCountRes.success) {
@@ -276,10 +282,10 @@ export default function DashboardPage() {
         className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4"
       >
         <div>
-          <h1 className="text-xl sm:text-2xl font-bold flex items-center gap-2" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
+          <h1 className="text-xl sm:text-2xl font-bold flex items-center gap-2 flex-wrap" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
             {loading
               ? <><span>Welcome back,</span><Skeleton className="w-24 h-6 inline-block" /></>
-              : <span>Welcome back, {firstName}</span>
+              : <><span>Welcome back, {firstName}</span><PlanBadge planId={usage?.planId || subscription?.planId} size="sm" /></>
             }
           </h1>
           <p className="text-muted-foreground text-sm mt-0.5">
@@ -320,36 +326,36 @@ export default function DashboardPage() {
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <span className="text-sm font-bold">{subscription?.planName || 'Free Plan'}</span>
+                <span className="text-sm font-bold">{usage?.planName || subscription?.planName || 'Free Plan'}</span>
                 <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
                   {subscription?.status || 'Active'}
                 </span>
               </div>
               <p className="text-xs text-muted-foreground mt-1">
-                {subscription?.features?.hasProAccess 
-                  ? 'Unlimited job visits across all portals' 
-                  : '50 job visits limit across Company Careers and Live Job Portals'}
+                {usage?.isPro
+                  ? 'Pro plan — higher daily job access, unlimited searches, Match My Skills, Resume Analysis & ATS Score'
+                  : 'Free plan — 50 jobs/day, 2 searches/day, 2 Match My Skills/day, 2 resume uploads/day'}
               </p>
             </div>
           </div>
 
-          {/* Job Visits Progress */}
+          {/* Daily Job Visits Progress */}
           <div className="flex-1 max-w-[280px] w-full">
             <div className="flex justify-between text-[10px] text-muted-foreground mb-1">
-              <span>Daily Job Visits</span>
+              <span>Daily Job Access</span>
               <span className="font-bold text-foreground">
-                {subscription?.features?.hasProAccess 
-                  ? 'Unlimited' 
-                  : `${stats?.todayJobVisits ?? 0} / 50 used`}
+                {usage?.daily?.jobs?.unlimited
+                  ? 'Unlimited'
+                  : `${usage?.daily?.jobs?.used ?? stats?.todayJobVisits ?? 0} / ${usage?.daily?.jobs?.limit ?? 50} used`}
               </span>
             </div>
             <div className="h-1.5 bg-muted rounded-full overflow-hidden" role="progressbar" aria-label="Job visits daily usage">
               <div 
                 className="h-full bg-primary rounded-full transition-all" 
                 style={{ 
-                  width: `${subscription?.features?.hasProAccess 
-                    ? 100 
-                    : Math.min(100, Math.round(((stats?.todayJobVisits ?? 0) / 50) * 100))}%` 
+                  width: `${usage?.daily?.jobs?.unlimited
+                    ? 100
+                    : Math.min(100, Math.round(((usage?.daily?.jobs?.used ?? stats?.todayJobVisits ?? 0) / (usage?.daily?.jobs?.limit ?? 50)) * 100))}%` 
                 }} 
               />
             </div>
@@ -357,7 +363,7 @@ export default function DashboardPage() {
 
           {/* Actions */}
           <div className="flex items-center gap-3 w-full sm:w-auto justify-end flex-shrink-0">
-            {!subscription?.features?.hasProAccess && (
+            {!usage?.isPro && !subscription?.features?.hasProAccess && (
               <Link href="/pricing">
                 <Button
                   id="dashboard-upgrade-btn"
@@ -384,6 +390,102 @@ export default function DashboardPage() {
           </div>
         </div>
       </motion.div>
+
+      {/* ── Live Usage Section (plan-aware) ── */}
+      {usage && (
+        <motion.section
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.2 }}
+          aria-label="Your plan usage"
+          className="space-y-4"
+        >
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-bold">{usage.isPro ? 'Your usage' : 'Your Free plan usage'}</h3>
+            <span className="text-[11px] text-muted-foreground">Live from your account</span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+            <UsageCard
+              title="Jobs Accessed"
+              periodLabel="Today"
+              used={usage.daily?.jobs?.used ?? 0}
+              limit={usage.daily?.jobs?.limit}
+              remaining={usage.daily?.jobs?.remaining}
+              resetLabel="Resets tomorrow"
+              icon={<Briefcase className="w-4 h-4" />}
+            />
+            <UsageCard
+              title="Job Searches"
+              periodLabel="Today"
+              used={usage.daily?.searches?.used ?? 0}
+              limit={usage.daily?.searches?.limit}
+              remaining={usage.daily?.searches?.remaining}
+              resetLabel="Resets tomorrow"
+              icon={<TrendingUp className="w-4 h-4" />}
+            />
+            <UsageCard
+              title="Match My Skills"
+              periodLabel="Today"
+              used={usage.daily?.matchMySkills?.used ?? 0}
+              limit={usage.daily?.matchMySkills?.limit}
+              remaining={usage.daily?.matchMySkills?.remaining}
+              resetLabel="Resets tomorrow"
+              icon={<Sparkles className="w-4 h-4" />}
+            />
+            <UsageCard
+              title="Resume Uploads"
+              periodLabel="Today"
+              used={usage.daily?.resumeUploads?.used ?? 0}
+              limit={usage.daily?.resumeUploads?.limit}
+              remaining={usage.daily?.resumeUploads?.remaining}
+              resetLabel="Resets tomorrow"
+              icon={<FileText className="w-4 h-4" />}
+            />
+          </div>
+
+          {((usage.weekly?.resumeAnalysis?.limit ?? 0) > 0 || (usage.weekly?.atsScore?.limit ?? 0) > 0) && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+              <UsageCard
+                title="Resume Analysis"
+                periodLabel="This week"
+                used={usage.weekly?.resumeAnalysis?.used ?? 0}
+                limit={usage.weekly?.resumeAnalysis?.limit}
+                remaining={usage.weekly?.resumeAnalysis?.remaining}
+                resetLabel="Resets Monday"
+                icon={<FileCode className="w-4 h-4" />}
+              />
+              <UsageCard
+                title="ATS Score"
+                periodLabel="This week"
+                used={usage.weekly?.atsScore?.used ?? 0}
+                limit={usage.weekly?.atsScore?.limit}
+                remaining={usage.weekly?.atsScore?.remaining}
+                resetLabel="Resets Monday"
+                icon={<CheckCircle2 className="w-4 h-4" />}
+              />
+            </div>
+          )}
+
+          <UsageCard
+            title="Saved Jobs"
+            used={usage.savedJobs?.used ?? 0}
+            limit={usage.savedJobs?.limit}
+            remaining={usage.savedJobs?.remaining}
+            resetLabel={usage.savedJobs?.unlimited ? undefined : 'Free up slots by unsaving'}
+            icon={<Bookmark className="w-4 h-4" />}
+            className={usage.savedJobs?.unlimited ? 'sm:col-span-2 lg:col-span-2' : undefined}
+          />
+
+          {/* Free upgrade section — natural SaaS upgrade, not an ad */}
+          {!usage.isPro && (
+            <UpgradeToProCard
+              title="Unlock the full Gohyred experience"
+              description="Upgrade to Pro and get higher daily job access, unlimited searches, unlimited Match My Skills, more resume uploads, Resume Analysis, ATS Score, and more powerful job discovery."
+            />
+          )}
+        </motion.section>
+      )}
 
 
       {!loading && !profile?.resumeUrl && (!profile?.skills || profile.skills.length === 0) && (

@@ -3,12 +3,12 @@ import type { Metadata } from 'next';
 export const metadata: Metadata = {
   title: 'Pricing — Gohyred | Simple, Transparent Plans',
   description:
-    'Choose the plan that fits your job search goals. Start free, upgrade to Pro for unlimited AI resume building, ATS optimization, cover letters, and smart job matching.',
+    'Choose the plan that fits your job search goals. Start free, upgrade to Pro for 200+ job accesses/day, unlimited searches, unlimited Match My Skills, weekly Resume Analysis and ATS Score.',
   keywords: ['job search pricing', 'resume AI subscription', 'ATS optimization plan', 'Gohyred Pro'],
   openGraph: {
     title: 'Gohyred Pricing — Invest in Your Career Growth',
     description:
-      'Free, Pro, and Recruiter plans. Unlock unlimited AI features for ₹117/month or ₹1,179/year.',
+      'Free, Pro Monthly, and Pro Yearly plans. Higher daily job limits, unlimited searches, and weekly Resume Analysis & ATS Score for ₹117/month or ₹1,179/year.',
     type: 'website',
   },
 };
