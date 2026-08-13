@@ -396,7 +396,7 @@ export default function JobsPage() {
   const [mobileFilters, setMobileFilters] = useState(false);
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [activeTab, setActiveTab] = useState<'careers' | 'portals'>('careers');
-  const [sortBy, setSortBy] = useState<'postedAt' | 'relevance' | 'salaryMin'>('postedAt');
+  const [sortBy, setSortBy] = useState<'latest' | 'oldest'>('latest');
   const [order, setOrder] = useState<'asc' | 'desc'>('desc');
 
   // Filter states
@@ -706,9 +706,10 @@ export default function JobsPage() {
     // Compute the effective sort mode.
     // relevanceMode overrides whatever sortBy is set to — the server receives
     // sortBy=relevance so it uses tier→score→date ordering.
-    const effectiveSortBy = currentRelevanceMode ? 'relevance' : sortBy;
+    const effectiveSortBy = sortBy === 'oldest' ? 'oldest' : 'latest';
+    const effectiveOrder = sortBy === 'oldest' ? 'asc' : 'desc';
     params.set('sortBy', effectiveSortBy);
-    if (order) params.set('order', order);
+    params.set('order', effectiveOrder);
     
     // STRICT source separation — the careers tab always queries ONLY careers
     // jobs (the backend also enforces sourceCategory=COMPANY_CAREER). The live
@@ -891,8 +892,8 @@ export default function JobsPage() {
       // Set skipNextFilterEffect BEFORE the state setters so the dep-array effect
       // that fires due to setSortBy/setSelectedSkills does NOT cause a second fetch.
       skipNextFilterEffect.current = true;
-      setRelevanceMode(true);
-      setSortBy('relevance');
+      setRelevanceMode(false);
+      setSortBy(sortBy === 'oldest' ? 'oldest' : 'latest');
       setSelectedSkills(userSkills);
       setCurrentPage(1);
       if (activeTab === 'portals') {
@@ -996,9 +997,8 @@ export default function JobsPage() {
     setActiveQuery('');
     setLocationInput('');
     setActiveLocation('');
-    setSortBy('postedAt');
+    setSortBy('latest');
     setOrder('desc');
-    // Also exit relevance mode so the sort dropdown shows "Latest" again.
     setRelevanceMode(false);
     
     sessionStorage.removeItem('gohyred_filter_query');
@@ -1471,42 +1471,31 @@ export default function JobsPage() {
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <Button variant="outline" size="sm" className="rounded-xl border-border h-9 font-medium gap-1 text-xs select-none hover:bg-accent touch-auto">
-                      Sort: {relevanceMode ? 'Relevance' : sortBy === 'postedAt' ? 'Latest' : 'Salary (Min)'}
+                      Sort: {sortBy === 'oldest' ? 'Oldest Posted' : 'Latest Posted'}
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end" className="w-48 p-1.5 rounded-xl">
                     <DropdownMenuCheckboxItem
-                      checked={!relevanceMode && sortBy === 'postedAt'}
+                      checked={sortBy === 'latest'}
                       onCheckedChange={() => {
-                        // Clear relevance mode \u2014 return to pure chronological order.
                         setRelevanceMode(false);
-                        setSortBy('postedAt');
+                        setSortBy('latest');
+                        setOrder('desc');
                       }}
                       className="rounded-lg text-xs cursor-pointer"
                     >
                       Latest Posted
                     </DropdownMenuCheckboxItem>
                     <DropdownMenuCheckboxItem
-                      checked={relevanceMode}
-                      onCheckedChange={() => {
-                        if (selectedSkills.length > 0 || (profile?.skills && profile.skills.length > 0)) {
-                          setRelevanceMode(true);
-                          setSortBy('relevance');
-                        }
-                      }}
-                      className="rounded-lg text-xs cursor-pointer"
-                    >
-                      Relevance
-                    </DropdownMenuCheckboxItem>
-                    <DropdownMenuCheckboxItem
-                      checked={!relevanceMode && sortBy === 'salaryMin'}
+                      checked={sortBy === 'oldest'}
                       onCheckedChange={() => {
                         setRelevanceMode(false);
-                        setSortBy('salaryMin');
+                        setSortBy('oldest');
+                        setOrder('asc');
                       }}
                       className="rounded-lg text-xs cursor-pointer"
                     >
-                      Salary Range (Min)
+                      Oldest Posted
                     </DropdownMenuCheckboxItem>
                   </DropdownMenuContent>
                 </DropdownMenu>

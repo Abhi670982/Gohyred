@@ -74,6 +74,7 @@ export default function CustomSignInPage() {
   const reqLower = /[a-z]/.test(password);
   const reqNum = /[0-9]/.test(password);
   const reqSpecial = /[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?]/.test(password);
+  const isPasswordValid = reqMinLen && reqUpper && reqLower && reqNum && reqSpecial;
 
   // Load initial Remember Me preference and check existing Lockout on mount
   useEffect(() => {
@@ -264,8 +265,8 @@ export default function CustomSignInPage() {
       hasValidationError = true;
     }
 
-    if (!password) {
-      setPasswordError('Password is required.');
+    if (!password || !isPasswordValid) {
+      setPasswordError('Please complete the password requirements before continuing.');
       hasValidationError = true;
     }
 
@@ -275,13 +276,13 @@ export default function CustomSignInPage() {
 
     const emailVal = validateEmailInput(email, true);
     if (!emailVal.isValid) {
-      setError(emailVal.error || 'The email or password you entered is incorrect.');
+      setError(emailVal.error || 'Email or password is incorrect.');
       return;
     }
 
     const passVal = validatePasswordInput(password, true);
     if (!passVal.isValid) {
-      setError(passVal.error || 'The email or password you entered is incorrect.');
+      setError(passVal.error || 'Email or password is incorrect.');
       return;
     }
 
@@ -294,7 +295,7 @@ export default function CustomSignInPage() {
       });
 
       if (signInErr) {
-        setError(signInErr.message || 'Invalid email or password.');
+        setError(mapSignInError(signInErr));
         handleFailedAttempt();
         setLoading(false);
         return;
@@ -303,7 +304,7 @@ export default function CustomSignInPage() {
       await handlePostAuthStatus();
     } catch (err: any) {
       console.error('Email sign-in error:', err);
-      setError(err.message || 'An unexpected error occurred.');
+      setError(mapSignInError(err));
       handleFailedAttempt();
       setLoading(false);
     }
@@ -365,7 +366,7 @@ export default function CustomSignInPage() {
       {/* Left Panel */}
       <div className="hidden lg:flex flex-col justify-between p-6 xl:p-10 gradient-brand relative overflow-hidden h-full">
 
-        <GohyredLogo href="/" size="lg" className="relative z-10" />
+        <GohyredLogo href="/" variant="white-lockup" size="lg" className="relative z-10" />
 
         <AuthIllustration />
 
@@ -625,9 +626,8 @@ export default function CustomSignInPage() {
                       checked={rememberMe}
                       onCheckedChange={(checked) => setRememberMe(!!checked)}
                       disabled={loading || isLockedOut}
-                      className="w-4 h-4 p-0 shrink-0 rounded border-border focus-visible:ring-primary data-[state=checked]:bg-primary transition-all duration-200 appearance-none"
                     />
-                    <Label htmlFor="rememberMe" className="text-sm text-muted-foreground cursor-pointer select-none font-medium">
+                    <Label htmlFor="rememberMe" className="text-sm text-muted-foreground hover:text-foreground cursor-pointer select-none font-medium transition-colors">
                       Remember Me
                     </Label>
                   </div>

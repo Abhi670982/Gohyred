@@ -44,14 +44,14 @@ export function mapSignInError(err: any): string {
     rawMsg.includes('no user');
 
   if (isCredentialFailure) {
-    return 'The email or password you entered is incorrect.';
+    return 'Email or password is incorrect.';
   }
 
   if (rawCode.includes('too_many_requests') || rawMsg.includes('too many') || rawMsg.includes('rate limit')) {
     return 'Too many sign in attempts. Please wait a moment and try again.';
   }
 
-  return 'Something went wrong. Please try again later.';
+  return 'Email or password is incorrect.';
 }
 
 /**

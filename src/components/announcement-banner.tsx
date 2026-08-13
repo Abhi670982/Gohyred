@@ -57,7 +57,14 @@ export default function AnnouncementBanner() {
 
     console.log('[Announcement] Fetching from /api/announcement...');
     fetch("/api/announcement")
-      .then((r) => r.json())
+      .then(async (r) => {
+        const contentType = r.headers.get("content-type");
+        if (!r.ok || !contentType || !contentType.includes("application/json")) {
+          console.warn('[Announcement] Non-JSON or unsuccessful response received:', r.status);
+          return { success: false, data: null };
+        }
+        return r.json();
+      })
       .then((json: { success: boolean; data: AnnouncementData | null }) => {
         console.log('[Announcement] API response:', json);
         if (json.success && json.data) {

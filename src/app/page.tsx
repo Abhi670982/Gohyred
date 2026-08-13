@@ -13,7 +13,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { PricingCard } from '@/components/pricing/PricingCard';
-import { FREE_PLAN_FEATURES, PRO_PLAN_FEATURES } from '@/lib/plans';
+import { FREE_PLAN_FEATURES, PRO_MONTHLY_FEATURES, PRO_YEARLY_FEATURES } from '@/lib/plans';
 import { AutocompleteInput } from '@/components/ui/autocomplete';
 import Navbar from '@/components/navbar';
 import { features } from '@/lib/data';
@@ -55,7 +55,7 @@ const CARD_PLANS = [
     yearlyPrice: null,
     buttonText: 'Upgrade Monthly',
     buttonVariant: 'outline' as const,
-    features: PRO_PLAN_FEATURES,
+    features: PRO_MONTHLY_FEATURES,
   },
   {
     id: 'pro_yearly' as const,
@@ -67,7 +67,7 @@ const CARD_PLANS = [
     recommended: true,
     buttonText: 'Upgrade Yearly',
     buttonVariant: 'default' as const,
-    features: PRO_PLAN_FEATURES,
+    features: PRO_YEARLY_FEATURES,
   },
 ];
 
@@ -78,7 +78,7 @@ const FAQS = [
   },
   {
     question: "Is Gohyred really free?",
-    answer: "Yes! We offer a generous free tier that gives you access to basic job matching and tracking. You only pay when you want to unlock advanced features like unlimited matches, AI cover letters, and priority support."
+    answer: "Yes! We offer a generous free tier that gives you access to basic job matching, resume uploads, jobs saves upto 20. You only pay when you want to unlock advanced features like unlimited matches, Job visits: 200–250, Resume uploads: 5–7 per week, Resume analysis: 3–5 per week"
   },
   {
     question: "Can I use Gohyred if I'm not in tech?",
@@ -270,7 +270,7 @@ export default function LandingPage() {
           <div className="absolute inset-0 -z-10" style={{ background: 'radial-gradient(ellipse 70% 50% at 50% 0%, oklch(0.53 0.24 258 / 0.04), transparent 70%)' }} />
           <div className="max-w-6xl mx-auto">
             <div className="text-center max-w-2xl mx-auto mb-16">
-              <Badge className="mb-4 rounded-full px-4 py-1.5 border border-primary/20 bg-primary/8 text-primary font-semibold text-xs">
+              <Badge variant="pill" className="mb-4 px-4 py-1.5 text-xs font-semibold">
                 ✦ Platform Features
               </Badge>
               <h2 className="text-3xl md:text-4xl font-bold mb-4 text-balance" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
@@ -311,7 +311,7 @@ export default function LandingPage() {
         <section id="how-it-works" className="py-28 px-4 relative">
           <div className="max-w-5xl mx-auto">
             <div className="text-center max-w-2xl mx-auto mb-16">
-              <Badge className="mb-4 rounded-full px-4 py-1.5 border border-primary/20 bg-primary/8 text-primary font-semibold text-xs">
+              <Badge variant="pill" className="mb-4 px-4 py-1.5 text-xs font-semibold">
                 ✦ How It Works
               </Badge>
               <h2 className="text-3xl md:text-4xl font-bold mb-4" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
@@ -358,7 +358,7 @@ export default function LandingPage() {
         <section id="pricing" className="py-28 px-4 relative bg-muted/10 border-y border-border">
           <div className="max-w-6xl mx-auto">
             <div className="text-center max-w-2xl mx-auto mb-16">
-              <Badge className="mb-4 rounded-full px-4 py-1.5 border border-primary/20 bg-primary/8 text-primary font-semibold text-xs">
+              <Badge variant="pill" className="mb-4 px-4 py-1.5 text-xs font-semibold">
                 ✦ Simple Pricing
               </Badge>
               <h2 className="text-3xl md:text-4xl font-bold mb-4" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
@@ -367,7 +367,7 @@ export default function LandingPage() {
               <p className="text-muted-foreground text-base leading-relaxed">Choose a plan that works best for you and unlock the full potential of AI-driven job matching.</p>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-stretch mb-12">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-stretch">
               {CARD_PLANS.map((plan, i) => (
                 <PricingCard
                   key={plan.id}
@@ -377,15 +377,6 @@ export default function LandingPage() {
                 />
               ))}
             </div>
-
-            <div className="text-center">
-              <Link href="/pricing">
-                <Button className="bg-blue-600 hover:bg-blue-700 text-white dark:bg-blue-600 dark:text-white dark:hover:bg-blue-700 font-semibold px-8 py-6 rounded-2xl shadow-sm text-base group transition-all border-none">
-                  Compare all features
-                  <ArrowRight className="w-5 h-5 ml-2 text-white group-hover:translate-x-1 transition-transform" />
-                </Button>
-              </Link>
-            </div>
           </div>
         </section>
 
@@ -393,7 +384,7 @@ export default function LandingPage() {
         <section id="faq" className="py-28 px-4 relative">
           <div className="max-w-4xl mx-auto">
             <div className="text-center max-w-2xl mx-auto mb-16">
-              <Badge className="mb-4 rounded-full px-4 py-1.5 border border-primary/20 bg-primary/8 text-primary font-semibold text-xs">
+              <Badge variant="pill" className="mb-4 px-4 py-1.5 text-xs font-semibold">
                 ✦ FAQ
               </Badge>
               <h2 className="text-3xl md:text-4xl font-bold mb-4" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>

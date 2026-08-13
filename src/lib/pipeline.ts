@@ -100,6 +100,7 @@ export async function queryCareersJobs(params: {
   page?: number;
   limit?: number;
   /**
+  /**
    * 'latest'    → pure postedAtDate DESC (null dates last), no tier influence.
    *               Used when the user has Sort: Latest selected.
    * 'relevance' → Candidate suitability DESC → postedAtDate DESC → matchScore DESC → id DESC.
@@ -108,6 +109,15 @@ export async function queryCareersJobs(params: {
    * Defaults to 'latest' to be safe — callers must explicitly opt into 'relevance'.
    */
   sortMode?: 'latest' | 'relevance' | 'oldest';
+  q?: string;
+  location?: string;
+  jobType?: string;
+  experienceLevel?: string;
+  locationType?: string;
+  remote?: boolean;
+  salaryMin?: number;
+  datePosted?: string;
+  postedAfter?: string;
 }): Promise<{
   jobs: any[];
   totalFound: number;
@@ -121,7 +131,6 @@ export async function queryCareersJobs(params: {
   const userSkills = params.userSkills || [];
   const page = Math.max(1, params.page || 1);
   const limit = Math.min(Math.max(1, params.limit || DEFAULT_RESULT_TARGET), MAX_RESULT_TARGET);
-  // Default to 'latest' — callers must explicitly pass 'relevance' to get tier ordering.
   const sortMode = params.sortMode ?? 'latest';
 
   const { getActiveJobWhereClause } = await import("./job-freshness");
@@ -192,6 +201,7 @@ export async function queryCareersJobs(params: {
   // Sort Mode: 'latest'
   // Pure chronological descending — no tier, no score influence.
   // Jobs with null/invalid postedAtDate sort to the bottom.
+  // --------------------------------------------------------------------------
   // --------------------------------------------------------------------------
   if (sortMode === 'latest') {
     const withDate = scoredCandidates.filter((j) => j.postedAtDate != null);

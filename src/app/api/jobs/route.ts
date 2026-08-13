@@ -464,8 +464,8 @@ export async function GET(req: NextRequest) {
       // Map sortBy param → sortMode for queryCareersJobs.
       // 'postedAt' (default/latest) → 'latest': pure chronological DESC, null dates last.
       // 'relevance'                  → 'relevance': tier DESC → score DESC → date DESC.
-      const sortMode: 'latest' | 'relevance' =
-        (sortBy as string) === 'relevance' ? 'relevance' : 'latest';
+      const sortMode: 'latest' | 'oldest' | 'relevance' =
+        (sortBy as string) === 'oldest' || searchParams.get('order') === 'asc' ? 'oldest' : (sortBy as string) === 'relevance' ? 'relevance' : 'latest';
 
       const careersRes = await queryCareersJobs({
         userSkills: userResumeSkills,

@@ -10,7 +10,7 @@ import { PricingCard } from '@/components/pricing/PricingCard';
 import { PricingFAQ } from '@/components/pricing/PricingFAQ';
 import { PricingCTA } from '@/components/pricing/PricingCTA';
 import { PricingSection } from '@/components/pricing/PricingSection';
-import { TRUST_BADGES, FREE_PLAN_FEATURES, PRO_PLAN_FEATURES } from '@/lib/plans';
+import { TRUST_BADGES, FREE_PLAN_FEATURES, PRO_MONTHLY_FEATURES, PRO_YEARLY_FEATURES } from '@/lib/plans';
 import dynamic from 'next/dynamic';
 import Navbar from '@/components/navbar';
 
@@ -43,7 +43,7 @@ const CARD_PLANS = [
     yearlyPrice: null,
     buttonText: 'Upgrade Monthly',
     buttonVariant: 'outline' as const,
-    features: PRO_PLAN_FEATURES,
+    features: PRO_MONTHLY_FEATURES,
   },
   {
     id: 'pro_yearly' as const,
@@ -55,7 +55,7 @@ const CARD_PLANS = [
     recommended: true,
     buttonText: 'Upgrade Yearly',
     buttonVariant: 'default' as const,
-    features: PRO_PLAN_FEATURES,
+    features: PRO_YEARLY_FEATURES,
   },
 ];
 
@@ -106,7 +106,7 @@ export default function PricingPage() {
             initial={{ opacity: 0, y: -12 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.5 }}
-            className="inline-flex items-center gap-2 bg-primary/8 border border-primary/15 text-primary text-xs font-semibold px-4 py-1.5 rounded-full mb-6"
+            className="inline-flex items-center gap-2 bg-primary/10 border border-primary/25 text-primary hover:bg-primary/20 hover:text-white hover:border-primary/50 hover:shadow-[0_0_12px_rgba(59,130,246,0.25)] transition-all duration-200 text-xs font-semibold px-4 py-1.5 rounded-full mb-6 cursor-pointer"
           >
             <Zap className="w-3.5 h-3.5" aria-hidden="true" />
             Simple, transparent pricing
