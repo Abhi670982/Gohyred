@@ -2,25 +2,27 @@ import {ClerkProvider} from '@clerk/nextjs';
 import type { Metadata, Viewport } from 'next';
 import { Inter, Plus_Jakarta_Sans } from 'next/font/google';
 import './globals.css';
+import dynamic from 'next/dynamic';
 import { ThemeProvider } from '@/components/theme-provider';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import LayoutWrapper from '@/components/layout-wrapper';
-import GlobalParticles from '@/components/global-particles';
 import { Toaster } from 'sonner';
-import AnnouncementBanner from '@/components/announcement-banner';
+
+const GlobalParticles = dynamic(() => import('@/components/global-particles'));
+const AnnouncementBanner = dynamic(() => import('@/components/announcement-banner'));
 
 const inter = Inter({
   subsets: ['latin'],
   variable: '--font-inter',
   display: 'swap',
-  weight: ['400', '500', '600', '700'],
+  preload: false,
 });
 
 const plusJakarta = Plus_Jakarta_Sans({
   subsets: ['latin'],
   variable: '--font-jakarta',
   display: 'swap',
-  weight: ['500', '600', '700', '800'],
+  preload: false,
 });
 
 export const metadata: Metadata = {
