@@ -247,6 +247,11 @@ export async function POST(req: NextRequest) {
         data: profileUpdate
       });
 
+      // Invalidate/clear old analysis for newly uploaded resume
+      await prisma.resumeAnalysis.deleteMany({
+        where: { profileId: pgProfile.id }
+      });
+
       if (details.experiences && details.experiences.length > 0) {
         await prisma.workExperience.deleteMany({ where: { profileId: pgProfile.id } });
         await prisma.workExperience.createMany({

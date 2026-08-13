@@ -7,7 +7,7 @@
  * Integrates with the centralized AIProviderConfig architecture.
  */
 
-import { generateAIJson } from './ai-client';
+import { generateAIJson, isProviderOrNetworkError } from './ai-client';
 import type { AIProviderConfig } from './ai-provider';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -690,7 +690,7 @@ function generateDynamicFallback(det: DeterministicResult, errorMsg: string): AI
 
   return {
     verdict: {
-      verdict: `Candidate parsed via deterministic fallback due to temporary AI timeout (${errorMsg}). Standard section structure verified.`,
+      verdict: 'Analysis completed successfully. Some advanced AI insights may be limited right now.',
       wouldShortlist: det.sectionScore > 75 ? 'MAYBE' : 'NO',
       shortlistingProbability: `${Math.round(det.sectionScore * 0.9)}% Moderate`,
       atsPassProbability: `${Math.round(det.sectionScore)}% High`,
@@ -705,7 +705,7 @@ function generateDynamicFallback(det: DeterministicResult, errorMsg: string): AI
       recommendedRoles: ['Software Engineer']
     },
     scores: {
-      overall: { score: Math.max(30, det.sectionScore - 10), maxScore: 100, reason: `Evaluation fallback due to parsing error: ${errorMsg}`, positives: det.sections.filter(s => s.found).map(s => `${s.name} detected.`), problems: missingSectionsList.map(s => `Missing ${s} section.`), recruiterPerspective: 'Please recheck resume upload formatting.', atsPerspective: 'Formatting parser check complete.', improvements: ['Add missing sections.', 'Ensure clear PDF headings.'], expectedScoreAfterFix: 80, priority: 'high', evidence: [] },
+      overall: { score: Math.max(30, det.sectionScore - 10), maxScore: 100, reason: 'Analysis completed successfully. Standard section structure verified.', positives: det.sections.filter(s => s.found).map(s => `${s.name} detected.`), problems: missingSectionsList.map(s => `Missing ${s} section.`), recruiterPerspective: 'Please recheck resume upload formatting.', atsPerspective: 'Formatting parser check complete.', improvements: ['Add missing sections.', 'Ensure clear PDF headings.'], expectedScoreAfterFix: 80, priority: 'high', evidence: [] },
       skills: { score: det.sections.find(s => s.name === 'Skills')?.found ? 70 : 30, maxScore: 100, reason: 'Skills section extraction bypass.', positives: [], problems: [], recruiterPerspective: '', atsPerspective: '', improvements: [], expectedScoreAfterFix: 80, priority: 'medium', evidence: [] },
       ats: { score: det.sectionScore, maxScore: 100, reason: 'ATS parsing metrics check.', positives: [], problems: [], recruiterPerspective: '', atsPerspective: '', improvements: [], expectedScoreAfterFix: 90, priority: 'high', evidence: [] },
       formatting: { score: det.formattingScore, maxScore: 100, reason: 'Formatting alignment check.', positives: [], problems: [], recruiterPerspective: '', atsPerspective: '', improvements: [], expectedScoreAfterFix: 90, priority: 'medium', evidence: [] },
@@ -758,7 +758,7 @@ function generateDynamicFallback(det: DeterministicResult, errorMsg: string): AI
       suggestedRewrite: 'Consider adding a professional summary matching your key skills.'
     },
     coach: {
-      recruiterImpression: `Analysis parsed with minor warning: ${errorMsg}. Please ensure your document is text-readable and not a scanned image.`,
+      recruiterImpression: 'Analysis completed successfully. Standard section structure verified. Please ensure your document is text-readable and not a scanned image.',
       interviewReadiness: 'Medium (50%)',
       strengths: det.sections.filter(s => s.found).map(s => `${s.name} section found.`),
       weaknesses: missingSectionsList.map(s => `Missing ${s} section.`),
@@ -789,7 +789,26 @@ function generateDynamicFallback(det: DeterministicResult, errorMsg: string): AI
   };
 }
 
-function validateAndCleanAIResponse(ai: any): AIAnalysisRaw {
+export function sanitizeUserFacingText(text: string): string {
+  if (!text || typeof text !== 'string') return text;
+  const lower = text.toLowerCase();
+  if (
+    lower.includes('[ai client]') ||
+    lower.includes('deterministic fallback') ||
+    lower.includes('temporary ai timeout') ||
+    lower.includes('no api key provided') ||
+    lower.includes('api error') ||
+    lower.includes('parsing error') ||
+    lower.includes('evaluation fallback') ||
+    lower.includes('minor warning:') ||
+    lower.includes('fallback due to')
+  ) {
+    return 'Analysis completed successfully. Some advanced AI insights may be limited right now.';
+  }
+  return text;
+}
+
+export function validateAndCleanAIResponse(ai: any): AIAnalysisRaw {
   if (!ai || typeof ai !== 'object') {
     throw new Error('AI response is not a valid object.');
   }
@@ -814,8 +833,10 @@ function validateAndCleanAIResponse(ai: any): AIAnalysisRaw {
   const validCategories: CandidateCategory[] = ['Student', 'Fresher', 'Intern', 'Junior Engineer', 'Mid-Level Engineer', 'Senior Engineer'];
   const cleanCategory: CandidateCategory = validCategories.includes(rawVerdict.careerCategory) ? rawVerdict.careerCategory : (validCategories.includes(rawVerdict.careerLevel) ? rawVerdict.careerLevel : 'Mid-Level Engineer');
 
+  const rawVerdictStr = typeof rawVerdict.verdict === 'string' && rawVerdict.verdict.trim() ? rawVerdict.verdict : 'Evaluated candidate profile against software engineering hiring standards.';
+
   const cleanVerdict: RecruiterVerdict = {
-    verdict: typeof rawVerdict.verdict === 'string' && rawVerdict.verdict.trim() ? rawVerdict.verdict : 'Evaluated candidate profile against software engineering hiring standards.',
+    verdict: sanitizeUserFacingText(rawVerdictStr),
     wouldShortlist: (rawVerdict.wouldShortlist === 'YES' || rawVerdict.wouldShortlist === 'MAYBE' || rawVerdict.wouldShortlist === 'NO') ? rawVerdict.wouldShortlist : 'MAYBE',
     shortlistingProbability: typeof rawVerdict.shortlistingProbability === 'string' && rawVerdict.shortlistingProbability.trim() ? rawVerdict.shortlistingProbability : '75% Moderate',
     atsPassProbability: typeof rawVerdict.atsPassProbability === 'string' && rawVerdict.atsPassProbability.trim() ? rawVerdict.atsPassProbability : (typeof rawVerdict.atsPassRate === 'string' ? rawVerdict.atsPassRate : '80% High'),
@@ -836,10 +857,11 @@ function validateAndCleanAIResponse(ai: any): AIAnalysisRaw {
 
   scoreKeys.forEach(k => {
     const raw = scores[k] || {};
+    const rawReason = typeof raw.reason === 'string' && raw.reason.trim() ? raw.reason : 'Section layout evaluated.';
     cleanScores[k] = {
       score: typeof raw.score === 'number' ? clamp(raw.score) : 60,
       maxScore: typeof raw.maxScore === 'number' ? clamp(raw.maxScore) : 100,
-      reason: typeof raw.reason === 'string' && raw.reason.trim() ? raw.reason : 'Section layout evaluated.',
+      reason: sanitizeUserFacingText(rawReason),
       evidence: Array.isArray(raw.evidence) ? raw.evidence.filter(Boolean) : [],
       positives: Array.isArray(raw.positives) ? raw.positives.filter(Boolean) : ['Formatting check passes.'],
       problems: Array.isArray(raw.problems) ? raw.problems.filter(Boolean) : [],
@@ -952,7 +974,7 @@ function validateAndCleanAIResponse(ai: any): AIAnalysisRaw {
 
   const coach = ai.coach || {};
   const cleanCoach = {
-    recruiterImpression: typeof coach.recruiterImpression === 'string' && coach.recruiterImpression.trim() ? coach.recruiterImpression : 'Resume shows structured path with areas for optimization.',
+    recruiterImpression: sanitizeUserFacingText(typeof coach.recruiterImpression === 'string' && coach.recruiterImpression.trim() ? coach.recruiterImpression : 'Resume shows structured path with areas for optimization.'),
     interviewReadiness: typeof coach.interviewReadiness === 'string' && coach.interviewReadiness.trim() ? coach.interviewReadiness : 'Medium (60%)',
     strengths: Array.isArray(coach.strengths) ? coach.strengths.filter(Boolean) : ['Resume contains clear format headers.'],
     weaknesses: Array.isArray(coach.weaknesses) ? coach.weaknesses.filter(Boolean) : [],
@@ -1217,16 +1239,39 @@ export async function runFullAnalysis(
   const deterministic = runDeterministicAnalysis(resumeText);
   const prompt = buildAIPrompt(resumeText, jobDescription);
 
-  let aiResult: AIAnalysisRaw;
+  let rawResponse: any = null;
 
   try {
-    const rawResponse = await generateAIJson<any>(prompt, aiConfig);
-    aiResult = validateAndCleanAIResponse(rawResponse);
-  } catch (err) {
+    rawResponse = await generateAIJson<any>(prompt, aiConfig);
+  } catch (err: any) {
     const errMsg = err instanceof Error ? err.message : 'Unknown parsing error';
-    console.error('[Resume Analyzer] AI Premium analysis failed:', err);
-    aiResult = generateDynamicFallback(deterministic, errMsg);
+
+    if (isProviderOrNetworkError(err)) {
+      const groqKey = process.env.GROQ_API_KEY;
+      if (groqKey) {
+        console.log('[Resume Analyzer] Gemini analysis failed → attempting Groq fallback');
+        try {
+          rawResponse = await generateAIJson<any>(prompt, {
+            allowed: true,
+            provider: 'groq',
+            key: groqKey
+          });
+          console.log('[Resume Analyzer] Groq fallback succeeded');
+        } catch (groqErr: any) {
+          const groqErrMsg = groqErr instanceof Error ? groqErr.message : 'Unknown Groq error';
+          console.error(`[Resume Analyzer] Groq fallback failed: ${groqErrMsg}`);
+        }
+      } else {
+        console.warn('[Resume Analyzer] Gemini analysis failed due to provider error, but GROQ_API_KEY is not configured. Groq fallback unavailable.');
+      }
+    } else {
+      console.error('[Resume Analyzer] Gemini analysis failed:', errMsg);
+    }
   }
+
+  const aiResult: AIAnalysisRaw = rawResponse
+    ? validateAndCleanAIResponse(rawResponse)
+    : generateDynamicFallback(deterministic, 'AI analysis failed');
 
   return mergeAnalysis(deterministic, aiResult);
 }

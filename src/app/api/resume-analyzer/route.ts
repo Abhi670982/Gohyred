@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAIConfig } from "@/lib/ai-provider";
-import { runFullAnalysis, computeResumeHash } from "@/lib/resume-analyzer";
+import { runFullAnalysis, computeResumeHash, validateAndCleanAIResponse } from "@/lib/resume-analyzer";
 import { prisma } from "@/lib/prisma";
 import { requireAuthUser, safeErrorResponse } from "@/lib/security";
 import { checkRateLimit } from "@/lib/rate-limit";
@@ -64,7 +64,7 @@ export async function POST(req: NextRequest) {
       include: { resumeAnalysis: true },
     });
 
-    if (!profile || !profile.resumeUrl) {
+    if (!profile || !profile.resumeUrl || profile.resumeUrl.trim().length === 0) {
       return NextResponse.json(
         { success: false, error: "No resume found. Please upload a resume first." },
         { status: 404 }
@@ -101,9 +101,10 @@ export async function POST(req: NextRequest) {
       const isNewSchema = cachedJson && typeof cachedJson === "object" && "scores" in cachedJson && "experienceAnalysis" in cachedJson;
 
       if (cachedHash === currentHash && cachedJD === normalizedJD && isNewSchema) {
+        const sanitizedJson = validateAndCleanAIResponse(profile.resumeAnalysis.analysisJson);
         return NextResponse.json({
           success: true,
-          data: profile.resumeAnalysis.analysisJson,
+          data: sanitizedJson,
           cached: true,
         });
       }

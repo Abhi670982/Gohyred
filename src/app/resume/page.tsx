@@ -216,6 +216,7 @@ export default function ResumePage() {
       });
       if (updated) { 
         setProfile(updated); 
+        setAnalyzerStatus(null);
         setSuccessMessage('Resume removed.'); 
         if (typeof window !== 'undefined') {
           sessionStorage.removeItem('gohyred_filter_query');
