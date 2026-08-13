@@ -5,8 +5,8 @@ import Image from 'next/image';
 import { cn } from '@/lib/utils';
 
 interface GohyredLogoProps {
-  /** 'full' displays icon + white "Gohyred" text. 'icon' displays only icon. 'white-lockup' uses attached white PNG logo lockup asset directly. */
-  variant?: 'full' | 'icon' | 'white-lockup';
+  /** 'full' displays icon + white "Gohyred" text. 'icon' displays only the icon symbol. */
+  variant?: 'full' | 'icon';
   /** Preset size: 'sm' (24px icon), 'md' (32px icon), 'lg' (40px icon), 'xl' (48px icon), or custom px number */
   size?: 'sm' | 'md' | 'lg' | 'xl' | number;
   /** Optional link destination (e.g. "/") */
@@ -30,73 +30,6 @@ export function GohyredLogo({
   iconSrc,
   onClick,
 }: GohyredLogoProps) {
-  if (variant === 'white-lockup') {
-    let lockupIconSize = 52;
-    let lockupTextClass = 'text-xl sm:text-2xl';
-    let lockupGapClass = 'gap-2.5';
-
-    if (typeof size === 'number') {
-      lockupIconSize = size;
-      lockupTextClass = size < 28 ? 'text-lg' : size < 40 ? 'text-xl' : 'text-2xl';
-    } else {
-      switch (size) {
-        case 'sm':
-          lockupIconSize = 32;
-          lockupTextClass = 'text-base sm:text-lg';
-          lockupGapClass = 'gap-2';
-          break;
-        case 'md':
-          lockupIconSize = 42;
-          lockupTextClass = 'text-lg sm:text-xl';
-          lockupGapClass = 'gap-2';
-          break;
-        case 'lg':
-          lockupIconSize = 52;
-          lockupTextClass = 'text-xl sm:text-2xl';
-          lockupGapClass = 'gap-2.5';
-          break;
-        case 'xl':
-          lockupIconSize = 64;
-          lockupTextClass = 'text-2xl sm:text-3xl';
-          lockupGapClass = 'gap-3';
-          break;
-      }
-    }
-
-    const lockupContent = (
-      <div className={cn('inline-flex items-center group select-none', lockupGapClass, className)}>
-        <Image
-          src="/gohyred-white-icon.png"
-          alt="Gohyred Logo"
-          width={lockupIconSize}
-          height={lockupIconSize}
-          priority
-          className="object-contain flex-shrink-0 group-hover:scale-105 transition-transform duration-200"
-          style={{ width: lockupIconSize, height: lockupIconSize }}
-        />
-        <span
-          className={cn(
-            'font-bold tracking-tight text-white transition-colors duration-200',
-            lockupTextClass
-          )}
-          style={{ fontFamily: 'Inter, system-ui, -apple-system, sans-serif' }}
-        >
-          Gohyred
-        </span>
-      </div>
-    );
-
-    if (href) {
-      return (
-        <Link href={href} onClick={onClick} className="inline-flex items-center focus:outline-none">
-          {lockupContent}
-        </Link>
-      );
-    }
-
-    return lockupContent;
-  }
-
   let iconSize = 32;
   let textSizeClass = 'text-xl';
   let gapClass = 'gap-2.5';
@@ -129,9 +62,14 @@ export function GohyredLogo({
     }
   }
 
+  // When a custom iconSrc is provided (e.g. the white logo with a blue background),
+  // apply mix-blend-mode: screen so the image's opaque background merges seamlessly
+  // into the panel gradient while the white logo shape stays crisp.
+  const isCustomIcon = Boolean(iconSrc);
+
   const content = (
     <div className={cn('inline-flex items-center group select-none', gapClass, className)}>
-      {/* 1. BLUE GEOMETRIC HEXAGONAL KEYHOLE LOGO ICON (No circle background) */}
+      {/* Logo icon */}
       <Image
         src={iconSrc || "/gohyred-icon.png"}
         alt="Gohyred Icon"
@@ -139,14 +77,21 @@ export function GohyredLogo({
         height={iconSize}
         priority
         className="object-contain flex-shrink-0 group-hover:scale-105 transition-transform duration-200"
-        style={{ width: iconSize, height: iconSize }}
+        style={{
+          width: iconSize,
+          height: iconSize,
+          ...(isCustomIcon ? { mixBlendMode: 'screen' as const } : {}),
+        }}
       />
 
-      {/* 2. THEME-AWARE BOLD WORDMARK (Dark Blue in Light Mode, White in Dark Mode) */}
+      {/* Wordmark text */}
       {variant === 'full' && (
         <span
           className={cn(
-            'font-bold tracking-tight text-blue-950 dark:text-white transition-colors duration-200',
+            'font-bold tracking-tight transition-colors duration-200',
+            isCustomIcon
+              ? 'text-white'
+              : 'text-blue-950 dark:text-white',
             textSizeClass,
             hideTextOnMobile && 'hidden sm:inline-block'
           )}
@@ -170,3 +115,4 @@ export function GohyredLogo({
 }
 
 export default GohyredLogo;
+
