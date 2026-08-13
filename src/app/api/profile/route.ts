@@ -259,6 +259,13 @@ export async function PUT(req: NextRequest) {
       data: updateData
     });
 
+    // Delete associated ResumeAnalysis if resume was removed/cleared
+    if (body.resumeUrl === "" || body.resumeUrl === null) {
+      await prisma.resumeAnalysis.deleteMany({
+        where: { profileId: pgProfile.id }
+      });
+    }
+
     // Update nested relations
     if (body.skills && Array.isArray(body.skills)) {
       await prisma.profileSkill.deleteMany({ where: { profileId: pgProfile.id } });

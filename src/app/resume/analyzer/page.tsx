@@ -227,6 +227,8 @@ export default function ResumeAnalyzerPage() {
         setStatus(s);
 
         if (!s.hasResume) {
+          setReport(null);
+          setCached(false);
           setPageState('no-resume');
         } else if (!s.hasAccess) {
           setPageState('no-access');
@@ -235,6 +237,8 @@ export default function ResumeAnalyzerPage() {
           // Trigger silent cached load
           await runAnalysis(false, true);
         } else {
+          setReport(null);
+          setCached(false);
           setPageState('idle');
         }
       } catch (err) {

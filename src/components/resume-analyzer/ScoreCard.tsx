@@ -193,7 +193,7 @@ export function ScoreRing({ score, label, subtitle, size = 140, strokeWidth = 10
       </div>
       <div className="text-center">
         <p className="text-sm font-bold text-foreground">{label}</p>
-        {subtitle && <p className="text-xs text-muted-foreground mt-0.5">{subtitle}</p>}
+        {subtitle && <div className="text-xs text-muted-foreground mt-0.5">{subtitle}</div>}
       </div>
     </div>
   );

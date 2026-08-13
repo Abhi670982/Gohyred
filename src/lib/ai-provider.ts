@@ -1,6 +1,6 @@
 import { usageService } from "./usageService";
 
-export type AIProvider = 'gemini' | 'openai' | 'claude';
+export type AIProvider = 'gemini' | 'openai' | 'claude' | 'groq';
 
 export interface AIProviderConfig {
   allowed: boolean;
@@ -40,6 +40,8 @@ export async function getAIConfig(
     platformKey = process.env.GEMINI_API_KEY || '';
   } else if (defaultProvider === 'claude') {
     platformKey = process.env.ANTHROPIC_API_KEY || '';
+  } else if (defaultProvider === 'groq') {
+    platformKey = process.env.GROQ_API_KEY || '';
   }
 
   if (!platformKey) {

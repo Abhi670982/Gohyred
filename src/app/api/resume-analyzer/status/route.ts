@@ -45,9 +45,9 @@ export async function GET() {
         subscription.plan.planId === "pro_yearly") &&
       (subscription.status === "active" || subscription.status === "trialing");
 
-    const hasResume = !!profile?.resumeUrl;
+    const hasResume = Boolean(profile?.resumeUrl && profile.resumeUrl.trim().length > 0);
 
-    const existingAnalysis = profile?.resumeAnalysis
+    const existingAnalysis = (hasResume && profile?.resumeAnalysis)
       ? {
           overallScore: profile.resumeAnalysis.overallScore,
           atsScore: profile.resumeAnalysis.atsScore,
