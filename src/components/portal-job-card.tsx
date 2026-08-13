@@ -109,7 +109,7 @@ export default function PortalJobCard({ job, index = 0, onLimitReached }: Portal
         } catch (analyticsError) {
           console.warn('[Analytics Error]:', analyticsError);
         }
-        if (data.code === 'FREE_JOB_LIMIT_REACHED' && onLimitReached) {
+        if ((data.code === 'FREE_JOB_LIMIT_REACHED' || data.code === 'JOB_VISIT_LIMIT_REACHED') && onLimitReached) {
           onLimitReached();
         }
         return;

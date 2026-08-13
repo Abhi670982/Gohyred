@@ -26,6 +26,9 @@ export async function GET() {
     const smartMatchGate = await canUseSmartMatch(user.id);
     const aiUsage = await getAIUsage(user.id);
 
+    const { prisma } = await import('@/lib/prisma');
+    const savedJobsCount = await prisma.savedJob.count({ where: { userId: user.id } });
+
     return NextResponse.json({
       subscription: {
         planId: plan.planId,
@@ -49,7 +52,7 @@ export async function GET() {
             used: aiUsage.used,
             limit: aiUsage.limit,
           },
-          savedJobs: { used: 0, limit: 20 },
+          savedJobs: { used: savedJobsCount, limit: proAccess ? null : 20 },
         },
       }
     });

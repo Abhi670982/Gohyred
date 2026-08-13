@@ -4,6 +4,7 @@ import { runFullAnalysis, computeResumeHash, validateAndCleanAIResponse } from "
 import { prisma } from "@/lib/prisma";
 import { requireAuthUser, safeErrorResponse } from "@/lib/security";
 import { checkRateLimit } from "@/lib/rate-limit";
+import { usageService } from "@/lib/usageService";
 
 export const dynamic = "force-dynamic";
 
@@ -30,12 +31,29 @@ export async function POST(req: NextRequest) {
         subscription.plan.planId === "pro_yearly") &&
       (subscription.status === "active" || subscription.status === "trialing");
 
-    if (!isPro) {
+    if (!isPro || !subscription?.plan?.planId) {
       return NextResponse.json(
         {
           success: false,
           code: "PRO_REQUIRED",
           error: "Resume Analyzer is available with Pro."
+        },
+        { status: 403 }
+      );
+    }
+
+    // Check weekly resume analysis limit (Pro Monthly: 5/week, Pro Yearly: 7/week) BEFORE consuming slot
+    const weeklyCheck = await usageService.checkWeeklyResumeAnalysisLimit(
+      mongoUser.id,
+      subscription.plan.planId
+    );
+
+    if (!weeklyCheck.allowed) {
+      return NextResponse.json(
+        {
+          success: false,
+          code: weeklyCheck.code || "WEEKLY_ANALYSIS_LIMIT_REACHED",
+          error: weeklyCheck.message,
         },
         { status: 403 }
       );
@@ -48,7 +66,8 @@ export async function POST(req: NextRequest) {
       mongoUser.id,
       "resume-analyzer",
       mongoUser.clerkId || undefined,
-      "gemini"
+      "gemini",
+      true
     );
 
     if (!rawConfig.allowed) {
@@ -132,7 +151,6 @@ export async function POST(req: NextRequest) {
       },
     });
 
-    const { usageService } = await import("@/lib/usageService");
     await usageService.incrementUsage(mongoUser.id, "resume-analyzer", mongoUser.clerkId || undefined);
 
     return NextResponse.json({ success: true, data: report, cached: false });

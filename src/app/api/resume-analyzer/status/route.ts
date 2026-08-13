@@ -56,6 +56,10 @@ export async function GET() {
         }
       : null;
 
+    const { usageService } = await import("@/lib/usageService");
+    const weeklyLimit = isPro ? (subscription?.plan?.planId === "pro_yearly" ? 7 : 5) : 0;
+    const usedThisWeek = isPro ? await usageService.getWeeklyUsage(mongoUser.id, "resume-analyzer") : 0;
+
     return NextResponse.json({
       success: true,
       data: {
@@ -66,6 +70,11 @@ export async function GET() {
         resumeCategory: profile?.resumeCategory || null,
         resumeUpdatedAt: profile?.resumeUpdatedAt || null,
         existingAnalysis,
+        weeklyUsage: {
+          used: usedThisWeek,
+          limit: weeklyLimit,
+          remaining: Math.max(0, weeklyLimit - usedThisWeek),
+        },
       },
     });
   } catch (err: unknown) {

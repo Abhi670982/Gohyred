@@ -1,12 +1,15 @@
 import { prisma } from './prisma';
-import { getCurrentSubscription } from './subscription';
+import { getCurrentPlan, getCurrentSubscription } from './subscription';
 
 export const FREE_JOB_VISIT_LIMIT = 50;
+export const PRO_MONTHLY_JOB_VISIT_LIMIT = 200;
+export const PRO_YEARLY_JOB_VISIT_LIMIT = 250;
 
 /**
  * Checks if a user is allowed to access more jobs.
- * Pro users have unlimited access.
- * Free users are capped at 50 job visits per day (allows multiple clicks on same job).
+ * Free: 50 job visits per day.
+ * Pro Monthly: 200 job visits per day.
+ * Pro Yearly: 250 job visits per day.
  */
 export async function checkJobVisitEntitlement(userId: string, jobId: string): Promise<{
   allowed: boolean;
@@ -27,9 +30,16 @@ export async function checkJobVisitEntitlement(userId: string, jobId: string): P
   }
 
   try {
-    const sub = await getCurrentSubscription(userId);
-    if (sub.isPro) {
-      return { allowed: true, currentCount: 0, limit: null };
+    const planInfo = await getCurrentPlan(userId);
+    let limit = FREE_JOB_VISIT_LIMIT;
+    let message = "You've reached your 50 job visits for today. Upgrade to Pro for more access.";
+
+    if (planInfo.planId === 'pro_yearly') {
+      limit = PRO_YEARLY_JOB_VISIT_LIMIT;
+      message = "You've reached your 250 job visits for today.";
+    } else if (planInfo.planId === 'pro_monthly') {
+      limit = PRO_MONTHLY_JOB_VISIT_LIMIT;
+      message = "You've reached your 200 job visits for today.";
     }
 
     // Get current date in Asia/Kolkata timezone
@@ -37,30 +47,34 @@ export async function checkJobVisitEntitlement(userId: string, jobId: string): P
     const today = new Date(kolkataTime);
     const usageDate = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
 
-    // Count total job visits today (including multiple visits to same job)
+    // Count total job visits today
     const currentCount = await prisma.userJobVisitLog.count({
       where: { userId, usageDate }
     });
 
-    if (currentCount >= FREE_JOB_VISIT_LIMIT) {
+    if (currentCount >= limit) {
       return {
         allowed: false,
-        code: "FREE_JOB_LIMIT_REACHED",
-        message: "You've reached your 50-job daily limit. Upgrade to Pro to access unlimited jobs.",
+        code: "JOB_VISIT_LIMIT_REACHED",
+        message,
         currentCount,
-        limit: FREE_JOB_VISIT_LIMIT
+        limit
       };
     }
 
-    // Always log the visit (even if it's the same job clicked multiple times)
-    await prisma.userJobVisitLog.create({
-      data: { userId, jobId, usageDate }
-    });
+    // Log the visit (gracefully ignore duplicate unique constraint if already clicked today)
+    try {
+      await prisma.userJobVisitLog.create({
+        data: { userId, jobId, usageDate }
+      });
+    } catch (createErr) {
+      // Ignore unique constraint error if same job visited multiple times today
+    }
 
     return {
       allowed: true,
       currentCount: currentCount + 1,
-      limit: FREE_JOB_VISIT_LIMIT
+      limit
     };
   } catch (error) {
     console.error('[checkJobVisitEntitlement] Error:', error);

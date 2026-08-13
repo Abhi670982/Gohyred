@@ -162,5 +162,67 @@ export const usageService = {
       used: result.used,
       remaining: Math.max(0, limit - result.used)
     };
+  },
+
+  /**
+   * Get total usage for a user for a specific feature in the rolling past 7 days
+   */
+  async getWeeklyUsage(userId: string, featureName: string): Promise<number> {
+    const now = new Date();
+    const sevenDaysAgo = new Date(now.getTime() - 6 * 24 * 60 * 60 * 1000);
+    const yyyy = sevenDaysAgo.getFullYear();
+    const mm = String(sevenDaysAgo.getMonth() + 1).padStart(2, '0');
+    const dd = String(sevenDaysAgo.getDate()).padStart(2, '0');
+    const sevenDaysAgoStr = `${yyyy}-${mm}-${dd}`;
+
+    const result = await prisma.userUsage.aggregate({
+      _sum: { usageCount: true },
+      where: {
+        userId,
+        featureName,
+        usageDate: { gte: sevenDaysAgoStr },
+      },
+    });
+    return result._sum?.usageCount ?? 0;
+  },
+
+  /**
+   * Check weekly limit for Resume Analysis:
+   * Free: 0 (PRO_REQUIRED)
+   * Pro Monthly: 5/week
+   * Pro Yearly: 7/week
+   * NO usage slot is consumed by checking.
+   */
+  async checkWeeklyResumeAnalysisLimit(userId: string, planId: string): Promise<{
+    allowed: boolean;
+    used: number;
+    limit: number;
+    code?: string;
+    message?: string;
+  }> {
+    if (planId !== 'pro_monthly' && planId !== 'pro_yearly') {
+      return {
+        allowed: false,
+        used: 0,
+        limit: 0,
+        code: 'PRO_REQUIRED',
+        message: 'Resume Analyzer is available with Pro.',
+      };
+    }
+
+    const limit = planId === 'pro_yearly' ? 7 : 5;
+    const used = await this.getWeeklyUsage(userId, 'resume-analyzer');
+
+    if (used >= limit) {
+      return {
+        allowed: false,
+        used,
+        limit,
+        code: 'WEEKLY_ANALYSIS_LIMIT_REACHED',
+        message: `You've reached your ${limit} resume analyses for this week.`,
+      };
+    }
+
+    return { allowed: true, used, limit };
   }
 };

@@ -418,11 +418,19 @@ export async function saveJob(userId: string, jobId: string): Promise<DbSavedJob
       body: JSON.stringify({ userId, jobId }),
     });
 
-    if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`);
     const data = await res.json();
-    if (data.success) {
+    if (res.ok && data.success) {
       savedJobsCache.delete(userId);
       return data.data;
+    }
+
+    if (data && data.error) {
+      try {
+        const { toast } = await import('sonner');
+        toast.error(data.error);
+      } catch (tErr) {
+        console.warn('[saveJob Toast Error]:', data.error);
+      }
     }
   } catch (error) {
     console.error(`[Frontend API] Error saving job ${jobId} for user ${userId}:`, error);
