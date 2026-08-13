@@ -314,10 +314,12 @@ export default function OnboardingPage() {
                       <Label htmlFor="headline">Desired Job Title / Role</Label>
                       <div className="relative">
                         <Briefcase className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-                        <Input
+                        <AutocompleteInput
                           id="headline"
                           value={headline}
-                          onChange={(e) => setHeadline(e.target.value)}
+                          onChange={(e: React.ChangeEvent<HTMLInputElement>) => setHeadline(e.target.value)}
+                          onSelect={(val) => setHeadline(val)}
+                          dataSource="roles"
                           placeholder="e.g. Frontend Engineer, Product Manager"
                           className="pl-10 rounded-xl h-11"
                           required
@@ -335,7 +337,7 @@ export default function OnboardingPage() {
                           <SelectItem value="entry">Entry-Level (0-2 years)</SelectItem>
                           <SelectItem value="mid">Mid-Level (2-5 years)</SelectItem>
                           <SelectItem value="senior">Senior (5-8 years)</SelectItem>
-                          <SelectItem value="lead">Lead / Staff (8+ years)</SelectItem>
+                          <SelectItem value="lead">(8+ years)</SelectItem>
                         </SelectContent>
                       </Select>
                     </div>
@@ -390,43 +392,55 @@ export default function OnboardingPage() {
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div className="space-y-2">
-                        <Label htmlFor="school">School / University</Label>
+                        <Label htmlFor="school_manual">School / University</Label>
                         <Input
-                          id="school"
+                          id="school_manual"
+                          name="school_manual"
                           value={school}
                           onChange={(e) => setSchool(e.target.value)}
                           placeholder="e.g. IIT Delhi"
                           className="rounded-xl h-10"
+                          autoComplete="off"
+                          enableSuggestions={false}
                         />
                       </div>
                       <div className="space-y-2">
-                        <Label htmlFor="degree">Degree</Label>
+                        <Label htmlFor="degree_manual">Degree</Label>
                         <Input
-                          id="degree"
+                          id="degree_manual"
+                          name="degree_manual"
                           value={degree}
                           onChange={(e) => setDegree(e.target.value)}
                           placeholder="e.g. B.Tech, M.S."
                           className="rounded-xl h-10"
+                          autoComplete="off"
+                          enableSuggestions={false}
                         />
                       </div>
                       <div className="space-y-2">
-                        <Label htmlFor="fieldOfStudy">Field of Study</Label>
+                        <Label htmlFor="fieldOfStudy_manual">Field of Study</Label>
                         <Input
-                          id="fieldOfStudy"
+                          id="fieldOfStudy_manual"
+                          name="fieldOfStudy_manual"
                           value={fieldOfStudy}
                           onChange={(e) => setFieldOfStudy(e.target.value)}
                           placeholder="e.g. Computer Science"
                           className="rounded-xl h-10"
+                          autoComplete="off"
+                          enableSuggestions={false}
                         />
                       </div>
                       <div className="space-y-2">
-                        <Label htmlFor="gradYear">Graduation Year</Label>
+                        <Label htmlFor="gradYear_manual">Graduation Year</Label>
                         <Input
-                          id="gradYear"
+                          id="gradYear_manual"
+                          name="gradYear_manual"
                           value={gradYear}
                           onChange={(e) => setGradYear(e.target.value)}
                           placeholder="e.g. 2024"
                           className="rounded-xl h-10"
+                          autoComplete="off"
+                          enableSuggestions={false}
                         />
                       </div>
                     </div>

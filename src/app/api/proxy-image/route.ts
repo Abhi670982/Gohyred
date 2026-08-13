@@ -20,7 +20,7 @@ export async function GET(req: NextRequest) {
       status: 200,
       headers: {
         "Content-Type": "image/svg+xml",
-        "Cache-Control": "public, max-age=3600, s-maxage=86400",
+        "Cache-Control": "public, max-age=2592000, s-maxage=2592000, stale-while-revalidate=86400",
         "Cross-Origin-Resource-Policy": "cross-origin",
         "Access-Control-Allow-Origin": "*",
       },
@@ -73,8 +73,8 @@ export async function GET(req: NextRequest) {
       status: 200,
       headers: {
         "Content-Type": contentType,
-        // Cache for 1 hour on client, 24h on CDN
-        "Cache-Control": "public, max-age=3600, s-maxage=86400",
+        // Cache for 30 days on client, 30 days on CDN (logos rarely change)
+        "Cache-Control": "public, max-age=2592000, s-maxage=2592000, stale-while-revalidate=86400",
         // Allow cross-origin embedding
         "Cross-Origin-Resource-Policy": "cross-origin",
         "Access-Control-Allow-Origin": "*",

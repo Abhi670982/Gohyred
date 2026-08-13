@@ -23,10 +23,10 @@ function escapeRegExp(string: string): string {
 // Substring matching highlighter
 export function HighlightedText({ text, highlight }: { text: string; highlight: string }) {
   if (!highlight.trim()) return <span>{text}</span>;
-  
+
   const regex = new RegExp(`(${escapeRegExp(highlight)})`, "gi");
   const parts = text.split(regex);
-  
+
   return (
     <span>
       {parts.map((part, i) =>
@@ -74,13 +74,13 @@ export const AutocompleteInput = React.forwardRef<HTMLInputElement, Autocomplete
     const [suggestions, setSuggestions] = useState<string[]>([]);
     const [activeIndex, setActiveIndex] = useState(-1);
     const [loading, setLoading] = useState(false);
-    
+
     const wrapperRef = useRef<HTMLDivElement>(null);
     const inputRef = useRef<HTMLInputElement>(null);
     React.useImperativeHandle(ref, () => inputRef.current!);
 
     const listboxId = useId();
-    
+
     // Keep internal input value in sync with external value prop
     useEffect(() => {
       if (value !== undefined) {
@@ -104,7 +104,7 @@ export const AutocompleteInput = React.forwardRef<HTMLInputElement, Autocomplete
     // Perform debounced suggestions fetching
     useEffect(() => {
       const trimmedQuery = inputValue.trim();
-      
+
       // If query is empty, close the dropdown and clear suggestions
       if (trimmedQuery.length === 0) {
         setSuggestions([]);
@@ -117,7 +117,7 @@ export const AutocompleteInput = React.forwardRef<HTMLInputElement, Autocomplete
 
       const fetchTimeout = setTimeout(async () => {
         const cacheKey = `${typeof dataSource === "string" ? dataSource : "custom"}:${trimmedQuery.toLowerCase()}:${maxResults}`;
-        
+
         // Use cached result if available
         if (autocompleteCache.has(cacheKey)) {
           setSuggestions(autocompleteCache.get(cacheKey) || []);
@@ -178,7 +178,7 @@ export const AutocompleteInput = React.forwardRef<HTMLInputElement, Autocomplete
       setInputValue(val);
       setIsOpen(false);
       setActiveIndex(-1);
-      
+
       // Notify parent callbacks
       if (onSelect) {
         onSelect(val);
@@ -291,7 +291,7 @@ export const AutocompleteInput = React.forwardRef<HTMLInputElement, Autocomplete
               suggestions.map((item, idx) => {
                 const isHighlighted = activeIndex === idx;
                 const matchHighlight = <HighlightedText text={item} highlight={inputValue} />;
-                
+
                 return (
                   <li
                     key={item}

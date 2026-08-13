@@ -12,8 +12,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { PricingCard } from '@/components/pricing/PricingCard';
-import { FREE_PLAN_FEATURES, PRO_MONTHLY_FEATURES, PRO_YEARLY_FEATURES } from '@/lib/plans';
+import { FREE_PLAN_FEATURES, PRO_MONTHLY_FEATURES, PRO_YEARLY_FEATURES, PRO_PLAN_FEATURES } from '@/lib/plans';
 import { AutocompleteInput } from '@/components/ui/autocomplete';
 import Navbar from '@/components/navbar';
 import { features } from '@/lib/data';
@@ -22,7 +21,8 @@ import { features } from '@/lib/data';
 // so they don't need to be in the initial JS bundle.
 const Footer = dynamic(() => import('@/components/footer'), { ssr: true });
 const HeroBackground = dynamic(() => import('@/components/hero-background'), { ssr: false });
-import { CompanyMarquee } from '@/components/company-marquee';
+const CompanyMarquee = dynamic(() => import('@/components/company-marquee').then(mod => ({ default: mod.CompanyMarquee })), { ssr: false });
+const PricingCard = dynamic(() => import('@/components/pricing/PricingCard').then(mod => ({ default: mod.PricingCard })), { ssr: false });
 
 const iconMap: Record<string, React.ComponentType<any>> = {
   brain: Brain, zap: Zap, target: Target,
@@ -376,6 +376,14 @@ export default function LandingPage() {
                   index={i}
                 />
               ))}
+            </div>
+            <div className="text-center mt-12">
+              <Link href="/pricing">
+                <Button className="bg-blue-600 hover:bg-blue-700 text-white dark:bg-blue-600 dark:text-white dark:hover:bg-blue-700 font-semibold px-8 py-6 rounded-2xl shadow-sm text-base group transition-all border-none">
+                  Compare all pricing
+                  <ArrowRight className="w-5 h-5 ml-2 text-white group-hover:translate-x-1 transition-transform" />
+                </Button>
+              </Link>
             </div>
           </div>
         </section>

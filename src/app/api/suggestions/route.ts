@@ -6,29 +6,28 @@ export const dynamic = "force-dynamic";
 // Local predefined list maps for fallback or supplementation
 const SUGGESTIONS_MAP: Record<string, string[]> = {
   skills: [
-    "react", "javascript", "typescript", "node.js", "python", 
-    "java", "c++", "sql", "docker", "aws", "git", "html5", 
-    "css3", "next.js", "tailwind css", "mongodb", "postgresql", 
+    "react", "javascript", "typescript", "node.js", "python",
+    "java", "c++", "sql", "docker", "aws", "git", "html5",
+    "css3", "next.js", "tailwind css", "mongodb", "postgresql",
     "express.js", "django", "graphql", "figma", "machine learning",
     "data analysis", "rest apis", "ci/cd", "kubernetes", "redux",
     "nextauth", "prisma", "go", "rust", "swift", "kotlin", "flutter",
     "vue.js", "angular", "ruby on rails", "php", "c#", "scala"
   ],
   locations: [
-    "remote", "bengaluru, karnataka", "delhi ncr", "new delhi", "mumbai, maharashtra", 
-    "hyderabad, telangana", "pune, maharashtra", "chennai, tamil nadu", 
-    "san francisco, ca", "new york, ny", "london, uk", "berlin, germany",
-    "singapore", "toronto, canada", "sydney, australia", "noida, uttar pradesh",
-    "gurugram, haryana"
+    "Bengaluru, Karnataka, India", "New Delhi, Delhi, India", "Mumbai, Maharashtra, India", 
+    "Hyderabad, Telangana, India", "Pune, Maharashtra, India", "Chennai, Tamil Nadu, India", 
+    "San Francisco, California, United States", "New York, New York, United States", "London, England, United Kingdom", 
+    "Berlin, Germany", "Singapore", "Toronto, Ontario, Canada", "Sydney, New South Wales, Australia"
   ],
   roles: [
-    "software engineer", "frontend developer", "backend developer", 
-    "full stack developer", "data scientist", "ui/ux designer", 
-    "product manager", "devops engineer", "mobile developer", 
+    "software engineer", "frontend developer", "backend developer",
+    "full stack developer", "data scientist", "ui/ux designer",
+    "product manager", "devops engineer", "mobile developer",
     "ai/ml engineer", "solutions architect", "technical lead", "hr manager", "qa engineer"
   ],
   companies: [
-    "google", "microsoft", "razorpay", "stripe", "amazon", 
+    "google", "microsoft", "razorpay", "stripe", "amazon",
     "meta", "netflix", "cred", "flipkart", "zomato", "tcs",
     "infosys", "wipro", "cognizant", "accenture", "uber"
   ],
@@ -45,8 +44,8 @@ const SUGGESTIONS_MAP: Record<string, string[]> = {
     "entry level", "1 year", "2 years", "3 years", "5+ years", "senior level"
   ],
   degrees: [
-    "b.tech in computer science", "m.tech in computer science", 
-    "b.s. in computer science", "m.s. in computer science", 
+    "b.tech in computer science", "m.tech in computer science",
+    "b.s. in computer science", "m.s. in computer science",
     "mca", "mba", "b.com", "b.sc", "phd"
   ]
 };
@@ -155,52 +154,38 @@ export async function GET(req: NextRequest) {
 
     try {
       if (category === "roles") {
-        const [titles, companies] = await Promise.all([
-          prisma.job.findMany({
-            select: { title: true },
-            where: { title: { contains: q, mode: "insensitive" } },
-            distinct: ["title"],
-            take: 100
-          }),
-          prisma.job.findMany({
-            select: { company: true },
-            where: { company: { contains: q, mode: "insensitive" } },
-            distinct: ["company"],
-            take: 100
-          })
-        ]);
-        dbSuggestions = Array.from(new Set([
-          ...titles.map(t => t.title),
-          ...companies.map(c => c.company)
-        ]));
+        const titles = await prisma.job.findMany({
+          select: { title: true },
+          where: { title: { contains: q, mode: "insensitive" } },
+          distinct: ["title"],
+          take: 100
+        });
+        
+        const cleanTitle = (title: string) => {
+          let cleaned = title.split(/\||\(|\[| - | – | — |,/)[0].trim();
+          cleaned = cleaned.replace(/\s+(job vacancy|vacancy|in|at|for|with)\s+.*$/i, '').trim();
+          return cleaned;
+        };
+        
+        dbSuggestions = Array.from(new Set(titles.map(t => cleanTitle(t.title)).filter(Boolean)));
       } else if (category === "locations") {
-        const [locs, cities, countries] = await Promise.all([
-          prisma.job.findMany({
-            select: { location: true },
-            where: { location: { contains: q, mode: "insensitive" } },
-            distinct: ["location"],
-            take: 100
-          }),
-          prisma.job.findMany({
-            select: { city: true },
-            where: { city: { contains: q, mode: "insensitive" } },
-            distinct: ["city"],
-            take: 100
-          }),
-          prisma.job.findMany({
-            select: { country: true },
-            where: { country: { contains: q, mode: "insensitive" } },
-            distinct: ["country"],
-            take: 100
-          })
-        ]);
-        dbSuggestions = Array.from(new Set([
-          ...locs.map(l => l.location).filter(Boolean),
-          ...cities.map(c => c.city).filter(Boolean),
-          ...countries.map(c => c.country).filter(Boolean)
-        ] as string[]));
-        if ("remote".includes(q.toLowerCase())) {
-          dbSuggestions.push("remote");
+        try {
+          const res = await fetch(`https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&format=json&addressdetails=1&limit=10`, {
+            headers: { 'User-Agent': 'JobFusion App' }
+          });
+          if (res.ok) {
+            const data = await res.json();
+            dbSuggestions = Array.from(new Set(data.map((item: any) => {
+              const address = item.address || {};
+              const district = address.county || address.state_district || address.city_district || address.suburb || address.town || address.city;
+              const state = address.state || address.region;
+              const country = address.country;
+              const parts = [district, state, country].filter(Boolean);
+              return parts.join(", ");
+            }).filter((p: string) => p.length > 0))) as string[];
+          }
+        } catch (e) {
+          console.warn("Nominatim fetch failed", e);
         }
       } else if (category === "skills") {
         const matchedSkills: { skill: string }[] = await prisma.$queryRaw`
@@ -234,7 +219,7 @@ export async function GET(req: NextRequest) {
 
     // Merge database results with local predefined templates
     const combinedSet = new Set<string>();
-    
+
     // Add DB results normalized to match original casing if possible
     dbSuggestions.forEach(item => {
       if (item && item.trim()) combinedSet.add(item.trim());
@@ -252,7 +237,7 @@ export async function GET(req: NextRequest) {
     // Convert Set back to Array and rank
     const rawList = Array.from(combinedSet);
     const ranked = rankSuggestions(rawList, q);
-    
+
     // Slice to the requested limit
     const suggestions = ranked.slice(0, limit);
 
@@ -260,13 +245,13 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ success: true, suggestions });
   } catch (err: any) {
     console.error("[Suggestions API] Failed to fetch suggestions:", err.message);
-    
+
     // Fallback dictionary match
     const { searchParams } = new URL(req.url);
     const category = searchParams.get("category") || "";
     const q = (searchParams.get("q") || "").trim().toLowerCase();
     const limit = Math.min(30, Math.max(1, parseInt(searchParams.get("limit") || "15", 10)));
-    
+
     const localList = SUGGESTIONS_MAP[category] || [];
     const localMatches = localList.filter(item => item.toLowerCase().includes(q));
     const ranked = rankSuggestions(localMatches, q);
