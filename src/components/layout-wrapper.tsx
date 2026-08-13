@@ -2,8 +2,10 @@
 
 import { usePathname } from 'next/navigation';
 import { useUser } from '@clerk/nextjs';
-import Sidebar from '@/components/sidebar';
+import dynamic from 'next/dynamic';
 import Navbar from '@/components/navbar';
+
+const Sidebar = dynamic(() => import('@/components/sidebar'), { ssr: false });
 
 export default function LayoutWrapper({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();

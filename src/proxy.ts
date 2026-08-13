@@ -30,6 +30,9 @@ const isPublicRoute = createRouteMatcher([
   "/api/webhooks(.*)",
   "/api/jobs(.*)",
   "/api/portal-jobs(.*)",
+  "/api/proxy-image(.*)",
+  "/api/announcement(.*)",
+  "/api/suggestions(.*)",
   "/pricing(.*)",
 ]);
 
@@ -84,5 +87,3 @@ export const config = {
     "/(api|trpc)(.*)",
   ],
 };
-
-

@@ -488,7 +488,7 @@ export default function CustomSignUpPage() {
                         if (termsError) setTermsError('');
                       }}
                       disabled={loading}
-                      className="flex-shrink-0 mt-[1px]"
+                      className="w-[18px] h-[18px] p-0 shrink-0 rounded border-border focus-visible:ring-primary data-[state=checked]:bg-primary transition-all duration-200 flex-shrink-0 appearance-none mt-[1px]"
                     />
                     <Label htmlFor="terms" className="text-xs text-muted-foreground leading-normal cursor-pointer select-none">
                       I agree to the <Link href="/terms-of-service" className="text-primary font-semibold hover:underline">Terms of Service</Link> and <Link href="/privacy-policy" className="text-primary font-semibold hover:underline">Privacy Policy</Link>
