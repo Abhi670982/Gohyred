@@ -98,22 +98,19 @@ export async function queryCareersJobs(params: {
     ? extractNormalizedSkills(userSkills.join(" "))
     : [];
 
-  // For 'latest' mode we fetch ALL active careers jobs and sort purely by date.
-  // For 'relevance' mode we pre-filter to skill-matching candidates, then tier-sort.
+  // Fetch ALL active careers jobs - no skill pre-filtering
+  // FALLBACK: Include jobs with NULL sourceCategory if source matches
   const candidateJobs = await prisma.job.findMany({
     where: getActiveJobWhereClause({
-      source: "careers",
-      // Only apply skill pre-filtering for relevance mode — latest shows everything.
-      ...(sortMode === 'relevance' && normalizedUserSkills.length > 0
-        ? {
-            OR: [
-              { skills: { hasSome: normalizedUserSkills } },
-              ...BROAD_TECH_ROLE_TITLES.map((role) => ({
-                title: { contains: role, mode: "insensitive" as const },
-              })),
-            ],
-          }
-        : {}),
+      AND: [
+        { source: "careers" },
+        {
+          OR: [
+            { sourceCategory: "COMPANY_CAREER" }, // Correct category
+            { sourceCategory: null }, // Include NULL category jobs from careers source
+          ],
+        },
+      ],
     }),
     // DB-level order: newest first (for latest mode this is the final order;
     // for relevance mode we re-sort in memory after scoring).
@@ -227,12 +224,10 @@ export async function queryCareersJobs(params: {
 
   // --------------------------------------------------------------------------
   // Sort Mode: 'relevance' (default for skill matching)
-  // Filter for relevant jobs (userMatchScore > 0 when user skills are present)
+  // IMPORTANT: Show ALL jobs, ranked by relevance - don't filter out zero-score jobs
   // Deterministic Ordering: suitabilityScore DESC → postedAtDate DESC → userMatchScore DESC → id DESC
   // --------------------------------------------------------------------------
-  const relevantCandidates = normalizedUserSkills.length > 0
-    ? scoredCandidates.filter((j) => j.userMatchScore > 0)
-    : scoredCandidates;
+  const relevantCandidates = scoredCandidates; // Show ALL jobs, just ranked by score
 
   relevantCandidates.sort((a, b) => {
     if (b.suitabilityScore !== a.suitabilityScore) {

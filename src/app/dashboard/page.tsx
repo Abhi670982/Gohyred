@@ -6,7 +6,7 @@ import Link from 'next/link';
 import {
   TrendingUp, Briefcase, Bookmark, Eye,
   CheckCircle2, XCircle,
-  Calendar, Star, ChevronRight, Zap, Code2, Smile, FileText, User,
+  Calendar, Star, ChevronRight, Zap, Code2, FileText, User,
   CreditCard, Sparkles, Send, FileCode
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
@@ -19,7 +19,7 @@ import { cn } from '@/lib/utils';
 import { useRouter } from 'next/navigation';
 import {
   fetchDashboardData, fetchDashboardActivity,
-  fetchDashboardMatches, DbUser, DbProfile
+  DbUser, DbProfile
 } from '@/lib/api-helper';
 
 function StatCard({ icon: Icon, label, value, change, color, href }: {
@@ -136,19 +136,18 @@ export default function DashboardPage() {
           setProfile(dash.profile);
           setStats(dash.stats);
 
-          const [actRes, matchRes, subRes] = await Promise.all([
+          const [actRes, subRes, totalCountRes] = await Promise.all([
             fetchDashboardActivity(), 
-            fetchDashboardMatches(),
-            fetch('/api/user-plan/current').then(r => r.json())
+            fetch('/api/user-plan/current').then(r => r.json()),
+            fetch('/api/jobs/total-count').then(r => r.json())
           ]);
           if (actRes) { setActivities(actRes.recentActivities || []); setChartData(actRes.chartData || []); }
           
-          // Use last match count from localStorage if available, otherwise fallback to API
-          const storedMatchCount = typeof window !== 'undefined' ? localStorage.getItem('gohyred_last_match_count') : null;
-          if (storedMatchCount !== null) {
-            setMatchesCount(parseInt(storedMatchCount, 10));
-          } else if (matchRes) {
-            setMatchesCount(matchRes.totalMatches || 0);
+          // Use unified total count API as single source of truth
+          if (totalCountRes && totalCountRes.success) {
+            setMatchesCount(totalCountRes.totalCount || 0);
+          } else {
+            setMatchesCount(0);
           }
           
           if (subRes && subRes.subscription) setSubscription(subRes.subscription);
@@ -280,12 +279,12 @@ export default function DashboardPage() {
           <h1 className="text-xl sm:text-2xl font-bold flex items-center gap-2" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
             {loading
               ? <><span>Welcome back,</span><Skeleton className="w-24 h-6 inline-block" /></>
-              : <><span>Welcome back, {firstName}</span><Smile className="w-5 h-5 text-amber-400" /></>
+              : <span>Welcome back, {firstName}</span>
             }
           </h1>
           <p className="text-muted-foreground text-sm mt-0.5">
             {loading ? '...' : (
-              <span className="font-semibold text-foreground">{matchesCount > 0 ? `${matchesCount} job matches found` : 'No matches yet — upload your resume!'}</span>
+              <span className="font-semibold text-foreground">{matchesCount > 0 ? `${matchesCount.toLocaleString()} jobs available` : 'No jobs available yet'}</span>
             )}
           </p>
         </div>
@@ -415,7 +414,7 @@ export default function DashboardPage() {
           Array.from({ length: 4 }).map((_, i) => <StatCardSkeleton key={i} />)
         ) : (
           <>
-            <StatCard icon={Zap} label="Matches Found" value={matchesCount} color="#f59e0b" href="/jobs" />
+            <StatCard icon={Zap} label="Jobs Available" value={matchesCount.toLocaleString()} color="#f59e0b" href="/jobs" />
             <StatCard icon={Bookmark} label="Saved Jobs" value={stats.savedCount} color="#8b5cf6" href="/jobs/saved" />
             <StatCard icon={Eye} label="Visited Openings" value={stats.visitedCount} color="#6366f1" />
             <StatCard icon={Code2} label="Skills in Profile" value={stats.skillsCount} color="#10b981" href="/resume" />

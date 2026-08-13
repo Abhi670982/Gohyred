@@ -219,41 +219,122 @@ export async function GET(req: NextRequest) {
       });
     }
 
+    // 1. Strict Source Category Filter - MUST be enforced first to prevent cross-leakage
+    // FALLBACK: If sourceCategory is explicitly requested but some jobs have NULL category,
+    // we also check the source field to include those jobs
     const rawCategoryParam = (searchParams.get("sourceCategory") || searchParams.get("category") || "").toUpperCase().trim();
     if (rawCategoryParam === "COMPANY_CAREER" || rawCategoryParam === "CAREERS") {
       andConditions.push({
-        sourceCategory: JobSourceCategory.COMPANY_CAREER,
+        OR: [
+          { sourceCategory: JobSourceCategory.COMPANY_CAREER },
+          { AND: [{ source: "careers" }, { sourceCategory: null }] }, // Include NULL category careers jobs
+        ],
       });
     } else if (rawCategoryParam === "JOB_PORTAL" || rawCategoryParam === "PORTAL") {
       andConditions.push({
-        sourceCategory: JobSourceCategory.JOB_PORTAL,
+        OR: [
+          { sourceCategory: JobSourceCategory.JOB_PORTAL },
+          { 
+            AND: [
+              { source: { in: ["linkedin", "wellfound", "indeed", "internshala", "naukri", "foundit", "aggregator"] } },
+              { sourceCategory: null }
+            ]
+          }, // Include NULL category portal jobs
+        ],
       });
     }
 
-    // 2. Multi-source filter with Backend Subscription Gating (Handled above)
+    // 2. Multi-source filter with Backend Subscription Gating
+    // When source filter is applied, also infer and enforce the appropriate sourceCategory
+    // to prevent jobs from one category appearing in the other section.
+    // FALLBACK: Include NULL sourceCategory jobs if they match the source
     if (!isProUser && allowedSources) {
       if (source) {
         const requestedSources = source.split(",").map((s) => s.trim().toLowerCase());
         const validSources = requestedSources.filter((s) => allowedSources!.includes(s));
-        andConditions.push({
-          OR: [
-            { source: { in: validSources.length > 0 ? validSources : allowedSources } },
-            { sourceCategory: JobSourceCategory.COMPANY_CAREER },
-          ],
-        });
+        
+        // Determine if this is a careers-only request or portal request
+        const isCareersRequest = validSources.length === 1 && validSources[0] === "careers";
+        const isPortalRequest = validSources.length > 0 && validSources.every(s => s !== "careers");
+        
+        if (isCareersRequest) {
+          // Strict careers-only: enforce COMPANY_CAREER category OR NULL
+          andConditions.push({
+            AND: [
+              { source: "careers" },
+              {
+                OR: [
+                  { sourceCategory: JobSourceCategory.COMPANY_CAREER },
+                  { sourceCategory: null }, // Include NULL category careers jobs
+                ],
+              },
+            ],
+          });
+        } else if (isPortalRequest) {
+          // Strict portal-only: enforce JOB_PORTAL category OR NULL
+          andConditions.push({
+            AND: [
+              { source: { in: validSources } },
+              {
+                OR: [
+                  { sourceCategory: JobSourceCategory.JOB_PORTAL },
+                  { sourceCategory: null }, // Include NULL category portal jobs
+                ],
+              },
+            ],
+          });
+        } else {
+          // Mixed request or empty - apply source filter only (fallback)
+          andConditions.push({
+            source: { in: validSources.length > 0 ? validSources : allowedSources },
+          });
+        }
       } else {
+        // No specific source requested - allow all permitted sources
         andConditions.push({
-          OR: [
-            { source: { in: allowedSources } },
-            { sourceCategory: JobSourceCategory.COMPANY_CAREER },
-          ],
+          source: { in: allowedSources },
         });
       }
     } else if (source) {
+      // Pro user or no subscription gating
       const sources = source.split(",").map((s) => s.trim().toLowerCase());
-      andConditions.push({
-        source: { in: sources },
-      });
+      
+      // Determine if this is a careers-only request or portal request
+      const isCareersRequest = sources.length === 1 && sources[0] === "careers";
+      const isPortalRequest = sources.length > 0 && sources.every(s => s !== "careers");
+      
+      if (isCareersRequest) {
+        // Strict careers-only: enforce COMPANY_CAREER category OR NULL
+        andConditions.push({
+          AND: [
+            { source: "careers" },
+            {
+              OR: [
+                { sourceCategory: JobSourceCategory.COMPANY_CAREER },
+                { sourceCategory: null }, // Include NULL category careers jobs
+              ],
+            },
+          ],
+        });
+      } else if (isPortalRequest) {
+        // Strict portal-only: enforce JOB_PORTAL category OR NULL
+        andConditions.push({
+          AND: [
+            { source: { in: sources } },
+            {
+              OR: [
+                { sourceCategory: JobSourceCategory.JOB_PORTAL },
+                { sourceCategory: null }, // Include NULL category portal jobs
+              ],
+            },
+          ],
+        });
+      } else {
+        // Mixed request - apply source filter only
+        andConditions.push({
+          source: { in: sources },
+        });
+      }
     }
 
     // 3. Location filter
@@ -491,17 +572,17 @@ export async function GET(req: NextRequest) {
     });
 
     // For personalized feed when user resume skills exist:
-    // Relevance determines ELIGIBILITY (matchScore > 0).
+    // Sort by relevance score, but DON'T filter out zero-score jobs
     // Sorting uses Quality Tier Bucket Order (HIGH -> MODERATE -> LOW) then postedAtDate DESC within tier.
     let finalDataset = scoredJobs;
 
-    if (userResumeSkills.length > 0) {
-      // 1. Filter dataset for relevant jobs (matchScore > 0)
-      const relevantJobs = scoredJobs.filter((j) => j.matchScore > 0);
-      finalDataset = relevantJobs;
+    if (userResumeSkills.length > 0 && (sortBy as string) === 'relevance') {
+      // Sort dataset BEFORE pagination (showing ALL jobs, ranked by score)
+      // Jobs with higher scores appear first, but zero-score jobs still appear at the end
+      finalDataset = scoredJobs;
 
       // 2. Sort dataset BEFORE pagination:
-      // Primary: Quality Tier (HIGH >= 70, MODERATE 35-69, LOW 1-34)
+      // Primary: Quality Tier (HIGH >= 70, MODERATE 35-69, LOW < 35)
       // Secondary: postedAtDate DESC (newest -> oldest within tier)
       finalDataset.sort((a, b) => {
         const aTier = a.matchScore >= 70 ? 3 : a.matchScore >= 35 ? 2 : 1;

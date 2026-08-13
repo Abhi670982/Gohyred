@@ -323,6 +323,34 @@ function PortalStatusText() {
   );
 }
 
+// ── In-memory jobs cache (module scope) ─────────────────────────────────────
+// Keyed by the /api/jobs query string. Lives for the lifetime of the browser
+// tab: it survives client-side navigation (component unmount → remount) so
+// returning to this page reuses cached results WITHOUT refetching, but it is
+// NOT persisted to sessionStorage/localStorage, so a browser refresh or a
+// freshly opened tab always fetches fresh data.
+const JOBS_CACHE_PREFIX = 'gohyred_jobs_cache_';
+type CachedJobsData = { jobs: DbJob[]; total: number; totalPages: number };
+const jobsMemoryCache = new Map<string, CachedJobsData>();
+
+// Cap the number of distinct cached queries so a long session with many
+// searches cannot grow the in-memory cache without bound.
+const MAX_CACHED_QUERIES = 50;
+
+function cacheJobsResult(cacheKey: string, data: CachedJobsData) {
+  if (jobsMemoryCache.size >= MAX_CACHED_QUERIES) {
+    // Evict the oldest entry — Map preserves insertion order.
+    const oldestKey = jobsMemoryCache.keys().next().value;
+    if (oldestKey !== undefined) jobsMemoryCache.delete(oldestKey);
+  }
+  jobsMemoryCache.set(cacheKey, data);
+}
+
+// In-flight /api/jobs requests per query string, so concurrent calls for the
+// same query (e.g. the optimistic fetch + the post-profile default fetch)
+// share one network request instead of firing duplicates.
+const jobsInFlight = new Map<string, Promise<void>>();
+
 export default function JobsPage() {
   const router = useRouter();
   const [loading, setLoading] = useState(true); // true on mount — resolved instantly from cache or after fetch
@@ -396,24 +424,22 @@ export default function JobsPage() {
       .catch(() => {});
   }, []);
 
-  // Fetch total jobs count from both sources
+  // Fetch total jobs count from unified API endpoint (single source of truth)
   const fetchTotalJobsCount = async () => {
     try {
-      // Fetch company careers count
-      const careersRes = await fetch('/api/jobs?source=careers&limit=1');
-      const careersData = await careersRes.json();
-      const careersCount = careersData.success ? careersData.total || 0 : 0;
-
-      // Fetch portal jobs count
-      const portalRes = await fetch('/api/portal-jobs?portal=all&limit=1');
-      const portalData = await portalRes.json();
-      const portalCount = portalData.success ? portalData.totalJobs || 0 : 0;
-
-      setTotalPortalJobsCount(portalCount);
-      const combined = careersCount + portalCount;
-      setCombinedJobsCount(combined);
+      const res = await fetch('/api/jobs/total-count');
+      const data = await res.json();
+      
+      if (data.success) {
+        setCombinedJobsCount(data.totalCount || 0);
+        setTotalPortalJobsCount(data.portalCount || 0);
+      } else {
+        console.error('Failed to fetch total jobs count:', data.error);
+        setCombinedJobsCount(0);
+      }
     } catch (error) {
       console.error('Failed to fetch total jobs count:', error);
+      setCombinedJobsCount(0);
     }
   };
   const debounceTimerRef = useRef<NodeJS.Timeout | null>(null);
@@ -425,84 +451,91 @@ export default function JobsPage() {
    */
   const skipNextFilterEffect = useRef(false);
   
-  // Cache key for sessionStorage based on the current query string
-  const JOBS_CACHE_PREFIX = 'gohyred_jobs_cache_';
-  const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes — skip re-fetch entirely if cache is fresh
-
   // Fetch total jobs count on component mount
   useEffect(() => {
     fetchTotalJobsCount();
   }, []);
  
-  // 2. Fetch jobs — Stale-While-Revalidate for Company Careers to prevent pre-crawl lock-in
+  // 2. Fetch jobs — serve from the in-memory cache when possible.
+  //    The cache survives client-side navigation (component remount) but is
+  //    cleared on browser refresh / tab close, so returning to this page does
+  //    NOT hit the API again, while a hard refresh always refetches.
   const fetchFilteredJobs = async (searchParamsString: string, isManual = false) => {
     setIsSearching(true);
     if (isManual) {
       setIsManualSearching(true);
     }
     const cacheKey = JOBS_CACHE_PREFIX + searchParamsString;
-    const cached = sessionStorage.getItem(cacheKey);
 
-    const isCareers =
-      searchParamsString.includes("source=careers") ||
-      (!searchParamsString.includes("source=") && activeTab === "careers");
-
+    // 1) Cache hit → restore the previous results instantly, no API call.
+    const cached = jobsMemoryCache.get(cacheKey);
     if (cached) {
-      try {
-        const { jobs: cachedJobs, total, totalPages: tp, cachedAt } = JSON.parse(cached);
-        const isFresh = Boolean(cachedAt && (Date.now() - Number(cachedAt)) < CACHE_TTL_MS);
-
-        // Restore cached data and turn off skeleton immediately for zero-wait UI
-        setJobs(cachedJobs || []);
-        setTotalJobsCount(total || 0);
-        setTotalPages(tp || 1);
-        setLoading(false);
-
-        // For non-careers sources: if cache is fresh (< 5 min), skip background API call.
-        // For Company Careers: ALWAYS revalidate in background so fresh crawl results replace cached pre-crawl responses.
-        if (!isCareers && isFresh) {
-          setIsSearching(false);
-          return;
-        }
-      } catch {
-        /* ignore corrupt cache, fall through to fetch */
-      }
+      setJobs(cached.jobs || []);
+      setTotalJobsCount(cached.total || 0);
+      setTotalPages(cached.totalPages || 1);
+      setLoading(false);
+      setIsSearching(false);
+      setIsManualSearching(false);
+      return;
     }
-    // No cache (or revalidating Careers) — fetch from API to get fresh results
-    try {
-      const res = await fetch(`/api/jobs?${searchParamsString}`);
-      const data = await res.json();
-      if (data.success) {
-        setJobs(data.data || []);
-        setTotalJobsCount(data.total || 0);
-        setTotalPages(data.totalPages || 1);
 
-        if (data.data && data.data.length > 0) {
-          sessionStorage.setItem(
-            cacheKey,
-            JSON.stringify({
+    // 2) Same query already in flight → wait for it instead of duplicating.
+    const pending = jobsInFlight.get(cacheKey);
+    if (pending) {
+      await pending;
+      const settled = jobsMemoryCache.get(cacheKey);
+      if (settled) {
+        setJobs(settled.jobs || []);
+        setTotalJobsCount(settled.total || 0);
+        setTotalPages(settled.totalPages || 1);
+        setLoading(false);
+        setIsSearching(false);
+        setIsManualSearching(false);
+        return;
+      }
+      // The in-flight fetch failed without caching anything — fall through to
+      // a fresh fetch below instead of leaving the page empty.
+    }
+
+    // 3) No cache and no in-flight request → fetch from the API.
+    const fetchPromise = (async () => {
+      try {
+        const res = await fetch(`/api/jobs?${searchParamsString}`);
+        const data = await res.json();
+        if (data.success) {
+          setJobs(data.data || []);
+          setTotalJobsCount(data.total || 0);
+          setTotalPages(data.totalPages || 1);
+
+          if (data.data && data.data.length > 0) {
+            cacheJobsResult(cacheKey, {
               jobs: data.data,
               total: data.total || 0,
               totalPages: data.totalPages || 1,
-              cachedAt: Date.now(),
-            })
-          );
-        } else {
-          sessionStorage.removeItem(cacheKey);
+            });
+          } else {
+            jobsMemoryCache.delete(cacheKey);
+          }
+        } else if (data.code === 'FREE_SEARCH_LIMIT_REACHED') {
+          setShowUpgradeModal(true);
+          // Clear active filters to revert to default state without consuming credit
+          setQueryInput('');
+          setActiveQuery('');
+          setLocationInput('');
+          setActiveLocation('');
+          // Re-fetch default careers with strict category enforcement
+          fetchFilteredJobs('source=careers&sourceCategory=COMPANY_CAREER&sortBy=postedAt&order=desc', false);
         }
-      } else if (data.code === 'FREE_SEARCH_LIMIT_REACHED') {
-        setShowUpgradeModal(true);
-        // Clear active filters to revert to default state without consuming credit
-        setQueryInput('');
-        setActiveQuery('');
-        setLocationInput('');
-        setActiveLocation('');
-        // Re-fetch default careers
-        fetchFilteredJobs('source=careers&sortBy=postedAt&order=desc', false);
+      } catch (err) {
+        console.error("Failed to fetch jobs from API:", err);
       }
-    } catch (err) {
-      console.error("Failed to fetch jobs from API:", err);
+    })();
+
+    jobsInFlight.set(cacheKey, fetchPromise);
+    try {
+      await fetchPromise;
     } finally {
+      jobsInFlight.delete(cacheKey);
       setLoading(false);
       setIsSearching(false);
       setIsManualSearching(false);
@@ -536,7 +569,7 @@ export default function JobsPage() {
           params.get('source') || params.get('jobType') || params.get('experienceLevel') ||
           params.get('skills') || params.get('salaryMin');
         
-        const optimisticQuery = hasExplicitFilters ? params.toString() : 'source=careers&sortBy=postedAt&order=desc';
+        const optimisticQuery = hasExplicitFilters ? params.toString() : 'source=careers&sourceCategory=COMPANY_CAREER&sortBy=postedAt&order=desc';
         const optimisticFetchPromise = fetchFilteredJobs(optimisticQuery, false);
 
         // ── PARALLEL AUTH + DATA FETCH ─────────────────────────────────────────
@@ -609,9 +642,9 @@ export default function JobsPage() {
         if (!hasExplicitFilters && profVal) {
           // Default load: fetch all fresh Company Careers inventory without restrictive AND gate
 
-          // Default load: fetch all fresh Company Careers inventory without restrictive AND gate
+          // Default load: fetch all fresh Company Careers inventory with strict category enforcement
           setSkillWarning(false);
-          await fetchFilteredJobs('source=careers&sortBy=postedAt&order=desc', false);
+          await fetchFilteredJobs('source=careers&sourceCategory=COMPANY_CAREER&sortBy=postedAt&order=desc', false);
 
         } else if (!hasExplicitFilters && !profVal) {
           // No profile at all — optimistic fetch already covers this
@@ -657,10 +690,17 @@ export default function JobsPage() {
     params.set('sortBy', effectiveSortBy);
     if (order) params.set('order', order);
     
-    // Company Careers tab always restricts to source=careers by default.
-    // If the user has manually selected sources via the source filter, honour that instead.
-    const effectiveSources = selectedSources.length > 0 ? selectedSources : ['careers'];
-    params.set('source', effectiveSources.join(','));
+    // CRITICAL: Strict source separation based on activeTab
+    // Company Careers tab → ONLY careers source with COMPANY_CAREER category
+    // Job Portals tab is handled separately by JobPortalsSection component
+    if (activeTab === 'careers') {
+      // Company Careers tab: only careers source
+      const effectiveSources = selectedSources.length > 0 ? selectedSources : ['careers'];
+      params.set('source', effectiveSources.join(','));
+      params.set('sourceCategory', 'COMPANY_CAREER');
+    }
+    // Note: portals tab uses JobPortalsSection which calls /api/portal-jobs directly
+    
     if (selectedJobTypes.length > 0) params.set('jobType', selectedJobTypes.join(','));
     if (selectedExpLevels.length > 0) params.set('experienceLevel', selectedExpLevels.join(','));
     if (selectedSkills.length > 0) params.set('skills', selectedSkills.join(','));
@@ -692,8 +732,10 @@ export default function JobsPage() {
     const newUrl = newQueryString ? `?${newQueryString}` : window.location.pathname;
     window.history.pushState(null, '', newUrl);
 
-    // Fetch jobs
-    fetchFilteredJobs(newQueryString, isManual);
+    // Fetch jobs (only for careers tab - portals tab has its own fetch logic)
+    if (activeTab === 'careers') {
+      fetchFilteredJobs(newQueryString, isManual);
+    }
   };
 
   const handleManualSearch = () => {
@@ -734,6 +776,7 @@ export default function JobsPage() {
 
   // AI Matching with Skills in Profile — Decoupled from global crawling.
   // Queries current PostgreSQL inventory directly, computes user relevance, and applies tier ranking.
+  // STRICTLY SEPARATES Company Careers from Live Job Portals based on activeTab.
   const handleAISearch = async () => {
     if (!user || !profile) {
       setSkillWarning(true);
@@ -770,8 +813,23 @@ export default function JobsPage() {
       // Request relevance ordering: tier DESC → score DESC → date DESC.
       params.set('sortBy', 'relevance');
       params.set('order', 'desc');
-      const effectiveSources = selectedSources.length > 0 ? selectedSources : ['linkedin', 'wellfound', 'indeed', 'internshala', 'foundit', 'naukri', 'careers'];
-      params.set('source', effectiveSources.join(','));
+      
+      // CRITICAL: Strict source separation based on activeTab
+      // Company Careers tab → ONLY careers source with COMPANY_CAREER category
+      // Job Portals tab → ONLY portal sources with JOB_PORTAL category
+      if (activeTab === 'careers') {
+        // STRICT: Only Company Career jobs
+        params.set('source', 'careers');
+        params.set('sourceCategory', 'COMPANY_CAREER');
+      } else {
+        // STRICT: Only Job Portal jobs
+        const portalSources = selectedSources.length > 0 
+          ? selectedSources.filter(s => s !== 'careers') // Remove 'careers' if accidentally included
+          : ['linkedin', 'wellfound', 'indeed', 'internshala', 'foundit', 'naukri'];
+        params.set('source', portalSources.join(','));
+        params.set('sourceCategory', 'JOB_PORTAL');
+      }
+      
       // Also send skill names as a query-param fallback (belt-and-suspenders).
       params.set('skills', userSkills.join(','));
       if (datePosted) params.set('datePosted', datePosted);
@@ -794,19 +852,32 @@ export default function JobsPage() {
 
       if (process.env.NODE_ENV === 'development') {
         console.group('[Match My Skills] Verification');
+        console.log('Active Tab:', activeTab);
         console.log('User skills used:', userSkills);
         console.log('Jobs returned:', returnedJobs.length);
+        console.log('Source filter:', activeTab === 'careers' ? 'careers (COMPANY_CAREER)' : 'portals (JOB_PORTAL)');
         const scores = returnedJobs.map(j => j.matchScore ?? 0);
         console.log('matchScore range:', scores.length > 0 ? `${Math.min(...scores)} – ${Math.max(...scores)}` : 'N/A');
         console.log('Top 10 job titles + scores:',
-          returnedJobs.slice(0, 10).map(j => ({ title: j.title, company: j.company, score: j.matchScore }))
+          returnedJobs.slice(0, 10).map(j => ({ title: j.title, company: j.company, source: j.source, score: j.matchScore }))
         );
         console.groupEnd();
       }
 
       if (returnedJobs.length === 0) {
-        setToastMessage('No matching jobs found for your skills. Try broadening your skills.');
+        const tabName = activeTab === 'careers' ? 'Company Careers' : 'Live Job Portals';
+        setToastMessage(`No ${tabName} jobs found. Try adjusting your filters or check back later.`);
         setShowSuccessToast(true);
+        // Still update the state to show empty results rather than old data
+        skipNextFilterEffect.current = true;
+        setRelevanceMode(true);
+        setSortBy('relevance');
+        setSelectedSkills(userSkills);
+        setCurrentPage(1);
+        setJobs([]);
+        setTotalJobsCount(0);
+        setTotalPages(1);
+        setMatching(false);
         return;
       }
 
@@ -822,18 +893,13 @@ export default function JobsPage() {
       setJobs(returnedJobs);
       setTotalJobsCount(data.total || returnedJobs.length);
       setTotalPages(data.totalPages || 1);
-      localStorage.setItem('gohyred_last_match_count', String(data.total || returnedJobs.length));
 
-      // Cache the relevance-mode response.
-      sessionStorage.setItem(
-        'gohyred_jobs_cache_' + queryString,
-        JSON.stringify({
-          jobs: returnedJobs,
-          total: data.total || returnedJobs.length,
-          totalPages: data.totalPages || 1,
-          cachedAt: Date.now(),
-        })
-      );
+      // Cache the relevance-mode response in the in-memory cache.
+      cacheJobsResult('gohyred_jobs_cache_' + queryString, {
+        jobs: returnedJobs,
+        total: data.total || returnedJobs.length,
+        totalPages: data.totalPages || 1,
+      });
       sessionStorage.setItem('gohyred_filter_query', queryString);
       window.history.pushState(null, '', `?${queryString}`);
 
@@ -889,11 +955,8 @@ export default function JobsPage() {
     setRelevanceMode(false);
     
     sessionStorage.removeItem('gohyred_filter_query');
-    Object.keys(sessionStorage).forEach((key) => {
-      if (key.startsWith('gohyred_jobs_cache_')) {
-        sessionStorage.removeItem(key);
-      }
-    });
+    // Drop cached job results so the reset state refetches fresh data.
+    jobsMemoryCache.clear();
     window.history.pushState(null, '', window.location.pathname);
 
     if (profile && profile.skills && profile.skills.length > 0) {

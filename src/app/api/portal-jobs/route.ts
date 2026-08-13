@@ -30,19 +30,58 @@ export async function GET(req: NextRequest) {
     const { getPermittedJobSources } = await import("@/lib/subscription");
     const { allowedSources } = await getPermittedJobSources(userId);
 
-    // 1. Portal Source Filter
+    // 1. Portal Source Filter - STRICT: Only JOB_PORTAL category jobs
+    // FALLBACK: Include jobs with NULL sourceCategory if source matches portal sources
     let portalCondition: Prisma.JobWhereInput = {};
     if (allowedSources) {
       if (portal !== "all" && allowedSources.includes(portal)) {
-        portalCondition = { source: portal };
+        portalCondition = { 
+          AND: [
+            { source: portal },
+            { 
+              OR: [
+                { sourceCategory: "JOB_PORTAL" }, // Correct category
+                { sourceCategory: null }, // Include NULL category jobs
+              ]
+            },
+          ]
+        };
       } else {
-        portalCondition = { source: { in: allowedSources } };
+        portalCondition = { 
+          AND: [
+            { source: { in: allowedSources } },
+            { 
+              OR: [
+                { sourceCategory: "JOB_PORTAL" }, // Correct category
+                { sourceCategory: null }, // Include NULL category jobs
+              ]
+            },
+          ]
+        };
       }
     } else if (portal !== "all") {
-      portalCondition = { source: portal };
+      portalCondition = { 
+        AND: [
+          { source: portal },
+          { 
+            OR: [
+              { sourceCategory: "JOB_PORTAL" }, // Correct category
+              { sourceCategory: null }, // Include NULL category jobs
+            ]
+          },
+        ]
+      };
     } else {
       portalCondition = {
-        source: { in: ["linkedin", "wellfound", "indeed", "internshala", "naukri", "foundit", "aggregator"] }
+        AND: [
+          { source: { in: ["linkedin", "wellfound", "indeed", "internshala", "naukri", "foundit", "aggregator"] } },
+          { 
+            OR: [
+              { sourceCategory: "JOB_PORTAL" }, // Correct category
+              { sourceCategory: null }, // Include NULL category jobs
+            ]
+          },
+        ]
       };
     }
 

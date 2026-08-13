@@ -77,6 +77,13 @@ export default function AnnouncementBanner() {
   }, []);
 
   /* ── Auto-dismiss timer ── */
+  // Declared above the effects that reference it to avoid "used before declared" errors.
+  const handleClose = () => {
+    if (timerRef.current) clearTimeout(timerRef.current);
+    setVisible(false);
+    markDismissed();
+  };
+
   useEffect(() => {
     if (!visible) return;
     timerRef.current = setTimeout(() => handleClose(), AUTO_DISMISS_MS);
@@ -98,12 +105,6 @@ export default function AnnouncementBanner() {
       if (shimmerRef.current) clearInterval(shimmerRef.current);
     };
   }, [visible, prefersReduced]);
-
-  const handleClose = () => {
-    if (timerRef.current) clearTimeout(timerRef.current);
-    setVisible(false);
-    markDismissed();
-  };
 
   const handleExplore = () => {
     if (data?.link) window.open(data.link, "_blank", "noopener,noreferrer");
