@@ -224,5 +224,45 @@ export const usageService = {
     }
 
     return { allowed: true, used, limit };
+  },
+
+  /**
+   * Check weekly limit for Resume Uploads:
+   * Free: 2/week
+   * Pro Monthly: 5/week
+   * Pro Yearly: 7/week
+   * NO usage slot is consumed by checking.
+   */
+  async checkWeeklyResumeUploadLimit(userId: string, planId: string): Promise<{
+    allowed: boolean;
+    used: number;
+    limit: number;
+    code?: string;
+    message?: string;
+  }> {
+    let limit = 2;
+    let message = "You've reached your 2 resume uploads for this week.";
+
+    if (planId === 'pro_yearly') {
+      limit = 7;
+      message = "You've reached your 7 resume uploads for this week.";
+    } else if (planId === 'pro_monthly') {
+      limit = 5;
+      message = "You've reached your 5 resume uploads for this week.";
+    }
+
+    const used = await this.getWeeklyUsage(userId, 'resume-upload');
+
+    if (used >= limit) {
+      return {
+        allowed: false,
+        used,
+        limit,
+        code: 'RESUME_UPLOAD_LIMIT_REACHED',
+        message,
+      };
+    }
+
+    return { allowed: true, used, limit };
   }
 };

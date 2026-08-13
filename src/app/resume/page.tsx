@@ -46,6 +46,8 @@ export default function ResumePage() {
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [upgradeModalOpen, setUpgradeModalOpen] = useState(false);
   const [analyzerStatus, setAnalyzerStatus] = useState<AnalyzerStatusBrief | null>(null);
+  const [uploadUsage, setUploadUsage] = useState<{ used: number; limit: number; remaining: number; allowed: boolean } | null>(null);
+  const [planId, setPlanId] = useState<string>('free');
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Post-upload workflow states
@@ -53,6 +55,21 @@ export default function ResumePage() {
   const [newlyExtractedSkills, setNewlyExtractedSkills] = useState<{ name: string; level: number }[]>([]);
   const [selectedWorkflow, setSelectedWorkflow] = useState<'merge' | 'replace'>('merge');
   const [tempProfileData, setTempProfileData] = useState<any>(null);
+
+  const fetchPlanAndUsage = async () => {
+    try {
+      const res = await fetch('/api/user-plan/current');
+      const d = await res.json();
+      if (d?.subscription) {
+        if (d.subscription.planId) setPlanId(d.subscription.planId);
+        if (d.subscription.usage?.resumeUploads) {
+          setUploadUsage(d.subscription.usage.resumeUploads);
+        }
+      }
+    } catch (err) {
+      console.error("Failed to fetch upload usage:", err);
+    }
+  };
 
   useEffect(() => {
     async function loadData() {
@@ -63,6 +80,7 @@ export default function ResumePage() {
           setUser(currentUser);
           setProfile(await fetchProfile(currentUser._id));
         }
+        await fetchPlanAndUsage();
         // Fetch analyzer status (non-blocking)
         fetch('/api/resume-analyzer/status')
           .then(r => r.json())
@@ -82,10 +100,26 @@ export default function ResumePage() {
   const [confirmReplaceModalOpen, setConfirmReplaceModalOpen] = useState(false);
   const [pendingFile, setPendingFile] = useState<File | null>(null);
 
+  const triggerLimitMessage = () => {
+    const limitNum = uploadUsage?.limit || (planId === 'pro_yearly' ? 7 : (planId === 'pro_monthly' ? 5 : 2));
+    const msg = planId === 'free'
+      ? `You've reached your ${limitNum} resume uploads for this week. Your upload limit resets next week, or upgrade to Pro for a higher weekly allowance.`
+      : `You've reached your ${limitNum} resume uploads for this week. Your upload limit resets next week.`;
+    setError(msg);
+    if (planId === 'free') {
+      setUpgradeModalOpen(true);
+    }
+  };
+
   const processFile = async (file: File, confirmOverwrite = false) => {
     if (!user) return;
     setError(null);
     setSuccessMessage(null);
+
+    if (uploadUsage && uploadUsage.remaining === 0) {
+      triggerLimitMessage();
+      return;
+    }
 
     const ext = file.name.split('.').pop()?.toLowerCase();
     if (!ext || (ext !== 'pdf' && ext !== 'docx')) {
@@ -109,17 +143,23 @@ export default function ResumePage() {
         setTempProfileData(result.data);
         setSelectedWorkflow('merge'); // default suggestion
         setShowWorkflowModal(true);
+        await fetchPlanAndUsage();
       } else if (result.code === 'CONFIRM_REPLACE') {
         setPendingFile(file);
         setConfirmReplaceModalOpen(true);
-      } else if (result.code === 'RESUME_DAILY_LIMIT_REACHED' || result.code === 'AI_LIMIT_REACHED' || result.upgradeRequired) {
-        setUpgradeModalOpen(true);
-        setError(result.error || "You've used your 2 free resume analyses for today. Upgrade to Pro for unlimited resume uploads and analysis.");
+      } else if (result.code === 'RESUME_UPLOAD_LIMIT_REACHED' || result.code === 'RESUME_DAILY_LIMIT_REACHED' || result.upgradeRequired) {
+        if (planId === 'free' || result.upgradeRequired) {
+          setUpgradeModalOpen(true);
+        }
+        setError(result.error || `You've reached your resume uploads for this week. Your limit resets next week.`);
+        await fetchPlanAndUsage();
       } else {
         setError(result.error || 'Please upload a valid resume file.');
+        await fetchPlanAndUsage();
       }
     } catch (err: any) {
       setError(err.message || 'Please upload a valid resume file.');
+      await fetchPlanAndUsage();
     } finally {
       setUploading(false);
     }
@@ -345,20 +385,80 @@ export default function ResumePage() {
             {/* Upload Zone */}
             <input type="file" ref={fileInputRef} onChange={handleFileChange} accept=".pdf,.docx" className="hidden" />
             <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}
-              onDragOver={handleDragOver} onDragLeave={handleDragLeave} onDrop={handleDrop}
-              onClick={() => fileInputRef.current?.click()}
+              onDragOver={handleDragOver} onDragLeave={handleDragLeave} onDrop={(e) => {
+                if (uploadUsage && uploadUsage.remaining === 0) {
+                  e.preventDefault();
+                  setDragging(false);
+                  triggerLimitMessage();
+                  return;
+                }
+                handleDrop(e);
+              }}
+              onClick={() => {
+                if (uploadUsage && uploadUsage.remaining === 0) {
+                  triggerLimitMessage();
+                  return;
+                }
+                fileInputRef.current?.click();
+              }}
               className={cn(
-                'border-2 border-dashed rounded-2xl p-8 text-center transition-all cursor-pointer flex flex-col items-center justify-center min-h-[190px]',
-                dragging ? 'border-primary bg-primary/5' : 'border-border hover:border-primary/50 hover:bg-accent/50',
+                'border-2 border-dashed rounded-2xl p-8 text-center transition-all cursor-pointer flex flex-col items-center justify-center min-h-[210px]',
+                dragging ? 'border-primary bg-primary/5' : (
+                  uploadUsage && uploadUsage.remaining === 0
+                    ? 'border-amber-500/30 dark:border-amber-500/40 bg-amber-500/5'
+                    : 'border-border hover:border-primary/50 hover:bg-accent/50'
+                ),
                 (uploading || parsing) && 'opacity-65 pointer-events-none'
               )}>
               <div className="w-12 h-12 rounded-2xl bg-primary/10 flex items-center justify-center mb-3">
-                {uploading || parsing ? <RefreshCw className="w-6 h-6 text-primary animate-spin" /> : <Upload className="w-6 h-6 text-primary" />}
+                {uploading || parsing ? (
+                  <RefreshCw className="w-6 h-6 text-primary animate-spin" />
+                ) : uploadUsage && uploadUsage.remaining === 0 ? (
+                  <AlertCircle className="w-6 h-6 text-amber-500" />
+                ) : (
+                  <Upload className="w-6 h-6 text-primary" />
+                )}
               </div>
+
+              {/* Remaining Upload Allowance Indicator */}
+              {uploadUsage && !uploading && !parsing && (
+                <div className="mb-3">
+                  {uploadUsage.remaining > 0 ? (
+                    <Badge variant="outline" className="bg-primary/10 text-primary border-primary/20 gap-1.5 px-3 py-1 font-medium text-xs rounded-full">
+                      <Sparkles className="w-3.5 h-3.5" />
+                      {uploadUsage.remaining} of {uploadUsage.limit} resume uploads remaining this week
+                    </Badge>
+                  ) : (
+                    <Badge variant="outline" className="bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20 gap-1.5 px-3 py-1 font-medium text-xs rounded-full">
+                      <AlertCircle className="w-3.5 h-3.5" />
+                      0 of {uploadUsage.limit} resume uploads remaining this week
+                    </Badge>
+                  )}
+                </div>
+              )}
+
               {uploading ? (
                 <><p className="font-semibold text-sm mb-1">Uploading &amp; analyzing resume...</p><p className="text-xs text-muted-foreground">Extracting skills, detecting domain, generating insights</p></>
               ) : parsing ? (
                 <><p className="font-semibold text-sm mb-1">Re-analyzing resume...</p><p className="text-xs text-muted-foreground">Running intelligence engine</p></>
+              ) : uploadUsage && uploadUsage.remaining === 0 ? (
+                <>
+                  <p className="font-semibold text-sm mb-1 text-amber-600 dark:text-amber-400">Weekly upload limit reached</p>
+                  <p className="text-xs text-muted-foreground mb-4 max-w-md">
+                    {planId === 'free'
+                      ? 'You have used your 2 free uploads for this week. Your limit resets next week, or upgrade to Pro for a higher allowance.'
+                      : `You have used your ${uploadUsage.limit} uploads for this week. Your limit resets next week.`}
+                  </p>
+                  {planId === 'free' ? (
+                    <Button size="sm" type="button" onClick={(e) => { e.stopPropagation(); setUpgradeModalOpen(true); }} className="rounded-xl gradient-brand text-white border-0 hover:opacity-90 text-xs shadow-md glow-sm btn-press">
+                      <Sparkles className="w-3.5 h-3.5 mr-1.5" />Upgrade to Pro
+                    </Button>
+                  ) : (
+                    <Button size="sm" type="button" variant="outline" className="rounded-xl text-xs border-amber-500/30 text-amber-600 dark:text-amber-400">
+                      Limit Reached (Resets Next Week)
+                    </Button>
+                  )}
+                </>
               ) : (
                 <>
                   <p className="font-semibold text-sm mb-1">{profile?.resumeUrl ? 'Drop a new resume here to replace' : 'Drop your resume here'}</p>

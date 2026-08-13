@@ -130,20 +130,22 @@ export async function POST(req: NextRequest) {
       }, { status: 400 });
     }
 
-    // ATOMIC DAILY USAGE CHECK & INCREMENT FOR FREE USERS (Max 2/day, Pro = Unlimited)
+    // ENFORCE WEEKLY RESUME UPLOAD LIMITS (Free: 2/wk, Pro Monthly: 5/wk, Pro Yearly: 7/wk) BEFORE consuming slot
+    const { getCurrentPlan } = await import("@/lib/subscription");
     const { usageService } = await import("@/lib/usageService");
-    const usageCheck = await usageService.checkAndIncrement(userId, "resume-analyzer", mongoUser.id);
+    const planInfo = await getCurrentPlan(userId);
+    const uploadCheck = await usageService.checkWeeklyResumeUploadLimit(userId, planInfo.planId);
 
-    if (!usageCheck.allowed) {
-      console.warn(`[Resume Upload Blocked] User: ${userId} | Reason: Daily free limit (2/day) reached.`);
+    if (!uploadCheck.allowed) {
+      console.warn(`[Resume Upload Blocked] User: ${userId} | Plan: ${planInfo.planId} | Reason: ${uploadCheck.message}`);
       return NextResponse.json({
         success: false,
-        code: "RESUME_DAILY_LIMIT_REACHED",
-        error: "You have reached today's free resume analysis limit. Upgrade to Pro for unlimited uploads and analysis.",
-        limit: 2,
-        used: usageCheck.used || 2,
+        code: uploadCheck.code || "RESUME_UPLOAD_LIMIT_REACHED",
+        error: uploadCheck.message,
+        limit: uploadCheck.limit,
+        used: uploadCheck.used,
         remaining: 0,
-        upgradeRequired: true
+        upgradeRequired: planInfo.planId === "free"
       }, { status: 403 });
     }
 
@@ -167,10 +169,18 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, step: "cloudinary_upload", error: "Cloudinary upload failed" }, { status: 500 });
     }
     const resumeUrl = cloudinaryResult.secure_url;
+    const { getAIConfig } = await import("@/lib/ai-provider");
+    const rawConfig = await getAIConfig(
+      userId,
+      "resume-analyzer",
+      mongoUser.clerkId || undefined,
+      "gemini",
+      true
+    );
 
     let newSkills: { name: string; level: number }[] = [];
     try {
-      newSkills = await extractSkillsWithAI(extractedText);
+      newSkills = await extractSkillsWithAI(extractedText, rawConfig);
     } catch (skillsErr: any) {
       console.error("[Resume Upload] Skills error:", skillsErr);
       newSkills = [];
@@ -232,7 +242,7 @@ export async function POST(req: NextRequest) {
     };
 
     try {
-      const details = await extractProfileDetails(extractedText);
+      const details = await extractProfileDetails(extractedText, rawConfig);
       if (details.bio) profileUpdate.bio = details.bio;
       if (details.phone && (!pgProfile.phone || pgProfile.phone === "+91 98765 43210")) {
         profileUpdate.phone = details.phone;
@@ -308,6 +318,9 @@ export async function POST(req: NextRequest) {
       where: { id: pgProfile.id },
       include: { skills: true }
     });
+
+    // Increment resume upload usage count ONLY on successful completion
+    await usageService.incrementUsage(userId, "resume-upload", mongoUser.clerkId || undefined);
 
     return NextResponse.json({
       success: true,

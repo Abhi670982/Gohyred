@@ -78,7 +78,7 @@ const FAQS = [
   },
   {
     question: "Is Gohyred really free?",
-    answer: "Yes! We offer a generous free tier that gives you access to basic job matching, resume uploads, jobs saves upto 20. You only pay when you want to unlock advanced features like unlimited matches, Job visits: upto 200–250 job visits per day, Resume uploads: 5–7 per week, Resume analysis: 3–5 per week"
+    answer: "Yes! We offer a generous free tier that gives you access to basic job matching, resume uploads, jobs saves upto 20. You only pay when you want to unlock advanced features like unlimited matches, Job visits: upto 200–250 job visits per day, Resume uploads: 5–7 per week, Resume analysis: 5–7 per week"
   },
   {
     question: "Can I use Gohyred if I'm not in tech?",

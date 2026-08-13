@@ -27,13 +27,13 @@ export async function parsePdf(buffer: Buffer): Promise<string> {
 
   try {
     pdfData = await withTimeout(
-      pdf(buffer),
+      Promise.resolve().then(() => pdf(buffer)),
       PARSE_TIMEOUT_MS,
       "PDF parsing timed out. Please upload a standard text PDF file."
     );
   } catch (error: any) {
     parseError = error;
-    console.error("[Parser] pdf-parse failed with error:", error?.message || error);
+    console.warn("[Parser] pdf-parse failed with error:", error?.message || error);
     if (error?.message?.toLowerCase().includes("encrypted") || error?.message?.toLowerCase().includes("password")) {
       throw new Error("This PDF is password-protected. Please upload an unencrypted version.");
     }

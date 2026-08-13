@@ -27,7 +27,9 @@ export async function GET() {
     const aiUsage = await getAIUsage(user.id);
 
     const { prisma } = await import('@/lib/prisma');
+    const { usageService } = await import('@/lib/usageService');
     const savedJobsCount = await prisma.savedJob.count({ where: { userId: user.id } });
+    const uploadLimitCheck = await usageService.checkWeeklyResumeUploadLimit(user.id, plan.planId);
 
     return NextResponse.json({
       subscription: {
@@ -53,6 +55,12 @@ export async function GET() {
             limit: aiUsage.limit,
           },
           savedJobs: { used: savedJobsCount, limit: proAccess ? null : 20 },
+          resumeUploads: {
+            used: uploadLimitCheck.used,
+            limit: uploadLimitCheck.limit,
+            remaining: Math.max(0, uploadLimitCheck.limit - uploadLimitCheck.used),
+            allowed: uploadLimitCheck.allowed,
+          },
         },
       }
     });

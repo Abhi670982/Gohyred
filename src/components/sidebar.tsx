@@ -184,11 +184,12 @@ export default function Sidebar() {
                 <h4 className="text-xs font-bold font-sans tracking-tight text-foreground flex items-center gap-1">
                   Upgrade to Pro
                 </h4>
-                <p className="text-[10px] text-muted-foreground leading-tight mt-0.5">
-                  • Unlimited job searches & visits<br/>
-                  • Unlimited resume uploads<br/>
-                  • Unlimited Match My Skills<br/>
-                  • Full access to all jobs
+                <p className="text-[10px] text-muted-foreground leading-tight mt-1 space-y-0.5">
+                  • Unlimited job searches<br/>
+                  • 200 job visits per day<br/>
+                  • 5 resume uploads per week<br/>
+                  • 5 resume analyses per week<br/>
+                  • Unlimited Match My Skills
                 </p>
               </div>
             </div>
