@@ -10,8 +10,6 @@ export async function GET(req: NextRequest) {
     const limitParam = searchParams.get("limit");
     const pageParam = searchParams.get("page");
 
-<<<<<<< Updated upstream
-=======
     const q = searchParams.get("q") || "";
     const location = searchParams.get("location") || "";
     const jobType = searchParams.get("jobType") || "";
@@ -25,13 +23,26 @@ export async function GET(req: NextRequest) {
     const sortBy = searchParams.get("sortBy") || "";
     const sortMode: 'latest' | 'oldest' | 'relevance' = sortBy === "oldest" ? "oldest" : sortBy === "relevance" ? "relevance" : "latest";
 
->>>>>>> Stashed changes
     const skills = skillsParam ? skillsParam.split(",").map(s => s.trim()).filter(Boolean) : [];
     const limit = limitParam ? parseInt(limitParam, 10) : DEFAULT_RESULT_TARGET;
     const page = pageParam ? parseInt(pageParam, 10) : 1;
 
     // Strict server-side boundary: ONLY source == "careers" and active within 7 days
-    const result = await queryCareersJobs({ userSkills: skills, page, limit });
+    const result = await queryCareersJobs({
+      userSkills: skills,
+      page,
+      limit,
+      sortMode,
+      q,
+      location,
+      jobType,
+      experienceLevel,
+      locationType,
+      remote,
+      salaryMin,
+      datePosted,
+      postedAfter,
+    });
 
     return NextResponse.json({
       success: true,

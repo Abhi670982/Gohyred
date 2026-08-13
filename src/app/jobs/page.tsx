@@ -828,7 +828,6 @@ export default function JobsPage() {
       if (remoteOnly) params.set('remote', 'true');
       // Always forward the authenticated user's id for reliable skill resolution.
       params.set('userId', user._id);
-<<<<<<< Updated upstream
       // Request relevance ordering: suitability DESC → score DESC → date DESC.
       params.set('sortBy', 'relevance');
       params.set('order', 'desc');
@@ -845,13 +844,6 @@ export default function JobsPage() {
         params.set('source', sources.join(','));
         params.set('sourceCategory', 'JOB_PORTAL');
       }
-=======
-      // Request relevance ordering: tier DESC → score DESC → date DESC.
-      params.set('sortBy', sortBy === 'oldest' ? 'oldest' : 'latest');
-      params.set('order', sortBy === 'oldest' ? 'asc' : 'desc');
-      const effectiveSources = selectedSources.length > 0 ? selectedSources : ['linkedin', 'wellfound', 'indeed', 'internshala', 'foundit', 'naukri', 'careers'];
-      params.set('source', effectiveSources.join(','));
->>>>>>> Stashed changes
       // Also send skill names as a query-param fallback (belt-and-suspenders).
       params.set('skills', userSkills.join(','));
       if (datePosted) params.set('datePosted', datePosted);
@@ -1004,12 +996,8 @@ export default function JobsPage() {
     setQueryInput('');
     setActiveQuery('');
     setLocationInput('');
-<<<<<<< Updated upstream
     setActiveLocation('');
-    setSortBy('postedAt');
-=======
     setSortBy('latest');
->>>>>>> Stashed changes
     setOrder('desc');
     setRelevanceMode(false);
     
