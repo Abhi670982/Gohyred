@@ -20,7 +20,7 @@ export const FREE_PLAN_FEATURES = [
 
 export const PRO_MONTHLY_FEATURES = [
   'Unlimited job searches',
-  '200 job visits per month',
+  '200 job visits per day',
   '5 resume uploads per week',
   '5 resume analyses per week',
   'Unlimited ATS optimization',
@@ -30,7 +30,7 @@ export const PRO_MONTHLY_FEATURES = [
 
 export const PRO_YEARLY_FEATURES = [
   'Unlimited job searches',
-  '250 job visits per month',
+  '250 job visits per day',
   '7 resume uploads per week',
   '7 resume analyses per week',
   'Unlimited ATS optimization',
@@ -129,7 +129,7 @@ export const FAQ_ITEMS = [
   {
     question: 'Is Gohyred really free?',
     answer:
-      'Yes! We offer a generous free tier that gives you access to basic job matching, resume uploads, jobs saves upto 20. You only pay when you want to unlock advanced features like unlimited matches, Job visits: 200–250, Resume uploads: 5–7 per week, Resume analysis: 3–5 per week',
+      'Yes! We offer a generous free tier that gives you access to basic job matching, resume uploads, jobs saves upto 20. You only pay when you want to unlock advanced features like unlimited matches, Job visits: upto 200–250 job visits per day, Resume uploads: 5–7 per week, Resume analysis: 3–5 per week',
   },
   {
     question: 'What is the difference between monthly and yearly billing?',

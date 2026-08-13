@@ -78,7 +78,7 @@ const FAQS = [
   },
   {
     question: "Is Gohyred really free?",
-    answer: "Yes! We offer a generous free tier that gives you access to basic job matching, resume uploads, jobs saves upto 20. You only pay when you want to unlock advanced features like unlimited matches, Job visits: 200–250, Resume uploads: 5–7 per week, Resume analysis: 3–5 per week"
+    answer: "Yes! We offer a generous free tier that gives you access to basic job matching, resume uploads, jobs saves upto 20. You only pay when you want to unlock advanced features like unlimited matches, Job visits: upto 200–250 job visits per day, Resume uploads: 5–7 per week, Resume analysis: 3–5 per week"
   },
   {
     question: "Can I use Gohyred if I'm not in tech?",
@@ -154,7 +154,7 @@ export default function LandingPage() {
 
       <main>
         {/* ── HERO ──────────────────────────────────────────────────── */}
-        <section className="relative pt-24 pb-36 px-4 overflow-hidden isolate bg-transparent">
+        <section className="relative pt-24 pb-12 md:pb-16 px-4 overflow-hidden isolate bg-transparent">
 
           {/* Premium Animated Hero Background */}
           <HeroBackground />
@@ -266,7 +266,7 @@ export default function LandingPage() {
         </section>
 
         {/* ── FEATURES ──────────────────────────────────────────────── */}
-        <section id="features" className="py-28 px-4 relative">
+        <section id="features" className="pt-12 md:pt-16 pb-24 md:pb-28 px-4 relative">
           <div className="absolute inset-0 -z-10" style={{ background: 'radial-gradient(ellipse 70% 50% at 50% 0%, oklch(0.53 0.24 258 / 0.04), transparent 70%)' }} />
           <div className="max-w-6xl mx-auto">
             <div className="text-center max-w-2xl mx-auto mb-16">
