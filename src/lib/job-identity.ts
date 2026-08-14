@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import { canonicalizeUrl } from "./url-cleaner";
 
 /**
  * ─────────────────────────────────────────────────────────────────────────────
@@ -154,6 +155,160 @@ export function isBetterJobRecord(a: FingerprintableJob, b: FingerprintableJob):
   if (ca !== cb) return ca > cb;
 
   return String(a.id || "").localeCompare(String(b.id || "")) < 0;
+}
+
+/** Strips common legal/country suffixes from company names so "Accenture in India"
+ *  ≡ "Accenture", "Infosys Technologies Pvt. Ltd." ≡ "Infosys". Only applied when
+ *  the remaining base is still meaningful (>= 3 chars) to avoid collapsing
+ *  genuinely distinct companies. */
+export function normalizeCompany(input: string | null | undefined): string {
+  const base = normalizeIdentityText(input);
+  if (!base) return "";
+
+  const SUFFIXES = [
+    " private limited",
+    " private ltd",
+    " pvt ltd",
+    " pvt limited",
+    " limited",
+    " ltd",
+    " llc",
+    " inc",
+    " incorporated",
+    " corporation",
+    " corp",
+    " technologies",
+    " technology",
+    " solutions",
+    " systems",
+    " group",
+    " holdings",
+    " in india",
+    " india",
+    " india pvt ltd",
+    " india private limited",
+  ];
+
+  let candidate = base;
+  let stripped = false;
+  for (const suffix of SUFFIXES) {
+    if (candidate.endsWith(suffix)) {
+      const trimmed = candidate.slice(0, -suffix.length).trim();
+      if (trimmed.length >= 3) {
+        candidate = trimmed;
+        stripped = true;
+      }
+    }
+  }
+
+  if (!stripped) return base;
+  return candidate;
+}
+
+/** Normalizes a source-provided job ID (trim, lowercase, collapse spaces). */
+export function normalizeSourceJobId(id: string | null | undefined): string {
+  if (!id) return "";
+  return String(id).trim().toLowerCase();
+}
+
+/**
+ * LEVEL 1 — strongest identity: source + stable source-provided job ID.
+ * Deterministic across crawls and pages; never depends on crawl time.
+ * Returns null when no stable sourceJobId is available.
+ */
+export function buildSourceJobKey(source: string | null | undefined, sourceJobId: string | null | undefined): string | null {
+  const src = normalizeIdentityText(source);
+  const id = normalizeSourceJobId(sourceJobId);
+  if (!src || !id) return null;
+  return crypto.createHash("sha256").update(`gohyred-job-id:${src}:${id}`).digest("hex");
+}
+
+/**
+ * LEVEL 2 — canonical source URL identity.
+ * Uses the URL canonicalizer so tracking parameters never split one job.
+ */
+export function buildCanonicalUrlKey(rawUrl: string | null | undefined): string | null {
+  const canonical = canonicalizeUrl(rawUrl);
+  if (!canonical) return null;
+  return crypto.createHash("sha256").update(`gohyred-job-url:${canonical}`).digest("hex");
+}
+
+export interface JobIdentityInput {
+  source?: string | null;
+  sourceJobId?: string | null;
+  sourceUrl?: string | null;
+  applyUrl?: string | null;
+  company?: string | null;
+  title?: string | null;
+  location?: string | null;
+  employmentType?: string | null;
+  type?: string | null;
+}
+
+export interface JobIdentity {
+  /** LEVEL 1 — source + sourceJobId (strongest). Null when no stable ID. */
+  sourceJobKey: string | null;
+  /** LEVEL 2 — canonical URL. Null when no URL. */
+  canonicalUrlKey: string | null;
+  /** LEVEL 3 — canonical content fingerprint (company+title+location+type). */
+  fingerprint: string;
+  /** Canonicalized source URL (for storage / display). */
+  canonicalUrl: string | null;
+}
+
+/**
+ * Resolves the complete multi-level identity for a job.
+ * The same actual job always resolves to the same three keys — regardless of
+ * provider, tracking parameters, URL variants, or crawl day.
+ */
+export function buildJobIdentity(input: JobIdentityInput): JobIdentity {
+  const fingerprint = buildCanonicalFingerprint({
+    company: input.company,
+    title: input.title,
+    location: input.location,
+    employmentType: input.employmentType,
+    type: input.type,
+  });
+
+  const sourceJobKey = buildSourceJobKey(input.source, input.sourceJobId);
+  const canonicalUrl = canonicalizeUrl(input.sourceUrl || input.applyUrl);
+  const canonicalUrlKey = buildCanonicalUrlKey(canonicalUrl);
+
+  return { sourceJobKey, canonicalUrlKey, fingerprint, canonicalUrl };
+}
+
+/**
+ * Content hash used for change detection: an existing job whose content hash
+ * is identical is SKIPPED (no DB write, no detail re-fetch) instead of being
+ * updated. Deterministic; does not include crawl time.
+ */
+export function buildContentHash(job: {
+  title?: string | null;
+  company?: string | null;
+  location?: string | null;
+  applyUrl?: string | null;
+  sourceUrl?: string | null;
+  description?: string | null;
+  postedAtDate?: Date | string | null;
+  salary?: string | null;
+  employmentType?: string | null;
+  isRemote?: boolean | null;
+}): string {
+  const posted = job.postedAtDate ? new Date(job.postedAtDate).getTime() : "";
+  const desc = normalizeIdentityText((job.description || "").slice(0, 2000));
+  const key = [
+    normalizeIdentityText(job.title),
+    normalizeIdentityText(job.company),
+    normalizeIdentityText(job.location),
+    canonicalizeUrl(job.applyUrl) || "",
+    canonicalizeUrl(job.sourceUrl) || "",
+    desc,
+    posted,
+    normalizeIdentityText(job.salary),
+    normalizeIdentityText(job.employmentType),
+    job.isRemote ? "remote" : "",
+  ].join("|");
+  return crypto.createHash("sha256").update(`gohyred-job-content:${key}`).digest("hex");
 }
 
 /**

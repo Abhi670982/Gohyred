@@ -73,6 +73,7 @@ async function runScheduledAcquisitionTests() {
       const sample = activeCareersJobs[0];
       const initialCreatedAt = sample.createdAt;
       const initialPostedAtDate = sample.postedAtDate;
+      assert.ok(initialPostedAtDate, "Sample careers job must carry a real posting date");
 
       // Simulate a sync pass
       await runSourceSync("careers", ["software engineer"]);
@@ -83,13 +84,14 @@ async function runScheduledAcquisitionTests() {
       });
 
       assert.ok(reFetched, "Existing job must still exist after re-sync");
+      assert.ok(reFetched!.postedAtDate, "Existing job must retain a posting date after re-sync");
       assert.strictEqual(
         reFetched!.createdAt.getTime(),
         initialCreatedAt.getTime(),
         "Existing job createdAt MUST remain unchanged upon re-acquisition"
       );
       assert.strictEqual(
-        reFetched!.postedAtDate.getTime(),
+        reFetched!.postedAtDate!.getTime(),
         initialPostedAtDate.getTime(),
         "postedAtDate MUST continue representing original posting date, NOT crawl time"
       );

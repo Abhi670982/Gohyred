@@ -1,9 +1,7 @@
 import { BasePortalAdapter, PortalFetchQuery, PortalUnifiedJob } from "./base-adapter";
 import { crawlIndeedViaApify } from "@/lib/apify-runner";
-import { fetchWithBrightDataProxy } from "@/lib/brightdata-proxy";
 import { extractSkills } from "@/lib/skills-extractor";
-import { parsePostedDate } from "@/lib/parse-posted-date";
-import crypto from "crypto";
+import { resolvePostedDate, extractQueryParamId, stableFallbackId } from "../utils/job-normalize";
 
 function validateExternalUrl(urlStr: string | null | undefined): string | null {
   if (!urlStr || typeof urlStr !== "string") return null;
@@ -39,7 +37,7 @@ export class IndeedPortalAdapter extends BasePortalAdapter {
             postedText: j.detected_extensions?.posted_at || "Recently listed",
             salary: j.detected_extensions?.salary || "Not disclosed",
             thumbnail: j.thumbnail,
-            sourceId: j.job_id || String(Math.random()),
+            sourceId: j.job_id || stableFallbackId(j.title, j.company_name, j.location, j.share_link || ""),
             _isSerpApi: true,
           }));
           if (jobs.length > 0) return jobs;
@@ -77,7 +75,7 @@ export class IndeedPortalAdapter extends BasePortalAdapter {
           postedText: j.pubDate || "Recently listed",
           salary: j.annualSalaryMin ? `$${j.annualSalaryMin} - $${j.annualSalaryMax}` : "Not disclosed",
           thumbnail: j.companyLogo,
-          sourceId: String(j.id),
+          sourceId: String(j.id) || stableFallbackId(j.jobTitle, j.companyName, j.jobGeo || location, j.url),
           _isRemoteFeed: true,
         }));
       }
@@ -93,9 +91,6 @@ export class IndeedPortalAdapter extends BasePortalAdapter {
     const company = (raw.company || "").trim();
     const location = (raw.location || "Remote").trim();
 
-    const rawHashInput = `${title}${company}${location}`.toLowerCase();
-    const dedupeHash = crypto.createHash("sha256").update(rawHashInput).digest("hex");
-
     const description = typeof raw.description === "string" ? raw.description : "";
     const extractedSkills = extractSkills(title + " " + description).map((s) => s.name.toLowerCase());
 
@@ -104,16 +99,21 @@ export class IndeedPortalAdapter extends BasePortalAdapter {
       location.toLowerCase().includes("work from home") ||
       location.toLowerCase().includes("wfh");
 
-    let postedAt: Date | null = new Date();
-    if (raw.postedText) {
-      const parsed = parsePostedDate(String(raw.postedText));
-      if (parsed) postedAt = parsed.timestamp;
-    }
+    // STABLE source ID: Indeed embeds its job key as ?jk=<key>; else provider id;
+    // else deterministic content hash. NEVER Math.random().
+    const sourceId =
+      extractQueryParamId(raw.applyUrl || raw.url, "jk") ||
+      (raw.sourceId && typeof raw.sourceId === "string" ? raw.sourceId : null) ||
+      stableFallbackId(title, company, location, raw.applyUrl || raw.url) ||
+      stableFallbackId(title, company, location);
+
+    // REAL posting date — never defaults to crawl time.
+    const { date: postedAt, isDateless } = resolvePostedDate(raw);
 
     const applyUrl = raw.applyUrl || raw.url || "https://in.indeed.com";
 
     return {
-      sourceId: raw.sourceId || dedupeHash.substring(0, 12),
+      sourceId,
       source: this.source,
       sourceUrl: applyUrl,
       applyUrl: raw.applyUrl || raw.url || null,
@@ -129,6 +129,8 @@ export class IndeedPortalAdapter extends BasePortalAdapter {
       salaryMax: null,
       description: description.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim(),
       postedDate: postedAt ? postedAt.toISOString() : null,
+      postedAtISO: postedAt ? postedAt.toISOString() : null,
+      isDateless,
       skills: extractedSkills,
     };
   }

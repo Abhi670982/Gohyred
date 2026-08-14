@@ -1,6 +1,7 @@
 import { JobPortalSource } from "../adapters/base-adapter";
 import { classifyCrawlerError } from "../error-classifier";
 import { JobProvider, JobProviderFetchParams, JobProviderResult } from "./job-provider.interface";
+import { stableFallbackId } from "../utils/job-normalize";
 
 export class DirectPortalProvider implements JobProvider {
   readonly name = "Direct";
@@ -52,7 +53,7 @@ export class DirectPortalProvider implements JobProvider {
           const jobsList = data.jobs || [];
 
           rawJobs = jobsList.map((j: any) => ({
-            id: String(j.id || Math.random()),
+            id: String(j.id) || stableFallbackId(j.jobTitle || j.title, j.companyName || j.company, j.url || j.jobUrl),
             title: j.jobTitle || j.title || keywordStr,
             company: j.companyName || j.company || "Hiring Company",
             location: j.jobGeo || j.location || "India",

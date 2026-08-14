@@ -4,14 +4,146 @@ import { classifySourceCategory } from "@/lib/source-category";
 import { calculateRelevanceScore } from "@/lib/relevance";
 import { canonicalizeUrl } from "@/lib/url-cleaner";
 import { markExpiredJobsInactive } from "@/lib/job-freshness";
-import { buildCanonicalFingerprint } from "@/lib/job-identity";
+import {
+  buildJobIdentity,
+  buildContentHash,
+  JobIdentity,
+} from "@/lib/job-identity";
+import { identityColumnsAvailable } from "@/lib/identity-support";
 
 export interface PersistMetrics {
   jobsDiscovered: number;
   jobsInserted: number;
   jobsUpdated: number;
+  /** Existing rows that were unchanged → skipped WITHOUT a DB write. */
+  jobsSkippedKnown: number;
+  /** Duplicates within the same crawl run (same fingerprint seen twice). */
   duplicatesSkipped: number;
   expiredJobsDeactivated: number;
+  /** Inserted/updated jobs with no reliable source posting date. */
+  datelessJobs: number;
+}
+
+// Fields needed for identity resolution + change detection.
+const EXISTING_SELECT = {
+  id: true,
+  title: true,
+  company: true,
+  location: true,
+  applyUrl: true,
+  sourceUrl: true,
+  description: true,
+  postedAtDate: true,
+  salary: true,
+  isActive: true,
+  fetchedAt: true,
+  type: true,
+  jobType: true,
+  isRemote: true,
+  sourceJobKey: true,
+  canonicalUrlKey: true,
+  fingerprint: true,
+} as const;
+
+interface PreparedJob {
+  job: any;
+  classified: { category: JobSourceCategory; provider: string; isVerified: boolean };
+  identity: JobIdentity;
+  canonicalApplyUrl: string | null;
+  parsedPostedDate: Date | null;
+  matchScore: number;
+  contentHash: string;
+}
+
+function prepareJob(job: any, userSkills: string[]): PreparedJob | null {
+  if (!job || !job.title || !job.company) return null;
+
+  const rawSource = job.source || "linkedin";
+  const classified = classifySourceCategory(rawSource, job.sourceProvider);
+
+  // Enforce JOB_PORTAL category
+  if (classified.category !== JobSourceCategory.JOB_PORTAL) {
+    return null;
+  }
+
+  const matchScore = calculateRelevanceScore(
+    {
+      title: job.title,
+      skills: job.skills,
+      description: job.description,
+      requirements: job.requirements,
+    },
+    userSkills
+  );
+
+  const canonicalApplyUrl = canonicalizeUrl(job.applyUrl);
+  const identity = buildJobIdentity({
+    source: rawSource,
+    sourceJobId: job.sourceId,
+    sourceUrl: job.sourceUrl,
+    applyUrl: job.applyUrl,
+    company: job.company,
+    title: job.title,
+    location: job.location,
+    employmentType: job.employmentType ?? job.jobType ?? job.type,
+  });
+
+  // Real posting date from the source — NEVER crawl time.
+  let parsedPostedDate: Date | null = null;
+  if (job.postedDate || job.postedAt || job.postedAtDate || job.postedAtISO) {
+    const candidate = job.postedDate || job.postedAtISO || job.postedAt || job.postedAtDate;
+    const d = new Date(candidate);
+    if (!isNaN(d.getTime())) parsedPostedDate = d;
+  }
+
+  const contentHash = buildContentHash({
+    title: job.title,
+    company: job.company,
+    location: job.location,
+    applyUrl: job.applyUrl,
+    sourceUrl: job.sourceUrl,
+    description: job.description,
+    postedAtDate: parsedPostedDate,
+    salary: job.salary,
+    employmentType: job.employmentType ?? job.jobType ?? job.type,
+    isRemote: job.isRemote,
+  });
+
+  return {
+    job,
+    classified,
+    identity,
+    canonicalApplyUrl,
+    parsedPostedDate,
+    matchScore,
+    contentHash,
+  };
+}
+
+/**
+ * Multi-level existing-job lookup, strongest identity first:
+ *   LEVEL 1 — (source, sourceJobId)  → sourceJobKey
+ *   LEVEL 2 — canonical URL          → canonicalUrlKey
+ *   LEVEL 3 — canonical fingerprint  → company+title+location+type
+ *
+ * The fingerprint fallback is what collapses the SAME posting crawled from
+ * different providers (LinkedIn vs company ATS vs aggregator) into ONE record.
+ * Degrades gracefully to fingerprint-only before the identity migration runs.
+ */
+async function findExistingJob(tx: any, identity: JobIdentity) {
+  const orderBy = [{ isActive: "desc" as const }, { fetchedAt: "desc" as const }];
+
+  if (identity.sourceJobKey && (await identityColumnsAvailable())) {
+    const bySource = await tx.job.findFirst({ where: { sourceJobKey: identity.sourceJobKey }, orderBy, select: EXISTING_SELECT });
+    if (bySource) return bySource;
+  }
+
+  if (identity.canonicalUrlKey && (await identityColumnsAvailable())) {
+    const byUrl = await tx.job.findFirst({ where: { canonicalUrlKey: identity.canonicalUrlKey }, orderBy, select: EXISTING_SELECT });
+    if (byUrl) return byUrl;
+  }
+
+  return tx.job.findFirst({ where: { fingerprint: identity.fingerprint }, orderBy, select: EXISTING_SELECT });
 }
 
 export async function persistPortalJobs(
@@ -22,6 +154,16 @@ export async function persistPortalJobs(
 ): Promise<PersistMetrics> {
   // Always clean up expired/stale jobs in DB during persist pass
   const expiredJobsDeactivated = await markExpiredJobsInactive();
+
+  const emptyMetrics: PersistMetrics = {
+    jobsDiscovered: 0,
+    jobsInserted: 0,
+    jobsUpdated: 0,
+    jobsSkippedKnown: 0,
+    duplicatesSkipped: 0,
+    expiredJobsDeactivated,
+    datelessJobs: 0,
+  };
 
   if (!jobs || jobs.length === 0) {
     if (crawlerRunId) {
@@ -34,83 +176,37 @@ export async function persistPortalJobs(
         console.warn("[Persist DB Warning] Failed updating crawler run expired jobs:", err.message);
       }
     }
-    return {
-      jobsDiscovered: 0,
-      jobsInserted: 0,
-      jobsUpdated: 0,
-      duplicatesSkipped: 0,
-      expiredJobsDeactivated
-    };
+    return emptyMetrics;
   }
 
   let jobsInserted = 0;
   let jobsUpdated = 0;
+  let jobsSkippedKnown = 0;
   let duplicatesSkipped = 0;
+  let datelessJobs = 0;
 
   const lowerSkills = userSkills.map(s => s.toLowerCase().trim());
   const BATCH_SIZE = 10;
 
-  // 1. In-Memory Multi-Field Deduplication
-  const preparedJobs: any[] = [];
-  const seenHashes = new Set<string>();
+  // 1. In-Memory preparation + multi-field deduplication
+  const preparedJobs: PreparedJob[] = [];
+  const seenFingerprints = new Set<string>();
 
   for (const job of jobs) {
-    if (!job || !job.title || !job.company) continue;
+    const prepared = prepareJob(job, lowerSkills);
+    if (!prepared) continue;
 
-    const rawSource = job.source || "linkedin";
-    const classified = classifySourceCategory(rawSource, job.sourceProvider);
-
-    // Enforce JOB_PORTAL category
-    if (classified.category !== JobSourceCategory.JOB_PORTAL) {
-      continue;
-    }
-
-    const matchScore = calculateRelevanceScore(
-      {
-        title: job.title,
-        skills: job.skills,
-        description: job.description,
-        requirements: job.requirements,
-      },
-      userSkills
-    );
-
-    const canonicalApplyUrl = canonicalizeUrl(job.applyUrl);
-    const canonicalSourceUrl = canonicalizeUrl(job.sourceUrl) || canonicalApplyUrl;
-
-    // ── CANONICAL JOB IDENTITY ────────────────────────────────────────────────
-    // The upsert key is now the SOURCE-AGNOSTIC canonical fingerprint (normalized
-    // company + title + location + employment type). The OLD scheme hashed
-    // source + sourceId + URL + title + company + location, so the SAME posting
-    // crawled via LinkedIn vs. a company ATS vs. an aggregator produced DIFFERENT
-    // hashes and became 1,000+ duplicate DB rows. Fingerprint treats them as ONE
-    // job: subsequent crawls UPDATE the existing record instead of inserting.
-    const fingerprint = buildCanonicalFingerprint({
-      company: job.company,
-      title: job.title,
-      location: job.location,
-      employmentType: job.employmentType ?? job.jobType,
-    });
-
-    if (seenHashes.has(fingerprint)) {
+    // Intra-run dedup: the same posting from different providers in ONE run
+    // collapses to a single card (fingerprint).
+    if (seenFingerprints.has(prepared.identity.fingerprint)) {
       duplicatesSkipped++;
       continue;
     }
-    seenHashes.add(fingerprint);
+    seenFingerprints.add(prepared.identity.fingerprint);
 
-    const parsedPostedDate = job.postedDate && !isNaN(new Date(job.postedDate).getTime())
-      ? new Date(job.postedDate)
-      : null;
+    if (!prepared.parsedPostedDate) datelessJobs++;
 
-    preparedJobs.push({
-      job,
-      classified,
-      fingerprint,
-      canonicalApplyUrl,
-      canonicalSourceUrl,
-      parsedPostedDate,
-      matchScore,
-    });
+    preparedJobs.push(prepared);
   }
 
   // 2. Controlled Transaction Batching
@@ -120,68 +216,112 @@ export async function persistPortalJobs(
     try {
       await prisma.$transaction(async (tx) => {
         for (const item of batch) {
-          const { job, classified, fingerprint, canonicalApplyUrl, canonicalSourceUrl, parsedPostedDate, matchScore } = item;
+          const { job, classified, identity, canonicalApplyUrl, parsedPostedDate, matchScore, contentHash } = item;
 
-          // Prefer the freshest ACTIVE row for this job so crawls keep updating
-          // the live record (and revive stale copies) instead of inserting new ones.
-          const existing = await tx.job.findFirst({
-            where: { fingerprint },
-            orderBy: [{ isActive: "desc" }, { fetchedAt: "desc" }],
-          });
-
-          const updateData = {
+          const updateData: any = {
             title: job.title,
             company: job.company,
             location: job.location,
             isRemote: job.isRemote,
             applyUrl: canonicalApplyUrl || job.applyUrl,
-            sourceUrl: canonicalSourceUrl || job.sourceUrl,
-            postedAtDate: parsedPostedDate || undefined,
+            sourceUrl: identity.canonicalUrl || job.sourceUrl,
             sourceCategory: JobSourceCategory.JOB_PORTAL,
             sourceProvider: classified.provider,
-            isActive: true,
+            fingerprint: identity.fingerprint,
             matchScore,
             fetchedAt: new Date(),
           };
 
-          let dbJob = existing
-            ? await tx.job.update({ where: { id: existing.id }, data: updateData })
-            : null;
+          // Identity columns are written only when the migration is applied.
+          if (await identityColumnsAvailable()) {
+            updateData.sourceJobKey = identity.sourceJobKey;
+            updateData.canonicalUrlKey = identity.canonicalUrlKey;
+          }
 
-          if (!dbJob) {
+          // Never let crawl time leak into the posting date:
+          //  - source provided a date → use it
+          //  - source dateless but existing row has a date → PRESERVE it
+          //  - otherwise → null (dateless, handled gracefully in UI)
+          if (parsedPostedDate) {
+            updateData.postedAtDate = parsedPostedDate;
+            updateData.postedAt = toRelativeDisplay(parsedPostedDate);
+          }
+
+          const existing = await findExistingJob(tx, identity);
+
+          if (existing) {
+            // Unchanged detection: identical content + already active → SKIP
+            // (no DB write at all). This is what stops the crawler from
+            // repeatedly writing the same jobs on every run.
+            const existingHash = buildContentHash({
+              title: existing.title,
+              company: existing.company,
+              location: existing.location,
+              applyUrl: existing.applyUrl,
+              sourceUrl: existing.sourceUrl,
+              description: existing.description,
+              postedAtDate: existing.postedAtDate,
+              salary: existing.salary,
+              employmentType: existing.type ?? existing.jobType,
+              isRemote: existing.isRemote,
+            });
+
+            if (existing.isActive && existingHash === contentHash) {
+              jobsSkippedKnown++;
+              continue;
+            }
+
+            // Preserve existing posting date when the new crawl has none.
+            if (!parsedPostedDate && existing.postedAtDate) {
+              updateData.postedAtDate = existing.postedAtDate;
+            }
+
+            await tx.job.update({ where: { id: existing.id }, data: { ...updateData, isActive: true } });
+            jobsUpdated++;
+          } else {
+            // Dateless → store NULL (never crawl time)
+            if (!parsedPostedDate) {
+              updateData.postedAtDate = null;
+              updateData.postedAt = "Recently listed";
+            } else {
+              updateData.postedAt = toRelativeDisplay(parsedPostedDate);
+            }
+
             try {
-              dbJob = await tx.job.create({
-                data: {
-                  title: job.title,
-                  company: job.company,
-                  location: job.location,
-                  isRemote: job.isRemote,
-                  applyUrl: canonicalApplyUrl || job.applyUrl,
-                  sourceUrl: canonicalSourceUrl || job.sourceUrl,
-                  postedAtDate: parsedPostedDate || new Date(),
-                  source: job.source || "linkedin",
-                  sourceCategory: JobSourceCategory.JOB_PORTAL,
-                  sourceProvider: classified.provider,
-                  sourceId: job.sourceId,
-                  fingerprint,
-                  skills: job.skills || [],
-                  description: job.description || "",
-                  isActive: true,
-                  matchScore,
-                  fetchedAt: new Date(),
-                }
-              });
+              const createData: any = {
+                title: job.title,
+                company: job.company,
+                location: job.location,
+                isRemote: job.isRemote,
+                applyUrl: canonicalApplyUrl || job.applyUrl,
+                sourceUrl: identity.canonicalUrl || job.sourceUrl,
+                source: job.source || "linkedin",
+                sourceCategory: JobSourceCategory.JOB_PORTAL,
+                sourceProvider: classified.provider,
+                sourceId: job.sourceId,
+                fingerprint: identity.fingerprint,
+                skills: job.skills || [],
+                description: job.description || "",
+                isActive: true,
+                matchScore,
+                fetchedAt: new Date(),
+                ...updateData,
+              };
+              if (await identityColumnsAvailable()) {
+                createData.sourceJobKey = identity.sourceJobKey;
+                createData.canonicalUrlKey = identity.canonicalUrlKey;
+              }
+              await tx.job.create({ data: createData });
+              jobsInserted++;
             } catch (createErr: any) {
-              // Race with a concurrent crawl inserting the SAME new fingerprint:
-              // the partial unique index rejects the duplicate create — instead
-              // of failing the whole batch, update the winner.
+              // Race with a concurrent crawl inserting the SAME identity: the
+              // partial unique indexes reject the duplicate create — update the
+              // winner instead of failing the batch or creating a second row.
               if (createErr.code === "P2002") {
-                const winner = await tx.job.findFirst({
-                  where: { fingerprint },
-                  orderBy: [{ isActive: "desc" }, { fetchedAt: "desc" }],
-                });
+                const winner = await findExistingJob(tx, identity);
                 if (winner) {
-                  dbJob = await tx.job.update({ where: { id: winner.id }, data: updateData });
+                  await tx.job.update({ where: { id: winner.id }, data: { ...updateData, isActive: true } });
+                  jobsUpdated++;
                 } else {
                   throw createErr;
                 }
@@ -191,32 +331,15 @@ export async function persistPortalJobs(
             }
           }
 
-          if (existing) {
-            jobsUpdated++;
-          } else {
-            jobsInserted++;
-          }
-
           if (userId) {
-            await tx.userJob.upsert({
-              where: {
-                userId_jobId: {
-                  userId,
-                  jobId: dbJob.id,
-                }
-              },
-              update: {
-                matchedSkills: lowerSkills,
-                matchScore,
-              },
-              create: {
-                userId,
-                jobId: dbJob.id,
-                matchedSkills: lowerSkills,
-                matchScore,
-                discoveredAt: new Date(),
-              }
-            });
+            const dbJob = existing || (await tx.job.findFirst({ where: { fingerprint: identity.fingerprint }, select: { id: true } }));
+            if (dbJob) {
+              await tx.userJob.upsert({
+                where: { userId_jobId: { userId, jobId: dbJob.id } },
+                update: { matchedSkills: lowerSkills, matchScore },
+                create: { userId, jobId: dbJob.id, matchedSkills: lowerSkills, matchScore, discoveredAt: new Date() },
+              });
+            }
           }
         }
       }, { timeout: 60000 });
@@ -234,6 +357,7 @@ export async function persistPortalJobs(
           newJobs: jobsInserted,
           updatedJobs: jobsUpdated,
           duplicateJobs: duplicatesSkipped,
+          skippedKnownJobs: jobsSkippedKnown,
           expiredJobs: expiredJobsDeactivated,
         }
       });
@@ -246,9 +370,23 @@ export async function persistPortalJobs(
     jobsDiscovered: jobs.length,
     jobsInserted,
     jobsUpdated,
+    jobsSkippedKnown,
     duplicatesSkipped,
     expiredJobsDeactivated,
+    datelessJobs,
   };
 }
 
-
+/** Relative display string derived from the REAL posting date. */
+function toRelativeDisplay(date: Date): string {
+  const diffMs = Date.now() - date.getTime();
+  const diffMins = Math.floor(diffMs / 60000);
+  const diffHrs = Math.floor(diffMs / 3600000);
+  const diffDays = Math.floor(diffMs / 86400000);
+  if (diffMins < 1) return "Just now";
+  if (diffMins < 60) return `${diffMins} minute${diffMins > 1 ? "s" : ""} ago`;
+  if (diffHrs < 24) return `${diffHrs} hour${diffHrs > 1 ? "s" : ""} ago`;
+  if (diffDays < 30) return `${diffDays} day${diffDays > 1 ? "s" : ""} ago`;
+  const diffMonths = Math.floor(diffDays / 30);
+  return `${diffMonths} month${diffMonths > 1 ? "s" : ""} ago`;
+}

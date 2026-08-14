@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getOrCreateMongoUser } from "@/lib/auth-sync";
 import { validateJobsQuery } from "@/lib/api-validators";
 import { calculateRelevanceScore } from "@/lib/relevance";
 import { calculateCandidateSuitability } from "@/lib/candidate-suitability";
@@ -555,7 +554,9 @@ export async function GET(req: NextRequest) {
     const allCandidateJobs = await prisma.job.findMany({
       where: queryConditions,
       select: JOB_LIST_SELECT,
-      orderBy: [{ postedAtDate: "desc" }, { id: "desc" }],
+      // postedAtDate DESC with NULL (dateless) jobs last — real posting dates
+      // always rank above dateless rows, never crawl time.
+      orderBy: [{ postedAtDate: { sort: "desc", nulls: "last" } }, { id: "desc" }],
     });
 
     // Server-side global dedup (authoritative): one card per canonical
@@ -640,10 +641,12 @@ export async function GET(req: NextRequest) {
         return b.id.localeCompare(a.id);
       });
     } else if (userResumeSkills.length > 0) {
-      // Preserve existing personalized-feed behavior for non-relevance requests:
-      // eligibility filter (matchScore > 0) + quality-tier ordering.
-      const relevantJobs = scoredJobs.filter((j) => j.matchScore > 0);
-      finalDataset = relevantJobs;
+      // Non-relevance browsing with profile skills: keep EVERY valid job in the
+      // section (never silently drop 0%-match jobs — that made the website show
+      // far fewer jobs than the DB contains). Quality-tier ordering is
+      // preserved: best matches first, then newest, 0% matches sink to bottom
+      // but remain visible.
+      finalDataset = scoredJobs;
 
       finalDataset.sort((a, b) => {
         const aTier = a.matchScore >= 70 ? 3 : a.matchScore >= 35 ? 2 : 1;

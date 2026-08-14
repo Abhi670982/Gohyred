@@ -4,7 +4,6 @@ import { safeErrorResponse } from "@/lib/security";
 import { prisma } from "@/lib/prisma";
 import { getActiveJobWhereClause } from "@/lib/job-freshness";
 import { crawlPortalJobs, getTodayDateBounds } from "@/lib/portal-fetcher/crawler";
-import { persistPortalJobs } from "@/lib/portal-jobs-persist";
 
 export const dynamic = "force-dynamic";
 
@@ -285,6 +284,60 @@ export async function GET() {
       })
     );
 
+    // 5b. Crawler Checkpoints (incremental watermark state per source)
+    let checkpoints: any[] = [];
+    try {
+      const rows = await prisma.crawlerCheckpoint.findMany({
+        orderBy: { lastAttemptedCrawlAt: "desc" },
+      });
+      checkpoints = rows.map((c) => ({
+        source: c.source,
+        lastSuccessfulCrawlAt: c.lastSuccessfulCrawlAt,
+        lastAttemptedCrawlAt: c.lastAttemptedCrawlAt,
+        lastRunStatus: c.lastRunStatus,
+        lastError: c.lastError,
+        lastErrorCategory: c.lastErrorCategory,
+        newestPostingDate: c.newestPostingDate,
+        oldestProcessedDate: c.oldestProcessedDate,
+        lastCrawlWindowStart: c.lastCrawlWindowStart,
+        jobsDiscovered: c.jobsDiscovered,
+        jobsNew: c.jobsNew,
+        jobsUpdated: c.jobsUpdated,
+        jobsSkippedKnown: c.jobsSkippedKnown,
+        duplicatesSkipped: c.duplicatesSkipped,
+        jobsExpired: c.jobsExpired,
+        jobsClosed: c.jobsClosed,
+        jobsFailed: c.jobsFailed,
+        detailPagesFetched: c.detailPagesFetched,
+        detailPagesSkipped: c.detailPagesSkipped,
+        providerRequests: c.providerRequests,
+        lastRunDurationMs: c.lastRunDurationMs,
+      }));
+    } catch (cpErr) {
+      console.warn("[Admin Crawler Stats] Checkpoint query error:", cpErr);
+    }
+
+    // 5c. Identity / date-quality metrics (all computed from real DB state)
+    let identityMetrics = {
+      withSourceJobKey: 0,
+      withCanonicalUrlKey: 0,
+      withFingerprint: 0,
+      activeDatelessJobs: 0,
+      activePostedInLast7Days: 0,
+    };
+    try {
+      const [srcKey, urlKey, fp, dateless, last7d] = await Promise.all([
+        prisma.job.count({ where: { sourceJobKey: { not: null } } }),
+        prisma.job.count({ where: { canonicalUrlKey: { not: null } } }),
+        prisma.job.count({ where: { fingerprint: { not: null } } }),
+        prisma.job.count({ where: { isActive: true, postedAtDate: null } }),
+        prisma.job.count({ where: { isActive: true, postedAtDate: { gte: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000) } } }),
+      ]);
+      identityMetrics = { withSourceJobKey: srcKey, withCanonicalUrlKey: urlKey, withFingerprint: fp, activeDatelessJobs: dateless, activePostedInLast7Days: last7d };
+    } catch (idErr) {
+      console.warn("[Admin Crawler Stats] Identity metrics error:", idErr);
+    }
+
     // 6. Recent Error Logs (Failed source runs or logged failed jobs)
     let errorLogs: any[] = [];
     try {
@@ -351,6 +404,8 @@ export async function GET() {
         sourceBreakdown,
         recentRuns,
         errorLogs,
+        checkpoints,
+        identityMetrics,
       }
     });
   } catch (error: unknown) {
@@ -387,13 +442,13 @@ export async function POST(req: NextRequest) {
         triggeredBy: "MANUAL_ADMIN",
       });
 
-      const persistRes = await persistPortalJobs(crawlRes.jobs, undefined, [], crawlRes.crawlerRunId);
-
       const sourceRun = crawlRes.crawlerRunId
         ? await prisma.crawlerSourceRun.findFirst({
             where: { crawlerRunId: crawlRes.crawlerRunId, source: targetSource },
           })
         : null;
+      const perSource = crawlRes.perSource?.[0];
+      const persistRes = perSource?.persist || { jobsInserted: 0, jobsUpdated: 0, jobsSkippedKnown: 0, duplicatesSkipped: 0 };
 
       return NextResponse.json({
         success: true,
@@ -405,6 +460,7 @@ export async function POST(req: NextRequest) {
           validJobs: sourceRun?.validJobs || crawlRes.jobs.length,
           jobsInserted: persistRes.jobsInserted,
           jobsUpdated: persistRes.jobsUpdated,
+          jobsSkippedKnown: persistRes.jobsSkippedKnown,
           duplicatesSkipped: persistRes.duplicatesSkipped,
           durationMs: sourceRun?.durationMs || crawlRes.metrics.durationMs,
         },
@@ -492,8 +548,7 @@ export async function POST(req: NextRequest) {
           crawlerRunId: crawlerRun.id,
         });
 
-        const persistRes = await persistPortalJobs(crawlRes.jobs, undefined, [], crawlerRun.id);
-        console.log(`[Admin Manual Crawl Background Complete] Run ${crawlerRun.id} completed. Discovered: ${crawlRes.metrics.jobsDiscovered}, Persisted: ${persistRes.jobsInserted} new, ${persistRes.jobsUpdated} updated.`);
+        console.log(`[Admin Manual Crawl Background Complete] Run ${crawlerRun.id} completed. Discovered: ${crawlRes.metrics.jobsDiscovered}, New: ${crawlRes.metrics.jobsInserted || 0}, Updated: ${crawlRes.metrics.jobsUpdated || 0}, Known-skipped: ${crawlRes.metrics.jobsSkippedKnown || 0}.`);
       } catch (err: any) {
         console.error(`[Admin Manual Crawl Background Error] Run ${crawlerRun.id} failed:`, err.message || err);
         try {

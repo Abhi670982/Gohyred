@@ -166,7 +166,8 @@ export async function GET(req: NextRequest) {
       prisma.job.count({ where: finalWhereClause }),
       prisma.job.findMany({
         where: finalWhereClause,
-        orderBy: [{ postedAtDate: "desc" }, { id: "desc" }],
+        // Real posting dates first; dateless (NULL) jobs last.
+        orderBy: [{ postedAtDate: { sort: "desc", nulls: "last" } }, { id: "desc" }],
         skip: (page - 1) * limit,
         take: limit,
       }),

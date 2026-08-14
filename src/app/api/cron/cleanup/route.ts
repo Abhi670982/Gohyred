@@ -47,6 +47,16 @@ export async function POST(req: NextRequest) {
               { postedAtDate: { lt: thirtyDaysAgo } },
             ],
           },
+          // Dateless jobs (source provided no posting date): expire when the
+          // job was fetched more than the max age ago — crawl time is only used
+          // to bound dateless visibility, never as the posting date.
+          {
+            AND: [
+              { expiresAt: null },
+              { postedAtDate: null },
+              { fetchedAt: { lt: thirtyDaysAgo } },
+            ],
+          },
         ],
       },
       data: {

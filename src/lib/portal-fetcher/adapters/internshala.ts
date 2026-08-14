@@ -1,18 +1,10 @@
 import { BasePortalAdapter, PortalFetchQuery, PortalUnifiedJob } from "./base-adapter";
 import { extractSkills } from "@/lib/skills-extractor";
-import { parsePostedDate } from "@/lib/parse-posted-date";
-import crypto from "crypto";
+import { resolvePostedDate, extractQueryParamId, stableFallbackId } from "../utils/job-normalize";
 
 function sanitizeText(str: string | null | undefined): string {
   if (!str) return "";
   return str.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
-}
-
-function validateExternalUrl(urlStr: string | null | undefined): string | null {
-  if (!urlStr || typeof urlStr !== "string") return null;
-  const trimmed = urlStr.trim();
-  if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) return trimmed;
-  return null;
 }
 
 export class InternshalaPortalAdapter extends BasePortalAdapter {
@@ -38,9 +30,6 @@ export class InternshalaPortalAdapter extends BasePortalAdapter {
     const company = (raw.company || "").trim();
     const location = (raw.location || "Remote").trim();
 
-    const rawHashInput = `${title}${company}${location}`.toLowerCase();
-    const dedupeHash = crypto.createHash("sha256").update(rawHashInput).digest("hex");
-
     const description = typeof raw.description === "string" ? raw.description : "";
     const extractedSkills = extractSkills(title + " " + description).map((s) => s.name.toLowerCase());
 
@@ -49,16 +38,22 @@ export class InternshalaPortalAdapter extends BasePortalAdapter {
       location.toLowerCase().includes("work from home") ||
       location.toLowerCase().includes("wfh");
 
-    let postedAt: Date | null = new Date();
-    if (raw.postedText) {
-      const parsed = parsePostedDate(String(raw.postedText));
-      if (parsed) postedAt = parsed.timestamp;
-    }
+    // STABLE source ID: Internshala embeds the id in the apply URL; else
+    // deterministic content hash. NEVER Math.random().
+    const sourceId =
+      extractQueryParamId(raw.applyUrl || raw.url, "internship_id") ||
+      extractQueryParamId(raw.applyUrl || raw.url, "job_id") ||
+      (raw.sourceId && typeof raw.sourceId === "string" ? raw.sourceId : null) ||
+      stableFallbackId(title, company, location, raw.applyUrl || raw.url) ||
+      stableFallbackId(title, company, location);
+
+    // REAL posting date — never defaults to crawl time.
+    const { date: postedAt, isDateless } = resolvePostedDate(raw);
 
     const applyUrl = raw.applyUrl || raw.url || "https://internshala.com";
 
     return {
-      sourceId: raw.sourceId || dedupeHash.substring(0, 12),
+      sourceId,
       source: this.source,
       sourceUrl: applyUrl,
       applyUrl: raw.applyUrl || raw.url || null,
@@ -74,6 +69,8 @@ export class InternshalaPortalAdapter extends BasePortalAdapter {
       salaryMax: null,
       description: sanitizeText(description),
       postedDate: postedAt ? postedAt.toISOString() : null,
+      postedAtISO: postedAt ? postedAt.toISOString() : null,
+      isDateless,
       skills: extractedSkills,
     };
   }

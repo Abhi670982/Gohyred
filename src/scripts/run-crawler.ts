@@ -1,5 +1,4 @@
 import { crawlPortalJobs } from "../lib/portal-fetcher/crawler";
-import { persistPortalJobs } from "../lib/portal-jobs-persist";
 import { prisma } from "../lib/prisma";
 
 async function main() {
@@ -59,9 +58,9 @@ async function main() {
     process.exit(0);
   }
 
-  // 4. Persist Results into Database
-  console.log(`[Crawl Runner] Persisting ${crawlRes.jobs.length} jobs to PostgreSQL (Run ID: ${crawlRes.crawlerRunId})...`);
-  const persistRes = await persistPortalJobs(crawlRes.jobs, undefined, [], crawlRes.crawlerRunId);
+  // 4. Results are persisted incrementally per source inside crawlPortalJobs
+  //    (identity-aware, skip-known, checkpointed). Report the real metrics.
+  console.log(`[Crawl Runner] Crawl complete (Run ID: ${crawlRes.crawlerRunId}). ${crawlRes.jobs.length} unique jobs processed across sources.`);
 
   // 5. Query Today's Automatic Crawl Pass Count for Reporting
   let automaticRunsToday = 0;
@@ -90,11 +89,13 @@ async function main() {
   console.log(`Duration         : ${(crawlRes.metrics.durationMs / 1000).toFixed(1)}s`);
   console.log("------------------------------------------------------------");
   console.log(`Pages Crawled    : ${crawlRes.metrics.totalPagesCrawled}`);
+  console.log(`Provider Requests: ${crawlRes.metrics.providerRequests || 0}`);
   console.log(`Jobs Discovered  : ${crawlRes.metrics.jobsDiscovered}`);
-  console.log(`New Jobs         : ${persistRes.jobsInserted}`);
-  console.log(`Updated Jobs     : ${persistRes.jobsUpdated}`);
-  console.log(`Duplicates       : ${crawlRes.metrics.duplicatesSkipped + persistRes.duplicatesSkipped}`);
-  console.log(`Expired Removed  : ${persistRes.expiredJobsDeactivated}`);
+  console.log(`New Jobs         : ${crawlRes.metrics.jobsInserted || 0}`);
+  console.log(`Updated Jobs     : ${crawlRes.metrics.jobsUpdated || 0}`);
+  console.log(`Known Skipped    : ${crawlRes.metrics.jobsSkippedKnown || 0}`);
+  console.log(`Duplicates       : ${crawlRes.metrics.duplicatesSkipped || 0}`);
+  console.log(`Closed Jobs      : ${crawlRes.metrics.jobsClosed || 0}`);
   console.log(`Successful Sources: ${crawlRes.metrics.successfulSources}`);
   console.log(`Failed Sources   : ${crawlRes.metrics.failedSources}`);
   console.log("============================================================");

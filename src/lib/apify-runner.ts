@@ -6,6 +6,7 @@
 
 import { apifyActors, verifyApifyActor } from "./apify-config";
 import { isAuthorizedCrawlerExecution } from "./portal-fetcher/crawler";
+import { stableFallbackId } from "./portal-fetcher/utils/job-normalize";
 
 export interface ApifyCrawlParams {
   keyword: string;
@@ -126,7 +127,7 @@ export async function crawlLinkedInViaApify(params: ApifyCrawlParams): Promise<a
       salary: item.salary || "Not disclosed",
       experience: item.experienceLevel || "mid",
       jobType: item.contractType || item.workType || "full-time",
-      sourceId: item.id || item.url || String(Math.random()),
+      sourceId: item.id || item.url || stableFallbackId(item.title || keyword, item.companyName || item.company, item.location, item.applyUrl || item.url),
       _isApify: true,
       _source: "linkedin",
     }));
@@ -173,7 +174,7 @@ export async function crawlIndeedViaApify(params: ApifyCrawlParams): Promise<any
         postedText: item.datePublished || item.dateOnIndeed || "Recently listed",
         salary,
         jobType: (item.jobTypes && item.jobTypes[0]) || "full-time",
-        sourceId: item.key || item.refNum || String(Math.random()),
+        sourceId: item.key || item.refNum || item.jobUrl || stableFallbackId(item.title || keyword, company, loc, item.jobUrl || item.url),
         _isApify: true,
         _source: "indeed",
       };
@@ -207,7 +208,7 @@ export async function crawlWellfoundViaApify(params: ApifyCrawlParams): Promise<
       description: typeof item.description === "string" ? item.description : "",
       postedText: item.date || item.posted_via || "Recently listed",
       salary: item.salary || "Not disclosed",
-      sourceId: item.URL || item.job_title || String(Math.random()),
+      sourceId: item.URL || item.job_id || item.id || stableFallbackId(item.job_title || item.title || keyword, item.company_name || item.company, item.location, item.URL || item.url),
       _isApify: true,
       _source: "wellfound",
     }));
@@ -240,7 +241,7 @@ export async function crawlNaukriViaApify(params: ApifyCrawlParams): Promise<any
       description: typeof item.description === "string" ? item.description : "",
       postedText: item.postedDate || "Recently listed",
       salary: item.salary || "Not disclosed",
-      sourceId: item.jobId || item.url || String(Math.random()),
+      sourceId: item.jobId || item.id || stableFallbackId(item.title || item.jobTitle || keyword, item.companyName || item.company, item.location, item.url || item.applyUrl),
       _isApify: true,
       _source: "naukri",
     }));
@@ -273,7 +274,7 @@ export async function crawlFounditViaApify(params: ApifyCrawlParams): Promise<an
       description: typeof item.description === "string" ? item.description : "",
       postedText: item.posted || item.postedDate || "Recently listed",
       salary: item.salary || "Not disclosed",
-      sourceId: item.id || item.url || String(Math.random()),
+      sourceId: item.id || item.jobId || stableFallbackId(item.title || item.jobTitle || keyword, item.company || item.companyName, item.location, item.url || item.applyUrl),
       _isApify: true,
       _source: "foundit",
     }));

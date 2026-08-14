@@ -6,6 +6,7 @@ export interface JobFreshnessInput {
   isActive?: boolean;
   postedAtDate?: Date | string | null;
   expiresAt?: Date | string | null;
+  fetchedAt?: Date | string | null;
   applyUrl?: string | null;
   title?: string | null;
   company?: string | null;
@@ -13,7 +14,18 @@ export interface JobFreshnessInput {
 
 /**
  * Single reusable server-side active job validator.
- * Enforces strict freshness and expiration criteria across all endpoints.
+ *
+ * A job is active when:
+ *   - isActive is not false
+ *   - not explicitly expired (expiresAt in the past)
+ *   - posting date is not in the future (>1h skew tolerance)
+ *   - not stale: older than MAX_JOB_AGE_DAYS with no explicit expiry, OR a
+ *     dateless job (postedAtDate IS NULL) that was fetched more than
+ *     MAX_JOB_AGE_DAYS ago.
+ *
+ * postedAtDate NULL is VALID — it means the source provided no posting date;
+ * it is never treated as expired, and crawl time (fetchedAt) is only used to
+ * bound how long a dateless job stays visible.
  */
 export function isJobActive(job: JobFreshnessInput | null | undefined): boolean {
   if (!job) return false;
@@ -46,13 +58,24 @@ export function isJobActive(job: JobFreshnessInput | null | undefined): boolean 
         }
       }
     }
+  } else if (!job.expiresAt) {
+    // Dateless job (no posting date, no explicit expiry): bound by crawl freshness
+    const maxAgeCutoff = new Date(now.getTime() - MAX_JOB_AGE_DAYS * 24 * 60 * 60 * 1000);
+    if (job.fetchedAt) {
+      const fetched = new Date(job.fetchedAt);
+      if (!isNaN(fetched.getTime()) && fetched < maxAgeCutoff) {
+        return false;
+      }
+    }
   }
 
   return true;
 }
 
 /**
- * Returns a standardized Prisma WHERE clause to ensure expired/stale jobs are NEVER returned.
+ * Returns a standardized Prisma WHERE clause to ensure expired/stale jobs are
+ * NEVER returned. Dateless jobs (postedAtDate NULL) are included while their
+ * fetchedAt is fresh.
  */
 export function getActiveJobWhereClause(additionalWhere: any = {}): any {
   const now = new Date();
@@ -61,18 +84,34 @@ export function getActiveJobWhereClause(additionalWhere: any = {}): any {
 
   const activeCondition = {
     isActive: true,
-    postedAtDate: {
-      lte: futureCutoff,
-    },
+    // Never future-dated (NULL postedAtDate allowed)
     OR: [
-      { expiresAt: { gt: now } },
+      { postedAtDate: { lte: futureCutoff } },
+      { postedAtDate: null },
+    ],
+    AND: [
       {
-        AND: [
-          { expiresAt: null },
-          { postedAtDate: { gte: maxAgeCutoff } }
-        ]
-      }
-    ]
+        OR: [
+          // Explicitly not expired
+          { expiresAt: { gt: now } },
+          // No expiry: within max age by posting date
+          {
+            AND: [
+              { expiresAt: null },
+              { postedAtDate: { gte: maxAgeCutoff } },
+            ],
+          },
+          // No expiry + dateless: within max age by crawl freshness
+          {
+            AND: [
+              { expiresAt: null },
+              { postedAtDate: null },
+              { fetchedAt: { gte: maxAgeCutoff } },
+            ],
+          },
+        ],
+      },
+    ],
   };
 
   if (Object.keys(additionalWhere).length === 0) {
@@ -82,8 +121,8 @@ export function getActiveJobWhereClause(additionalWhere: any = {}): any {
   return {
     AND: [
       activeCondition,
-      additionalWhere
-    ]
+      additionalWhere,
+    ],
   };
 }
 
@@ -104,14 +143,21 @@ export async function markExpiredJobsInactive(): Promise<number> {
           {
             AND: [
               { expiresAt: null },
-              { postedAtDate: { lt: maxAgeCutoff } }
-            ]
-          }
-        ]
+              { postedAtDate: { lt: maxAgeCutoff } },
+            ],
+          },
+          {
+            AND: [
+              { expiresAt: null },
+              { postedAtDate: null },
+              { fetchedAt: { lt: maxAgeCutoff } },
+            ],
+          },
+        ],
       },
       data: {
         isActive: false,
-      }
+      },
     });
 
     if (res.count > 0) {

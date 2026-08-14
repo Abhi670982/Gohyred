@@ -9,7 +9,10 @@ import { extractSkillsFromDB } from "./skills";
 import { calculateRelevanceScore } from "./relevance";
 import { extractNormalizedSkills, BROAD_TECH_ROLE_TITLES } from "./skills-extractor";
 import { calculateCandidateSuitability } from "./candidate-suitability";
-import { buildCanonicalFingerprint, dedupeDbJobs } from "./job-identity";
+import { buildCanonicalFingerprint, buildJobIdentity, buildSourceJobKey, dedupeDbJobs } from "./job-identity";
+import { saveCrawlerCheckpoint } from "./crawler-checkpoint";
+import { reconcileSourceJobs } from "./job-reconciliation";
+import { identityColumnsAvailable } from "./identity-support";
 
 
 // Helper to clean HTML from descriptions
@@ -159,8 +162,9 @@ export async function queryCareersJobs(params: {
     }),
     select: JOB_LIST_SELECT,
     // DB-level order: newest first (for latest mode this is the final order;
-    // for relevance mode we re-sort in memory after scoring).
-    orderBy: [{ postedAtDate: "desc" }, { id: "desc" }],
+    // for relevance mode we re-sort in memory after scoring). Dateless (NULL)
+    // jobs sort last.
+    orderBy: [{ postedAtDate: { sort: "desc", nulls: "last" } }, { id: "desc" }],
   });
 
   // Server-side global dedup: even if a stray duplicate row existed in the DB,
@@ -408,6 +412,7 @@ export async function runSourceSync(
 ): Promise<{ success: boolean; count: number; addedJobs?: number; updatedJobs?: number; skippedJobs?: number; newJobs?: any[]; metrics?: any; error?: string }> {
   try {
     console.log(`[Pipeline] Starting sync for source: ${source}`);
+    const startTime = Date.now();
 
     let adapter;
     switch (source) {
@@ -490,6 +495,8 @@ export async function runSourceSync(
     let freshWithin168hCount = 0;
     let duplicatesRemovedCount = 0;
     const newJobsList: any[] = [];
+    // Stable source identities seen in this run — used for reconciliation.
+    const seenSourceJobKeys = new Set<string>();
 
     if (source === "careers") {
       let allRawJobs: any[] = [];
@@ -552,6 +559,10 @@ export async function runSourceSync(
           try {
             const { unified } = item;
 
+            // Record stable source identity for reconciliation.
+            const sourceKey = buildSourceJobKey(source, unified.sourceJobId || unified.sourceId);
+            if (sourceKey) seenSourceJobKeys.add(sourceKey);
+
             if (!unified.dedupeHash) {
               throw new Error("Missing dedupeHash from adapter mapping");
             }
@@ -589,36 +600,76 @@ export async function runSourceSync(
                 location: unified.location,
                 employmentType: unified.jobType,
               });
+              // Multi-level identity: LEVEL 1 (source+sourceId) + LEVEL 2 (URL)
+              const identity = buildJobIdentity({
+                source,
+                sourceJobId: unified.sourceJobId || unified.sourceId,
+                sourceUrl: unified.sourceUrl,
+                applyUrl: unified.applyUrl,
+                company: unified.company,
+                title: unified.title,
+                location: unified.location,
+                employmentType: unified.jobType,
+              });
               const existingJob = await prisma.job.findFirst({
-                where: { fingerprint },
+                where: identity.sourceJobKey && (await identityColumnsAvailable())
+                  ? { sourceJobKey: identity.sourceJobKey }
+                  : { fingerprint },
                 orderBy: [{ isActive: "desc" }, { fetchedAt: "desc" }],
               });
 
               if (existingJob) {
                 const targetApplyUrl = unified.applyUrl || existingJob.applyUrl;
-                const targetSourceUrl = unified.sourceUrl || existingJob.sourceUrl;
+                const targetSourceUrl = identity.canonicalUrl || unified.sourceUrl || existingJob.sourceUrl;
+                // REAL source posting date: never crawl time. Preserve the
+                // existing date when the new crawl carries none.
                 const targetPostedAtDate = jobDate || existingJob.postedAtDate;
 
                 const hasChanges =
                   existingJob.applyUrl !== targetApplyUrl ||
                   existingJob.sourceUrl !== targetSourceUrl ||
-                  existingJob.postedAtDate.getTime() !== targetPostedAtDate.getTime();
+                  existingJob.postedAtDate?.getTime() !== (targetPostedAtDate ? targetPostedAtDate.getTime() : undefined) ||
+                  (existingJob.description || "") !== (unified.description || existingJob.description || "");
+
+                const updateData: any = {
+                  fetchedAt: new Date(),
+                  applyUrl: targetApplyUrl,
+                  sourceUrl: targetSourceUrl,
+                  sourceCategory: classified.category,
+                  sourceProvider: classified.provider,
+                  matchScore: calculatedScore,
+                  matchedSkill,
+                  fingerprint,
+                  isActive: true,
+                };
+
+                // Identity columns are written only when the migration is applied.
+                if (await identityColumnsAvailable()) {
+                  updateData.sourceJobKey = identity.sourceJobKey;
+                  updateData.canonicalUrlKey = identity.canonicalUrlKey;
+                }
+
+                if (targetPostedAtDate) {
+                  updateData.postedAtDate = targetPostedAtDate; // Retains employer ATS posting date; NEVER crawl time!
+                  updateData.postedAt = toRelativeTimeString(targetPostedAtDate);
+                }
+
+                if (!hasChanges && existingJob.isActive) {
+                  // Known + unchanged → skip (no full-field rewrite). A dateless
+                  // job still gets fetchedAt refreshed so it stays visible.
+                  if (!existingJob.postedAtDate) {
+                    await prisma.job.update({
+                      where: { id: existingJob.id },
+                      data: { fetchedAt: new Date() },
+                    });
+                  }
+                  jobsUnchanged++;
+                  continue;
+                }
 
                 await prisma.job.update({
                   where: { id: existingJob.id },
-                  data: {
-                    fetchedAt: new Date(),
-                    applyUrl: targetApplyUrl,
-                    sourceUrl: targetSourceUrl,
-                    sourceCategory: classified.category,
-                    sourceProvider: classified.provider,
-                    postedAtDate: targetPostedAtDate, // Retains employer ATS posting date; NEVER crawl time!
-                    postedAt: toRelativeTimeString(targetPostedAtDate),
-                    matchScore: calculatedScore,
-                    matchedSkill,
-                    fingerprint,
-                    isActive: true,
-                  },
+                  data: updateData,
                 });
 
                 if (hasChanges) {
@@ -671,15 +722,16 @@ export async function runSourceSync(
                     jobType: unified.jobType,
                     skills: unified.skills,
                     matchScore: calculatedScore,
-                    postedAt: toRelativeTimeString(jobDate),
-                    postedAtDate: jobDate || new Date(),
+                    // REAL source posting date — null (dateless) instead of crawl time
+                    postedAt: jobDate ? toRelativeTimeString(jobDate) : "Recently listed",
+                    postedAtDate: jobDate,
                     description: unified.description,
                     descriptionHtml: unified.descriptionHtml,
                     source: source,
                     sourceCategory: classified.category,
                     sourceProvider: classified.provider,
                     sourceId: unified.sourceId,
-                    sourceUrl: unified.sourceUrl,
+                    sourceUrl: identity.canonicalUrl || unified.sourceUrl,
                     applyUrl: unified.applyUrl,
                     city: unified.city,
                     country: unified.country,
@@ -693,6 +745,9 @@ export async function runSourceSync(
                     featured: false,
                     matchedSkill,
                     isActive: true,
+                    ...(await identityColumnsAvailable()
+                      ? { sourceJobKey: identity.sourceJobKey, canonicalUrlKey: identity.canonicalUrlKey }
+                      : {}),
                   },
                 });
                 newJobsList.push(newJob);
@@ -756,21 +811,27 @@ export async function runSourceSync(
           const unified = adapter.mapToUnified(raw);
           const matchedSkill: string | null = raw._matchedSkill || null;
 
+          // Record stable source identity for reconciliation.
+          const sourceKey = buildSourceJobKey(source, unified.sourceJobId || unified.sourceId);
+          if (sourceKey) seenSourceJobKeys.add(sourceKey);
+
           if (!unified.dedupeHash) {
             throw new Error("Missing dedupeHash from adapter mapping");
           }
 
-          // RULE 1: Parse the posted date; fall back to now if unparseable so the job still enters DB
+          // RULE 1: Parse the REAL posting date. When the source provides none,
+          // jobDate stays NULL (dateless) — crawl time is NEVER used as the
+          // posting date. Dateless jobs are kept (age cannot be judged).
           let jobDate = unified.postedAt ? new Date(unified.postedAt) : null;
-          if (!jobDate || isNaN(jobDate.getTime())) {
-            // If we can't parse the date, use the current time as a conservative fallback
-            // (job will appear as "just now" which is better than being silently dropped)
-            jobDate = new Date();
+          if (jobDate && isNaN(jobDate.getTime())) {
+            jobDate = null;
           }
-          const ageMs = Date.now() - jobDate.getTime();
-          if (ageMs > TEN_DAYS_MS) {
-            rejectedTooOld++;
-            continue;
+          if (jobDate) {
+            const ageMs = Date.now() - jobDate.getTime();
+            if (ageMs > TEN_DAYS_MS) {
+              rejectedTooOld++;
+              continue;
+            }
           }
 
           // RULE 2: Matched skill verification
@@ -785,25 +846,65 @@ export async function runSourceSync(
             location: unified.location,
             employmentType: unified.jobType,
           });
+          const identity = buildJobIdentity({
+            source,
+            sourceJobId: unified.sourceJobId || unified.sourceId,
+            sourceUrl: unified.sourceUrl,
+            applyUrl: unified.applyUrl,
+            company: unified.company,
+            title: unified.title,
+            location: unified.location,
+            employmentType: unified.jobType,
+          });
           const existingJob = await prisma.job.findFirst({
-            where: { fingerprint },
+            where: identity.sourceJobKey && (await identityColumnsAvailable())
+              ? { sourceJobKey: identity.sourceJobKey }
+              : { fingerprint },
             orderBy: [{ isActive: "desc" }, { fetchedAt: "desc" }],
           });
 
           if (existingJob) {
+            const updateData: any = {
+              fetchedAt: new Date(),
+              applyUrl: unified.applyUrl || existingJob.applyUrl,
+              sourceUrl: identity.canonicalUrl || unified.sourceUrl || existingJob.sourceUrl,
+              matchedSkill,
+              fingerprint,
+              isActive: true,
+            };
+
+            // Identity columns are written only when the migration is applied.
+            if (await identityColumnsAvailable()) {
+              updateData.sourceJobKey = identity.sourceJobKey;
+              updateData.canonicalUrlKey = identity.canonicalUrlKey;
+            }
+            // REAL source date; preserve existing when new crawl is dateless.
+            if (jobDate) {
+              updateData.postedAtDate = jobDate;
+              updateData.postedAt = toRelativeTimeString(jobDate);
+            } else if (!existingJob.postedAtDate) {
+              updateData.postedAt = "Recently listed";
+            }
+
+            const hasChanges =
+              existingJob.applyUrl !== updateData.applyUrl ||
+              existingJob.sourceUrl !== updateData.sourceUrl ||
+              existingJob.postedAtDate?.getTime() !== (jobDate ? jobDate.getTime() : undefined);
+
+            if (!hasChanges && existingJob.isActive) {
+              if (!existingJob.postedAtDate) {
+                await prisma.job.update({
+                  where: { id: existingJob.id },
+                  data: { fetchedAt: new Date() },
+                });
+              }
+              jobsUnchanged++;
+              continue;
+            }
+
             await prisma.job.update({
               where: { id: existingJob.id },
-              data: {
-                fetchedAt: new Date(),
-                applyUrl: unified.applyUrl || existingJob.applyUrl,
-                sourceUrl: unified.sourceUrl || existingJob.sourceUrl,
-                postedAtDate: jobDate,
-                postedAt: toRelativeTimeString(jobDate),
-                matchedSkill,
-                fingerprint,
-                expiresAt: new Date(Date.now() + TEN_DAYS_MS),
-                isActive: true,
-              },
+              data: updateData,
             });
             jobsUpdated++;
             console.log(
@@ -850,20 +951,20 @@ export async function runSourceSync(
                 jobType: unified.jobType,
                 skills: unified.skills,
                 matchScore: 70 + Math.floor(Math.random() * 25),
-                postedAt: toRelativeTimeString(jobDate),
+                // REAL source posting date — null (dateless) instead of crawl time
+                postedAt: jobDate ? toRelativeTimeString(jobDate) : "Recently listed",
                 postedAtDate: jobDate,
                 description: unified.description,
                 descriptionHtml: unified.descriptionHtml,
                 source: source,
                 sourceId: unified.sourceId,
-                sourceUrl: unified.sourceUrl,
+                sourceUrl: identity.canonicalUrl || unified.sourceUrl,
                 applyUrl: unified.applyUrl,
                 city: unified.city,
                 country: unified.country,
                 isRemote: unified.isRemote,
                 salaryCurrency: unified.salaryCurrency,
                 salaryPeriod: unified.salaryPeriod,
-                expiresAt: new Date(Date.now() + TEN_DAYS_MS),
                 fetchedAt: unified.fetchedAt || new Date(),
                 dedupeHash: unified.dedupeHash,
                 fingerprint,
@@ -871,6 +972,9 @@ export async function runSourceSync(
                 featured: Math.random() > 0.85,
                 matchedSkill,
                 isActive: true,
+                ...(await identityColumnsAvailable()
+                  ? { sourceJobKey: identity.sourceJobKey, canonicalUrlKey: identity.canonicalUrlKey }
+                  : {}),
               },
             });
             newJobsList.push(newJob);
@@ -919,6 +1023,38 @@ export async function runSourceSync(
       );
     } catch (pgErr) {
       console.error("Error updating retention jobs in PG:", pgErr);
+    }
+
+    // ── SOURCE RECONCILIATION: jobs the source no longer lists ────────────
+    // Only runs when this run actually saw stable source job IDs. Self-healing:
+    // a wrongly-closed job is revived by the next crawl that re-discovers it.
+    let closedJobs = 0;
+    if (seenSourceJobKeys.size > 0) {
+      const windowStart = new Date(Date.now() - TEN_DAYS_MS);
+      closedJobs = await reconcileSourceJobs(source, seenSourceJobKeys, windowStart);
+    }
+
+    // ── SAVE CHECKPOINT (incremental watermark) ────────────────────────────
+    try {
+      await saveCrawlerCheckpoint(source, {
+        source,
+        lastSuccessfulCrawlAt: new Date(),
+        lastAttemptedCrawlAt: new Date(),
+        lastRunStatus: "SUCCESS",
+        lastError: null,
+        lastErrorCategory: null,
+        jobsDiscovered: rawFetchedCount,
+        jobsNew: jobsAdded,
+        jobsUpdated,
+        jobsSkippedKnown: jobsUnchanged,
+        duplicatesSkipped: duplicatesRemovedCount,
+        jobsClosed: closedJobs,
+        jobsFailed: rejectedNoDate + rejectedTooOld + rejectedNoSkill,
+        providerRequests: rawFetchedCount,
+        lastRunDurationMs: Date.now() - startTime,
+      });
+    } catch (ckErr: any) {
+      console.warn(`[Pipeline] Failed saving checkpoint for ${source}:`, ckErr.message);
     }
 
     try {
