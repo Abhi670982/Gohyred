@@ -2,8 +2,7 @@ import { BasePortalAdapter, PortalFetchQuery, PortalUnifiedJob } from "./base-ad
 import { crawlLinkedInViaApify } from "@/lib/apify-runner";
 import { fetchWithBrightDataProxy } from "@/lib/brightdata-proxy";
 import { extractSkills } from "@/lib/skills-extractor";
-import { parsePostedDate } from "@/lib/parse-posted-date";
-import crypto from "crypto";
+import { resolvePostedDate, extractLinkedInJobId, stableFallbackId } from "../utils/job-normalize";
 
 export class LinkedInPortalAdapter extends BasePortalAdapter {
   readonly source = "linkedin" as const;
@@ -121,9 +120,6 @@ export class LinkedInPortalAdapter extends BasePortalAdapter {
     const company = (raw.company || "").trim();
     const location = (raw.location || "Remote, India").trim();
 
-    const rawHashInput = `${title}${company}${location}`.toLowerCase();
-    const dedupeHash = crypto.createHash("sha256").update(rawHashInput).digest("hex");
-
     const description = raw.description || `Job listing from LinkedIn: ${title} at ${company} located in ${location}.`;
     const extractedSkills = extractSkills(title + " " + description).map((s) => s.name.toLowerCase());
 
@@ -132,19 +128,18 @@ export class LinkedInPortalAdapter extends BasePortalAdapter {
       location.toLowerCase().includes("work from home") ||
       location.toLowerCase().includes("wfh");
 
-    let sourceId = dedupeHash.substring(0, 12);
-    if (raw.applyUrl) {
-      const match = raw.applyUrl.match(/-(\d+)\?/);
-      if (match && match[1]) sourceId = match[1];
-    } else if (raw.sourceId) {
-      sourceId = raw.sourceId;
-    }
+    // STABLE source ID: prefer the embedded LinkedIn numeric job id (identical
+    // across crawls/pages), then a provider-supplied id, then a deterministic
+    // content hash. NEVER Math.random().
+    const sourceId =
+      extractLinkedInJobId(raw.applyUrl || raw.url) ||
+      extractLinkedInJobId(String(raw.sourceId || "")) ||
+      (raw.sourceId && typeof raw.sourceId === "string" && /^[0-9]{5,}$/.test(raw.sourceId) ? raw.sourceId : null) ||
+      stableFallbackId(title, company, location, raw.applyUrl || raw.url) ||
+      stableFallbackId(title, company, location);
 
-    let postedAt: Date | null = new Date();
-    if (raw.postedText) {
-      const parsed = parsePostedDate(String(raw.postedText));
-      if (parsed) postedAt = parsed.timestamp;
-    }
+    // REAL posting date — never defaults to crawl time.
+    const { date: postedAt, isDateless } = resolvePostedDate(raw);
 
     return {
       sourceId,
@@ -166,6 +161,8 @@ export class LinkedInPortalAdapter extends BasePortalAdapter {
       salaryMax: null,
       description,
       postedDate: postedAt ? postedAt.toISOString() : null,
+      postedAtISO: postedAt ? postedAt.toISOString() : null,
+      isDateless,
       skills: extractedSkills,
     };
   }

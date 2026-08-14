@@ -2,8 +2,7 @@ import { BasePortalAdapter, PortalFetchQuery, PortalUnifiedJob } from "./base-ad
 import { crawlFounditViaApify } from "@/lib/apify-runner";
 import { fetchWithBrightDataProxy, inspectHtmlForAntiBot } from "@/lib/brightdata-proxy";
 import { extractSkills } from "@/lib/skills-extractor";
-import { parsePostedDate } from "@/lib/parse-posted-date";
-import crypto from "crypto";
+import { resolvePostedDate, stableFallbackId } from "../utils/job-normalize";
 
 export class FounditPortalAdapter extends BasePortalAdapter {
   readonly source = "foundit" as const;
@@ -44,7 +43,7 @@ export class FounditPortalAdapter extends BasePortalAdapter {
             description: j.description || "",
             postedText: j.detected_extensions?.posted_at || "Recently listed",
             salary: j.detected_extensions?.salary || "Not disclosed",
-            sourceId: j.job_id || String(Math.random()),
+            sourceId: j.job_id || stableFallbackId(j.title, j.company_name, j.location, j.share_link || ""),
             _isSerpApi: true,
           }));
           if (serpJobs.length > 0) return serpJobs;
@@ -111,9 +110,6 @@ export class FounditPortalAdapter extends BasePortalAdapter {
     const company = (raw.company || "").trim();
     const location = (raw.location || "India").trim();
 
-    const rawHashInput = `${title}${company}${location}`.toLowerCase();
-    const dedupeHash = crypto.createHash("sha256").update(rawHashInput).digest("hex");
-
     const descText = typeof raw.description === "string" ? raw.description : "";
     const extractedSkills = extractSkills(title + " " + descText).map((s) => s.name.toLowerCase());
 
@@ -122,14 +118,17 @@ export class FounditPortalAdapter extends BasePortalAdapter {
       location.toLowerCase().includes("work from home") ||
       location.toLowerCase().includes("wfh");
 
-    let postedAt: Date | null = new Date();
-    if (raw.postedText) {
-      const parsed = parsePostedDate(String(raw.postedText));
-      if (parsed) postedAt = parsed.timestamp;
-    }
+    // STABLE source ID: provider id, else deterministic content hash.
+    const sourceId =
+      (raw.sourceId && typeof raw.sourceId === "string" && raw.sourceId.length >= 4 ? raw.sourceId : null) ||
+      stableFallbackId(title, company, location, raw.applyUrl || raw.url) ||
+      stableFallbackId(title, company, location);
+
+    // REAL posting date — never defaults to crawl time.
+    const { date: postedAt, isDateless } = resolvePostedDate(raw);
 
     return {
-      sourceId: raw.sourceId || dedupeHash.substring(0, 12),
+      sourceId,
       source: this.source,
       sourceUrl: raw.applyUrl || raw.url || `https://www.foundit.in`,
       applyUrl: raw.applyUrl || raw.url || null,
@@ -145,6 +144,8 @@ export class FounditPortalAdapter extends BasePortalAdapter {
       salaryMax: null,
       description: descText || `Job listing from Foundit: ${title} at ${company}.`,
       postedDate: postedAt ? postedAt.toISOString() : null,
+      postedAtISO: postedAt ? postedAt.toISOString() : null,
+      isDateless,
       skills: extractedSkills,
     };
   }

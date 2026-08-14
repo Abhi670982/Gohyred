@@ -26,6 +26,7 @@ import { parsePostedDate } from '@/lib/parse-posted-date';
 import Link from 'next/link';
 import { JobsErrorBoundary } from '@/components/error-boundary';
 import { UpgradeModal } from '@/components/pricing/UpgradeModal';
+import { fetchCurrentUser, fetchSavedJobs } from '@/lib/api-helper';
 
 // ─── Types & Config ───────────────────────────────────────────────────────────
 
@@ -190,7 +191,12 @@ export default function JobPortalsSection({
   onLimitReached,
 }: JobPortalsSectionProps) {
   const [activePortal, setActivePortal] = useState('all');
+  // Per-portal state. When the "All Portals" tab is active the API is queried
+  // ONCE with portal=all (server-side global dedup + accurate totals) and the
+  // result is stored under the 'all' key, so the same job from LinkedIn and
+  // company ATS can never render twice.
   const [portalJobs, setPortalJobs] = useState<Record<string, PortalJobDTOV1[]>>({
+    all: [],
     linkedin: [],
     indeed: [],
     internshala: [],
@@ -199,6 +205,7 @@ export default function JobPortalsSection({
     foundit: [],
   });
   const [portalLoading, setPortalLoading] = useState<Record<string, boolean>>({
+    all: false,
     linkedin: false,
     indeed: false,
     internshala: false,
@@ -207,6 +214,7 @@ export default function JobPortalsSection({
     foundit: false,
   });
   const [portalErrors, setPortalErrors] = useState<Record<string, string | null>>({
+    all: null,
     linkedin: null,
     indeed: null,
     internshala: null,
@@ -253,20 +261,29 @@ export default function JobPortalsSection({
   const [totalJobsCount, setTotalJobsCount] = useState<number>(0);
   const [portalTotalCounts, setPortalTotalCounts] = useState<Record<string, number>>({});
   const [portalTotalPages, setPortalTotalPages] = useState<Record<string, number>>({});
+  const [currentUser, setCurrentUser] = useState<any>(null);
+  const [savedJobIds, setSavedJobIds] = useState<Set<string>>(new Set());
 
+  useEffect(() => {
+    const loadUserData = async () => {
+      const user = await fetchCurrentUser();
+      if (user) {
+        setCurrentUser(user);
+        const savedJobs = await fetchSavedJobs(user._id);
+        const savedIds = new Set(savedJobs.map((sj: any) => sj.jobId._id));
+        setSavedJobIds(savedIds);
+      }
+    };
+    loadUserData();
+  }, []);
+
+  // Accurate server-reported totals. The 'all' tab uses the portal=all response
+  // directly (already globally deduplicated), NOT a sum of per-portal counts.
   const totalPagesCount = useMemo(() => {
-    if (activePortal === 'all') {
-      const pageVals = Object.values(portalTotalPages);
-      return pageVals.length > 0 ? Math.max(...pageVals, 1) : 1;
-    }
     return portalTotalPages[activePortal] ?? 1;
   }, [activePortal, portalTotalPages]);
 
   const effectiveTotalCount = useMemo(() => {
-    if (activePortal === 'all') {
-      const sum = Object.values(portalTotalCounts).reduce((acc, curr) => acc + (curr || 0), 0);
-      return sum > 0 ? sum : totalJobsCount;
-    }
     return portalTotalCounts[activePortal] ?? totalJobsCount ?? 0;
   }, [activePortal, portalTotalCounts, totalJobsCount]);
 
@@ -299,12 +316,7 @@ export default function JobPortalsSection({
   };
 
   const rawJobs = useMemo(() => {
-    let jobs: PortalJobDTOV1[];
-    if (activePortal === 'all') {
-      jobs = Object.values(portalJobs).flat();
-    } else {
-      jobs = portalJobs[activePortal] || [];
-    }
+    const jobs = portalJobs[activePortal] || [];
     return [...jobs].sort((a, b) => resolveTs(b) - resolveTs(a));
   }, [portalJobs, activePortal]);
 
@@ -433,9 +445,8 @@ export default function JobPortalsSection({
     pageNum = 1,
     forceRefresh = false
   ) => {
-    const portalsToCrawl = targetPortal === 'all'
-      ? ['linkedin', 'internshala', 'wellfound', 'indeed', 'naukri', 'foundit']
-      : [targetPortal];
+    // 'all' is served by ONE globally-deduplicated portal=all query.
+    const portalsToCrawl = targetPortal === 'all' ? ['all'] : [targetPortal];
 
     if (forceRefresh) {
       portalsToCrawl.forEach(p => {
@@ -474,9 +485,7 @@ export default function JobPortalsSection({
 
   const doRefresh = () => {
     const PORTAL_CACHE_PREFIX = 'gohyred_portal_cache_';
-    const portalsToFetch = activePortal === 'all'
-      ? ['linkedin', 'internshala', 'wellfound', 'indeed', 'naukri', 'foundit']
-      : [activePortal];
+    const portalsToFetch = activePortal === 'all' ? ['all'] : [activePortal];
 
     portalsToFetch.forEach(p => {
       delete lastFetchedKeys.current[p];
@@ -496,19 +505,10 @@ export default function JobPortalsSection({
 
   const isAnyLoading = useMemo(() => {
     if (isMatching) return true;
-    if (activePortal === 'all') {
-      return Object.values(portalLoading).some(Boolean);
-    }
     return portalLoading[activePortal] || false;
   }, [isMatching, portalLoading, activePortal]);
 
   const portalErrorMessage = useMemo(() => {
-    if (activePortal === 'all') {
-      const activeErrors = Object.entries(portalErrors)
-        .filter(([, err]) => err !== null)
-        .map(([p, err]) => `${p}: ${err}`);
-      return activeErrors.length > 0 ? activeErrors.join("; ") : null;
-    }
     return portalErrors[activePortal] || null;
   }, [portalErrors, activePortal]);
 
@@ -730,9 +730,7 @@ export default function JobPortalsSection({
           <div className="flex overflow-x-auto gap-2 pb-2 flex-1 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
             {PORTAL_TABS.map((tab) => {
               const isActive = tab.id === activePortal;
-              const tabCount = tab.id === 'all'
-                ? Object.values(portalTotalCounts).reduce((acc, curr) => acc + (curr || 0), 0)
-                : portalTotalCounts[tab.id];
+              const tabCount = portalTotalCounts[tab.id];
 
               return (
                 <button
@@ -844,7 +842,20 @@ export default function JobPortalsSection({
                         key={`${job.id || `${job.title}-${i}`}`}
                         job={job}
                         index={i}
+                        userId={currentUser?._id}
+                        initialIsSaved={job.id ? savedJobIds.has(job.id) : false}
                         onLimitReached={onLimitReached ?? (() => setShowUpgradeModal(true))}
+                        onSavedToggle={(jobId, nowSaved) => {
+                          if (nowSaved) {
+                            setSavedJobIds(prev => new Set(prev).add(jobId));
+                          } else {
+                            setSavedJobIds(prev => {
+                              const next = new Set(prev);
+                              next.delete(jobId);
+                              return next;
+                            });
+                          }
+                        }}
                       />
                     ))}
                   </motion.div>

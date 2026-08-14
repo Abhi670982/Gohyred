@@ -166,8 +166,15 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ success: true, data: mapSavedJob(savedJob) });
     }
 
+    // Only return saved jobs whose posting is STILL eligible (active & not
+    // expired/stale) — an expired job must never surface in a user feed, even
+    // if the user saved it before it closed.
+    const { getActiveJobWhereClause } = await import("@/lib/job-freshness");
     const savedJobs = await prisma.savedJob.findMany({
-      where: { userId: user.id },
+      where: {
+        userId: user.id,
+        job: getActiveJobWhereClause(),
+      },
       include: { user: true, job: true },
       orderBy: { savedAt: "desc" }
     });

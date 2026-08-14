@@ -1,12 +1,20 @@
 import { portalRegistry, JobPortalSource } from "./registry";
 import { PortalUnifiedJob } from "./adapters/base-adapter";
-import { parsePostedDate } from "../parse-posted-date";
+import { parsePostedDateStrict } from "../parse-posted-date";
 import { expandSkillsToQueries } from "./utils/query-expansion";
 import { prisma } from "../prisma";
-import crypto from "crypto";
+import { buildCanonicalFingerprint, buildSourceJobKey } from "../job-identity";
 import { getProviderChainForSource } from "./provider-chains";
 import { classifyCrawlerError } from "./error-classifier";
 import { JobProviderResult } from "./providers/job-provider.interface";
+import { persistPortalJobs, PersistMetrics } from "../portal-jobs-persist";
+import {
+  getCrawlerCheckpoint,
+  saveCrawlerCheckpoint,
+  computeCrawlWindowStart,
+  DEFAULT_CRAWL_WINDOW_DAYS,
+} from "../crawler-checkpoint";
+import { reconcileSourceJobs } from "../job-reconciliation";
 
 export interface CrawlOptions {
   portal?: JobPortalSource | "all";
@@ -20,6 +28,28 @@ export interface CrawlOptions {
   remoteOnly?: boolean;
   triggeredBy?: string;
   crawlerRunId?: string;
+  /** Lookback window (days) for incremental crawling. Older listings stop pagination. */
+  crawlWindowDays?: number;
+  /** Set to false to disable source reconciliation (marking closed jobs). */
+  reconcile?: boolean;
+  userId?: string;
+}
+
+export interface PerSourceCrawlResult {
+  portal: JobPortalSource;
+  status: "success" | "failed";
+  providerUsed: string;
+  fallbackLevel: number;
+  pagesFetched: number;
+  pagesSkipped: number;
+  providerRequests: number;
+  jobsDiscovered: number;
+  newestPostingDate: Date | null;
+  oldestPostingDate: Date | null;
+  crawlWindowStart: Date;
+  persist: PersistMetrics;
+  closedJobs: number;
+  error?: string;
 }
 
 function normalizeExperienceLevel(exp: string | undefined): "entry" | "mid" | "senior" | "lead" {
@@ -29,45 +59,6 @@ function normalizeExperienceLevel(exp: string | undefined): "entry" | "mid" | "s
   if (lower.includes("senior") || lower.includes("sr")) return "senior";
   if (lower.includes("lead") || lower.includes("principal")) return "lead";
   return "mid";
-}
-
-function classifyErrorCategory(errMsg: string, httpStatus?: number): string {
-  const lower = (errMsg || "").toLowerCase();
-  if (httpStatus === 404 || lower.includes("actor") || lower.includes("not found")) return "INVALID_ACTOR";
-  if (httpStatus === 401 || httpStatus === 403 || lower.includes("unauthorized") || lower.includes("auth")) return "AUTHENTICATION_ERROR";
-  if (httpStatus === 429 || lower.includes("rate limit") || lower.includes("too many")) return "RATE_LIMIT";
-  if (lower.includes("timeout") || lower.includes("exceeded")) return "TIMEOUT";
-  if (lower.includes("missing") || lower.includes("env") || lower.includes("config")) return "CONFIGURATION_ERROR";
-  if (lower.includes("parse") || lower.includes("map") || lower.includes("json")) return "PARSER_ERROR";
-  if (lower.includes("prisma") || lower.includes("database")) return "DATABASE_ERROR";
-  if (httpStatus && httpStatus >= 400) return "HTTP_ERROR";
-  return "UNKNOWN_ERROR";
-}
-
-async function withRetry<T>(fn: () => Promise<T>, retries = 2, delayMs = 1500): Promise<{ result?: T; retriesUsed: number; error?: any }> {
-  let attempt = 0;
-  while (true) {
-    attempt++;
-    try {
-      const res = await fn();
-      return { result: res, retriesUsed: attempt - 1 };
-    } catch (err: any) {
-      if (attempt > retries) return { error: err, retriesUsed: attempt - 1 };
-      const backoff = delayMs * Math.pow(2, attempt - 1);
-      await new Promise((r) => setTimeout(r, backoff));
-    }
-  }
-}
-
-async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
-  let timer: NodeJS.Timeout;
-  const timeoutPromise = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error("Timeout exceeded")), ms);
-  });
-
-  return Promise.race([promise, timeoutPromise]).finally(() => {
-    clearTimeout(timer);
-  });
 }
 
 let isCrawlerRunningContext = false;
@@ -97,7 +88,7 @@ export async function crawlPortalJobs(options: CrawlOptions = {}) {
   const location = options.location || "India";
   const startPage = 1;
   const maxPagesLimit = options.maxPages || 3;
-  
+
   // Normalize triggers:
   const rawTrigger = options.triggeredBy || "GH_ACTIONS_SCHEDULED";
   let triggeredBy = "GH_ACTIONS_SCHEDULED";
@@ -171,7 +162,7 @@ export async function crawlPortalJobs(options: CrawlOptions = {}) {
   // 2. Resolve / Pre-create DB record for CrawlerRun BEFORE lock check
   let crawlerRunId = options.crawlerRunId || null;
   const runStartedAt = new Date();
-  
+
   if (!crawlerRunId) {
     try {
       const dbRun = await prisma.crawlerRun.create({
@@ -236,6 +227,7 @@ export async function crawlPortalJobs(options: CrawlOptions = {}) {
         partial: false,
         timedOut: false,
         failedPortals: [],
+        perSource: [],
         metrics: {
           totalPagesCrawled: 0,
           jobsDiscovered: 0,
@@ -281,6 +273,7 @@ export async function crawlPortalJobs(options: CrawlOptions = {}) {
         partial: false,
         timedOut: false,
         failedPortals: [],
+        perSource: [],
         metrics: {
           totalPagesCrawled: 0,
           jobsDiscovered: 0,
@@ -304,46 +297,44 @@ export async function crawlPortalJobs(options: CrawlOptions = {}) {
 
   try {
     const errors: string[] = [];
-    const allRawJobs: { source: JobPortalSource; raw: any }[] = [];
+    const allUnifiedJobs: PortalUnifiedJob[] = [];
     const failedPortals: string[] = [];
     let partial = false;
     const timedOut = false;
 
     let totalPagesCrawled = 0;
     let failedRequests = 0;
-    const portalStats: Record<string, { pagesCrawled: number; jobsFetched: number; status: string }> = {};
+    let totalProviderRequests = 0;
+    const portalStats: Record<string, { pagesCrawled: number; pagesSkipped: number; jobsFetched: number; status: string; providerRequests: number }> = {};
+    const perSourceResults: PerSourceCrawlResult[] = [];
 
-    const sourceRunRecords: Array<{
-      source: string;
-      status: string;
-      providerUsed?: string;
-      fallbackLevel?: number;
-      durationMs: number;
-      rawJobs: number;
-      validJobs: number;
-      rejectedJobs: number;
-      errorCategory?: string;
-      errorMessage?: string;
-      retryCount: number;
-    }> = [];
-
-    // Intra-crawl request deduplication map (provider:source:keyword:page)
-    const requestedTuples = new Set<string>();
     // Run-level Circuit Breaker map (providers disabled for remaining sources in current run)
     const runDisabledProviders = new Set<string>();
 
     const executeSinglePortal = async (portal: JobPortalSource) => {
-      portalStats[portal] = { pagesCrawled: 0, jobsFetched: 0, status: "pending" };
+      portalStats[portal] = { pagesCrawled: 0, pagesSkipped: 0, jobsFetched: 0, status: "pending", providerRequests: 0 };
       const sourceStartedAt = new Date();
+
+      // ── INCREMENTAL CHECKPOINT + CRAWL WINDOW ──────────────────────────────
+      const checkpoint = await getCrawlerCheckpoint(portal);
+      const crawlWindowStart = computeCrawlWindowStart(checkpoint, options.crawlWindowDays ?? DEFAULT_CRAWL_WINDOW_DAYS);
 
       const chain = getProviderChainForSource(portal);
       let providerUsed = "None";
       let fallbackLevel = 0;
       let rawPortalJobs: any[] = [];
+      const unifiedPortalJobs: PortalUnifiedJob[] = [];
       let sourceSuccess = false;
       let lastProviderError: string | null = null;
       let lastErrorCategory: string | null = null;
       let totalRetriesUsed = 0;
+      let sourceProviderRequests = 0;
+      let pagesFetched = 0;
+      let pagesSkipped = 0;
+      let newestSeenDate: Date | null = null;
+      let oldestSeenDate: Date | null = null;
+      const seenSourceJobKeys = new Set<string>();
+      const inRunFingerprints = new Set<string>();
 
       let sourceRunId: string | null = null;
       if (crawlerRunId) {
@@ -362,6 +353,8 @@ export async function crawlPortalJobs(options: CrawlOptions = {}) {
           console.warn(`[Crawler DB Warning] Could not record CrawlerSourceRun for ${portal}:`, err.message);
         }
       }
+
+      const adapter = portalRegistry.getAdapter(portal);
 
       // Execute Ordered Provider Priority Chain
       for (let pIdx = 0; pIdx < chain.length; pIdx++) {
@@ -382,15 +375,8 @@ export async function crawlPortalJobs(options: CrawlOptions = {}) {
           let hasMore = true;
 
           while (currentPage <= maxPagesLimit && hasMore) {
-            const reqKey = `${provider.name}:${portal}:${currentKeyword.toLowerCase()}:${currentPage}`;
-            if (requestedTuples.has(reqKey)) {
-              console.log(`[Deduplication] Skipping duplicate fetch tuple: ${reqKey}`);
-              currentPage++;
-              continue;
-            }
-            requestedTuples.add(reqKey);
-
             try {
+              sourceProviderRequests++;
               const res: JobProviderResult = await provider.fetchJobs({
                 source: portal,
                 keywords: [currentKeyword],
@@ -400,10 +386,51 @@ export async function crawlPortalJobs(options: CrawlOptions = {}) {
 
               totalRetriesUsed += res.retryCount;
               totalPagesCrawled++;
+              pagesFetched++;
               portalStats[portal].pagesCrawled++;
+              portalStats[portal].providerRequests += res.requestCount || 1;
 
               if (res.status === "SUCCESS" && res.jobs && res.jobs.length > 0) {
-                providerAttemptJobs.push(...res.jobs);
+                // Map + date-scan this page: newest-first pagination stops as
+                // soon as the page's NEWEST posting is older than the window.
+                const pageUnified: PortalUnifiedJob[] = [];
+                let pageNewest: Date | null = null;
+
+                for (const raw of res.jobs) {
+                  try {
+                    const unified = adapter.mapToUnified(raw);
+                    if (!unified || !unified.title || !unified.company) continue;
+
+                    let resolvedDate: Date | null = null;
+                    if (unified.postedDate || unified.postedAtISO) {
+                      resolvedDate = parsePostedDateStrict(String(unified.postedDate || unified.postedAtISO));
+                      if (resolvedDate) {
+                        unified.postedDate = resolvedDate.toISOString() as any;
+                        unified.postedAtISO = resolvedDate.toISOString();
+                        unified.isDateless = false;
+                      }
+                    }
+                    if (resolvedDate && (!pageNewest || resolvedDate > pageNewest)) {
+                      pageNewest = resolvedDate;
+                    }
+
+                    pageUnified.push(unified);
+                  } catch (mapErr: any) {
+                    console.warn(`[Crawler Map Error] ${portal}: ${mapErr.message}`);
+                  }
+                }
+
+                // STOP CONDITION: the newest posting on this page is already
+                // older than the crawl window → nothing newer remains ahead.
+                if (pageNewest && pageNewest.getTime() < crawlWindowStart.getTime()) {
+                  pagesSkipped += Math.max(0, maxPagesLimit - currentPage);
+                  console.log(
+                    `[Incremental Stop] ${portal} [${provider.name}] page ${currentPage}: newest posting (${pageNewest.toISOString()}) older than window (${crawlWindowStart.toISOString()}). Stopping pagination.`
+                  );
+                  hasMore = false;
+                }
+
+                providerAttemptJobs.push(...pageUnified);
                 console.log(`[Multi-Provider] ${portal} [${provider.name}] page ${currentPage}: fetched ${res.jobs.length} jobs`);
                 currentPage++;
               } else if (res.status === "NO_DATA") {
@@ -446,12 +473,90 @@ export async function crawlPortalJobs(options: CrawlOptions = {}) {
         }
       }
 
+      // Normalize experience + compute identity keys + in-run dedup per source
+      for (const unified of rawPortalJobs) {
+        unified.experience = normalizeExperienceLevel(unified.experience as any);
+
+        if (options.crawlFrom && unified.postedDate) {
+          const d = new Date(unified.postedDate);
+          if (!isNaN(d.getTime()) && d < options.crawlFrom) continue;
+        }
+        if (options.crawlTo && unified.postedDate) {
+          const d = new Date(unified.postedDate);
+          if (!isNaN(d.getTime()) && d > options.crawlTo) continue;
+        }
+
+        const fingerprint = buildCanonicalFingerprint({
+          company: unified.company,
+          title: unified.title,
+          location: unified.location,
+          employmentType: unified.employmentType,
+        });
+
+        if (inRunFingerprints.has(fingerprint)) {
+          continue;
+        }
+        inRunFingerprints.add(fingerprint);
+
+        if (unified.postedDate) {
+          const d = new Date(unified.postedDate);
+          if (!isNaN(d.getTime())) {
+            if (!newestSeenDate || d > newestSeenDate) newestSeenDate = d;
+            if (!oldestSeenDate || d < oldestSeenDate) oldestSeenDate = d;
+          }
+        }
+
+        const sourceKey = buildSourceJobKey(portal, unified.sourceId);
+        if (sourceKey) seenSourceJobKeys.add(sourceKey);
+
+        unifiedPortalJobs.push(unified);
+      }
+
       const sourceFinishedAt = new Date();
       const sourceDurationMs = sourceFinishedAt.getTime() - sourceStartedAt.getTime();
 
       if (sourceSuccess) {
         portalStats[portal].status = "success";
-        portalStats[portal].jobsFetched = rawPortalJobs.length;
+        portalStats[portal].jobsFetched = unifiedPortalJobs.length;
+
+        // ── IDENTITY-AWARE PERSIST (skip known+unchanged; upsert new/changed) ──
+        const persist = await persistPortalJobs(
+          unifiedPortalJobs,
+          options.userId,
+          options.skills || [],
+          crawlerRunId
+        );
+
+        // ── SOURCE RECONCILIATION: mark jobs the source no longer lists ─────
+        let closedJobs = 0;
+        if (options.reconcile !== false) {
+          closedJobs = await reconcileSourceJobs(portal, seenSourceJobKeys, crawlWindowStart, sourceStartedAt);
+        }
+
+        // ── SAVE CHECKPOINT (incremental watermark) ─────────────────────────
+        await saveCrawlerCheckpoint(portal, {
+          source: portal,
+          lastSuccessfulCrawlAt: new Date(),
+          lastAttemptedCrawlAt: new Date(),
+          lastRunStatus: "SUCCESS",
+          lastError: null,
+          lastErrorCategory: null,
+          newestPostingDate: newestSeenDate,
+          oldestProcessedDate: oldestSeenDate,
+          lastCrawlWindowStart: crawlWindowStart,
+          jobsDiscovered: persist.jobsDiscovered,
+          jobsNew: persist.jobsInserted,
+          jobsUpdated: persist.jobsUpdated,
+          jobsSkippedKnown: persist.jobsSkippedKnown,
+          duplicatesSkipped: persist.duplicatesSkipped,
+          jobsExpired: persist.expiredJobsDeactivated,
+          jobsClosed: closedJobs,
+          jobsFailed: 0,
+          detailPagesFetched: pagesFetched,
+          detailPagesSkipped: pagesSkipped,
+          providerRequests: sourceProviderRequests,
+          lastRunDurationMs: sourceDurationMs,
+        });
 
         if (sourceRunId) {
           try {
@@ -461,8 +566,12 @@ export async function crawlPortalJobs(options: CrawlOptions = {}) {
                 status: "SUCCESS",
                 finishedAt: sourceFinishedAt,
                 durationMs: sourceDurationMs,
-                rawJobs: rawPortalJobs.length,
-                validJobs: rawPortalJobs.length,
+                rawJobs: unifiedPortalJobs.length,
+                validJobs: persist.jobsInserted + persist.jobsUpdated,
+                newJobs: persist.jobsInserted,
+                updatedJobs: persist.jobsUpdated,
+                duplicateJobs: persist.duplicatesSkipped,
+                skippedKnownJobs: persist.jobsSkippedKnown,
                 rejectedJobs: 0,
                 retryCount: totalRetriesUsed,
                 provider: providerUsed,
@@ -474,19 +583,31 @@ export async function crawlPortalJobs(options: CrawlOptions = {}) {
           }
         }
 
-        sourceRunRecords.push({
-          source: portal,
-          status: "SUCCESS",
+        allUnifiedJobs.push(...unifiedPortalJobs);
+        totalProviderRequests += sourceProviderRequests;
+
+        const result: PerSourceCrawlResult = {
+          portal,
+          status: "success",
           providerUsed,
           fallbackLevel,
-          durationMs: sourceDurationMs,
-          rawJobs: rawPortalJobs.length,
-          validJobs: rawPortalJobs.length,
-          rejectedJobs: 0,
-          retryCount: totalRetriesUsed,
-        });
+          pagesFetched,
+          pagesSkipped,
+          providerRequests: sourceProviderRequests,
+          jobsDiscovered: persist.jobsDiscovered,
+          newestPostingDate: newestSeenDate,
+          oldestPostingDate: oldestSeenDate,
+          crawlWindowStart,
+          persist,
+          closedJobs,
+        };
+        perSourceResults.push(result);
 
-        return { portal, rawJobs: rawPortalJobs, status: "success" as const, providerUsed, fallbackLevel };
+        console.log(
+          `[Crawler] ${portal}: Discovered ${persist.jobsDiscovered} | New ${persist.jobsInserted} | Updated ${persist.jobsUpdated} | Known-skipped ${persist.jobsSkippedKnown} | Duplicates ${persist.duplicatesSkipped} | Closed ${closedJobs}`
+        );
+
+        return result;
       } else {
         failedRequests++;
         const errMsg = lastProviderError || "All providers in fallback chain failed";
@@ -494,6 +615,18 @@ export async function crawlPortalJobs(options: CrawlOptions = {}) {
         errors.push(`${portal}: ${errMsg}`);
         failedPortals.push(portal);
         portalStats[portal].status = "failed";
+        portalStats[portal].providerRequests += sourceProviderRequests;
+
+        await saveCrawlerCheckpoint(portal, {
+          source: portal,
+          lastAttemptedCrawlAt: new Date(),
+          lastRunStatus: "FAILED",
+          lastError: errMsg,
+          lastErrorCategory: lastErrorCategory || "HTTP_ERROR",
+          jobsFailed: 1,
+          providerRequests: sourceProviderRequests,
+          lastRunDurationMs: sourceDurationMs,
+        });
 
         if (sourceRunId) {
           try {
@@ -514,32 +647,34 @@ export async function crawlPortalJobs(options: CrawlOptions = {}) {
           }
         }
 
-        sourceRunRecords.push({
-          source: portal,
-          status: "FAILED",
+        const result: PerSourceCrawlResult = {
+          portal,
+          status: "failed",
           providerUsed: "All Failed",
           fallbackLevel: chain.length,
-          durationMs: sourceDurationMs,
-          rawJobs: 0,
-          validJobs: 0,
-          rejectedJobs: 0,
-          errorCategory: lastErrorCategory || "HTTP_ERROR",
-          errorMessage: errMsg,
-          retryCount: totalRetriesUsed,
-        });
-
-        return { portal, rawJobs: [], status: "failed" as const, error: errMsg, providerUsed: "All Failed", fallbackLevel: chain.length };
+          pagesFetched,
+          pagesSkipped,
+          providerRequests: sourceProviderRequests,
+          jobsDiscovered: 0,
+          newestPostingDate: null,
+          oldestPostingDate: null,
+          crawlWindowStart,
+          persist: {
+            jobsDiscovered: 0, jobsInserted: 0, jobsUpdated: 0, jobsSkippedKnown: 0,
+            duplicatesSkipped: 0, expiredJobsDeactivated: 0, datelessJobs: 0,
+          },
+          closedJobs: 0,
+          error: errMsg,
+        };
+        perSourceResults.push(result);
+        return result;
       }
     };
 
     for (const portal of portalsToCrawl) {
       try {
         const data = await executeSinglePortal(portal);
-        if (data.status === "success") {
-          for (const r of data.rawJobs) {
-            allRawJobs.push({ source: data.portal, raw: r });
-          }
-        } else {
+        if (data.status === "failed") {
           partial = true;
         }
       } catch (err: any) {
@@ -548,77 +683,25 @@ export async function crawlPortalJobs(options: CrawlOptions = {}) {
       }
     }
 
-    // Normalize, deduplicate, score, and filter
-    const unifiedJobs: PortalUnifiedJob[] = [];
-    const seenHashes = new Set<string>();
-    let duplicatesSkipped = 0;
-
-    for (const jobWrap of allRawJobs) {
-      try {
-        const adapter = portalRegistry.getAdapter(jobWrap.source);
-        
-        const unified = adapter.mapToUnified(jobWrap.raw);
-        if (!unified || !unified.title || !unified.company) continue;
-
-        unified.experience = normalizeExperienceLevel(unified.experience as any);
-
-        let isDateless = true;
-        let keepJob = true;
-
-        if (unified.postedDate) {
-          const parsedDate = parsePostedDate(String(unified.postedDate));
-          let resolvedDate: Date | null = null;
-
-          if (parsedDate) {
-            resolvedDate = parsedDate.timestamp;
-          } else {
-            const d = new Date(unified.postedDate as any);
-            if (!isNaN(d.getTime())) resolvedDate = d;
-          }
-
-          if (resolvedDate) {
-            isDateless = false;
-            if (options.crawlFrom && resolvedDate < options.crawlFrom) {
-              keepJob = false;
-            }
-            if (options.crawlTo && resolvedDate > options.crawlTo) {
-              keepJob = false;
-            }
-
-            unified.postedDate = resolvedDate.toISOString() as any;
-          }
-        }
-
-        unified.isDateless = isDateless;
-        if (!keepJob) continue;
-
-        // Multi-field deduplication hash
-        const dedupeKey = `${unified.source}-${unified.sourceId}-${unified.sourceUrl}-${unified.title}-${unified.company}-${unified.location}`.toLowerCase();
-        const dedupeHash = crypto.createHash("sha256").update(dedupeKey).digest("hex");
-
-        if (seenHashes.has(dedupeHash)) {
-          duplicatesSkipped++;
-          continue;
-        }
-        seenHashes.add(dedupeHash);
-
-        unifiedJobs.push(unified);
-      } catch (mapErr: any) {
-        console.warn(`[Crawler Map Error]: ${mapErr.message}`);
-      }
-    }
-
-    console.log(`[Crawler] Deep Crawl Summary: ${unifiedJobs.length} jobs ready (${allRawJobs.length} raw jobs across ${totalPagesCrawled} pages)`);
+    console.log(`[Crawler] Run summary: ${allUnifiedJobs.length} unique jobs across ${portalsToCrawl.length} sources (${totalPagesCrawled} pages)`);
 
     const runFinishedAt = new Date();
     const runDurationMs = runFinishedAt.getTime() - runStartedAt.getTime();
-    const successfulCount = sourceRunRecords.filter(r => r.status === "SUCCESS").length;
-    const failedCount = sourceRunRecords.filter(r => r.status === "FAILED").length;
+    const successfulCount = perSourceResults.filter(r => r.status === "success").length;
+    const failedCount = perSourceResults.filter(r => r.status === "failed").length;
     const runStatus = failedCount === 0 ? "SUCCESS" : (successfulCount > 0 ? "PARTIAL_SUCCESS" : "FAILED");
 
     // Update CrawlerRun DB record if crawlerRunId exists
     if (crawlerRunId) {
       try {
+        const aggregated = {
+          newJobs: perSourceResults.reduce((s, r) => s + (r.persist?.jobsInserted || 0), 0),
+          updatedJobs: perSourceResults.reduce((s, r) => s + (r.persist?.jobsUpdated || 0), 0),
+          duplicateJobs: perSourceResults.reduce((s, r) => s + (r.persist?.duplicatesSkipped || 0), 0),
+          skippedKnownJobs: perSourceResults.reduce((s, r) => s + (r.persist?.jobsSkippedKnown || 0), 0),
+          // Each persist reports the same full-DB expired count — take it once.
+          expiredJobs: Math.max(0, ...perSourceResults.map((r) => r.persist?.expiredJobsDeactivated || 0)),
+        };
         await prisma.crawlerRun.update({
           where: { id: crawlerRunId },
           data: {
@@ -627,8 +710,8 @@ export async function crawlPortalJobs(options: CrawlOptions = {}) {
             status: runStatus,
             successfulSources: successfulCount,
             failedSources: failedCount,
-            jobsFetched: allRawJobs.length,
-            duplicateJobs: duplicatesSkipped,
+            jobsFetched: allUnifiedJobs.length,
+            ...aggregated,
             errorCount: errors.length,
           }
         });
@@ -639,16 +722,22 @@ export async function crawlPortalJobs(options: CrawlOptions = {}) {
 
     return {
       crawlerRunId,
-      jobs: unifiedJobs,
-      dtoJobs: unifiedJobs,
+      jobs: allUnifiedJobs,
+      dtoJobs: allUnifiedJobs,
       errors,
       partial,
       timedOut,
       failedPortals,
+      perSource: perSourceResults,
       metrics: {
         totalPagesCrawled,
-        jobsDiscovered: allRawJobs.length,
-        duplicatesSkipped,
+        jobsDiscovered: allUnifiedJobs.length,
+        duplicatesSkipped: perSourceResults.reduce((s, r) => s + (r.persist?.duplicatesSkipped || 0), 0),
+        jobsInserted: perSourceResults.reduce((s, r) => s + (r.persist?.jobsInserted || 0), 0),
+        jobsUpdated: perSourceResults.reduce((s, r) => s + (r.persist?.jobsUpdated || 0), 0),
+        jobsSkippedKnown: perSourceResults.reduce((s, r) => s + (r.persist?.jobsSkippedKnown || 0), 0),
+        jobsClosed: perSourceResults.reduce((s, r) => s + (r.closedJobs || 0), 0),
+        providerRequests: totalProviderRequests,
         failedRequests,
         portalStats,
         successfulSources: successfulCount,

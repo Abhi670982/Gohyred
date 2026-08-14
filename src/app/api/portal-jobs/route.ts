@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getOrCreateMongoUser } from "@/lib/auth-sync";
 import { prisma } from "@/lib/prisma";
 import { Prisma, JobType, ExperienceLevel, JobSourceCategory } from "@prisma/client";
+import { dedupeDbJobs } from "@/lib/job-identity";
 
 export const dynamic = "force-dynamic";
 
@@ -165,13 +166,19 @@ export async function GET(req: NextRequest) {
       prisma.job.count({ where: finalWhereClause }),
       prisma.job.findMany({
         where: finalWhereClause,
-        orderBy: [{ postedAtDate: "desc" }, { id: "desc" }],
+        // Real posting dates first; dateless (NULL) jobs last.
+        orderBy: [{ postedAtDate: { sort: "desc", nulls: "last" } }, { id: "desc" }],
         skip: (page - 1) * limit,
         take: limit,
       }),
     ]);
 
-    const formattedJobs = dbJobs.map((j) => ({
+    // Defensive global dedup: even if a stray duplicate row existed, one card
+    // per canonical fingerprint is returned. (The DB-level partial unique index
+    // on active fingerprints makes duplicates impossible; this is the belt.)
+    const { unique: dedupedJobs } = dedupeDbJobs(dbJobs);
+
+    const formattedJobs = dedupedJobs.map((j) => ({
       id: j.id, // Database UUID for apply-gate compatibility
       sourceId: j.sourceId || j.id,
       source: j.source || "linkedin",

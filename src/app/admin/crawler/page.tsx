@@ -106,6 +106,34 @@ interface ProviderStats {
   serpapi: ProviderMetric;
 }
 
+interface CheckpointItem {
+  source: string;
+  lastSuccessfulCrawlAt: string | null;
+  lastAttemptedCrawlAt: string | null;
+  lastRunStatus: string;
+  lastError: string | null;
+  newestPostingDate: string | null;
+  oldestProcessedDate: string | null;
+  jobsDiscovered: number;
+  jobsNew: number;
+  jobsUpdated: number;
+  jobsSkippedKnown: number;
+  duplicatesSkipped: number;
+  jobsClosed: number;
+  detailPagesFetched: number;
+  detailPagesSkipped: number;
+  providerRequests: number;
+  lastRunDurationMs: number;
+}
+
+interface IdentityMetrics {
+  withSourceJobKey: number;
+  withCanonicalUrlKey: number;
+  withFingerprint: number;
+  activeDatelessJobs: number;
+  activePostedInLast7Days: number;
+}
+
 export default function AdminCrawlerMonitoringPage() {
   const [crawlerStatus, setCrawlerStatus] = useState<string>("IDLE");
   const [schedule, setSchedule] = useState<ScheduleInfo | null>(null);
@@ -115,6 +143,8 @@ export default function AdminCrawlerMonitoringPage() {
   const [sources, setSources] = useState<SourceBreakdownItem[]>([]);
   const [errorLogs, setErrorLogs] = useState<ErrorLogItem[]>([]);
   const [recentRuns, setRecentRuns] = useState<RunHistoryItem[]>([]);
+  const [checkpoints, setCheckpoints] = useState<CheckpointItem[]>([]);
+  const [identityMetrics, setIdentityMetrics] = useState<IdentityMetrics | null>(null);
   
   const [loading, setLoading] = useState(true);
   const [triggering, setTriggering] = useState(false);
@@ -145,6 +175,8 @@ export default function AdminCrawlerMonitoringPage() {
         setSources(json.data.sourceBreakdown || []);
         setErrorLogs(json.data.errorLogs || []);
         setRecentRuns(json.data.recentRuns || []);
+        setCheckpoints(json.data.checkpoints || []);
+        setIdentityMetrics(json.data.identityMetrics || null);
       }
     } catch (err) {
       console.error("Failed to fetch crawler stats:", err);
@@ -503,6 +535,85 @@ export default function AdminCrawlerMonitoringPage() {
           </table>
         </div>
       </div>
+
+      {/* Identity & Date-Quality Metrics */}
+      {identityMetrics && (
+        <div className="rounded-2xl border border-[#27272a] bg-[#18181b]/30 p-5 space-y-3">
+          <h3 className="text-xs font-bold text-[#f4f4f5] uppercase tracking-wider flex items-center gap-2">
+            <ShieldCheck className="w-4 h-4 text-emerald-400" /> Identity &amp; Posting-Date Quality (live DB state)
+          </h3>
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+            <div className="rounded-xl bg-[#18181b]/60 border border-[#27272a] p-3">
+              <p className="text-[10px] font-bold text-[#71717a] uppercase tracking-wider">LEVEL-1 Source ID</p>
+              <p className="text-lg font-bold text-[#f4f4f5] tabular-nums mt-0.5">{identityMetrics.withSourceJobKey.toLocaleString()}</p>
+            </div>
+            <div className="rounded-xl bg-[#18181b]/60 border border-[#27272a] p-3">
+              <p className="text-[10px] font-bold text-[#71717a] uppercase tracking-wider">LEVEL-2 Canonical URL</p>
+              <p className="text-lg font-bold text-[#f4f4f5] tabular-nums mt-0.5">{identityMetrics.withCanonicalUrlKey.toLocaleString()}</p>
+            </div>
+            <div className="rounded-xl bg-[#18181b]/60 border border-[#27272a] p-3">
+              <p className="text-[10px] font-bold text-[#71717a] uppercase tracking-wider">LEVEL-3 Fingerprint</p>
+              <p className="text-lg font-bold text-[#f4f4f5] tabular-nums mt-0.5">{identityMetrics.withFingerprint.toLocaleString()}</p>
+            </div>
+            <div className="rounded-xl bg-[#18181b]/60 border border-[#27272a] p-3">
+              <p className="text-[10px] font-bold text-[#71717a] uppercase tracking-wider">Active Dateless Jobs</p>
+              <p className="text-lg font-bold text-amber-400 tabular-nums mt-0.5">{identityMetrics.activeDatelessJobs.toLocaleString()}</p>
+            </div>
+            <div className="rounded-xl bg-[#18181b]/60 border border-[#27272a] p-3">
+              <p className="text-[10px] font-bold text-[#71717a] uppercase tracking-wider">Active Posted &lt; 7d</p>
+              <p className="text-lg font-bold text-emerald-400 tabular-nums mt-0.5">{identityMetrics.activePostedInLast7Days.toLocaleString()}</p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Per-Provider Crawler Checkpoints (incremental watermark) */}
+      {checkpoints.length > 0 && (
+        <div className="rounded-2xl border border-[#27272a] bg-[#18181b]/30 overflow-hidden space-y-3 p-5">
+          <div className="flex items-center justify-between">
+            <h3 className="text-xs font-bold text-[#f4f4f5] uppercase tracking-wider flex items-center gap-2">
+              <Database className="w-4 h-4 text-indigo-400" /> Crawler Checkpoints (incremental state)
+            </h3>
+            <p className="text-[10px] text-[#71717a]">Newest/oldest posting dates, skipped-known counts, and crawl window per source</p>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-[#27272a] text-[#71717a] text-[10px] uppercase font-bold tracking-wider">
+                  <th className="py-2.5 px-3">Source</th>
+                  <th className="py-2.5 px-3">Status</th>
+                  <th className="py-2.5 px-3">Last Success</th>
+                  <th className="py-2.5 px-3 text-right">New</th>
+                  <th className="py-2.5 px-3 text-right">Updated</th>
+                  <th className="py-2.5 px-3 text-right">Known-skipped</th>
+                  <th className="py-2.5 px-3 text-right">Dups</th>
+                  <th className="py-2.5 px-3 text-right">Closed</th>
+                  <th className="py-2.5 px-3 text-right">Requests</th>
+                  <th className="py-2.5 px-3">Newest Posted</th>
+                  <th className="py-2.5 px-3">Oldest Processed</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#27272a]/50 text-[#e4e4e7]">
+                {checkpoints.map((c) => (
+                  <tr key={c.source} className="hover:bg-[#18181b]/60 transition-colors">
+                    <td className="py-3 px-3 font-bold capitalize">{c.source}</td>
+                    <td className="py-3 px-3">{getStatusBadge(c.lastRunStatus)}</td>
+                    <td className="py-3 px-3 text-[#a1a1aa]">{c.lastSuccessfulCrawlAt ? new Date(c.lastSuccessfulCrawlAt).toLocaleString() : "Never"}</td>
+                    <td className="py-3 px-3 text-right text-emerald-400 font-bold tabular-nums">+{c.jobsNew}</td>
+                    <td className="py-3 px-3 text-right text-purple-400 tabular-nums">{c.jobsUpdated}</td>
+                    <td className="py-3 px-3 text-right text-[#a1a1aa] tabular-nums">{c.jobsSkippedKnown}</td>
+                    <td className="py-3 px-3 text-right tabular-nums">{c.duplicatesSkipped}</td>
+                    <td className="py-3 px-3 text-right text-rose-400 tabular-nums">{c.jobsClosed}</td>
+                    <td className="py-3 px-3 text-right tabular-nums">{c.providerRequests}</td>
+                    <td className="py-3 px-3 text-[#a1a1aa]">{c.newestPostingDate ? new Date(c.newestPostingDate).toLocaleDateString() : "—"}</td>
+                    <td className="py-3 px-3 text-[#a1a1aa]">{c.oldestProcessedDate ? new Date(c.oldestProcessedDate).toLocaleDateString() : "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       {/* Error Log & Recent Runs Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">

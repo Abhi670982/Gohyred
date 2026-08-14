@@ -197,16 +197,18 @@ export async function executeBackgroundCrawl(params: EnqueueCrawlParams): Promis
     if (portalSource === "aggregator") {
       await runSourceSync("aggregator", [keyword]);
     } else {
+      // crawlPortalJobs now persists incrementally per source (identity-aware,
+      // skip-known, checkpointed) — no separate persist pass is needed.
       const crawlResult = await crawlPortalJobs({
         portal: portalSource === "all" ? "all" : (portalSource as any),
         keywords: [keyword],
         location: location || "India",
         maxPages: 10,
+        userId: params.userId,
       });
 
-      const { persistPortalJobs } = await import("./portal-jobs-persist");
-      const persistMetrics = await persistPortalJobs(crawlResult.jobs, params.userId);
-      console.log(`[Worker Sync Complete] Crawled ${crawlResult.jobs.length} jobs. Persisted: ${persistMetrics.jobsInserted} inserted, ${persistMetrics.jobsUpdated} updated, ${persistMetrics.duplicatesSkipped} duplicates skipped.`);
+      const m = crawlResult.metrics;
+      console.log(`[Worker Sync Complete] Crawled ${crawlResult.jobs.length} jobs. New: ${m.jobsInserted || 0}, Updated: ${m.jobsUpdated || 0}, Known-skipped: ${m.jobsSkippedKnown || 0}, Duplicates: ${m.duplicatesSkipped || 0}, Closed: ${m.jobsClosed || 0}.`);
     }
   } else {
     throw new Error(`[Worker Validation Error] Invalid sourceCategory "${category}". Must be COMPANY_CAREER or JOB_PORTAL.`);

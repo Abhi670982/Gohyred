@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAuthUser, safeErrorResponse } from "@/lib/security";
+import { dedupeDbJobs } from "@/lib/job-identity";
 
 export const dynamic = "force-dynamic";
 
@@ -94,11 +95,13 @@ export async function GET() {
 
     const activeJobs = await prisma.job.findMany({
       where: jobWhere,
-      take: 200,
-      orderBy: { postedAtDate: "desc" }
+      orderBy: { postedAtDate: { sort: "desc", nulls: "last" } }
     });
 
-    if (activeJobs.length === 0) {
+    // Server-side global dedup: one card per job regardless of source/URL.
+    const { unique: dedupedActiveJobs } = dedupeDbJobs(activeJobs);
+
+    if (dedupedActiveJobs.length === 0) {
       return NextResponse.json({
         success: true,
         totalMatches: 0,
@@ -109,7 +112,7 @@ export async function GET() {
 
     const { calculateDetailedRelevance } = await import("@/lib/relevance");
 
-    const matchedJobs = activeJobs.map((job) => {
+    const matchedJobs = dedupedActiveJobs.map((job) => {
       const result = calculateDetailedRelevance(
         {
           title: job.title,

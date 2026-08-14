@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getOrCreateMongoUser } from "@/lib/auth-sync";
 import { validateJobsQuery } from "@/lib/api-validators";
 import { calculateRelevanceScore } from "@/lib/relevance";
 import { calculateCandidateSuitability } from "@/lib/candidate-suitability";
 import { KNOWN_JOB_PORTAL_PROVIDERS } from "@/lib/source-category";
 import { queryCareersJobs, JOB_LIST_SELECT, techRoleFallbackScore } from "@/lib/pipeline";
+import { dedupeDbJobs } from "@/lib/job-identity";
 import { Prisma, Job, JobType, ExperienceLevel, JobSourceCategory } from "@prisma/client";
 
 export const dynamic = "force-dynamic";
@@ -139,7 +139,9 @@ export async function GET(req: NextRequest) {
       const job = await prisma.job.findUnique({
         where: { id },
       });
-      if (!job) {
+      // A job that is expired/inactive must never be served, even by direct id.
+      const { isJobActive } = await import("@/lib/job-freshness");
+      if (!job || !isJobActive(job)) {
         return NextResponse.json(
           { success: false, error: "Job not found" },
           { status: 404 }
@@ -552,8 +554,14 @@ export async function GET(req: NextRequest) {
     const allCandidateJobs = await prisma.job.findMany({
       where: queryConditions,
       select: JOB_LIST_SELECT,
-      orderBy: [{ postedAtDate: "desc" }, { id: "desc" }],
+      // postedAtDate DESC with NULL (dateless) jobs last — real posting dates
+      // always rank above dateless rows, never crawl time.
+      orderBy: [{ postedAtDate: { sort: "desc", nulls: "last" } }, { id: "desc" }],
     });
+
+    // Server-side global dedup (authoritative): one card per canonical
+    // fingerprint, so a user can never see the same job twice from any source.
+    const { unique: allCandidateJobsUnique } = dedupeDbJobs(allCandidateJobs);
 
     const isRelevanceMode = (sortBy as string) === "relevance";
 
@@ -561,7 +569,7 @@ export async function GET(req: NextRequest) {
     // Relevance mode uses the SAME suitability engine as the Company Careers
     // fast-path (skills + experience + freshness), so both sections rank by the
     // same criteria; matchScore exposed to the UI is the skill-match percentage.
-    const scoredJobs = allCandidateJobs.map((job) => {
+    const scoredJobs = allCandidateJobsUnique.map((job) => {
       if (userResumeSkills.length === 0) {
         return { ...job, matchScore: 0 };
       }
@@ -633,10 +641,12 @@ export async function GET(req: NextRequest) {
         return b.id.localeCompare(a.id);
       });
     } else if (userResumeSkills.length > 0) {
-      // Preserve existing personalized-feed behavior for non-relevance requests:
-      // eligibility filter (matchScore > 0) + quality-tier ordering.
-      const relevantJobs = scoredJobs.filter((j) => j.matchScore > 0);
-      finalDataset = relevantJobs;
+      // Non-relevance browsing with profile skills: keep EVERY valid job in the
+      // section (never silently drop 0%-match jobs — that made the website show
+      // far fewer jobs than the DB contains). Quality-tier ordering is
+      // preserved: best matches first, then newest, 0% matches sink to bottom
+      // but remain visible.
+      finalDataset = scoredJobs;
 
       finalDataset.sort((a, b) => {
         const aTier = a.matchScore >= 70 ? 3 : a.matchScore >= 35 ? 2 : 1;
