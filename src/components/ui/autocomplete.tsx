@@ -79,7 +79,32 @@ export const AutocompleteInput = React.forwardRef<HTMLInputElement, Autocomplete
     const inputRef = useRef<HTMLInputElement>(null);
     React.useImperativeHandle(ref, () => inputRef.current!);
 
+    const listRef = useRef<HTMLUListElement>(null);
+    const itemRefs = useRef<Map<number, HTMLLIElement>>(new Map());
+    const justSelectedRef = useRef(false);
+    const isSelectingRef = useRef(false);
+
     const listboxId = useId();
+
+    // Scroll highlighted item into view automatically during keyboard navigation
+    useEffect(() => {
+      if (isOpen && activeIndex >= 0 && listRef.current) {
+        const itemEl = itemRefs.current.get(activeIndex);
+        const listEl = listRef.current;
+        if (itemEl && listEl) {
+          const itemTop = itemEl.offsetTop;
+          const itemBottom = itemTop + itemEl.offsetHeight;
+          const listTop = listEl.scrollTop;
+          const listBottom = listTop + listEl.clientHeight;
+
+          if (itemTop < listTop) {
+            listEl.scrollTop = itemTop;
+          } else if (itemBottom > listBottom) {
+            listEl.scrollTop = itemBottom - listEl.clientHeight;
+          }
+        }
+      }
+    }, [activeIndex, isOpen]);
 
     // Keep internal input value in sync with external value prop
     useEffect(() => {
@@ -132,12 +157,15 @@ export const AutocompleteInput = React.forwardRef<HTMLInputElement, Autocomplete
             // Local static array matching
             const lowerQuery = trimmedQuery.toLowerCase();
             results = dataSource
-              .filter((item) => item.toLowerCase().includes(lowerQuery))
+              .filter((item) => item && item.toLowerCase().startsWith(lowerQuery))
               .slice(0, maxResults);
           } else if (typeof dataSource === "function") {
             // Custom async data fetching function
             results = await dataSource(trimmedQuery);
-            results = results.slice(0, maxResults);
+            const lowerQuery = trimmedQuery.toLowerCase();
+            results = results
+              .filter((item) => item && item.toLowerCase().startsWith(lowerQuery))
+              .slice(0, maxResults);
           } else if (typeof dataSource === "string") {
             // Fetch from global backend suggestions API endpoint
             const res = await fetch(
@@ -147,7 +175,10 @@ export const AutocompleteInput = React.forwardRef<HTMLInputElement, Autocomplete
             if (res.ok) {
               const data = await res.json();
               if (data.success && Array.isArray(data.suggestions)) {
-                results = data.suggestions;
+                const lowerQuery = trimmedQuery.toLowerCase();
+                results = data.suggestions
+                  .filter((item: string) => item && item.toLowerCase().startsWith(lowerQuery))
+                  .slice(0, maxResults);
               }
             }
           }
@@ -175,16 +206,13 @@ export const AutocompleteInput = React.forwardRef<HTMLInputElement, Autocomplete
     }, [inputValue, dataSource, debounceDelay, maxResults]);
 
     const selectSuggestion = (val: string) => {
+      isSelectingRef.current = true;
+      justSelectedRef.current = true;
       setInputValue(val);
       setIsOpen(false);
       setActiveIndex(-1);
 
-      // Notify parent callbacks
-      if (onSelect) {
-        onSelect(val);
-      }
-
-      // Fire a synthetic input change event to keep form controllers happy
+      // Fire a synthetic input change event FIRST to keep form controllers happy
       const inputEl = inputRef.current;
       if (inputEl) {
         const nativeInputValueSetter = Object.getOwnPropertyDescriptor(
@@ -199,13 +227,29 @@ export const AutocompleteInput = React.forwardRef<HTMLInputElement, Autocomplete
           inputEl.value = val;
         }
       }
+
+      // Notify parent onSelect LAST so parent state modifications (such as clearing input and errors) take final priority
+      if (onSelect) {
+        onSelect(val);
+      }
+
+      isSelectingRef.current = false;
     };
 
     const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+      if (isOpen && e.key === "Enter" && activeIndex >= 0 && activeIndex < suggestions.length) {
+        e.preventDefault();
+        e.stopPropagation();
+        selectSuggestion(suggestions[activeIndex]);
+        if (onKeyDown) onKeyDown(e);
+        return;
+      }
+
       if (onKeyDown) onKeyDown(e);
 
       if (!isOpen) {
         if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+          justSelectedRef.current = false;
           setIsOpen(true);
         }
         return;
@@ -219,11 +263,6 @@ export const AutocompleteInput = React.forwardRef<HTMLInputElement, Autocomplete
         setActiveIndex((prev) =>
           suggestions.length > 0 ? (prev - 1 + suggestions.length) % suggestions.length : -1
         );
-      } else if (e.key === "Enter") {
-        if (activeIndex >= 0 && activeIndex < suggestions.length) {
-          e.preventDefault();
-          selectSuggestion(suggestions[activeIndex]);
-        }
       } else if (e.key === "Escape") {
         e.preventDefault();
         setIsOpen(false);
@@ -245,14 +284,17 @@ export const AutocompleteInput = React.forwardRef<HTMLInputElement, Autocomplete
           )}
           value={inputValue}
           onChange={(e) => {
+            if (isSelectingRef.current) {
+              if (onChange) onChange(e);
+              return;
+            }
+            justSelectedRef.current = false;
             setInputValue(e.target.value);
             setIsOpen(true);
             setActiveIndex(-1);
             if (onChange) onChange(e);
           }}
           onFocus={(e) => {
-            setIsOpen(true);
-            setActiveIndex(-1);
             if (onFocus) onFocus(e);
           }}
           onBlur={(e) => {
@@ -277,6 +319,7 @@ export const AutocompleteInput = React.forwardRef<HTMLInputElement, Autocomplete
 
         {isOpen && (suggestions.length > 0 || (!loading && inputValue.trim().length > 0)) && (
           <ul
+            ref={listRef}
             id={listboxId}
             role="listbox"
             className={cn(
@@ -295,6 +338,10 @@ export const AutocompleteInput = React.forwardRef<HTMLInputElement, Autocomplete
                 return (
                   <li
                     key={item}
+                    ref={(el) => {
+                      if (el) itemRefs.current.set(idx, el);
+                      else itemRefs.current.delete(idx);
+                    }}
                     id={`${listboxId}-item-${idx}`}
                     role="option"
                     aria-selected={isHighlighted}
@@ -313,7 +360,7 @@ export const AutocompleteInput = React.forwardRef<HTMLInputElement, Autocomplete
                     {customRender ? (
                       customRender(item, isHighlighted, matchHighlight)
                     ) : (
-                      <span className="capitalize">{matchHighlight}</span>
+                      <span>{matchHighlight}</span>
                     )}
                   </li>
                 );

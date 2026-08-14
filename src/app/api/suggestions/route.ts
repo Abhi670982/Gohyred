@@ -6,13 +6,12 @@ export const dynamic = "force-dynamic";
 // Local predefined list maps for fallback or supplementation
 const SUGGESTIONS_MAP: Record<string, string[]> = {
   skills: [
-    "react", "javascript", "typescript", "node.js", "python",
-    "java", "c++", "sql", "docker", "aws", "git", "html5",
-    "css3", "next.js", "tailwind css", "mongodb", "postgresql",
-    "express.js", "django", "graphql", "figma", "machine learning",
-    "data analysis", "rest apis", "ci/cd", "kubernetes", "redux",
-    "nextauth", "prisma", "go", "rust", "swift", "kotlin", "flutter",
-    "vue.js", "angular", "ruby on rails", "php", "c#", "scala"
+    "React", "React Native", "JavaScript", "TypeScript", "Node.js", "Python",
+    "Java", "C++", "C#", "SQL", "Docker", "AWS", "Git", "HTML", "CSS", "HTML5", "CSS3",
+    "Next.js", "Tailwind CSS", "MongoDB", "PostgreSQL", "MySQL", "Express.js",
+    "Django", "GraphQL", "Figma", "Machine Learning", "Data Analysis", "REST APIs",
+    "CI/CD", "Kubernetes", "Redux", "Prisma", "Go", "Rust", "Swift", "Kotlin",
+    "Flutter", "Vue.js", "Angular", "Ruby on Rails", "PHP", "Scala", "Linux"
   ],
   locations: [
     "Bengaluru, Karnataka, India", "New Delhi, Delhi, India", "Mumbai, Maharashtra, India", 
@@ -21,10 +20,41 @@ const SUGGESTIONS_MAP: Record<string, string[]> = {
     "Berlin, Germany", "Singapore", "Toronto, Ontario, Canada", "Sydney, New South Wales, Australia"
   ],
   roles: [
-    "software engineer", "frontend developer", "backend developer",
-    "full stack developer", "data scientist", "ui/ux designer",
-    "product manager", "devops engineer", "mobile developer",
-    "ai/ml engineer", "solutions architect", "technical lead", "hr manager", "qa engineer"
+    "Frontend Developer",
+    "Frontend Engineer",
+    "Senior Frontend Developer",
+    "Frontend Software Engineer",
+    "Backend Developer",
+    "Backend Engineer",
+    "Senior Backend Engineer",
+    "Full Stack Developer",
+    "Full Stack Engineer",
+    "Software Engineer",
+    "Senior Software Engineer",
+    "React Developer",
+    "Node.js Developer",
+    "Java Developer",
+    "Python Developer",
+    "DevOps Engineer",
+    "Cloud Architect",
+    "Data Analyst",
+    "Data Scientist",
+    "Data Engineer",
+    "AI / ML Engineer",
+    "UI/UX Designer",
+    "Product Manager",
+    "Technical Lead",
+    "Solutions Architect",
+    "QA Engineer",
+    "Mobile Developer",
+    "iOS Developer",
+    "Android Developer",
+    "Cybersecurity Engineer",
+    "System Administrator",
+    "Penetration Tester",
+    "Penetration Testing Engineer",
+    "Penetration Testing Specialist",
+    "Pentester"
   ],
   companies: [
     "google", "microsoft", "razorpay", "stripe", "amazon",
@@ -77,7 +107,7 @@ function getEditDistance(a: string, b: string): number {
 }
 
 // 5-Tier Sorting & Ranking Algorithm
-function rankSuggestions(suggestions: string[], query: string): string[] {
+function rankSuggestions(suggestions: string[], query: string, isPrefixOnly = false): string[] {
   const q = query.trim().toLowerCase();
   if (!q) return suggestions.sort((a, b) => a.localeCompare(b));
 
@@ -94,16 +124,18 @@ function rankSuggestions(suggestions: string[], query: string): string[] {
       exactMatches.push(s);
     } else if (sLower.startsWith(q)) {
       startsWithQuery.push(s);
-    } else if (sLower.split(/[\s,./\-\(\)]+/).some(word => word.startsWith(q))) {
-      startsWithWord.push(s);
-    } else if (sLower.includes(q)) {
-      containsQuery.push(s);
-    } else {
-      const distance = getEditDistance(sLower, q);
-      // Allow fuzzy match for similar words (max distance depends on length)
-      const maxDistance = q.length <= 4 ? 1 : 2;
-      if (distance <= maxDistance) {
-        fuzzyMatches.push({ item: s, distance });
+    } else if (!isPrefixOnly) {
+      if (sLower.split(/[\s,./\-\(\)]+/).some(word => word.startsWith(q))) {
+        startsWithWord.push(s);
+      } else if (sLower.includes(q)) {
+        containsQuery.push(s);
+      } else {
+        const distance = getEditDistance(sLower, q);
+        // Allow fuzzy match for similar words (max distance depends on length)
+        const maxDistance = q.length <= 4 ? 1 : 2;
+        if (distance <= maxDistance) {
+          fuzzyMatches.push({ item: s, distance });
+        }
       }
     }
   }
@@ -112,6 +144,11 @@ function rankSuggestions(suggestions: string[], query: string): string[] {
   const sortFn = (a: string, b: string) => a.localeCompare(b);
   exactMatches.sort(sortFn);
   startsWithQuery.sort(sortFn);
+
+  if (isPrefixOnly) {
+    return [...exactMatches, ...startsWithQuery];
+  }
+
   startsWithWord.sort(sortFn);
   containsQuery.sort(sortFn);
   fuzzyMatches.sort((a, b) => a.distance - b.distance || a.item.localeCompare(b.item));
@@ -156,7 +193,7 @@ export async function GET(req: NextRequest) {
       if (category === "roles") {
         const titles = await prisma.job.findMany({
           select: { title: true },
-          where: { title: { contains: q, mode: "insensitive" } },
+          where: { title: { startsWith: q, mode: "insensitive" } },
           distinct: ["title"],
           take: 100
         });
@@ -164,25 +201,87 @@ export async function GET(req: NextRequest) {
         const cleanTitle = (title: string) => {
           let cleaned = title.split(/\||\(|\[| - | – | — |,/)[0].trim();
           cleaned = cleaned.replace(/\s+(job vacancy|vacancy|in|at|for|with)\s+.*$/i, '').trim();
-          return cleaned;
+          
+          // Discard single bare terms or informal plurals ("Frontend", "Frontend Developers")
+          const lower = cleaned.toLowerCase();
+          const BARE_TERMS = new Set(['frontend', 'backend', 'fullstack', 'full-stack', 'software', 'web', 'mobile', 'dev', 'qa', 'data', 'ui', 'ux', 'cloud', 'ai', 'ml', 'developer', 'engineer', 'developers', 'engineers']);
+          if (BARE_TERMS.has(lower) || cleaned.length < 3) return '';
+
+          // Replace informal plural "Developers" -> "Developer", "Engineers" -> "Engineer" at end of title
+          cleaned = cleaned.replace(/\bDevelopers\b/gi, 'Developer').replace(/\bEngineers\b/gi, 'Engineer');
+
+          // Title Case formatting helper
+          return cleaned.split(/\s+/).map(word => 
+            word.charAt(0).toUpperCase() + word.slice(1).toLowerCase()
+          ).join(' ');
         };
         
-        dbSuggestions = Array.from(new Set(titles.map(t => cleanTitle(t.title)).filter(Boolean)));
+        dbSuggestions = Array.from(new Set(titles.map(t => cleanTitle(t.title)).filter(Boolean)))
+          .filter(item => item.toLowerCase().startsWith(q.toLowerCase()));
       } else if (category === "locations") {
         try {
-          const res = await fetch(`https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&format=json&addressdetails=1&limit=10`, {
+          const res = await fetch(`https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&format=json&addressdetails=1&limit=15`, {
             headers: { 'User-Agent': 'JobFusion App' }
           });
           if (res.ok) {
             const data = await res.json();
-            dbSuggestions = Array.from(new Set(data.map((item: any) => {
+            const validLocations: string[] = [];
+
+            data.forEach((item: any) => {
               const address = item.address || {};
-              const district = address.county || address.state_district || address.city_district || address.suburb || address.town || address.city;
-              const state = address.state || address.region;
-              const country = address.country;
-              const parts = [district, state, country].filter(Boolean);
-              return parts.join(", ");
-            }).filter((p: string) => p.length > 0))) as string[];
+              const addresstype = (item.addresstype || '').toLowerCase();
+              const type = (item.type || '').toLowerCase();
+              const cls = (item.class || '').toLowerCase();
+              const name = (item.name || '').trim();
+
+              const isCityType = ['city', 'town', 'municipality'].includes(addresstype) || 
+                                 (cls === 'place' && ['city', 'town', 'municipality'].includes(type));
+              const isStateType = ['state', 'province', 'region'].includes(addresstype) || 
+                                  (cls === 'boundary' && type === 'administrative' && address.state && address.state.toLowerCase() === name.toLowerCase());
+              const isCountryType = ['country'].includes(addresstype) || 
+                                    (cls === 'boundary' && type === 'administrative' && address.country && address.country.toLowerCase() === name.toLowerCase());
+
+              let primaryName = '';
+              let stateName: string | undefined = undefined;
+              let countryName: string | undefined = undefined;
+
+              if (isCityType) {
+                primaryName = address.city || address.town || name;
+                stateName = address.state;
+                countryName = address.country;
+              } else if (isStateType) {
+                primaryName = address.state || name;
+                countryName = address.country;
+              } else if (isCountryType) {
+                primaryName = address.country || name;
+              } else if (addresstype === 'administrative' || type === 'administrative') {
+                if (address.city && address.city.toLowerCase() === name.toLowerCase()) {
+                  primaryName = address.city;
+                  stateName = address.state;
+                  countryName = address.country;
+                } else if (address.town && address.town.toLowerCase() === name.toLowerCase()) {
+                  primaryName = address.town;
+                  stateName = address.state;
+                  countryName = address.country;
+                } else if (address.state && address.state.toLowerCase() === name.toLowerCase()) {
+                  primaryName = address.state;
+                  countryName = address.country;
+                } else if (address.country && address.country.toLowerCase() === name.toLowerCase()) {
+                  primaryName = address.country;
+                }
+              }
+
+              if (primaryName) {
+                const parts = [primaryName, stateName, countryName].filter(Boolean);
+                const uniqueParts = parts.filter((val, idx, arr) => arr.indexOf(val) === idx);
+                const formatted = uniqueParts.join(', ');
+                if (formatted.toLowerCase().startsWith(q.toLowerCase())) {
+                  validLocations.push(formatted);
+                }
+              }
+            });
+
+            dbSuggestions = Array.from(new Set(validLocations));
           }
         } catch (e) {
           console.warn("Nominatim fetch failed", e);
@@ -192,10 +291,13 @@ export async function GET(req: NextRequest) {
           SELECT DISTINCT skill FROM (
             SELECT unnest(skills) as skill FROM jobs
           ) s 
-          WHERE skill ILIKE ${'%' + q + '%'}
+          WHERE skill ILIKE ${q + '%'}
           LIMIT 100
         `;
-        dbSuggestions = matchedSkills.map(r => r.skill);
+        const ROLE_KEYWORDS = ["developer", "engineer", "manager", "architect", "designer", "tester", "lead", "specialist", "administrator"];
+        dbSuggestions = matchedSkills
+          .map(r => r.skill)
+          .filter(s => s && !ROLE_KEYWORDS.some(kw => s.toLowerCase().includes(kw)));
       } else if (category === "companies") {
         const companies = await prisma.job.findMany({
           select: { company: true },
@@ -226,9 +328,13 @@ export async function GET(req: NextRequest) {
     });
 
     // Supplement with local suggestions matching the query
+    const isPrefixOnlyCategory = category === "roles" || category === "skills";
     const localMatches = localList.filter(item => {
       const itemLower = item.toLowerCase();
       const qLower = q.toLowerCase();
+      if (isPrefixOnlyCategory) {
+        return itemLower.startsWith(qLower);
+      }
       return itemLower.includes(qLower) || getEditDistance(itemLower, qLower) <= (qLower.length <= 4 ? 1 : 2);
     });
 
@@ -236,7 +342,7 @@ export async function GET(req: NextRequest) {
 
     // Convert Set back to Array and rank
     const rawList = Array.from(combinedSet);
-    const ranked = rankSuggestions(rawList, q);
+    const ranked = rankSuggestions(rawList, q, isPrefixOnlyCategory);
 
     // Slice to the requested limit
     const suggestions = ranked.slice(0, limit);
@@ -251,10 +357,13 @@ export async function GET(req: NextRequest) {
     const category = searchParams.get("category") || "";
     const q = (searchParams.get("q") || "").trim().toLowerCase();
     const limit = Math.min(30, Math.max(1, parseInt(searchParams.get("limit") || "15", 10)));
+    const isPrefixOnlyCategory = category === "roles";
 
     const localList = SUGGESTIONS_MAP[category] || [];
-    const localMatches = localList.filter(item => item.toLowerCase().includes(q));
-    const ranked = rankSuggestions(localMatches, q);
+    const localMatches = localList.filter(item => 
+      isPrefixOnlyCategory ? item.toLowerCase().startsWith(q) : item.toLowerCase().includes(q)
+    );
+    const ranked = rankSuggestions(localMatches, q, isPrefixOnlyCategory);
 
     return NextResponse.json({ success: true, suggestions: ranked.slice(0, limit) });
   }

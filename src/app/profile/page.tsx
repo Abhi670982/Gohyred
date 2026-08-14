@@ -5,12 +5,12 @@ import { useRouter } from 'next/navigation';
 import { motion } from 'framer-motion';
 import {
   User, MapPin, Briefcase, Code2,
-  Plus, Edit3, CheckCircle2,
+  Plus, Edit3,
   Mail, Camera,
   Save, Trash2, Upload, FileText, Loader2, AlertCircle, ArrowLeft
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Progress } from '@/components/ui/progress';
+import { cn } from '@/lib/utils';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Separator } from '@/components/ui/separator';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -18,6 +18,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
+import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@/components/ui/select';
 import { AutocompleteInput } from '@/components/ui/autocomplete';
 import { fetchLocationSuggestions } from '@/lib/location-service';
 import {
@@ -27,7 +28,36 @@ import {
   DbUser,
   DbProfile
 } from '@/lib/api-helper';
-import { calculateCompletion } from '@/lib/profile-completion';
+
+const EXPERIENCE_OPTIONS = [
+  "Entry-Level (0-2 years)",
+  "Mid-Level (2-5 years)",
+  "Senior (5-8 years)",
+  "(8+ years)",
+];
+
+const matchExperienceOption = (val?: string | null): string => {
+  if (!val || !val.trim()) return "Entry-Level (0-2 years)";
+  const trimmed = val.trim();
+  const exact = EXPERIENCE_OPTIONS.find(opt => opt.toLowerCase() === trimmed.toLowerCase());
+  if (exact) return exact;
+
+  const lower = trimmed.toLowerCase();
+  if (lower.includes("fresh") || lower.includes("0") || lower.includes("1 year") || lower === "entry") {
+    return "Entry-Level (0-2 years)";
+  }
+  if (lower.includes("2 year") || lower.includes("3 year") || lower.includes("4 year") || lower === "mid") {
+    return "Mid-Level (2-5 years)";
+  }
+  if (lower.includes("5 year") || lower.includes("6 year") || lower === "senior") {
+    return "Senior (5-8 years)";
+  }
+  if (lower.includes("7+") || lower.includes("8+") || lower.includes("lead")) {
+    return "(8+ years)";
+  }
+
+  return "Entry-Level (0-2 years)";
+};
 
 function SectionCard({
   title,
@@ -71,6 +101,12 @@ export default function ProfilePage() {
   const [editExperience, setEditExperience] = useState('');
   const [saving, setSaving] = useState(false);
 
+  // Autocomplete Selection & Validation States
+  const [headlineValid, setHeadlineValid] = useState(true);
+  const [locationValid, setLocationValid] = useState(true);
+  const [headlineError, setHeadlineError] = useState<string | null>(null);
+  const [locationError, setLocationError] = useState<string | null>(null);
+
   // Upload states
   const [uploadingResume, setUploadingResume] = useState(false);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
@@ -99,7 +135,7 @@ export default function ProfilePage() {
             setEditHeadline(prof.headline || '');
             setEditBio(prof.bio || '');
             setEditLocation(prof.location || '');
-            setEditExperience(prof.experience || '');
+            setEditExperience(matchExperienceOption(prof.experience));
           }
         }
       } catch (err) {
@@ -111,8 +147,55 @@ export default function ProfilePage() {
     loadProfile();
   }, []);
 
+  const resetEditModalState = () => {
+    if (profile) {
+      setEditHeadline(profile.headline || '');
+      setEditBio(profile.bio || '');
+      setEditLocation(profile.location || '');
+      setEditExperience(matchExperienceOption(profile.experience));
+    } else {
+      setEditHeadline('');
+      setEditBio('');
+      setEditLocation('');
+      setEditExperience('Entry-Level (0-2 years)');
+    }
+    setHeadlineValid(true);
+    setLocationValid(true);
+    setHeadlineError(null);
+    setLocationError(null);
+  };
+
+  const handleOpenEditModal = () => {
+    resetEditModalState();
+    setEditOpen(true);
+  };
+
+  const handleCloseEditModal = () => {
+    resetEditModalState();
+    setEditOpen(false);
+  };
+
   const handleEditSave = async () => {
     if (!user || saving) return;
+
+    let hasValidationError = false;
+
+    if (editHeadline.trim() && !headlineValid) {
+      setHeadlineError('Please select a profession from the suggestions.');
+      hasValidationError = true;
+    } else {
+      setHeadlineError(null);
+    }
+
+    if (editLocation.trim() && !locationValid) {
+      setLocationError('Please select a location from the suggestions.');
+      hasValidationError = true;
+    } else {
+      setLocationError(null);
+    }
+
+    if (hasValidationError) return;
+
     setSaving(true);
     try {
       const updated = await updateProfile(user._id, {
@@ -123,6 +206,10 @@ export default function ProfilePage() {
       });
       if (updated) {
         setProfile(updated);
+        setHeadlineValid(true);
+        setLocationValid(true);
+        setHeadlineError(null);
+        setLocationError(null);
         setEditOpen(false);
       }
     } catch (err) {
@@ -234,7 +321,6 @@ export default function ProfilePage() {
     return names[0].slice(0, 2).toUpperCase();
   };
 
-  const completion = calculateCompletion(profile, user);
 
   return (
     <main className="flex-1 p-3 sm:p-4 lg:p-6 max-w-5xl mx-auto w-full space-y-5">
@@ -292,22 +378,7 @@ export default function ProfilePage() {
               </div>
             </div>
 
-            {/* Profile Strength Skeleton */}
-            <div className="card-premium p-5 space-y-4">
-              <div className="flex justify-between">
-                <Skeleton className="h-4 w-28 rounded bg-muted/70 skeleton-shimmer" />
-                <Skeleton className="h-4 w-8 rounded bg-muted/70 skeleton-shimmer" />
-              </div>
-              <Skeleton className="h-1.5 w-full rounded bg-muted/70 skeleton-shimmer" />
-              <div className="space-y-2">
-                {Array.from({ length: 4 }).map((_, i) => (
-                  <div key={i} className="flex items-center gap-2">
-                    <Skeleton className="w-3.5 h-3.5 rounded-full bg-muted/70 skeleton-shimmer" />
-                    <Skeleton className="h-3 w-32 rounded bg-muted/70 skeleton-shimmer" />
-                  </div>
-                ))}
-              </div>
-            </div>
+
           </div>
 
           {/* Right Column Skeletons */}
@@ -336,18 +407,18 @@ export default function ProfilePage() {
                 <Skeleton className="h-3.5 w-4/6 rounded bg-muted/70 skeleton-shimmer" />
               </div>
             </div>
+          </div>
 
-            {/* Skills Skeleton */}
-            <div className="card-premium p-6 space-y-4">
-              <div className="flex justify-between">
-                <Skeleton className="h-4 w-12 rounded bg-muted/70 skeleton-shimmer" />
-                <Skeleton className="h-8 w-24 rounded-lg bg-muted/70 skeleton-shimmer" />
-              </div>
-              <div className="flex flex-wrap gap-2.5">
-                {Array.from({ length: 6 }).map((_, i) => (
-                  <Skeleton key={i} className="h-8 w-20 rounded-xl bg-muted/70 skeleton-shimmer" />
-                ))}
-              </div>
+          {/* Skills Skeleton (Expanded Full-Width across Grid) */}
+          <div className="lg:col-span-3 card-premium p-6 space-y-4">
+            <div className="flex justify-between">
+              <Skeleton className="h-4 w-12 rounded bg-muted/70 skeleton-shimmer" />
+              <Skeleton className="h-8 w-24 rounded-lg bg-muted/70 skeleton-shimmer" />
+            </div>
+            <div className="flex flex-wrap gap-2.5">
+              {Array.from({ length: 8 }).map((_, i) => (
+                <Skeleton key={i} className="h-8 w-20 rounded-xl bg-muted/70 skeleton-shimmer" />
+              ))}
             </div>
           </div>
         </div>
@@ -363,7 +434,7 @@ export default function ProfilePage() {
 
       {/* Profile Details Content */}
       {!loading && profile && (
-        <motion.div 
+        <motion.div
           initial={{ opacity: 0, y: 15 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.5, ease: "easeOut" }}
@@ -380,7 +451,7 @@ export default function ProfilePage() {
                     {getInitials()}
                   </AvatarFallback>
                 </Avatar>
-                <button 
+                <button
                   onClick={() => avatarInputRef.current?.click()}
                   disabled={uploadingAvatar}
                   className="absolute bottom-0 right-0 w-8 h-8 rounded-full bg-primary text-white flex items-center justify-center shadow-md hover:bg-primary/90 transition-colors touch-auto"
@@ -391,12 +462,12 @@ export default function ProfilePage() {
                     <Camera className="w-3.5 h-3.5" />
                   )}
                 </button>
-                <input 
-                  type="file" 
-                  ref={avatarInputRef} 
-                  onChange={handleAvatarChange} 
-                  accept="image/*" 
-                  className="hidden" 
+                <input
+                  type="file"
+                  ref={avatarInputRef}
+                  onChange={handleAvatarChange}
+                  accept="image/*"
+                  className="hidden"
                 />
               </div>
               <h2
@@ -428,33 +499,6 @@ export default function ProfilePage() {
               </div>
             </div>
 
-            {/* Profile Strength */}
-            <div className="card-premium p-5">
-              <div className="flex items-center justify-between mb-3">
-                <h3 className="font-semibold text-xs uppercase tracking-wider text-muted-foreground">Profile Strength</h3>
-                <span className="text-sm font-bold text-primary">{completion}%</span>
-              </div>
-              <Progress value={completion} className="h-1.5 mb-4" />
-              <div className="space-y-2">
-                {[
-                  { label: 'Basic information', done: !!user?.fullName && !!user?.email },
-                  { label: 'Skills Added', done: (profile?.skills?.length || 0) > 0 },
-                  { label: 'Resume Uploaded', done: !!profile?.resumeUrl },
-                  { label: 'Profile Photo Set', done: !!user?.profileImage },
-                ].map((item) => (
-                  <div key={item.label} className="flex items-center gap-2 text-xs">
-                    {item.done ? (
-                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 flex-shrink-0" />
-                    ) : (
-                      <div className="w-3.5 h-3.5 rounded-full border border-muted-foreground/40 flex-shrink-0" />
-                    )}
-                    <span className={item.done ? 'text-foreground font-semibold' : 'text-muted-foreground font-medium'}>
-                      {item.label}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
           </div>
 
           {/* Right Column */}
@@ -466,22 +510,22 @@ export default function ProfilePage() {
                 icon={FileText}
                 action={
                   <div className="flex gap-2">
-                    <Button 
-                      size="sm" 
-                      variant="ghost" 
-                      onClick={() => fileInputRef.current?.click()} 
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => fileInputRef.current?.click()}
                       className="rounded-lg gap-1.5 text-xs h-8 touch-auto"
                       disabled={uploadingResume}
                     >
                       <Upload className="w-3.5 h-3.5" />
                       {profile.resumeUrl ? 'Replace' : 'Upload'}
                     </Button>
-                    <input 
-                      type="file" 
-                      ref={fileInputRef} 
-                      onChange={handleResumeUpload} 
-                      accept=".pdf,.docx" 
-                      className="hidden" 
+                    <input
+                      type="file"
+                      ref={fileInputRef}
+                      onChange={handleResumeUpload}
+                      accept=".pdf,.docx"
+                      className="hidden"
                     />
                   </div>
                 }
@@ -514,9 +558,9 @@ export default function ProfilePage() {
                       <p className="text-xs font-bold">No Resume Uploaded</p>
                       <p className="text-[10px] text-muted-foreground max-w-xs mx-auto px-4 mt-0.5">Upload a resume to automatically fill your skills and improve matches.</p>
                     </div>
-                    <Button 
-                      size="sm" 
-                      onClick={() => fileInputRef.current?.click()} 
+                    <Button
+                      size="sm"
+                      onClick={() => fileInputRef.current?.click()}
                       className="rounded-xl text-xs gradient-brand text-white border-0 shadow-md glow-sm btn-press touch-auto"
                     >
                       Upload Resume
@@ -536,42 +580,47 @@ export default function ProfilePage() {
                 )}
               </SectionCard>
             </div>
+          </div>
 
-            {/* Skills */}
-            <div>
-              <SectionCard
-                title="Skills"
-                icon={Code2}
-                action={
-                  <Button size="sm" variant="ghost" onClick={() => setSkillModalOpen(true)} className="rounded-lg gap-1.5 text-xs h-8 touch-auto">
-                    <Plus className="w-3.5 h-3.5" />
-                    Add Skill
-                  </Button>
-                }
-              >
-                <div className="flex flex-wrap gap-2.5">
-                  {(!profile.skills || profile.skills.length === 0) ? (
-                    <p className="text-xs text-muted-foreground italic">No skills added yet. Click Add Skill to add manually or upload a resume.</p>
-                  ) : (
-                    profile.skills.map((skill) => (
-                      <div key={skill.name} className="flex items-center gap-1.5 pl-3 pr-2 py-1.5 rounded-xl bg-muted/50 border border-border/80 text-xs hover:border-primary/30 transition-all group">
-                        <span className="font-semibold">{skill.name}</span>
-                        <button onClick={() => handleRemoveSkill(skill.name)} className="p-0.5 rounded hover:bg-muted text-muted-foreground hover:text-destructive transition-colors ml-1 touch-auto">
-                          <Trash2 className="w-3 h-3" />
-                        </button>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </SectionCard>
-            </div>
-
+          {/* Skills (Expanded Full-Width across Grid) */}
+          <div className="lg:col-span-3">
+            <SectionCard
+              title="Skills"
+              icon={Code2}
+              action={
+                <Button size="sm" variant="ghost" onClick={() => setSkillModalOpen(true)} className="rounded-lg gap-1.5 text-xs h-8 touch-auto">
+                  <Plus className="w-3.5 h-3.5" />
+                  Add Skill
+                </Button>
+              }
+            >
+              <div className="flex flex-wrap gap-2.5">
+                {(!profile.skills || profile.skills.length === 0) ? (
+                  <p className="text-xs text-muted-foreground italic">No skills added yet. Click Add Skill to add manually or upload a resume.</p>
+                ) : (
+                  profile.skills.map((skill) => (
+                    <div key={skill.name} className="flex items-center gap-1.5 pl-3 pr-2 py-1.5 rounded-xl bg-muted/50 border border-border/80 text-xs hover:border-primary/30 transition-all group">
+                      <span className="font-semibold">{skill.name}</span>
+                      <button onClick={() => handleRemoveSkill(skill.name)} className="p-0.5 rounded hover:bg-muted text-muted-foreground hover:text-destructive transition-colors ml-1 touch-auto">
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    </div>
+                  ))
+                )}
+              </div>
+            </SectionCard>
           </div>
         </motion.div>
       )}
 
       {/* Edit Profile Modal */}
-      <Dialog open={editOpen} onOpenChange={setEditOpen}>
+      <Dialog
+        open={editOpen}
+        onOpenChange={(open) => {
+          if (!open) handleCloseEditModal();
+          else handleOpenEditModal();
+        }}
+      >
         <DialogContent className="max-w-xl rounded-2xl max-h-[85vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="text-xl font-bold">Edit Profile Details</DialogTitle>
@@ -579,35 +628,92 @@ export default function ProfilePage() {
           <div className="space-y-4 py-3">
             <div className="space-y-2">
               <Label htmlFor="headline" className="text-xs font-semibold text-muted-foreground uppercase">Headline</Label>
-              <Input id="headline" value={editHeadline} onChange={(e: React.ChangeEvent<HTMLInputElement>) => setEditHeadline(e.target.value)} placeholder="e.g. Senior Frontend Engineer at Razorpay" className="rounded-xl" />
+              <AutocompleteInput
+                id="headline"
+                value={editHeadline}
+                onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                  setEditHeadline(e.target.value);
+                  setHeadlineValid(false);
+                  if (headlineError) setHeadlineError(null);
+                }}
+                onSelect={(val) => {
+                  setEditHeadline(val);
+                  setHeadlineValid(true);
+                  setHeadlineError(null);
+                }}
+                dataSource="roles"
+                debounceDelay={200}
+                placeholder="e.g. Senior Frontend Engineer"
+                className={cn("rounded-xl", headlineError && "border-red-500 focus-visible:ring-red-500")}
+              />
+              {headlineError && (
+                <p className="text-xs text-red-500 font-medium mt-1 animate-in fade-in duration-150">
+                  {headlineError}
+                </p>
+              )}
             </div>
             <div className="space-y-2">
-              <Label htmlFor="bio" className="text-xs font-semibold text-muted-foreground uppercase">About Me (Bio)</Label>
-              <Textarea id="bio" value={editBio} onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => setEditBio(e.target.value)} placeholder="Tell companies about yourself..." rows={4} className="rounded-xl" />
+              <div className="flex justify-between items-center">
+                <Label htmlFor="bio" className="text-xs font-semibold text-muted-foreground uppercase">About Me (Bio)</Label>
+                <span className="text-[11px] text-muted-foreground font-medium">{editBio.length} / 500</span>
+              </div>
+              <Textarea
+                id="bio"
+                value={editBio}
+                onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => setEditBio(e.target.value)}
+                placeholder="Tell companies about yourself..."
+                rows={4}
+                maxLength={500}
+                className="rounded-xl resize-none"
+              />
             </div>
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label htmlFor="location" className="text-xs font-semibold text-muted-foreground uppercase">Location</Label>
-                <AutocompleteInput 
-                  id="location" 
-                  value={editLocation} 
-                  onChange={(e: React.ChangeEvent<HTMLInputElement>) => setEditLocation(e.target.value)} 
-                  onSelect={(val) => setEditLocation(val)}
+                <AutocompleteInput
+                  id="location"
+                  value={editLocation}
+                  onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                    setEditLocation(e.target.value);
+                    setLocationValid(false);
+                    if (locationError) setLocationError(null);
+                  }}
+                  onSelect={(val) => {
+                    setEditLocation(val);
+                    setLocationValid(true);
+                    setLocationError(null);
+                  }}
                   dataSource={fetchLocationSuggestions}
                   debounceDelay={500}
                   dropdownDirection="up"
-                  placeholder="e.g. Greater Noida, Uttar Pradesh, India" 
-                  className="rounded-xl" 
+                  placeholder="e.g. Greater Noida, Uttar Pradesh, India"
+                  className={cn("rounded-xl", locationError && "border-red-500 focus-visible:ring-red-500")}
                 />
+                {locationError && (
+                  <p className="text-xs text-red-500 font-medium mt-1 animate-in fade-in duration-150">
+                    {locationError}
+                  </p>
+                )}
               </div>
               <div className="space-y-2">
                 <Label htmlFor="experience" className="text-xs font-semibold text-muted-foreground uppercase">Total Experience</Label>
-                <Input id="experience" value={editExperience} onChange={(e: React.ChangeEvent<HTMLInputElement>) => setEditExperience(e.target.value)} placeholder="e.g. 6 years" className="rounded-xl" />
+                <Select value={editExperience || "Entry-Level (0-2 years)"} onValueChange={(val) => setEditExperience(val)}>
+                  <SelectTrigger id="experience" className="rounded-xl text-xs h-10 border-input bg-background font-medium">
+                    <SelectValue placeholder="Select experience..." />
+                  </SelectTrigger>
+                  <SelectContent className="rounded-xl z-[9999] max-h-[116px]">
+                    {EXPERIENCE_OPTIONS.map((opt) => (
+                      <SelectItem key={opt} value={opt} className="text-xs rounded-lg cursor-pointer">
+                        {opt}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
             </div>
           </div>
           <DialogFooter className="gap-2">
-            <Button variant="outline" onClick={() => setEditOpen(false)} className="rounded-xl">Cancel</Button>
+            <Button variant="outline" onClick={handleCloseEditModal} className="rounded-xl">Cancel</Button>
             <Button onClick={handleEditSave} disabled={saving} className="rounded-xl gradient-brand text-white border-0 gap-1.5 shadow-md glow-sm btn-press touch-auto">
               <Save className="w-4 h-4" />
               {saving ? 'Saving...' : 'Save Changes'}
