@@ -42,7 +42,7 @@ export const PRO_YEARLY_FEATURES = [
   '5 Resume Analyses per week',
   '5 ATS Scores per week',
   'No restrictive saved-job limit',
-  'Best value — save 16% vs monthly',
+  'Best value — save vs monthly',
 ];
 
 // Alias used by the pricing page cards.
@@ -140,7 +140,7 @@ export const FAQ_ITEMS = [
   {
     question: 'What is the difference between monthly and yearly billing?',
     answer:
-      'Yearly billing saves you 16% compared to monthly billing (₹1,179/year vs ₹117/month × 12 = ₹1,404). You are billed once a year and get all Pro features for the entire year.',
+      'Yearly billing saves you money compared to monthly billing. You are billed once a year and get all Pro features for the entire year.',
   },
   {
     question: 'What payment methods are accepted?',

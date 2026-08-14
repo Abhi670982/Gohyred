@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { useEffect } from 'react';
 import type { PlanId } from '@/types/subscription';
-import { PRO_PLAN_FEATURES } from '@/lib/plans';
+import { PRO_PLAN_FEATURES, PLANS, calculateSavings } from '@/lib/plans';
 
 interface UpgradeModalProps {
   open: boolean;
@@ -46,6 +46,11 @@ export function UpgradeModal({
   const highlightedFeatures = PRO_PLAN_FEATURES.slice(0, 5);
   const displayTitle = title || `Unlock ${featureName}`;
   const displaySubtitle = subtitle || "This is a Pro feature. Upgrade to access it.";
+  
+  // Get pricing from centralized config
+  const proMonthly = PLANS.find(p => p.id === 'pro_monthly');
+  const proYearly = PLANS.find(p => p.id === 'pro_yearly');
+  const yearlyDiscount = proYearly ? (calculateSavings(proYearly) ?? 0) : 0;
 
   return (
     <AnimatePresence>
@@ -104,10 +109,12 @@ export function UpgradeModal({
               <div className="px-5 py-4 overflow-y-auto min-h-0">
                 <div className="text-center mb-3">
                   <div className="flex items-end justify-center gap-1">
-                    <span className="text-2xl font-extrabold leading-none">₹117</span>
+                    <span className="text-2xl font-extrabold leading-none">₹{proMonthly?.monthlyPrice ?? 117}</span>
                     <span className="text-muted-foreground mb-0.5 text-xs">/month</span>
                   </div>
-                  <p className="text-[11px] text-muted-foreground mt-1">or ₹1,179/year · Save 16%</p>
+                  <p className="text-[11px] text-muted-foreground mt-1">
+                    or ₹{proYearly?.yearlyPrice ?? 1179}/year{yearlyDiscount > 0 ? ` · Save ${yearlyDiscount}%` : ''}
+                  </p>
                 </div>
 
                 {/* Features */}
