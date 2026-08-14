@@ -6,7 +6,7 @@ import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   LayoutDashboard, Briefcase, FileText, Settings,
-  ChevronLeft, ChevronRight, Bookmark, HelpCircle, Sparkles
+  ChevronLeft, ChevronRight, Bookmark, HelpCircle, Sparkles, CreditCard
 } from 'lucide-react';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
@@ -29,7 +29,7 @@ const navItems: NavItem[] = [
   { href: '/jobs',              label: 'Find Jobs',         icon: Briefcase },
   { href: '/jobs/saved',        label: 'Saved Jobs',        icon: Bookmark },
   { href: '/resume',            label: 'Resume',            icon: FileText },
-  { href: '/resume/analyzer',   label: 'Resume Analyzer',   icon: Sparkles },
+  { href: '/pricing',           label: 'Subscriptions',     icon: CreditCard },
 ];
 
 const bottomItems: NavItem[] = [
@@ -296,7 +296,13 @@ export default function Sidebar() {
         {navItems.slice(0, 5).map((item) => {
           const Icon = item.icon;
           const isActive = pathname === item.href || (item.href !== '/jobs' && pathname.startsWith(item.href + '/'));
-          const labels: Record<string, string> = { 'Dashboard': 'Home', 'Find Jobs': 'Jobs', 'Saved Jobs': 'Saved', 'Resume': 'Resume' };
+          const labels: Record<string, string> = { 
+            'Dashboard': 'Home', 
+            'Find Jobs': 'Jobs', 
+            'Saved Jobs': 'Saved', 
+            'Resume': 'Resume',
+            'Subscriptions': 'Subscriptions'
+          };
 
           return (
             <Link

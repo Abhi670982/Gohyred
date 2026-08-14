@@ -320,9 +320,9 @@ export default function ResumePage() {
                   <div>
                     <div className="flex items-center gap-2 mb-0.5">
                       <h3 className="text-sm font-bold">AI Resume Analyzer</h3>
-                      <span className="text-[10px] px-1.5 py-0.5 rounded-full gradient-brand text-white font-bold">NEW</span>
+                      <span className="text-[10px] px-1.5 py-0.5 rounded-full gradient-brand text-white font-bold">PRO</span>
                     </div>
-                    {analyzerStatus?.existingAnalysis ? (
+                    {analyzerStatus?.hasAccess && analyzerStatus?.existingAnalysis ? (
                       <div className="flex items-center gap-3">
                         <div className="flex items-center gap-1.5">
                           <BarChart3 className="w-3 h-3 text-primary" />
@@ -336,20 +336,30 @@ export default function ResumePage() {
                           <span className="text-xs text-muted-foreground">ATS</span>
                         </div>
                       </div>
-                    ) : (
+                    ) : analyzerStatus?.hasAccess ? (
                       <p className="text-xs text-muted-foreground">Get ATS score, keyword analysis, skill gaps & more</p>
+                    ) : (
+                      <p className="text-xs text-muted-foreground">Get your ATS score, detailed insights and complete professional report with Gohyred Pro</p>
                     )}
                   </div>
                 </div>
-                <Button asChild size="sm" className="rounded-xl gradient-brand text-white border-0 shadow-md gap-1.5 flex-shrink-0 touch-auto">
-                  <Link href="/resume/analyzer">
-                    {analyzerStatus?.existingAnalysis ? (
-                      <><BarChart3 className="w-3.5 h-3.5" />View Full Report</>
-                    ) : (
-                      <><Brain className="w-3.5 h-3.5" />Analyze Resume<ArrowRight className="w-3 h-3" /></>
-                    )}
-                  </Link>
-                </Button>
+                {analyzerStatus?.hasAccess ? (
+                  <Button asChild size="sm" className="rounded-xl gradient-brand text-white border-0 shadow-md gap-1.5 flex-shrink-0 touch-auto">
+                    <Link href="/resume/analyzer">
+                      {analyzerStatus?.existingAnalysis ? (
+                        <><BarChart3 className="w-3.5 h-3.5" />View Full Report</>
+                      ) : (
+                        <><Brain className="w-3.5 h-3.5" />Analyze Resume<ArrowRight className="w-3 h-3" /></>
+                      )}
+                    </Link>
+                  </Button>
+                ) : (
+                  <Button asChild size="sm" className="rounded-xl gradient-brand text-white border-0 shadow-md gap-1.5 flex-shrink-0 touch-auto">
+                    <Link href="/pricing">
+                      <Sparkles className="w-3.5 h-3.5" />Unlock Full Report
+                    </Link>
+                  </Button>
+                )}
               </div>
             </motion.div>
 
