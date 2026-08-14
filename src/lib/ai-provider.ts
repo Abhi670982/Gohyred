@@ -18,18 +18,21 @@ export async function getAIConfig(
   userId: string,
   featureName: string,
   clerkUserId?: string,
-  defaultProvider: AIProvider = 'gemini'
+  defaultProvider: AIProvider = 'gemini',
+  skipIncrement: boolean = false
 ): Promise<AIProviderConfig> {
-  // Check Subscription & Daily Limits via Usage Service
-  const gateResult = await usageService.checkAndIncrement(userId, featureName, clerkUserId);
-  
-  if (!gateResult.allowed) {
-    console.log(`[AI Request] Feature: ${featureName} | Limit Reached | Reason: ${gateResult.message}`);
-    return {
-      allowed: false,
-      error: gateResult.message || 'Daily AI limit reached.',
-      code: gateResult.code || 'AI_LIMIT_REACHED'
-    };
+  if (!skipIncrement) {
+    // Check Subscription & Daily Limits via Usage Service
+    const gateResult = await usageService.checkAndIncrement(userId, featureName, clerkUserId);
+
+    if (!gateResult.allowed) {
+      console.log(`[AI Request] Feature: ${featureName} | Limit Reached | Reason: ${gateResult.message}`);
+      return {
+        allowed: false,
+        error: gateResult.message || 'Daily AI limit reached.',
+        code: gateResult.code || 'AI_LIMIT_REACHED'
+      };
+    }
   }
 
   // Determine Gohyred Platform Key
@@ -48,8 +51,7 @@ export async function getAIConfig(
     platformKey = process.env.GEMINI_API_KEY || '';
   }
 
-  const reason = gateResult.message === 'Unlimited access (Pro/Admin)' ? 'Pro' : 'Free Credits';
-  console.log(`[AI Request] Feature: ${featureName} | Provider Selected: ${defaultProvider} (Gohyred Internal) | Reason: ${reason}`);
+  console.log(`[AI Request] Feature: ${featureName} | Provider Selected: ${defaultProvider} (Gohyred Internal)`);
 
   return {
     allowed: true,

@@ -100,7 +100,6 @@ export async function queryCareersJobs(params: {
   page?: number;
   limit?: number;
   /**
-  /**
    * 'latest'    → pure postedAtDate DESC (null dates last), no tier influence.
    *               Used when the user has Sort: Latest selected.
    * 'relevance' → Candidate suitability DESC → postedAtDate DESC → matchScore DESC → id DESC.
@@ -201,7 +200,6 @@ export async function queryCareersJobs(params: {
   // Sort Mode: 'latest'
   // Pure chronological descending — no tier, no score influence.
   // Jobs with null/invalid postedAtDate sort to the bottom.
-  // --------------------------------------------------------------------------
   // --------------------------------------------------------------------------
   if (sortMode === 'latest') {
     const withDate = scoredCandidates.filter((j) => j.postedAtDate != null);
