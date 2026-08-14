@@ -616,25 +616,25 @@ export default function OnboardingPage() {
                     </div>
 
                     {/* Extracted/Selected Skills list */}
-                    <div className="flex flex-wrap gap-1.5 pt-1.5 max-h-32 overflow-y-auto pr-1">
+                    <div className="flex flex-wrap gap-1.5 pt-1.5 max-h-32 overflow-y-auto pr-1 items-start content-start">
                       {skills.length === 0 ? (
                         <p className="text-xs text-muted-foreground italic">No skills added yet. Upload your resume or enter them manually.</p>
                       ) : (
                         skills.map((s) => (
-                          <Badge 
+                          <div 
                             key={s.name} 
-                            variant="secondary" 
-                            className="rounded-full px-2.5 py-1 text-xs gap-1 border border-border bg-muted/50 hover:bg-muted"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-muted/60 border border-border/80 text-xs font-medium text-foreground hover:bg-muted transition-colors w-max"
                           >
                             <span>{s.name}</span>
                             <button 
                               type="button" 
                               onClick={() => handleRemoveSkill(s.name)}
-                              className="text-muted-foreground hover:text-foreground rounded-full"
+                              className="text-muted-foreground hover:text-destructive flex items-center justify-center rounded-full touch-auto p-0.5 shrink-0"
+                              style={{ minHeight: 0, minWidth: 0 }}
                             >
-                              <X className="w-3 h-3" />
+                              <X className="w-3.5 h-3.5" />
                             </button>
-                          </Badge>
+                          </div>
                         ))
                       )}
                     </div>
