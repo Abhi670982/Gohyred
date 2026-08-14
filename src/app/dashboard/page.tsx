@@ -318,14 +318,14 @@ export default function DashboardPage() {
         className="card-premium p-5"
         aria-label="Subscription and billing information"
       >
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
+        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           {/* Plan info */}
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 flex-1">
             <div className="w-10 h-10 rounded-xl bg-primary/8 flex items-center justify-center flex-shrink-0">
               <CreditCard className="w-5 h-5 text-primary" aria-hidden="true" />
             </div>
-            <div>
-              <div className="flex items-center gap-2">
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2 flex-wrap">
                 <span className="text-sm font-bold">{usage?.planName || subscription?.planName || 'Free Plan'}</span>
                 <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
                   {subscription?.status || 'Active'}
@@ -336,28 +336,6 @@ export default function DashboardPage() {
                   ? 'Pro plan — higher daily job access, unlimited searches, Match My Skills, Resume Analysis & ATS Score'
                   : 'Free plan — 50 jobs/day, 2 searches/day, 2 Match My Skills/day, 2 resume uploads/day'}
               </p>
-            </div>
-          </div>
-
-          {/* Daily Job Visits Progress */}
-          <div className="flex-1 max-w-[280px] w-full">
-            <div className="flex justify-between text-[10px] text-muted-foreground mb-1">
-              <span>Daily Job Access</span>
-              <span className="font-bold text-foreground">
-                {usage?.daily?.jobs?.unlimited
-                  ? 'Unlimited'
-                  : `${usage?.daily?.jobs?.used ?? stats?.todayJobVisits ?? 0} / ${usage?.daily?.jobs?.limit ?? 50} used`}
-              </span>
-            </div>
-            <div className="h-1.5 bg-muted rounded-full overflow-hidden" role="progressbar" aria-label="Job visits daily usage">
-              <div 
-                className="h-full bg-primary rounded-full transition-all" 
-                style={{ 
-                  width: `${usage?.daily?.jobs?.unlimited
-                    ? 100
-                    : Math.min(100, Math.round(((usage?.daily?.jobs?.used ?? stats?.todayJobVisits ?? 0) / (usage?.daily?.jobs?.limit ?? 50)) * 100))}%` 
-                }} 
-              />
             </div>
           </div>
 

@@ -419,6 +419,27 @@ export default function JobsPage() {
   const portalMatchQueryRef = useRef('');
   const [showSuccessToast, setShowSuccessToast] = useState(false);
   const [toastMessage, setToastMessage] = useState('');
+  const toastTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+
+  // Auto-dismiss toast after 5 seconds
+  useEffect(() => {
+    if (showSuccessToast) {
+      // Clear any existing timeout
+      if (toastTimeoutRef.current) {
+        clearTimeout(toastTimeoutRef.current);
+      }
+      // Set new 5-second auto-dismiss
+      toastTimeoutRef.current = setTimeout(() => {
+        setShowSuccessToast(false);
+      }, 5000);
+    }
+    return () => {
+      if (toastTimeoutRef.current) {
+        clearTimeout(toastTimeoutRef.current);
+      }
+    };
+  }, [showSuccessToast]);
+
   const [filtersCollapsed, setFiltersCollapsed] = useState(false);
   const [skillWarning, setSkillWarning] = useState(false);
   /**
@@ -1905,16 +1926,16 @@ export default function JobsPage() {
             initial={{ opacity: 0, y: 50, scale: 0.95 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 20, scale: 0.95 }}
-            className="fixed bottom-6 right-6 z-50 max-w-sm w-full p-4 rounded-2xl glass border border-emerald-500/20 shadow-2xl flex items-start gap-3 bg-card/90"
+            className="fixed bottom-4 left-4 right-4 sm:bottom-6 sm:left-auto sm:right-6 z-50 max-w-sm mx-auto sm:mx-0 sm:w-full p-4 rounded-2xl glass border border-emerald-500/20 shadow-2xl flex items-start gap-3 bg-card/90"
           >
             <div className="w-8 h-8 rounded-xl bg-emerald-500/10 flex items-center justify-center text-emerald-500 flex-shrink-0">
               <Check className="w-4.5 h-4.5 animate-bounce" />
             </div>
             <div className="flex-1 min-w-0">
               <h4 className="text-xs font-bold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider">Skill Match Complete</h4>
-              <p className="text-sm font-semibold text-foreground mt-0.5">{toastMessage}</p>
+              <p className="text-sm font-semibold text-foreground mt-0.5 break-words">{toastMessage}</p>
             </div>
-            <button onClick={() => setShowSuccessToast(false)} className="text-muted-foreground hover:text-foreground touch-auto">
+            <button onClick={() => setShowSuccessToast(false)} className="text-muted-foreground hover:text-foreground touch-auto flex-shrink-0">
               <X className="w-4 h-4" />
             </button>
           </motion.div>

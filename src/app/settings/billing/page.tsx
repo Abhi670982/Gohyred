@@ -10,7 +10,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { SubscriptionBadge } from '@/components/subscription/SubscriptionBadge';
 import { UsageCard } from '@/components/subscription/UsageCard';
-import { formatPrice } from '@/lib/plans';
+import { formatPrice, PLANS } from '@/lib/plans';
 
 export default function BillingPage() {
   const router = useRouter();
@@ -68,6 +68,20 @@ export default function BillingPage() {
   }
 
   const isFree = !subscription || subscription.planId === 'free';
+  
+  // Get price from centralized plan configuration
+  const getPlanPrice = () => {
+    if (isFree) return '₹0';
+    const plan = PLANS.find(p => p.id === subscription?.planId);
+    if (!plan) return 'N/A';
+    if (subscription?.planId === 'pro_yearly' && plan.yearlyPrice !== null) {
+      return formatPrice(plan.yearlyPrice);
+    }
+    if (subscription?.planId === 'pro_monthly' && plan.monthlyPrice !== null) {
+      return formatPrice(plan.monthlyPrice);
+    }
+    return 'Contact Sales';
+  };
 
   return (
     <main className="flex-1 p-4 lg:p-6 max-w-4xl mx-auto w-full space-y-6">
@@ -111,7 +125,7 @@ export default function BillingPage() {
 
           <div className="text-right sm:text-left">
             <span className="text-2xl font-extrabold">
-              {isFree ? '₹0' : subscription.planId === 'pro_yearly' ? '₹1,179' : '₹117'}
+              {getPlanPrice()}
             </span>
             <span className="text-xs text-muted-foreground">
               /{subscription?.interval === 'yearly' ? 'year' : 'month'}
