@@ -70,22 +70,22 @@ export function UpgradeModal({
               exit={{ opacity: 0, scale: 0.95, y: 16 }}
               transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
               className={cn(
-                'relative w-full max-w-md',
+                'relative w-full max-w-[440px] max-h-[75vh] flex flex-col',
                 'bg-card rounded-2xl border border-border shadow-2xl overflow-hidden'
               )}
               onClick={(e) => e.stopPropagation()}
             >
-              {/* Header gradient */}
-              <div className="gradient-cta p-6 text-white text-center relative overflow-hidden">
-                <div className="absolute top-0 right-0 w-32 h-32 bg-white/5 rounded-full blur-2xl -translate-y-1/2 translate-x-1/2" aria-hidden="true" />
+              {/* Header gradient — compact */}
+              <div className="gradient-cta px-5 pt-4 pb-3.5 text-white text-center relative overflow-hidden flex-shrink-0">
+                <div className="absolute top-0 right-0 w-24 h-24 bg-white/5 rounded-full blur-2xl -translate-y-1/2 translate-x-1/2" aria-hidden="true" />
                 <div className="relative z-10">
-                  <div className="w-12 h-12 rounded-2xl bg-white/20 flex items-center justify-center mx-auto mb-3">
-                    <Sparkles className="w-6 h-6" aria-hidden="true" />
+                  <div className="w-9 h-9 rounded-xl bg-white/20 flex items-center justify-center mx-auto mb-1.5">
+                    <Sparkles className="w-4.5 h-4.5" aria-hidden="true" />
                   </div>
-                  <h2 id="upgrade-modal-title" className="text-xl font-bold mb-1">
+                  <h2 id="upgrade-modal-title" className="text-base font-bold leading-snug">
                     {displayTitle}
                   </h2>
-                  <p className="text-white/80 text-sm">
+                  <p className="text-white/80 text-xs mt-0.5 leading-relaxed">
                     {displaySubtitle}
                   </p>
                 </div>
@@ -95,48 +95,48 @@ export function UpgradeModal({
               <button
                 onClick={onClose}
                 aria-label="Close upgrade modal"
-                className="absolute top-4 right-4 w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 flex items-center justify-center transition-colors touch-auto z-20"
+                className="absolute top-3 right-3 w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 flex items-center justify-center transition-colors touch-auto z-20"
               >
-                <X className="w-4 h-4 text-white" aria-hidden="true" />
+                <X className="w-3.5 h-3.5 text-white" aria-hidden="true" />
               </button>
 
-              {/* Body */}
-              <div className="p-6">
-                <div className="text-center mb-6">
+              {/* Body — scrolls if content exceeds the viewport cap */}
+              <div className="px-5 py-4 overflow-y-auto min-h-0">
+                <div className="text-center mb-3">
                   <div className="flex items-end justify-center gap-1">
-                    <span className="text-4xl font-extrabold">₹117</span>
-                    <span className="text-muted-foreground mb-1.5">/month</span>
+                    <span className="text-2xl font-extrabold leading-none">₹117</span>
+                    <span className="text-muted-foreground mb-0.5 text-xs">/month</span>
                   </div>
-                  <p className="text-xs text-muted-foreground mt-1">or ₹1,179/year · Save 16%</p>
+                  <p className="text-[11px] text-muted-foreground mt-1">or ₹1,179/year · Save 16%</p>
                 </div>
 
                 {/* Features */}
-                <ul className="space-y-2.5 mb-6" aria-label="Pro plan features">
+                <ul className="space-y-1.5 mb-4" aria-label="Pro plan features">
                   {highlightedFeatures.map((feature) => (
-                    <li key={feature} className="flex items-center gap-2.5 text-sm">
-                      <span className="w-4 h-4 rounded-full bg-primary/10 flex items-center justify-center flex-shrink-0">
-                        <Check className="w-2.5 h-2.5 text-primary" aria-hidden="true" />
+                    <li key={feature} className="flex items-center gap-2 text-xs">
+                      <span className="w-3.5 h-3.5 rounded-full bg-primary/10 flex items-center justify-center flex-shrink-0">
+                        <Check className="w-2 h-2 text-primary" aria-hidden="true" />
                       </span>
-                      <span className="text-muted-foreground">{feature}</span>
+                      <span className="text-muted-foreground leading-snug">{feature}</span>
                     </li>
                   ))}
-                  <li className="text-xs text-muted-foreground pl-6">+ more features</li>
+                  <li className="text-[11px] text-muted-foreground pl-5">+ more features</li>
                 </ul>
 
                 {/* CTA Buttons */}
-                <div className="space-y-3">
+                <div className="space-y-2">
                   <Button
                     onClick={onUpgrade}
-                    className="w-full rounded-xl gradient-brand text-white border-0 font-semibold shadow-md hover:opacity-90"
+                    className="w-full rounded-xl gradient-brand text-white border-0 font-semibold shadow-md hover:opacity-90 h-9 text-sm"
                   >
-                    <Sparkles className="w-4 h-4 mr-2" aria-hidden="true" />
+                    <Sparkles className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
                     Upgrade to Pro
                   </Button>
 
                   <Button
                     variant="ghost"
                     onClick={onClose}
-                    className="w-full rounded-xl text-muted-foreground text-sm"
+                    className="w-full rounded-xl text-muted-foreground text-xs h-8"
                   >
                     Maybe Later
                   </Button>
@@ -149,4 +149,3 @@ export function UpgradeModal({
     </AnimatePresence>
   );
 }
-

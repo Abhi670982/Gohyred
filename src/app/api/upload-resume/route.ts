@@ -130,22 +130,33 @@ export async function POST(req: NextRequest) {
       }, { status: 400 });
     }
 
-    // ATOMIC DAILY USAGE CHECK & INCREMENT FOR FREE USERS (Max 2/day, Pro = Unlimited)
+    // ATOMIC DAILY USAGE CHECK & INCREMENT (Free 2/day · Pro Monthly 5/day · Pro Yearly 7/day)
+    // Runs AFTER validation so invalid uploads never consume quota. If the
+    // upload later fails, the quota is refunded via decrementUsage.
+    const { checkResumeUploadEntitlement, RESUME_UPLOAD_FEATURE } = await import("@/lib/entitlements");
     const { usageService } = await import("@/lib/usageService");
-    const usageCheck = await usageService.checkAndIncrement(userId, "resume-analyzer", mongoUser.id);
+    const usageCheck = await checkResumeUploadEntitlement(userId, mongoUser.clerkId || undefined);
 
     if (!usageCheck.allowed) {
-      console.warn(`[Resume Upload Blocked] User: ${userId} | Reason: Daily free limit (2/day) reached.`);
+      console.warn(`[Resume Upload Blocked] User: ${userId} | Code: ${usageCheck.code} | Reason: upload limit reached.`);
       return NextResponse.json({
         success: false,
-        code: "RESUME_DAILY_LIMIT_REACHED",
-        error: "You have reached today's free resume analysis limit. Upgrade to Pro for unlimited uploads and analysis.",
-        limit: 2,
+        code: usageCheck.code,
+        error: usageCheck.message,
+        limit: usageCheck.limit ?? 2,
         used: usageCheck.used || 2,
         remaining: 0,
-        upgradeRequired: true
+        upgradeRequired: usageCheck.code === "UPGRADE_TO_PRO",
       }, { status: 403 });
     }
+
+    // ── Refund helper ────────────────────────────────────────────────────────
+    // A failed upload must NOT consume the user's daily quota.
+    const refundQuota = () => {
+      usageService.decrementUsage(userId, RESUME_UPLOAD_FEATURE).catch((e: any) => {
+        console.error("[Resume Upload] Failed to refund quota after failure:", e);
+      });
+    };
 
     // Generate safe, non-traversable storage filename
     const crypto = await import("crypto");
@@ -164,6 +175,7 @@ export async function POST(req: NextRequest) {
       });
     } catch (cloudErr: any) {
       console.error("[Resume Upload] Cloudinary error:", cloudErr);
+      refundQuota();
       return NextResponse.json({ success: false, step: "cloudinary_upload", error: "Cloudinary upload failed" }, { status: 500 });
     }
     const resumeUrl = cloudinaryResult.secure_url;
@@ -298,10 +310,16 @@ export async function POST(req: NextRequest) {
       }
     } catch (extractErr) {
       console.error("[Resume Upload] Non-fatal: Failed to extract detailed profile sections:", extractErr);
-      await prisma.profile.update({
-        where: { id: pgProfile.id },
-        data: profileUpdate
-      });
+      try {
+        await prisma.profile.update({
+          where: { id: pgProfile.id },
+          data: profileUpdate
+        });
+      } catch (profileErr: any) {
+        console.error("[Resume Upload] Fatal: Profile update failed:", profileErr);
+        refundQuota();
+        return NextResponse.json({ success: false, step: "profile_save", error: "Failed to save your resume. Please try again." }, { status: 500 });
+      }
     }
 
     const updatedPgProfile = await prisma.profile.findUnique({

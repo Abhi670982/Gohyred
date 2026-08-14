@@ -167,6 +167,8 @@ interface JobPortalsSectionProps {
   matchedPage?: number;
   matchedTotalPages?: number;
   onMatchedPageChange?: (page: number) => void;
+  /** Plan-aware limit handler (FREE → upgrade, PRO → reset card). */
+  onLimitReached?: (code?: string, message?: string) => void;
 }
 
 export default function JobPortalsSection({
@@ -185,6 +187,7 @@ export default function JobPortalsSection({
   matchedPage = 1,
   matchedTotalPages = 1,
   onMatchedPageChange,
+  onLimitReached,
 }: JobPortalsSectionProps) {
   const [activePortal, setActivePortal] = useState('all');
   const [portalJobs, setPortalJobs] = useState<Record<string, PortalJobDTOV1[]>>({
@@ -841,7 +844,7 @@ export default function JobPortalsSection({
                         key={`${job.id || `${job.title}-${i}`}`}
                         job={job}
                         index={i}
-                        onLimitReached={() => setShowUpgradeModal(true)}
+                        onLimitReached={onLimitReached ?? (() => setShowUpgradeModal(true))}
                       />
                     ))}
                   </motion.div>

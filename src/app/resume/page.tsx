@@ -24,6 +24,7 @@ import {
 } from '@/lib/api-helper';
 import { cn } from '@/lib/utils';
 import { UpgradeModal } from '@/components/pricing/UpgradeModal';
+import { ProLimitReachedCard } from '@/components/plans/ProLimitReachedCard';
 import Link from 'next/link';
 
 interface AnalyzerStatusBrief {
@@ -45,6 +46,8 @@ export default function ResumePage() {
   const [newSkillName, setNewSkillName]   = useState('');
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [upgradeModalOpen, setUpgradeModalOpen] = useState(false);
+  const [proLimitOpen, setProLimitOpen] = useState(false);
+  const [proLimitInfo, setProLimitInfo] = useState<{ title?: string; description?: string; resetLabel?: string } | null>(null);
   const [analyzerStatus, setAnalyzerStatus] = useState<AnalyzerStatusBrief | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -112,9 +115,17 @@ export default function ResumePage() {
       } else if (result.code === 'CONFIRM_REPLACE') {
         setPendingFile(file);
         setConfirmReplaceModalOpen(true);
-      } else if (result.code === 'RESUME_DAILY_LIMIT_REACHED' || result.code === 'AI_LIMIT_REACHED' || result.upgradeRequired) {
+      } else if (result.code === 'PRO_UPLOAD_LIMIT_REACHED' || (result.code && String(result.code).startsWith('PRO_'))) {
+        // Pro user over the daily upload limit → professional reset card.
+        setProLimitInfo({
+          title: 'Daily limit reached',
+          description: result.error || "You've reached today's resume upload limit.",
+          resetLabel: 'Resets tomorrow',
+        });
+        setProLimitOpen(true);
+      } else if (result.code === 'UPGRADE_TO_PRO' || result.code === 'RESUME_DAILY_LIMIT_REACHED' || result.code === 'AI_LIMIT_REACHED' || result.upgradeRequired) {
         setUpgradeModalOpen(true);
-        setError(result.error || "You've used your 2 free resume analyses for today. Upgrade to Pro for unlimited resume uploads and analysis.");
+        setError(result.error || "You've reached today's free resume upload limit. Upgrade to Pro for more resume uploads every day.");
       } else {
         setError(result.error || 'Please upload a valid resume file.');
       }
@@ -696,6 +707,33 @@ export default function ResumePage() {
         onClose={() => setUpgradeModalOpen(false)} 
         featureName="AI Resume Builder" 
       />
+
+      {/* Pro user upload limit reached → professional reset card */}
+      <AnimatePresence>
+        {proLimitOpen && proLimitInfo && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm"
+            onClick={() => setProLimitOpen(false)}
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95, y: 16 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 16 }}
+              className="w-full max-w-lg"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <ProLimitReachedCard
+                title={proLimitInfo.title}
+                description={proLimitInfo.description}
+                resetLabel={proLimitInfo.resetLabel}
+              />
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </main>
   );
 }

@@ -12,7 +12,7 @@ import { trackMonetizationEvent } from '@/lib/analytics';
 interface PortalJobCardProps {
   job: PortalJobDTOV1;
   index?: number;
-  onLimitReached?: () => void;
+  onLimitReached?: (code?: string, message?: string) => void;
 }
 
 const portalSourceConfig: Record<string, { label: string; bg: string; text: string; border: string; dot: string }> = {
@@ -109,8 +109,8 @@ export default function PortalJobCard({ job, index = 0, onLimitReached }: Portal
         } catch (analyticsError) {
           console.warn('[Analytics Error]:', analyticsError);
         }
-        if (data.code === 'FREE_JOB_LIMIT_REACHED' && onLimitReached) {
-          onLimitReached();
+        if ((data.code === 'FREE_JOB_LIMIT_REACHED' || data.code === 'PRO_JOB_LIMIT_REACHED') && onLimitReached) {
+          onLimitReached(data.code, data.message);
         }
         return;
       }

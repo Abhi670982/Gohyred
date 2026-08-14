@@ -1,46 +1,36 @@
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
-import { usageService } from "@/lib/usageService";
 import { requireAuthUser, safeErrorResponse } from "@/lib/security";
+import { getPlanUsageSnapshot } from "@/lib/entitlements";
 
 export const dynamic = "force-dynamic";
 
+/**
+ * GET /api/user/usage
+ * Returns the authenticated user's plan + live usage for every limited
+ * feature. Counts come from the backend (job visit logs, search logs,
+ * userUsage rows, saved_jobs) — never from the client.
+ */
 export async function GET() {
   try {
     const { user: mongoUser, errorResponse } = await requireAuthUser();
     if (errorResponse) return errorResponse;
 
-    const todayStr = usageService.getTodayDateString();
-    const todayUsages = await prisma.userUsage.findMany({
-      where: {
-        userId: mongoUser.id,
-        usageDate: todayStr,
-      },
-    });
+    const snapshot = await getPlanUsageSnapshot(mongoUser.id);
 
-    const totalUsage = todayUsages.reduce((sum: number, usage: any) => sum + usage.usageCount, 0);
-
-    const featureUsage: Record<string, number> = {};
-    todayUsages.forEach((usage: any) => {
-      featureUsage[usage.featureName] = usage.usageCount;
-    });
-
-    const subscription = await prisma.subscription.findUnique({
-      where: { userId: mongoUser.id },
-      include: { plan: true },
-    });
-
-    const isPro = subscription?.planId !== "free";
-    const limit = isPro ? null : 20;
+    // ── Legacy shape (kept for backward-compat consumers) ────────────────────
+    const legacyTodayUsage = Object.values(snapshot.featureUsage).reduce(
+      (sum: number, v) => sum + (v as number),
+      0
+    );
 
     return NextResponse.json({
       success: true,
       data: {
-        todayUsage: totalUsage,
-        limit,
-        isPro,
-        featureUsage,
-        usageDate: todayStr,
+        ...snapshot,
+        todayUsage: legacyTodayUsage,
+        limit: snapshot.daily.jobs.limit, // legacy: primary daily limit
+        matchSkillsLimit: snapshot.daily.matchMySkills.limit,
+        usageDate: snapshot.usageDate,
       },
     });
   } catch (error: unknown) {
