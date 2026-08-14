@@ -6,6 +6,7 @@ import { calculateRelevanceScore } from "@/lib/relevance";
 import { calculateCandidateSuitability } from "@/lib/candidate-suitability";
 import { KNOWN_JOB_PORTAL_PROVIDERS } from "@/lib/source-category";
 import { queryCareersJobs, JOB_LIST_SELECT, techRoleFallbackScore } from "@/lib/pipeline";
+import { dedupeDbJobs } from "@/lib/job-identity";
 import { Prisma, Job, JobType, ExperienceLevel, JobSourceCategory } from "@prisma/client";
 
 export const dynamic = "force-dynamic";
@@ -139,7 +140,9 @@ export async function GET(req: NextRequest) {
       const job = await prisma.job.findUnique({
         where: { id },
       });
-      if (!job) {
+      // A job that is expired/inactive must never be served, even by direct id.
+      const { isJobActive } = await import("@/lib/job-freshness");
+      if (!job || !isJobActive(job)) {
         return NextResponse.json(
           { success: false, error: "Job not found" },
           { status: 404 }
@@ -555,13 +558,17 @@ export async function GET(req: NextRequest) {
       orderBy: [{ postedAtDate: "desc" }, { id: "desc" }],
     });
 
+    // Server-side global dedup (authoritative): one card per canonical
+    // fingerprint, so a user can never see the same job twice from any source.
+    const { unique: allCandidateJobsUnique } = dedupeDbJobs(allCandidateJobs);
+
     const isRelevanceMode = (sortBy as string) === "relevance";
 
     // Score all candidates against the user's resume/profile.
     // Relevance mode uses the SAME suitability engine as the Company Careers
     // fast-path (skills + experience + freshness), so both sections rank by the
     // same criteria; matchScore exposed to the UI is the skill-match percentage.
-    const scoredJobs = allCandidateJobs.map((job) => {
+    const scoredJobs = allCandidateJobsUnique.map((job) => {
       if (userResumeSkills.length === 0) {
         return { ...job, matchScore: 0 };
       }

@@ -1107,21 +1107,12 @@ export default function JobsPage() {
     });
   };
 
-  // RULE 1: Defensive client-side 10-day filter guard for careers source (matching backend)
-  const jobsList = (Array.isArray(jobs) ? jobs : []).filter(job => {
-    if (job.source !== 'careers') return true;
-    if (!job.postedAtDate) return true; // keep active un-dated listings
-    const age = Date.now() - new Date(job.postedAtDate).getTime();
-    return age <= 10 * 24 * 60 * 60 * 1000;
-  });
-
-  // Warn if client-side filter discarded any stale careers jobs
-  if (jobs.length !== jobsList.length) {
-    console.warn(
-      `CLIENT FILTER: Removed ${jobs.length - jobsList.length} jobs ` +
-      `that were older than 24h. Check API or pipeline rules.`
-    );
-  }
+  // RULE 1 (removed): There used to be a client-side 10-day cutoff for careers
+  // jobs here that silently hid valid 11–30 day old jobs (the canonical
+  // server-side eligibility rule is MAX_JOB_AGE_DAYS = 30). Expired/stale jobs
+  // are already excluded server-side via getActiveJobWhereClause(), so the
+  // client renders exactly what the API returns.
+  const jobsList = Array.isArray(jobs) ? jobs : [];
 
   // Derive authoritative resume skill status
   const profileSkills = profile?.skills?.map((s: any) => typeof s === 'string' ? s : s.name) || [];

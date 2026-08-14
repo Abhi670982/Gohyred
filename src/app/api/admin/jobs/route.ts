@@ -239,11 +239,18 @@ export async function POST(req: NextRequest) {
           jobsFound: companyDoc.jobsFound + 1
         }
       });
-    }
-
-    // ── CREATE JOB POSTING IN POSTGRESQL ─────────────────────────────────────
+    }    // ── CREATE JOB POSTING IN POSTGRESQL ─────────────────────────────────────
     const crypto = await import("crypto");
-    const dedupeHash = `manual-${company.trim().toLowerCase()}-${title.trim().toLowerCase()}-${(location || "").toLowerCase()}-${crypto.randomBytes(6).toString("hex")}`;
+    const dedupeHash = `manual-${company.trim().toLowerCase()}-${title.trim().toLowerCase()}-${(location || "").toLowerCase()}-${crypto.randomBytes(6).toString("hex" )}`;
+    // Canonical fingerprint so a manual posting merges with any crawled copy
+    // of the same job instead of creating a duplicate card.
+    const { buildCanonicalFingerprint } = await import("@/lib/job-identity");
+    const fingerprint = buildCanonicalFingerprint({
+      company: company.trim(),
+      title: title.trim(),
+      location: location || null,
+      employmentType: finalType,
+    });
 
     const pgType = finalType === "full-time" ? "full_time" : (finalType === "part-time" ? "part_time" : finalType);
 
@@ -268,6 +275,7 @@ export async function POST(req: NextRequest) {
         featured: !!featured,
         isActive: isActive !== undefined ? !!isActive : true,
         dedupeHash,
+        fingerprint,
       }
     });
 

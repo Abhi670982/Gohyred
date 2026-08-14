@@ -8,11 +8,17 @@ import { cn } from '@/lib/utils';
 import { PortalUnifiedJob as PortalJobDTOV1 } from '@/lib/portal-fetcher/adapters/base-adapter';
 import { openJob } from '@/lib/open-job';
 import { trackMonetizationEvent } from '@/lib/analytics';
+import { useAuthGuard } from '@/hooks/use-auth-guard';
+import SaveJobButton from '@/components/job-card-actions/SaveJobButton';
+import ShareJobButton from '@/components/job-card-actions/ShareJobButton';
 
 interface PortalJobCardProps {
   job: PortalJobDTOV1;
   index?: number;
+  userId?: string;
+  initialIsSaved?: boolean;
   onLimitReached?: (code?: string, message?: string) => void;
+  onSavedToggle?: (jobId: string, nowSaved: boolean) => void;
 }
 
 const portalSourceConfig: Record<string, { label: string; bg: string; text: string; border: string; dot: string }> = {
@@ -45,7 +51,14 @@ function formatRelativeTime(dateISO: string | null | undefined): string | null {
   return `${diffMonths}mo ago`;
 }
 
-export default function PortalJobCard({ job, index = 0, onLimitReached }: PortalJobCardProps) {
+export default function PortalJobCard({ 
+  job, 
+  index = 0, 
+  userId,
+  initialIsSaved = false,
+  onLimitReached,
+  onSavedToggle 
+}: PortalJobCardProps) {
   const portalKey = (job.source || job.sourcePortal || 'linkedin').toLowerCase();
   const srcConfig = portalSourceConfig[portalKey] ?? {
     label: job.sourcePortal || job.source || 'LinkedIn',
@@ -194,6 +207,24 @@ export default function PortalJobCard({ job, index = 0, onLimitReached }: Portal
                 <span className="text-xs text-muted-foreground truncate">{job.company || 'Unknown Company'}</span>
               </div>
             </div>
+          </div>
+
+          {/* Action buttons */}
+          <div className="flex items-center gap-1">
+            {job.id && (
+              <SaveJobButton
+                jobId={job.id}
+                userId={userId}
+                initialIsSaved={initialIsSaved}
+                onSavedToggle={onSavedToggle}
+                onLimitReached={onLimitReached}
+              />
+            )}
+            <ShareJobButton
+              jobId={job.id || job.sourceId || `temp-${Date.now()}`}
+              jobTitle={job.title}
+              company={job.company || 'Unknown Company'}
+            />
           </div>
         </div>
 

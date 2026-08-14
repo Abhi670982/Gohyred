@@ -109,6 +109,7 @@ model Job {
   expiresAt        DateTime?
   fetchedAt        DateTime        @default(now())
   dedupeHash       String?         @unique
+  fingerprint      String?
   isActive         Boolean         @default(true)
   matchedSkill     String?
   createdAt        DateTime        @default(now())
@@ -134,6 +135,7 @@ model Job {
   @@index([city, country])
   @@index([postedAtDate(sort: Desc), isActive, source])
   @@index([matchedSkill, postedAtDate(sort: Desc)])
+  @@index([fingerprint])
   @@map("jobs")
 }
 

@@ -4,7 +4,7 @@ import { classifySourceCategory } from "@/lib/source-category";
 import { calculateRelevanceScore } from "@/lib/relevance";
 import { canonicalizeUrl } from "@/lib/url-cleaner";
 import { markExpiredJobsInactive } from "@/lib/job-freshness";
-import crypto from "crypto";
+import { buildCanonicalFingerprint } from "@/lib/job-identity";
 
 export interface PersistMetrics {
   jobsDiscovered: number;
@@ -77,16 +77,26 @@ export async function persistPortalJobs(
 
     const canonicalApplyUrl = canonicalizeUrl(job.applyUrl);
     const canonicalSourceUrl = canonicalizeUrl(job.sourceUrl) || canonicalApplyUrl;
-    
-    // Multi-field deduplication hash
-    const hashInput = `job_portal-${rawSource}-${job.sourceId || ""}-${canonicalApplyUrl || ""}-${canonicalSourceUrl || ""}-${job.title}-${job.company}-${job.location || ""}`.toLowerCase();
-    const dedupeHash = crypto.createHash("sha256").update(dedupeKeyHash(hashInput)).digest("hex");
 
-    if (seenHashes.has(dedupeHash)) {
+    // ── CANONICAL JOB IDENTITY ────────────────────────────────────────────────
+    // The upsert key is now the SOURCE-AGNOSTIC canonical fingerprint (normalized
+    // company + title + location + employment type). The OLD scheme hashed
+    // source + sourceId + URL + title + company + location, so the SAME posting
+    // crawled via LinkedIn vs. a company ATS vs. an aggregator produced DIFFERENT
+    // hashes and became 1,000+ duplicate DB rows. Fingerprint treats them as ONE
+    // job: subsequent crawls UPDATE the existing record instead of inserting.
+    const fingerprint = buildCanonicalFingerprint({
+      company: job.company,
+      title: job.title,
+      location: job.location,
+      employmentType: job.employmentType ?? job.jobType,
+    });
+
+    if (seenHashes.has(fingerprint)) {
       duplicatesSkipped++;
       continue;
     }
-    seenHashes.add(dedupeHash);
+    seenHashes.add(fingerprint);
 
     const parsedPostedDate = job.postedDate && !isNaN(new Date(job.postedDate).getTime())
       ? new Date(job.postedDate)
@@ -95,7 +105,7 @@ export async function persistPortalJobs(
     preparedJobs.push({
       job,
       classified,
-      dedupeHash,
+      fingerprint,
       canonicalApplyUrl,
       canonicalSourceUrl,
       parsedPostedDate,
@@ -110,46 +120,76 @@ export async function persistPortalJobs(
     try {
       await prisma.$transaction(async (tx) => {
         for (const item of batch) {
-          const { job, classified, dedupeHash, canonicalApplyUrl, canonicalSourceUrl, parsedPostedDate, matchScore } = item;
+          const { job, classified, fingerprint, canonicalApplyUrl, canonicalSourceUrl, parsedPostedDate, matchScore } = item;
 
-          const existing = await tx.job.findUnique({ where: { dedupeHash } });
-
-          const dbJob = await tx.job.upsert({
-            where: { dedupeHash },
-            update: {
-              title: job.title,
-              company: job.company,
-              location: job.location,
-              isRemote: job.isRemote,
-              applyUrl: canonicalApplyUrl || job.applyUrl,
-              sourceUrl: canonicalSourceUrl || job.sourceUrl,
-              postedAtDate: parsedPostedDate || undefined,
-              sourceCategory: JobSourceCategory.JOB_PORTAL,
-              sourceProvider: classified.provider,
-              isActive: true,
-              matchScore,
-              fetchedAt: new Date(),
-            },
-            create: {
-              title: job.title,
-              company: job.company,
-              location: job.location,
-              isRemote: job.isRemote,
-              applyUrl: canonicalApplyUrl || job.applyUrl,
-              sourceUrl: canonicalSourceUrl || job.sourceUrl,
-              postedAtDate: parsedPostedDate || new Date(),
-              source: job.source || "linkedin",
-              sourceCategory: JobSourceCategory.JOB_PORTAL,
-              sourceProvider: classified.provider,
-              sourceId: job.sourceId,
-              dedupeHash,
-              skills: job.skills || [],
-              description: job.description || "",
-              isActive: true,
-              matchScore,
-              fetchedAt: new Date(),
-            }
+          // Prefer the freshest ACTIVE row for this job so crawls keep updating
+          // the live record (and revive stale copies) instead of inserting new ones.
+          const existing = await tx.job.findFirst({
+            where: { fingerprint },
+            orderBy: [{ isActive: "desc" }, { fetchedAt: "desc" }],
           });
+
+          const updateData = {
+            title: job.title,
+            company: job.company,
+            location: job.location,
+            isRemote: job.isRemote,
+            applyUrl: canonicalApplyUrl || job.applyUrl,
+            sourceUrl: canonicalSourceUrl || job.sourceUrl,
+            postedAtDate: parsedPostedDate || undefined,
+            sourceCategory: JobSourceCategory.JOB_PORTAL,
+            sourceProvider: classified.provider,
+            isActive: true,
+            matchScore,
+            fetchedAt: new Date(),
+          };
+
+          let dbJob = existing
+            ? await tx.job.update({ where: { id: existing.id }, data: updateData })
+            : null;
+
+          if (!dbJob) {
+            try {
+              dbJob = await tx.job.create({
+                data: {
+                  title: job.title,
+                  company: job.company,
+                  location: job.location,
+                  isRemote: job.isRemote,
+                  applyUrl: canonicalApplyUrl || job.applyUrl,
+                  sourceUrl: canonicalSourceUrl || job.sourceUrl,
+                  postedAtDate: parsedPostedDate || new Date(),
+                  source: job.source || "linkedin",
+                  sourceCategory: JobSourceCategory.JOB_PORTAL,
+                  sourceProvider: classified.provider,
+                  sourceId: job.sourceId,
+                  fingerprint,
+                  skills: job.skills || [],
+                  description: job.description || "",
+                  isActive: true,
+                  matchScore,
+                  fetchedAt: new Date(),
+                }
+              });
+            } catch (createErr: any) {
+              // Race with a concurrent crawl inserting the SAME new fingerprint:
+              // the partial unique index rejects the duplicate create — instead
+              // of failing the whole batch, update the winner.
+              if (createErr.code === "P2002") {
+                const winner = await tx.job.findFirst({
+                  where: { fingerprint },
+                  orderBy: [{ isActive: "desc" }, { fetchedAt: "desc" }],
+                });
+                if (winner) {
+                  dbJob = await tx.job.update({ where: { id: winner.id }, data: updateData });
+                } else {
+                  throw createErr;
+                }
+              } else {
+                throw createErr;
+              }
+            }
+          }
 
           if (existing) {
             jobsUpdated++;
@@ -211,6 +251,4 @@ export async function persistPortalJobs(
   };
 }
 
-function dedupeKeyHash(input: string): string {
-  return input;
-}
+

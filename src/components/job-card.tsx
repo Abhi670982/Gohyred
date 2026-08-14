@@ -4,18 +4,20 @@ import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { useRouter } from 'next/navigation';
 import {
-  MapPin, Clock, Bookmark, BookmarkCheck, Zap, Building2,
+  MapPin, Clock, Zap, Building2,
   Wifi, Home, Users
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
-import { DbJob, saveJob, unsaveJob, logActivity } from '@/lib/api-helper';
+import { DbJob, logActivity } from '@/lib/api-helper';
 import { trackVisitedJob } from '@/lib/visited-jobs';
 import { openJob } from '@/lib/open-job';
 
 import { trackMonetizationEvent } from '@/lib/analytics';
 import { useAuthGuard } from '@/hooks/use-auth-guard';
+import SaveJobButton from '@/components/job-card-actions/SaveJobButton';
+import ShareJobButton from '@/components/job-card-actions/ShareJobButton';
 
 interface JobCardProps {
   job: DbJob;
@@ -38,12 +40,8 @@ export default function JobCard({
   job, index = 0, userId,
   initialIsSaved = false, initialIsApplied = false, onSavedToggle, onLimitReached
 }: JobCardProps) {
-  const [saved, setSaved] = useState(initialIsSaved);
-  const [loading, setLoading] = useState(false);
   const router = useRouter();
   const { requireAuth } = useAuthGuard();
-
-  useEffect(() => { setSaved(initialIsSaved); }, [initialIsSaved]);
 
 
 
@@ -121,33 +119,6 @@ export default function JobCard({
     const target = e.target as HTMLElement;
     if (target.closest('button') || target.closest('a') || target.closest('input')) return;
     processJobApply(e);
-  };
-
-  const handleSaveToggle = (e: React.MouseEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    requireAuth(async () => {
-      if (!userId || loading) return;
-      setLoading(true);
-      const nextSaved = !saved;
-      setSaved(nextSaved);
-      try {
-        if (nextSaved) {
-          const result = await saveJob(userId, job._id);
-          if (!result) { setSaved(saved); } else if (onSavedToggle) onSavedToggle(job._id, true);
-        } else {
-          const success = await unsaveJob(userId, job._id);
-          if (!success) { setSaved(saved); } else if (onSavedToggle) onSavedToggle(job._id, false);
-        }
-      } catch (err: any) {
-        setSaved(saved);
-        // Free saved-jobs limit → surface the friendly upgrade experience.
-        if (err?.code === 'FREE_SAVED_JOBS_LIMIT_REACHED' && onLimitReached) {
-          onLimitReached(err.code, err.message);
-        }
-      }
-      finally { setLoading(false); }
-    });
   };
 
   const handleApplyClick = (e: React.MouseEvent) => {
@@ -236,20 +207,21 @@ export default function JobCard({
             </div>
           </div>
 
-          {/* Save button */}
-          <button
-            onClick={handleSaveToggle}
-            disabled={loading}
-            className={cn(
-              'rounded-xl p-2 transition-all duration-200 flex-shrink-0 z-10 touch-auto',
-              saved
-                ? 'text-primary bg-primary/12 hover:bg-primary/20'
-                : 'text-muted-foreground hover:text-primary hover:bg-primary/8',
-              loading && 'opacity-50 cursor-not-allowed'
-            )}
-          >
-            {saved ? <BookmarkCheck className="w-4 h-4" /> : <Bookmark className="w-4 h-4" />}
-          </button>
+          {/* Action buttons */}
+          <div className="flex items-center gap-1">
+            <SaveJobButton
+              jobId={job._id}
+              userId={userId}
+              initialIsSaved={initialIsSaved}
+              onSavedToggle={onSavedToggle}
+              onLimitReached={onLimitReached}
+            />
+            <ShareJobButton
+              jobId={job._id}
+              jobTitle={job.title}
+              company={job.company}
+            />
+          </div>
         </div>
 
         {/* Tags */}

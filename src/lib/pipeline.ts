@@ -9,6 +9,7 @@ import { extractSkillsFromDB } from "./skills";
 import { calculateRelevanceScore } from "./relevance";
 import { extractNormalizedSkills, BROAD_TECH_ROLE_TITLES } from "./skills-extractor";
 import { calculateCandidateSuitability } from "./candidate-suitability";
+import { buildCanonicalFingerprint, dedupeDbJobs } from "./job-identity";
 
 
 // Helper to clean HTML from descriptions
@@ -162,8 +163,12 @@ export async function queryCareersJobs(params: {
     orderBy: [{ postedAtDate: "desc" }, { id: "desc" }],
   });
 
+  // Server-side global dedup: even if a stray duplicate row existed in the DB,
+  // one card per canonical fingerprint is guaranteed before scoring/pagination.
+  const { unique: dedupedCandidates } = dedupeDbJobs(candidateJobs);
+
   // Calculate dynamic user-specific suitability score
-  const scoredCandidates = candidateJobs.map((job) => {
+  const scoredCandidates = dedupedCandidates.map((job) => {
     const suitability = calculateCandidateSuitability(
       {
         title: job.title,
@@ -576,8 +581,17 @@ export async function runSourceSync(
             const classified = classifySourceCategory(source);
 
             try {
-              const existingJob = await prisma.job.findUnique({
-                where: { dedupeHash: unified.dedupeHash },
+              // Canonical fingerprint is the identity key — the same posting from
+              // any provider/URL resolves to one row (prevents duplicate inserts).
+              const fingerprint = buildCanonicalFingerprint({
+                company: unified.company,
+                title: unified.title,
+                location: unified.location,
+                employmentType: unified.jobType,
+              });
+              const existingJob = await prisma.job.findFirst({
+                where: { fingerprint },
+                orderBy: [{ isActive: "desc" }, { fetchedAt: "desc" }],
               });
 
               if (existingJob) {
@@ -602,6 +616,7 @@ export async function runSourceSync(
                     postedAt: toRelativeTimeString(targetPostedAtDate),
                     matchScore: calculatedScore,
                     matchedSkill,
+                    fingerprint,
                     isActive: true,
                   },
                 });
@@ -673,6 +688,7 @@ export async function runSourceSync(
                     salaryPeriod: unified.salaryPeriod,
                     fetchedAt: unified.fetchedAt || new Date(),
                     dedupeHash: unified.dedupeHash,
+                    fingerprint,
                     category: "Engineering",
                     featured: false,
                     matchedSkill,
@@ -763,8 +779,15 @@ export async function runSourceSync(
             continue;
           }
 
-          const existingJob = await prisma.job.findUnique({
-            where: { dedupeHash: unified.dedupeHash },
+          const fingerprint = buildCanonicalFingerprint({
+            company: unified.company,
+            title: unified.title,
+            location: unified.location,
+            employmentType: unified.jobType,
+          });
+          const existingJob = await prisma.job.findFirst({
+            where: { fingerprint },
+            orderBy: [{ isActive: "desc" }, { fetchedAt: "desc" }],
           });
 
           if (existingJob) {
@@ -777,6 +800,7 @@ export async function runSourceSync(
                 postedAtDate: jobDate,
                 postedAt: toRelativeTimeString(jobDate),
                 matchedSkill,
+                fingerprint,
                 expiresAt: new Date(Date.now() + TEN_DAYS_MS),
                 isActive: true,
               },
@@ -842,6 +866,7 @@ export async function runSourceSync(
                 expiresAt: new Date(Date.now() + TEN_DAYS_MS),
                 fetchedAt: unified.fetchedAt || new Date(),
                 dedupeHash: unified.dedupeHash,
+                fingerprint,
                 category: "Engineering",
                 featured: Math.random() > 0.85,
                 matchedSkill,

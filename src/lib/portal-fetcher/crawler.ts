@@ -3,7 +3,7 @@ import { PortalUnifiedJob } from "./adapters/base-adapter";
 import { parsePostedDate } from "../parse-posted-date";
 import { expandSkillsToQueries } from "./utils/query-expansion";
 import { prisma } from "../prisma";
-import crypto from "crypto";
+import { buildCanonicalFingerprint } from "../job-identity";
 import { getProviderChainForSource } from "./provider-chains";
 import { classifyCrawlerError } from "./error-classifier";
 import { JobProviderResult } from "./providers/job-provider.interface";
@@ -592,15 +592,21 @@ export async function crawlPortalJobs(options: CrawlOptions = {}) {
         unified.isDateless = isDateless;
         if (!keepJob) continue;
 
-        // Multi-field deduplication hash
-        const dedupeKey = `${unified.source}-${unified.sourceId}-${unified.sourceUrl}-${unified.title}-${unified.company}-${unified.location}`.toLowerCase();
-        const dedupeHash = crypto.createHash("sha256").update(dedupeKey).digest("hex");
+        // Canonical fingerprint dedup — the SAME posting from different
+        // providers (LinkedIn vs company ATS vs aggregator) collapses to one
+        // card within this run. Old source+URL hashing let duplicates through.
+        const fingerprint = buildCanonicalFingerprint({
+          company: unified.company,
+          title: unified.title,
+          location: unified.location,
+          employmentType: unified.employmentType,
+        });
 
-        if (seenHashes.has(dedupeHash)) {
+        if (seenHashes.has(fingerprint)) {
           duplicatesSkipped++;
           continue;
         }
-        seenHashes.add(dedupeHash);
+        seenHashes.add(fingerprint);
 
         unifiedJobs.push(unified);
       } catch (mapErr: any) {
