@@ -4,6 +4,7 @@ import { runFullAnalysis, computeResumeHash, validateAndCleanAIResponse } from "
 import { prisma } from "@/lib/prisma";
 import { requireAuthUser, safeErrorResponse } from "@/lib/security";
 import { checkRateLimit } from "@/lib/rate-limit";
+import { usageService } from "@/lib/usageService";
 
 export const dynamic = "force-dynamic";
 
@@ -30,7 +31,7 @@ export async function POST(req: NextRequest) {
         subscription.plan.planId === "pro_yearly") &&
       (subscription.status === "active" || subscription.status === "trialing");
 
-    if (!isPro) {
+    if (!isPro || !subscription?.plan?.planId) {
       return NextResponse.json(
         {
           success: false,
@@ -40,6 +41,7 @@ export async function POST(req: NextRequest) {
         { status: 403 }
       );
     }
+
 
     const body = await req.json().catch(() => ({}));
     const { forceReanalyze = false, jobDescription = "" } = body;
@@ -67,7 +69,8 @@ export async function POST(req: NextRequest) {
       mongoUser.id,
       "resume-analyzer",
       mongoUser.clerkId || undefined,
-      "gemini"
+      "gemini",
+      true
     );
 
     if (!rawConfig.allowed) {

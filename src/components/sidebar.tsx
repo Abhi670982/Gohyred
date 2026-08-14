@@ -298,10 +298,10 @@ export default function Sidebar() {
         {navItems.slice(0, 5).map((item) => {
           const Icon = item.icon;
           const isActive = pathname === item.href || (item.href !== '/jobs' && pathname.startsWith(item.href + '/'));
-          const labels: Record<string, string> = { 
-            'Dashboard': 'Home', 
-            'Find Jobs': 'Jobs', 
-            'Saved Jobs': 'Saved', 
+          const labels: Record<string, string> = {
+            'Dashboard': 'Home',
+            'Find Jobs': 'Jobs',
+            'Saved Jobs': 'Saved',
             'Resume': 'Resume',
             'Subscriptions': 'Subscriptions'
           };

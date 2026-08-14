@@ -281,6 +281,7 @@ export const usageService = {
   },
 
   /**
+  /**
    * Race-safe period counter. The increment is a conditional UPDATE restricted
    * to `usageCount < limit`, so two concurrent requests cannot both pass the
    * limit check — at most `limit` increments succeed per period.

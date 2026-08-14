@@ -179,10 +179,18 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, step: "cloudinary_upload", error: "Cloudinary upload failed" }, { status: 500 });
     }
     const resumeUrl = cloudinaryResult.secure_url;
+    const { getAIConfig } = await import("@/lib/ai-provider");
+    const rawConfig = await getAIConfig(
+      userId,
+      "resume-analyzer",
+      mongoUser.clerkId || undefined,
+      "gemini",
+      true
+    );
 
     let newSkills: { name: string; level: number }[] = [];
     try {
-      newSkills = await extractSkillsWithAI(extractedText);
+      newSkills = await extractSkillsWithAI(extractedText, rawConfig);
     } catch (skillsErr: any) {
       console.error("[Resume Upload] Skills error:", skillsErr);
       newSkills = [];
@@ -244,7 +252,7 @@ export async function POST(req: NextRequest) {
     };
 
     try {
-      const details = await extractProfileDetails(extractedText);
+      const details = await extractProfileDetails(extractedText, rawConfig);
       if (details.bio) profileUpdate.bio = details.bio;
       if (details.phone && (!pgProfile.phone || pgProfile.phone === "+91 98765 43210")) {
         profileUpdate.phone = details.phone;
@@ -326,6 +334,9 @@ export async function POST(req: NextRequest) {
       where: { id: pgProfile.id },
       include: { skills: true }
     });
+
+    // Increment resume upload usage count ONLY on successful completion
+    await usageService.incrementUsage(userId, "resume-upload", mongoUser.clerkId || undefined);
 
     return NextResponse.json({
       success: true,
