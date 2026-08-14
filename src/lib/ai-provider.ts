@@ -24,7 +24,8 @@ export async function getAIConfig(
   if (!skipIncrement) {
     // Check Subscription & Daily Limits via Usage Service
     const gateResult = await usageService.checkAndIncrement(userId, featureName, clerkUserId);
-    
+
+
     if (!gateResult.allowed) {
       console.log(`[AI Request] Feature: ${featureName} | Limit Reached | Reason: ${gateResult.message}`);
       return {

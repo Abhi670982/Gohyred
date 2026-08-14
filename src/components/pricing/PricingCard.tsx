@@ -6,7 +6,7 @@ import { Check, Sparkles, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { PricingBadge } from './PricingBadge';
 import { cn } from '@/lib/utils';
-import { formatPrice, type PricingPlan } from '@/lib/plans';
+import { formatPrice, calculateSavings, type PricingPlan, PLANS } from '@/lib/plans';
 import { toast } from 'sonner';
 
 interface PricingCardProps {
@@ -21,6 +21,10 @@ export function PricingCard({ plan, interval, index = 0, currentPlanId }: Pricin
   const price = interval === 'monthly' ? plan.monthlyPrice : plan.yearlyPrice;
   const isCurrentPlan = currentPlanId === plan.id;
   const isContactSales = price === null;
+  
+  // Calculate yearly discount dynamically
+  const yearlyDiscount = calculateSavings(plan);
+  const discountLabel = yearlyDiscount && yearlyDiscount > 0 ? `Save ${yearlyDiscount}%` : null;
 
   // Reset loading state when user returns to page (browser back/forward navigation)
   useEffect(() => {
@@ -116,8 +120,8 @@ export function PricingCard({ plan, interval, index = 0, currentPlanId }: Pricin
             <PricingBadge label="Enterprise" variant="enterprise" className="mb-2" />
           )}
         </div>
-        {interval === 'yearly' && !isContactSales && plan.id !== 'free' && (
-          <PricingBadge label="Save 17%" variant="savings" />
+        {interval === 'yearly' && !isContactSales && plan.id !== 'free' && discountLabel && (
+          <PricingBadge label={discountLabel} variant="savings" />
         )}
       </div>
 

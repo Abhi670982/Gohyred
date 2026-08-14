@@ -25,7 +25,7 @@ interface JobCardProps {
   initialIsSaved?: boolean;
   initialIsApplied?: boolean;
   onSavedToggle?: (jobId: string, nowSaved: boolean) => void;
-  onLimitReached?: () => void;
+  onLimitReached?: (code?: string, message?: string) => void;
 }
 
 const locationTypeConfig = {
@@ -83,8 +83,8 @@ export default function JobCard({
           console.warn('[Analytics Error]:', analyticsError);
         }
         
-        if ((data.code === 'FREE_JOB_LIMIT_REACHED' || data.code === 'JOB_VISIT_LIMIT_REACHED') && onLimitReached) {
-          onLimitReached();
+        if ((data.code === 'FREE_JOB_LIMIT_REACHED' || data.code === 'PRO_JOB_LIMIT_REACHED') && onLimitReached) {
+          onLimitReached(data.code, data.message);
         }
         return;
       }
@@ -139,7 +139,13 @@ export default function JobCard({
           const success = await unsaveJob(userId, job._id);
           if (!success) { setSaved(saved); } else if (onSavedToggle) onSavedToggle(job._id, false);
         }
-      } catch { setSaved(saved); }
+      } catch (err: any) {
+        setSaved(saved);
+        // Free saved-jobs limit → surface the friendly upgrade experience.
+        if (err?.code === 'FREE_SAVED_JOBS_LIMIT_REACHED' && onLimitReached) {
+          onLimitReached(err.code, err.message);
+        }
+      }
       finally { setLoading(false); }
     });
   };

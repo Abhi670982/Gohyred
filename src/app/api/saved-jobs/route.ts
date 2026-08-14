@@ -100,21 +100,23 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Enforce Saved Job limit (Free: 20 max, Pro: Unlimited)
-    const { hasProAccess } = await import("@/lib/subscription");
-    const isPro = await hasProAccess(userId);
-    if (!isPro) {
-      const currentSavedCount = await prisma.savedJob.count({ where: { userId } });
-      if (currentSavedCount >= 20) {
-        return NextResponse.json(
-          {
-            success: false,
-            code: "SAVED_JOB_LIMIT_REACHED",
-            error: "You've reached the Free plan limit of 20 saved jobs. Upgrade to Pro for unlimited job saving."
-          },
-          { status: 403 }
-        );
-      }
+    // Free users are capped at 20 currently saved jobs. Pro users have no
+    // restrictive limit. Backend-enforced so the UI cannot bypass it.
+    const { checkSavedJobEntitlement } = await import("@/lib/entitlements");
+    const savedGate = await checkSavedJobEntitlement(userId);
+    if (!savedGate.allowed) {
+      return NextResponse.json(
+        {
+          success: false,
+          code: savedGate.code,
+          message: savedGate.message,
+          error: savedGate.message,
+          used: savedGate.used,
+          limit: savedGate.limit,
+          upgradeRequired: true,
+        },
+        { status: 403 }
+      );
     }
 
     const savedJob = await prisma.savedJob.create({

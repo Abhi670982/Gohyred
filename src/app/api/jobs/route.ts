@@ -174,6 +174,30 @@ export async function GET(req: NextRequest) {
     let isProUser = false;
     let allowedSources: string[] | null = null;
 
+    // ── Match My Skills entitlement gate ────────────────────────────────────
+    // Only user-initiated matches (matchSkills=1) consume a daily use. The
+    // marker is sent exclusively by the "Match My Skills" button; pagination,
+    // cache-restores, and URL restores re-fetch the same query WITHOUT it, so
+    // they never consume extra uses. The gate runs BEFORE any querying so a
+    // denied user never triggers the expensive ranking work.
+    const isMatchSkillsRequest = searchParams.get("matchSkills") === "1";
+    if (isMatchSkillsRequest) {
+      const { checkMatchSkillsEntitlement } = await import("@/lib/entitlements");
+      const gate = authUser
+        ? await checkMatchSkillsEntitlement(authUser.id, authUser.clerkId ?? undefined)
+        : {
+            allowed: false,
+            code: "UPGRADE_TO_PRO",
+            message: "Sign in and upgrade to Pro to use Match My Skills.",
+          };
+      if (!gate.allowed) {
+        return NextResponse.json(
+          { success: false, error: gate.message, code: gate.code },
+          { status: 403 }
+        );
+      }
+    }
+
     if (authUser) {
       // Intent hash excludes pagination/sorting
       const intentHashParams = new URLSearchParams();
@@ -192,14 +216,23 @@ export async function GET(req: NextRequest) {
       const isDefaultSearch = intentHashParams.size === 0 || (intentHashParams.size === 1 && intentHashParams.has("source"));
       
       const searchHash = require("crypto").createHash("sha256").update(intentHashParams.toString()).digest("hex");
-      
-      const { checkSearchEntitlement } = await import("@/lib/entitlements");
-      const searchEntitlement = await checkSearchEntitlement(authUser.id, searchHash, isDefaultSearch);
-      if (!searchEntitlement.allowed) {
-        return NextResponse.json(
-          { success: false, error: searchEntitlement.code, code: searchEntitlement.code },
-          { status: 403 }
-        );
+
+      // Match My Skills is gated by its own dedicated daily entitlement above;
+      // it must NOT also consume (or be blocked by) the free distinct-search
+      // limit, so the search-entitlement check is skipped for match requests.
+      if (!isMatchSkillsRequest) {
+        const { checkSearchEntitlement } = await import("@/lib/entitlements");
+        const searchEntitlement = await checkSearchEntitlement(authUser.id, searchHash, isDefaultSearch);
+        if (!searchEntitlement.allowed) {
+          return NextResponse.json(
+            {
+              success: false,
+              error: searchEntitlement.message || searchEntitlement.code,
+              code: searchEntitlement.code,
+            },
+            { status: 403 }
+          );
+        }
       }
 
       const { getPermittedJobSources } = await import("@/lib/subscription");

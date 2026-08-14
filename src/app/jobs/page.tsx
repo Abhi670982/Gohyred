@@ -27,6 +27,7 @@ import JobCard from '@/components/job-card';
 import JobPortalsSection from '@/components/job-portals-section';
 import { JobsErrorBoundary } from '@/components/error-boundary';
 import { UpgradeModal } from '@/components/pricing/UpgradeModal';
+import { ProLimitReachedCard } from '@/components/plans/ProLimitReachedCard';
 import { cn } from '@/lib/utils';
 import {
   fetchCurrentUser,
@@ -418,6 +419,27 @@ export default function JobsPage() {
   const portalMatchQueryRef = useRef('');
   const [showSuccessToast, setShowSuccessToast] = useState(false);
   const [toastMessage, setToastMessage] = useState('');
+  const toastTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+
+  // Auto-dismiss toast after 5 seconds
+  useEffect(() => {
+    if (showSuccessToast) {
+      // Clear any existing timeout
+      if (toastTimeoutRef.current) {
+        clearTimeout(toastTimeoutRef.current);
+      }
+      // Set new 5-second auto-dismiss
+      toastTimeoutRef.current = setTimeout(() => {
+        setShowSuccessToast(false);
+      }, 5000);
+    }
+    return () => {
+      if (toastTimeoutRef.current) {
+        clearTimeout(toastTimeoutRef.current);
+      }
+    };
+  }, [showSuccessToast]);
+
   const [filtersCollapsed, setFiltersCollapsed] = useState(false);
   const [skillWarning, setSkillWarning] = useState(false);
   /**
@@ -432,6 +454,31 @@ export default function JobsPage() {
   const [showUpgradeModal, setShowUpgradeModal] = useState(false);
   const [usageStats, setUsageStats] = useState<any>(null);
   const [isPro, setIsPro] = useState(false);
+  // Free limit → Upgrade to Pro modal · Pro limit → reset card
+  const [upgradeInfo, setUpgradeInfo] = useState<{ title?: string; subtitle?: string; featureName?: string } | null>(null);
+  const [showProLimitCard, setShowProLimitCard] = useState(false);
+  const [proLimitInfo, setProLimitInfo] = useState<{ title?: string; description?: string; resetLabel?: string } | null>(null);
+
+  /**
+   * Unified limit handler used by job cards, portal cards and match/search
+   * errors. FREE → Upgrade to Pro experience · PRO → professional reset card.
+   */
+  const handleLimitReached = (code?: string, message?: string) => {
+    if (code === 'PRO_JOB_LIMIT_REACHED' || code?.startsWith('PRO_')) {
+      setProLimitInfo({
+        title: code?.includes('ATS') || code?.includes('ANALYSIS') ? 'Weekly limit reached' : 'Daily limit reached',
+        description: message || "You've reached your current limit for this feature.",
+        resetLabel: code?.includes('ATS') || code?.includes('ANALYSIS') ? 'Resets Monday' : 'Resets tomorrow',
+      });
+      setShowProLimitCard(true);
+      return;
+    }
+    setUpgradeInfo({
+      title: 'Unlock more with Pro',
+      subtitle: message || "You've reached your free limit for this feature. Upgrade to Pro to continue with a higher allowance.",
+    });
+    setShowUpgradeModal(true);
+  };
 
   useEffect(() => {
     fetch('/api/user-plan/status')
@@ -537,11 +584,14 @@ export default function JobsPage() {
             jobsMemoryCache.delete(cacheKey);
           }
         } else if (data.code === 'FREE_SEARCH_LIMIT_REACHED') {
+          setUpgradeInfo({
+            title: "You've used today's free searches",
+            subtitle: data.message || data.error || "Your free searches will reset tomorrow. Upgrade to Pro for unlimited job searches.",
+          });
           setShowUpgradeModal(true);
           // Clear active filters to revert to default state without consuming credit
           setQueryInput('');
           setActiveQuery('');
-          setLocationInput('');
           setActiveLocation('');
           // Re-fetch default careers
           fetchFilteredJobs('source=careers&sourceCategory=COMPANY_CAREER&sortBy=postedAt&order=desc', false);
@@ -851,11 +901,35 @@ export default function JobsPage() {
 
       const queryString = params.toString();
 
+      // The matchSkills=1 marker flags this as a user-initiated match so the
+      // backend can enforce the daily entitlement (free: 2/day, pro: 10/day).
+      // It is added ONLY to the fetch URL — NOT to queryString — so the marker
+      // never leaks into the in-memory cache key, the persisted URL /
+      // sessionStorage query, or the portal pagination ref. Reusing or
+      // paginating the same results must not consume another daily use.
+      const matchFetchQuery = queryString ? `${queryString}&matchSkills=1` : 'matchSkills=1';
+
       // Perform the fetch and WAIT for the response before updating any UI state.
-      const res = await fetch(`/api/jobs?${queryString}`);
+      const res = await fetch(`/api/jobs?${matchFetchQuery}`);
       const data = await res.json();
 
       if (!data.success) {
+        // Free user over the daily limit → Upgrade to Pro experience, do NOT execute.
+        if (data.code === 'UPGRADE_TO_PRO') {
+          setUpgradeInfo({
+            title: "You've used today's free Match My Skills searches",
+            subtitle: data.message || data.error || "Upgrade to Pro for unlimited skill-based job matching.",
+          });
+          setShowUpgradeModal(true);
+          return;
+        }
+        // Pro user over the limit (unexpected — Match My Skills is unlimited on
+        // Pro, but stay safe) → professional reset message.
+        if (data.code && String(data.code).startsWith('PRO_')) {
+          setToastMessage(data.message || "You've reached today's Match My Skills limit. Try again later.");
+          setShowSuccessToast(true);
+          return;
+        }
         console.warn('[Match My Skills] API returned error:', data.error);
         setToastMessage('Matching failed. Please try again.');
         setShowSuccessToast(true);
@@ -928,6 +1002,17 @@ export default function JobsPage() {
 
       setToastMessage('Jobs matched to your profile successfully.');
       setShowSuccessToast(true);
+
+      // Refresh the usage meter so today's match count is reflected immediately.
+      try {
+        const usageRes = await fetch('/api/user/usage');
+        if (usageRes.ok) {
+          const usageData = await usageRes.json();
+          if (usageData.success) setUsageStats(usageData.data);
+        }
+      } catch (e) {
+        console.error('Failed to refresh usage stats:', e);
+      }
     } catch (error: any) {
       console.warn('[Match My Skills] Network/parse error:', error.message);
       setToastMessage('Matching failed. Please check your connection.');
@@ -1083,17 +1168,17 @@ export default function JobsPage() {
                     <div className="w-20 h-1.5 bg-muted rounded-full overflow-hidden">
                       <div 
                         className={cn("h-full rounded-full transition-all duration-500", 
-                          (usageStats.featureUsage?.['match-my-skills'] || 0) >= usageStats.limit 
+                          (usageStats.featureUsage?.['match-my-skills'] || 0) >= (usageStats.matchSkillsLimit ?? usageStats.limit) 
                             ? "bg-red-500" 
                             : "bg-primary"
                         )}
-                        style={{ width: `${Math.min(100, ((usageStats.featureUsage?.['match-my-skills'] || 0) / usageStats.limit) * 100)}%` }}
+                        style={{ width: `${Math.min(100, ((usageStats.featureUsage?.['match-my-skills'] || 0) / (usageStats.matchSkillsLimit ?? usageStats.limit)) * 100)}%` }}
                       />
                     </div>
                     <span className={cn("text-[11px] font-bold", 
-                      (usageStats.featureUsage?.['match-my-skills'] || 0) >= usageStats.limit ? "text-red-500" : "text-foreground"
+                      (usageStats.featureUsage?.['match-my-skills'] || 0) >= (usageStats.matchSkillsLimit ?? usageStats.limit) ? "text-red-500" : "text-foreground"
                     )}>
-                      {(usageStats.featureUsage?.['match-my-skills'] || 0)} / {usageStats.limit} Used
+                      {(usageStats.featureUsage?.['match-my-skills'] || 0)} / {(usageStats.matchSkillsLimit ?? usageStats.limit)} Used
                     </span>
                   </div>
                 </div>
@@ -1591,7 +1676,7 @@ export default function JobsPage() {
                       initialIsSaved={savedJobIds.has(job._id)}
                       initialIsApplied={appliedJobIds.has(job._id)}
                       onSavedToggle={handleSavedToggle}
-                      onLimitReached={() => setShowUpgradeModal(true)}
+                      onLimitReached={handleLimitReached}
                     />
                   ))
                 )}
@@ -1676,6 +1761,7 @@ export default function JobsPage() {
                   matchedPage={portalMatchedMeta?.page ?? 1}
                   matchedTotalPages={portalMatchedMeta?.totalPages ?? 1}
                   onMatchedPageChange={handlePortalMatchedPage}
+                  onLimitReached={handleLimitReached}
                 />
               )}
             </motion.div>
@@ -1840,16 +1926,16 @@ export default function JobsPage() {
             initial={{ opacity: 0, y: 50, scale: 0.95 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 20, scale: 0.95 }}
-            className="fixed bottom-6 right-6 z-50 max-w-sm w-full p-4 rounded-2xl glass border border-emerald-500/20 shadow-2xl flex items-start gap-3 bg-card/90"
+            className="fixed bottom-4 left-4 right-4 sm:bottom-6 sm:left-auto sm:right-6 z-50 max-w-sm mx-auto sm:mx-0 sm:w-full p-4 rounded-2xl glass border border-emerald-500/20 shadow-2xl flex items-start gap-3 bg-card/90"
           >
             <div className="w-8 h-8 rounded-xl bg-emerald-500/10 flex items-center justify-center text-emerald-500 flex-shrink-0">
               <Check className="w-4.5 h-4.5 animate-bounce" />
             </div>
             <div className="flex-1 min-w-0">
               <h4 className="text-xs font-bold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider">Skill Match Complete</h4>
-              <p className="text-sm font-semibold text-foreground mt-0.5">{toastMessage}</p>
+              <p className="text-sm font-semibold text-foreground mt-0.5 break-words">{toastMessage}</p>
             </div>
-            <button onClick={() => setShowSuccessToast(false)} className="text-muted-foreground hover:text-foreground touch-auto">
+            <button onClick={() => setShowSuccessToast(false)} className="text-muted-foreground hover:text-foreground touch-auto flex-shrink-0">
               <X className="w-4 h-4" />
             </button>
           </motion.div>
@@ -1860,11 +1946,37 @@ export default function JobsPage() {
       <UpgradeModal 
         open={showUpgradeModal} 
         onClose={() => setShowUpgradeModal(false)}
-        title="🚀 Daily Free Limit Reached"
-        subtitle="You've already used your 2 free Match My Skills refreshes today. Upgrade to Pro for unlimited access."
-        featureName="Match My Skills"
+        title={upgradeInfo?.title || "Unlock more with Pro"}
+        subtitle={upgradeInfo?.subtitle || "This is a Pro feature. Upgrade to access it."}
+        featureName={upgradeInfo?.featureName}
       />
 
+      {/* Pro user limit reached → professional reset card */}
+      <AnimatePresence>
+        {showProLimitCard && proLimitInfo && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm"
+            onClick={() => setShowProLimitCard(false)}
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95, y: 16 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 16 }}
+              className="w-full max-w-lg"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <ProLimitReachedCard
+                title={proLimitInfo.title}
+                description={proLimitInfo.description}
+                resetLabel={proLimitInfo.resetLabel}
+              />
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
     </>
   );

@@ -11,6 +11,7 @@ import {
   PremiumAccessModal,
   ActionPlayground
 } from '@/components/resume-analyzer';
+import { ProLimitReachedCard } from '@/components/plans/ProLimitReachedCard';
 import type { AnalysisReport } from '@/lib/resume-analyzer';
 
 type PageState = 'loading' | 'no-resume' | 'no-access' | 'idle' | 'analyzing' | 'results' | 'error';
@@ -168,6 +169,7 @@ export default function ResumeAnalyzerPage() {
   const [cached, setCached] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [premiumModalOpen, setPremiumModalOpen] = useState(false);
+  const [weeklyLimitReached, setWeeklyLimitReached] = useState<{ title: string; description: string } | null>(null);
 
   // Job Description Matching Panel State
   const [jdPanelOpen, setJdPanelOpen] = useState(false);
@@ -198,6 +200,14 @@ export default function ResumeAnalyzerPage() {
         if (data.code === 'REQUIRES_PREMIUM_OR_BYOK' || data.code === 'AI_LIMIT_REACHED') {
           setPageState('no-access');
           setPremiumModalOpen(true);
+          return;
+        }
+        // Pro weekly limit reached → professional reset card (no upgrade nagging).
+        if (data.code === 'PRO_ANALYSIS_LIMIT_REACHED' || data.code === 'PRO_ATS_LIMIT_REACHED') {
+          setWeeklyLimitReached({
+            title: data.code === 'PRO_ATS_LIMIT_REACHED' ? 'Weekly ATS limit reached' : 'Weekly limit reached',
+            description: data.error || "You've used your weekly allowance for this feature.",
+          });
           return;
         }
         throw new Error(data.error || 'Analysis failed.');
@@ -518,6 +528,33 @@ export default function ResumeAnalyzerPage() {
           if (pageState === 'no-access') setPageState('no-access');
         }}
       />
+
+      {/* Pro weekly limit reached → professional reset card */}
+      <AnimatePresence>
+        {weeklyLimitReached && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm"
+            onClick={() => setWeeklyLimitReached(null)}
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95, y: 16 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 16 }}
+              className="w-full max-w-lg"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <ProLimitReachedCard
+                title={weeklyLimitReached.title}
+                description={weeklyLimitReached.description}
+                resetLabel="Resets Monday"
+              />
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </main>
   );
 }

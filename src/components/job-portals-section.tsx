@@ -167,6 +167,8 @@ interface JobPortalsSectionProps {
   matchedPage?: number;
   matchedTotalPages?: number;
   onMatchedPageChange?: (page: number) => void;
+  /** Plan-aware limit handler (FREE → upgrade, PRO → reset card). */
+  onLimitReached?: (code?: string, message?: string) => void;
 }
 
 export default function JobPortalsSection({
@@ -185,6 +187,7 @@ export default function JobPortalsSection({
   matchedPage = 1,
   matchedTotalPages = 1,
   onMatchedPageChange,
+  onLimitReached,
 }: JobPortalsSectionProps) {
   const [activePortal, setActivePortal] = useState('all');
   const [portalJobs, setPortalJobs] = useState<Record<string, PortalJobDTOV1[]>>({
@@ -801,14 +804,14 @@ export default function JobPortalsSection({
           </AnimatePresence>
 
           {matchedJobs && matchedJobs.length > 0 && (
-            <div className="flex items-center justify-between gap-3 mb-4 p-3 rounded-xl bg-indigo-500/5 border border-indigo-500/20 text-xs">
-              <span className="text-indigo-600 dark:text-indigo-400 font-semibold">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 p-3 rounded-xl bg-indigo-500/5 border border-indigo-500/20 text-xs">
+              <span className="text-indigo-600 dark:text-indigo-400 font-semibold min-w-0 flex-1">
                 Live portal jobs ranked by your skills{matchedTotalPages > 1
                   ? ` — Page ${matchedPage} of ${matchedTotalPages}`
                   : ''}
               </span>
               {onClearMatched && (
-                <Button variant="outline" size="sm" onClick={onClearMatched} className="rounded-lg h-8 text-xs gap-1">
+                <Button variant="outline" size="sm" onClick={onClearMatched} className="rounded-lg h-8 text-xs gap-1 flex-shrink-0 w-full sm:w-auto">
                   <X className="w-3.5 h-3.5" /> Back to browsing
                 </Button>
               )}
@@ -841,7 +844,7 @@ export default function JobPortalsSection({
                         key={`${job.id || `${job.title}-${i}`}`}
                         job={job}
                         index={i}
-                        onLimitReached={() => setShowUpgradeModal(true)}
+                        onLimitReached={onLimitReached ?? (() => setShowUpgradeModal(true))}
                       />
                     ))}
                   </motion.div>
@@ -877,7 +880,7 @@ export default function JobPortalsSection({
                   </p>
                 </div>
                 {onClearMatched && (
-                  <Button onClick={onClearMatched} variant="outline" className="rounded-xl text-xs gap-1">
+                  <Button onClick={onClearMatched} variant="outline" className="rounded-xl text-xs gap-1 w-full sm:w-auto">
                     <X className="w-3.5 h-3.5" /> Back to browsing
                   </Button>
                 )}

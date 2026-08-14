@@ -6,7 +6,7 @@ import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   LayoutDashboard, Briefcase, FileText, Settings,
-  ChevronLeft, ChevronRight, Bookmark, HelpCircle, Sparkles
+  ChevronLeft, ChevronRight, Bookmark, HelpCircle, Sparkles, CreditCard
 } from 'lucide-react';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
@@ -29,7 +29,7 @@ const navItems: NavItem[] = [
   { href: '/jobs',              label: 'Find Jobs',         icon: Briefcase },
   { href: '/jobs/saved',        label: 'Saved Jobs',        icon: Bookmark },
   { href: '/resume',            label: 'Resume',            icon: FileText },
-  { href: '/resume/analyzer',   label: 'Resume Analyzer',   icon: Sparkles },
+  { href: '/pricing',           label: 'Subscriptions',     icon: CreditCard },
 ];
 
 const bottomItems: NavItem[] = [
@@ -172,53 +172,54 @@ export default function Sidebar() {
         ))}
       </div>
 
-      {/* Upgrade Pro Card */}
-      <div className="px-2.5 py-2 flex-shrink-0">
-        {!collapsed ? (
-          <div className="p-3.5 rounded-2xl bg-gradient-to-br from-primary/15 via-purple-500/10 to-indigo-500/15 border border-primary/20 shadow-sm relative overflow-hidden group">
-            <div className="flex items-start gap-2.5 relative z-10">
-              <div className="w-8 h-8 rounded-xl gradient-brand flex items-center justify-center text-white flex-shrink-0 shadow-sm">
-                <Sparkles className="w-4 h-4" />
+      {/* Upgrade Pro Card - Only show to FREE users */}
+      {!isPro && (
+        <div className="px-2.5 py-2 flex-shrink-0">
+          {!collapsed ? (
+            <div className="p-3.5 rounded-2xl bg-gradient-to-br from-primary/15 via-purple-500/10 to-indigo-500/15 border border-primary/20 shadow-sm relative overflow-hidden group">
+              <div className="flex items-start gap-2.5 relative z-10">
+                <div className="w-8 h-8 rounded-xl gradient-brand flex items-center justify-center text-white flex-shrink-0 shadow-sm">
+                  <Sparkles className="w-4 h-4" />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <h4 className="text-xs font-bold font-sans tracking-tight text-foreground flex items-center gap-1">
+                    Upgrade to Pro
+                  </h4>
+                  <p className="text-[10px] text-muted-foreground leading-tight mt-0.5">
+                    • 200+ job accesses per day<br/>
+                    • Unlimited job searches & Match My Skills<br/>
+                    • More resume uploads every day<br/>
+                    • Resume Analysis & ATS Score
+                  </p>
+                </div>
               </div>
-              <div className="flex-1 min-w-0">
-                <h4 className="text-xs font-bold font-sans tracking-tight text-foreground flex items-center gap-1">
+              <Link href="/pricing" className="block mt-3 relative z-10">
+                <Button
+                  size="sm"
+                  className="w-full h-8 rounded-xl gradient-brand text-white border-0 font-semibold text-xs hover:opacity-90 shadow-sm transition-all"
+                >
                   Upgrade to Pro
-                </h4>
-                <p className="text-[10px] text-muted-foreground leading-tight mt-1 space-y-0.5">
-                  • Unlimited job searches<br/>
-                  • 200 job visits per day<br/>
-                  • 5 resume uploads per week<br/>
-                  • 5 resume analyses per week<br/>
-                  • Unlimited Match My Skills
-                </p>
-              </div>
-            </div>
-            <Link href="/pricing" className="block mt-3 relative z-10">
-              <Button
-                size="sm"
-                className="w-full h-8 rounded-xl gradient-brand text-white border-0 font-semibold text-xs hover:opacity-90 shadow-sm transition-all"
-              >
-                Upgrade to Pro
-                <Sparkles className="w-3 h-3 ml-1" />
-              </Button>
-            </Link>
-          </div>
-        ) : (
-          <Tooltip delayDuration={0}>
-            <TooltipTrigger asChild>
-              <Link
-                href="/pricing"
-                className="w-10 h-10 mx-auto rounded-xl gradient-brand flex items-center justify-center text-white shadow-sm hover:opacity-90 transition-all block"
-              >
-                <Sparkles className="w-4 h-4" />
+                  <Sparkles className="w-3 h-3 ml-1" />
+                </Button>
               </Link>
-            </TooltipTrigger>
-            <TooltipContent side="right" className="rounded-lg text-xs font-medium">
-              Upgrade to Pro
-            </TooltipContent>
-          </Tooltip>
-        )}
-      </div>
+            </div>
+          ) : (
+            <Tooltip delayDuration={0}>
+              <TooltipTrigger asChild>
+                <Link
+                  href="/pricing"
+                  className="w-10 h-10 mx-auto rounded-xl gradient-brand flex items-center justify-center text-white shadow-sm hover:opacity-90 transition-all block"
+                >
+                  <Sparkles className="w-4 h-4" />
+                </Link>
+              </TooltipTrigger>
+              <TooltipContent side="right" className="rounded-lg text-xs font-medium">
+                Upgrade to Pro
+              </TooltipContent>
+            </Tooltip>
+          )}
+        </div>
+      )}
 
       {/* User Profile */}
       <div className={cn(
@@ -297,7 +298,13 @@ export default function Sidebar() {
         {navItems.slice(0, 5).map((item) => {
           const Icon = item.icon;
           const isActive = pathname === item.href || (item.href !== '/jobs' && pathname.startsWith(item.href + '/'));
-          const labels: Record<string, string> = { 'Dashboard': 'Home', 'Find Jobs': 'Jobs', 'Saved Jobs': 'Saved', 'Resume': 'Resume' };
+          const labels: Record<string, string> = {
+            'Dashboard': 'Home',
+            'Find Jobs': 'Jobs',
+            'Saved Jobs': 'Saved',
+            'Resume': 'Resume',
+            'Subscriptions': 'Subscriptions'
+          };
 
           return (
             <Link

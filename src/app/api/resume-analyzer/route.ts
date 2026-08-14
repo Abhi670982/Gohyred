@@ -42,25 +42,28 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Check weekly resume analysis limit (Pro Monthly: 5/week, Pro Yearly: 7/week) BEFORE consuming slot
-    const weeklyCheck = await usageService.checkWeeklyResumeAnalysisLimit(
-      mongoUser.id,
-      subscription.plan.planId
-    );
-
-    if (!weeklyCheck.allowed) {
-      return NextResponse.json(
-        {
-          success: false,
-          code: weeklyCheck.code || "WEEKLY_ANALYSIS_LIMIT_REACHED",
-          error: weeklyCheck.message,
-        },
-        { status: 403 }
-      );
-    }
 
     const body = await req.json().catch(() => ({}));
     const { forceReanalyze = false, jobDescription = "" } = body;
+
+    // Weekly quota check BEFORE running the analysis (peek only — the quota is
+    // consumed atomically after the analysis succeeds, so failed runs never
+    // burn an allowance). Resume Analysis and ATS Score are separate weekly
+    // budgets (3/5 per week depending on plan).
+    const {
+      RESUME_ANALYSIS_FEATURE,
+      ATS_SCORE_FEATURE,
+    } = await import("@/lib/entitlements");
+    const { usageService } = await import("@/lib/usageService");
+    const { getPlanLimits } = await import("@/lib/plan-limits");
+
+    const weekKey = usageService.getWeekDateString();
+    // Resolve the actual plan limits from the subscription record.
+    const { getCurrentSubscription } = await import("@/lib/subscription");
+    const activeSub = await getCurrentSubscription(mongoUser.id);
+    const realLimits = getPlanLimits(activeSub.plan);
+    const analysisLimit = realLimits.resumeAnalysisPerWeek;
+    const atsLimit = realLimits.atsPerWeek;
 
     const rawConfig = await getAIConfig(
       mongoUser.id,
@@ -129,6 +132,49 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    // Weekly quota peek — only NEW analyses consume the budget, cached results
+    // (above) are always free. Quota is consumed atomically after success.
+    const analysisUsed = await usageService.getUsageForPeriod(
+      mongoUser.id,
+      RESUME_ANALYSIS_FEATURE,
+      weekKey
+    );
+    const atsUsed = await usageService.getUsageForPeriod(
+      mongoUser.id,
+      ATS_SCORE_FEATURE,
+      weekKey
+    );
+
+    if (analysisLimit != null && analysisUsed >= analysisLimit) {
+      return NextResponse.json(
+        {
+          success: false,
+          code: "PRO_ANALYSIS_LIMIT_REACHED",
+          error:
+            "You've used your weekly Resume Analysis allowance. Your allowance resets Monday — try again later.",
+          limit: analysisLimit,
+          used: analysisUsed,
+          remaining: 0,
+        },
+        { status: 403 }
+      );
+    }
+
+    if (atsLimit != null && atsUsed >= atsLimit) {
+      return NextResponse.json(
+        {
+          success: false,
+          code: "PRO_ATS_LIMIT_REACHED",
+          error:
+            "You've used your weekly ATS Score allowance. Your allowance resets Monday — try again later.",
+          limit: atsLimit,
+          used: atsUsed,
+          remaining: 0,
+        },
+        { status: 403 }
+      );
+    }
+
     const report = await runFullAnalysis(resumeText, rawConfig, normalizedJD);
 
     await prisma.resumeAnalysis.upsert({
@@ -151,7 +197,25 @@ export async function POST(req: NextRequest) {
       },
     });
 
-    await usageService.incrementUsage(mongoUser.id, "resume-analyzer", mongoUser.clerkId || undefined);
+    // Consume the weekly budgets atomically only AFTER a successful analysis.
+    if (analysisLimit != null) {
+      await usageService.atomicIncrement(
+        mongoUser.id,
+        RESUME_ANALYSIS_FEATURE,
+        mongoUser.clerkId || undefined,
+        analysisLimit,
+        weekKey
+      );
+    }
+    if (atsLimit != null) {
+      await usageService.atomicIncrement(
+        mongoUser.id,
+        ATS_SCORE_FEATURE,
+        mongoUser.clerkId || undefined,
+        atsLimit,
+        weekKey
+      );
+    }
 
     return NextResponse.json({ success: true, data: report, cached: false });
   } catch (err: unknown) {

@@ -25,11 +25,8 @@ export async function GET() {
     const interviewPrepGate = await canUseInterviewPrep(user.id);
     const smartMatchGate = await canUseSmartMatch(user.id);
     const aiUsage = await getAIUsage(user.id);
-
-    const { prisma } = await import('@/lib/prisma');
-    const { usageService } = await import('@/lib/usageService');
-    const savedJobsCount = await prisma.savedJob.count({ where: { userId: user.id } });
-    const uploadLimitCheck = await usageService.checkWeeklyResumeUploadLimit(user.id, plan.planId);
+    const { getPlanUsageSnapshot } = await import("@/lib/entitlements");
+    const usageSnapshot = await getPlanUsageSnapshot(user.id);
 
     return NextResponse.json({
       subscription: {
@@ -54,13 +51,9 @@ export async function GET() {
             used: aiUsage.used,
             limit: aiUsage.limit,
           },
-          savedJobs: { used: savedJobsCount, limit: proAccess ? null : 20 },
-          resumeUploads: {
-            used: uploadLimitCheck.used,
-            limit: uploadLimitCheck.limit,
-            remaining: Math.max(0, uploadLimitCheck.limit - uploadLimitCheck.used),
-            allowed: uploadLimitCheck.allowed,
-          },
+          savedJobs: usageSnapshot.savedJobs,
+          daily: usageSnapshot.daily,
+          weekly: usageSnapshot.weekly,
         },
       }
     });

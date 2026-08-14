@@ -24,6 +24,7 @@ import {
 } from '@/lib/api-helper';
 import { cn } from '@/lib/utils';
 import { UpgradeModal } from '@/components/pricing/UpgradeModal';
+import { ProLimitReachedCard } from '@/components/plans/ProLimitReachedCard';
 import Link from 'next/link';
 
 interface AnalyzerStatusBrief {
@@ -45,6 +46,8 @@ export default function ResumePage() {
   const [newSkillName, setNewSkillName]   = useState('');
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [upgradeModalOpen, setUpgradeModalOpen] = useState(false);
+  const [proLimitOpen, setProLimitOpen] = useState(false);
+  const [proLimitInfo, setProLimitInfo] = useState<{ title?: string; description?: string; resetLabel?: string } | null>(null);
   const [analyzerStatus, setAnalyzerStatus] = useState<AnalyzerStatusBrief | null>(null);
   const [uploadUsage, setUploadUsage] = useState<{ used: number; limit: number; remaining: number; allowed: boolean } | null>(null);
   const [planId, setPlanId] = useState<string>('free');
@@ -147,12 +150,17 @@ export default function ResumePage() {
       } else if (result.code === 'CONFIRM_REPLACE') {
         setPendingFile(file);
         setConfirmReplaceModalOpen(true);
-      } else if (result.code === 'RESUME_UPLOAD_LIMIT_REACHED' || result.code === 'RESUME_DAILY_LIMIT_REACHED' || result.upgradeRequired) {
-        if (planId === 'free' || result.upgradeRequired) {
-          setUpgradeModalOpen(true);
-        }
-        setError(result.error || `You've reached your resume uploads for this week. Your limit resets next week.`);
-        await fetchPlanAndUsage();
+      } else if (result.code === 'PRO_UPLOAD_LIMIT_REACHED' || (result.code && String(result.code).startsWith('PRO_'))) {
+        // Pro user over the daily upload limit → professional reset card.
+        setProLimitInfo({
+          title: 'Daily limit reached',
+          description: result.error || "You've reached today's resume upload limit.",
+          resetLabel: 'Resets tomorrow',
+        });
+        setProLimitOpen(true);
+      } else if (result.code === 'UPGRADE_TO_PRO' || result.code === 'RESUME_DAILY_LIMIT_REACHED' || result.code === 'AI_LIMIT_REACHED' || result.upgradeRequired) {
+        setUpgradeModalOpen(true);
+        setError(result.error || "You've reached today's free resume upload limit. Upgrade to Pro for more resume uploads every day.");
       } else {
         setError(result.error || 'Please upload a valid resume file.');
         await fetchPlanAndUsage();
@@ -349,9 +357,9 @@ export default function ResumePage() {
                   <div>
                     <div className="flex items-center gap-2 mb-0.5">
                       <h3 className="text-sm font-bold">AI Resume Analyzer</h3>
-                      <span className="text-[10px] px-1.5 py-0.5 rounded-full gradient-brand text-white font-bold">NEW</span>
+                      <span className="text-[10px] px-1.5 py-0.5 rounded-full gradient-brand text-white font-bold">PRO</span>
                     </div>
-                    {analyzerStatus?.existingAnalysis ? (
+                    {analyzerStatus?.hasAccess && analyzerStatus?.existingAnalysis ? (
                       <div className="flex items-center gap-3">
                         <div className="flex items-center gap-1.5">
                           <BarChart3 className="w-3 h-3 text-primary" />
@@ -365,20 +373,30 @@ export default function ResumePage() {
                           <span className="text-xs text-muted-foreground">ATS</span>
                         </div>
                       </div>
-                    ) : (
+                    ) : analyzerStatus?.hasAccess ? (
                       <p className="text-xs text-muted-foreground">Get ATS score, keyword analysis, skill gaps & more</p>
+                    ) : (
+                      <p className="text-xs text-muted-foreground">Get your ATS score, detailed insights and complete professional report with Gohyred Pro</p>
                     )}
                   </div>
                 </div>
-                <Button asChild size="sm" className="rounded-xl gradient-brand text-white border-0 shadow-md gap-1.5 flex-shrink-0 touch-auto">
-                  <Link href="/resume/analyzer">
-                    {analyzerStatus?.existingAnalysis ? (
-                      <><BarChart3 className="w-3.5 h-3.5" />View Full Report</>
-                    ) : (
-                      <><Brain className="w-3.5 h-3.5" />Analyze Resume<ArrowRight className="w-3 h-3" /></>
-                    )}
-                  </Link>
-                </Button>
+                {analyzerStatus?.hasAccess ? (
+                  <Button asChild size="sm" className="rounded-xl gradient-brand text-white border-0 shadow-md gap-1.5 flex-shrink-0 touch-auto">
+                    <Link href="/resume/analyzer">
+                      {analyzerStatus?.existingAnalysis ? (
+                        <><BarChart3 className="w-3.5 h-3.5" />View Full Report</>
+                      ) : (
+                        <><Brain className="w-3.5 h-3.5" />Analyze Resume<ArrowRight className="w-3 h-3" /></>
+                      )}
+                    </Link>
+                  </Button>
+                ) : (
+                  <Button asChild size="sm" className="rounded-xl gradient-brand text-white border-0 shadow-md gap-1.5 flex-shrink-0 touch-auto">
+                    <Link href="/pricing">
+                      <Sparkles className="w-3.5 h-3.5" />Unlock Full Report
+                    </Link>
+                  </Button>
+                )}
               </div>
             </motion.div>
 
@@ -796,6 +814,33 @@ export default function ResumePage() {
         onClose={() => setUpgradeModalOpen(false)} 
         featureName="AI Resume Builder" 
       />
+
+      {/* Pro user upload limit reached → professional reset card */}
+      <AnimatePresence>
+        {proLimitOpen && proLimitInfo && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm"
+            onClick={() => setProLimitOpen(false)}
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95, y: 16 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 16 }}
+              className="w-full max-w-lg"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <ProLimitReachedCard
+                title={proLimitInfo.title}
+                description={proLimitInfo.description}
+                resetLabel={proLimitInfo.resetLabel}
+              />
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </main>
   );
 }

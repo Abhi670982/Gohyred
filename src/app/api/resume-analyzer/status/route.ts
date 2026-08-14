@@ -56,9 +56,15 @@ export async function GET() {
         }
       : null;
 
+    // Get weekly usage for Resume Analysis using plan-aware limits
     const { usageService } = await import("@/lib/usageService");
-    const weeklyLimit = isPro ? (subscription?.plan?.planId === "pro_yearly" ? 7 : 5) : 0;
-    const usedThisWeek = isPro ? await usageService.getWeeklyUsage(mongoUser.id, "resume-analyzer") : 0;
+    const { getPlanLimits } = await import("@/lib/plan-limits");
+    const { RESUME_ANALYSIS_FEATURE } = await import("@/lib/entitlements");
+
+    const planLimits = getPlanLimits(subscription?.plan?.planId);
+    const weeklyLimit = planLimits.resumeAnalysisPerWeek ?? 0;
+    const weekKey = usageService.getWeekDateString();
+    const usedThisWeek = isPro ? await usageService.getUsageForPeriod(mongoUser.id, RESUME_ANALYSIS_FEATURE, weekKey) : 0;
 
     return NextResponse.json({
       success: true,
@@ -73,7 +79,7 @@ export async function GET() {
         weeklyUsage: {
           used: usedThisWeek,
           limit: weeklyLimit,
-          remaining: Math.max(0, weeklyLimit - usedThisWeek),
+          remaining: weeklyLimit !== null ? Math.max(0, weeklyLimit - usedThisWeek) : null,
         },
       },
     });
