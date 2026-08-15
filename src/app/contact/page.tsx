@@ -295,7 +295,12 @@ export default function ContactPage() {
               </h4>
               <p className="text-sm font-semibold text-foreground mt-0.5">{toast.message}</p>
             </div>
-            <button onClick={() => setToast(null)} className="text-muted-foreground hover:text-foreground touch-auto">
+            <button
+              type="button"
+              aria-label="Close"
+              onClick={() => setToast(null)}
+              className="w-6 h-6 flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors touch-auto flex-shrink-0"
+            >
               <X className="w-4 h-4" />
             </button>
           </motion.div>

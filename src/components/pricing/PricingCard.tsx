@@ -1,13 +1,19 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { motion } from 'framer-motion';
 import { Check, Sparkles, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { PricingBadge } from './PricingBadge';
 import { cn } from '@/lib/utils';
-import { formatPrice, calculateSavings, type PricingPlan, PLANS } from '@/lib/plans';
+import { formatPrice, calculateSavings, type PricingPlan } from '@/lib/plans';
 import { toast } from 'sonner';
+
+import { useAuth } from '@clerk/nextjs';
+import { useRouter } from 'next/navigation';
+import { safeJsonResponse, formatUserError } from '@/lib/api-helper';
+
+import { ProComingSoonModal } from './ProComingSoonModal';
 
 interface PricingCardProps {
   plan: PricingPlan;
@@ -17,11 +23,14 @@ interface PricingCardProps {
 }
 
 export function PricingCard({ plan, interval, index = 0, currentPlanId }: PricingCardProps) {
+  const { isSignedIn } = useAuth();
+  const router = useRouter();
   const [loading, setLoading] = useState(false);
+  const [comingSoonOpen, setComingSoonOpen] = useState(false);
   const price = interval === 'monthly' ? plan.monthlyPrice : plan.yearlyPrice;
-  const isCurrentPlan = currentPlanId === plan.id;
   const isContactSales = price === null;
-  
+  const isCurrentPlan = currentPlanId === plan.id;
+
   // Calculate yearly discount dynamically
   const yearlyDiscount = calculateSavings(plan);
   const discountLabel = yearlyDiscount && yearlyDiscount > 0 ? `Save ${yearlyDiscount}%` : null;
@@ -35,38 +44,21 @@ export function PricingCard({ plan, interval, index = 0, currentPlanId }: Pricin
     };
 
     const handlePageShow = (event: PageTransitionEvent) => {
-      // Reset loading state when page is restored from bfcache
       if (event.persisted) {
         setLoading(false);
       }
     };
 
-    // Listen for visibility changes (tab switching, back navigation)
     document.addEventListener('visibilitychange', handleVisibilityChange);
-    
-    // Listen for pageshow event (handles bfcache restoration)
     window.addEventListener('pageshow', handlePageShow);
 
-    // Clean up
     return () => {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('pageshow', handlePageShow);
     };
   }, []);
 
-  const onUpgradeClick = async () => {
-    if (isCurrentPlan || loading) return;
-
-    if (plan.id === 'free') {
-      window.location.href = '/dashboard';
-      return;
-    }
-
-    if (plan.id === 'recruiter') {
-      window.location.href = '/contact';
-      return;
-    }
-
+  const initiateCheckout = useCallback(async () => {
     setLoading(true);
     try {
       const response = await fetch('/api/payments/create-checkout', {
@@ -77,18 +69,51 @@ export function PricingCard({ plan, interval, index = 0, currentPlanId }: Pricin
         body: JSON.stringify({ plan: interval }),
       });
 
-      const data = await response.json();
-      if (!response.ok || !data.success) {
-        throw new Error(data.error || 'Failed to initiate checkout.');
+      const data = await safeJsonResponse(response, 'Unable to start checkout. Please try again.');
+      if (!data.success) {
+        if (data.status === 401 || data.code === 'UNAUTHENTICATED' || data.error?.includes('sign in')) {
+          sessionStorage.setItem('pending_checkout_plan', interval);
+          toast.info('Please sign in or create an account to upgrade to Pro.');
+          router.push(`/sign-in?redirect_url=${encodeURIComponent('/pricing')}`);
+          return;
+        }
+        throw new Error(data.error || 'Unable to start checkout. Please try again.');
       }
 
-      // Redirect to Dodo Checkout
-      window.location.href = data.checkout_url;
+      if (data.checkout_url) {
+        window.location.href = data.checkout_url;
+      } else {
+        throw new Error('Checkout URL was not returned by the payment gateway.');
+      }
     } catch (err: any) {
       console.error('[Upgrade Error]:', err);
-      toast.error(err.message || 'Unable to start checkout. Please try again.');
+      const userMsg = formatUserError(err, 'Unable to start checkout. Please try again.');
+      toast.error(userMsg);
+    } finally {
       setLoading(false);
     }
+  }, [interval, router]);
+
+  // Pending checkout listener (temporarily disabled while checkout is paused)
+  useEffect(() => {
+    // Disabled while Pro checkout is temporarily paused
+  }, []);
+
+  const onUpgradeClick = async () => {
+    if (isCurrentPlan || loading) return;
+
+    if (plan.id === 'free') {
+      router.push(isSignedIn ? '/dashboard' : '/sign-in');
+      return;
+    }
+
+    if (plan.id === 'recruiter') {
+      router.push('/contact');
+      return;
+    }
+
+    // Pro Monthly & Pro Yearly: Open ProComingSoonModal instead of Dodo checkout
+    setComingSoonOpen(true);
   };
 
 
@@ -209,6 +234,12 @@ export function PricingCard({ plan, interval, index = 0, currentPlanId }: Pricin
           </li>
         ))}
       </ul>
+
+      <ProComingSoonModal
+        open={comingSoonOpen}
+        onClose={() => setComingSoonOpen(false)}
+        planName={plan.name}
+      />
     </motion.div>
   );
 }

@@ -85,10 +85,9 @@ export function getActiveJobWhereClause(additionalWhere: any = {}): any {
   const activeCondition = {
     isActive: true,
     // Never future-dated (NULL postedAtDate allowed)
-    OR: [
-      { postedAtDate: { lte: futureCutoff } },
-      { postedAtDate: null },
-    ],
+    NOT: {
+      postedAtDate: { gt: futureCutoff },
+    },
     AND: [
       {
         OR: [
@@ -105,7 +104,7 @@ export function getActiveJobWhereClause(additionalWhere: any = {}): any {
           {
             AND: [
               { expiresAt: null },
-              { postedAtDate: null },
+              { NOT: { postedAtDate: { gte: new Date(0) } } },
               { fetchedAt: { gte: maxAgeCutoff } },
             ],
           },

@@ -13,6 +13,7 @@ import {
 } from '@/components/resume-analyzer';
 import { ProLimitReachedCard } from '@/components/plans/ProLimitReachedCard';
 import type { AnalysisReport } from '@/lib/resume-analyzer';
+import { safeJsonResponse, formatUserError } from '@/lib/api-helper';
 
 type PageState = 'loading' | 'no-resume' | 'no-access' | 'idle' | 'analyzing' | 'results' | 'error';
 
@@ -194,7 +195,7 @@ export default function ResumeAnalyzerPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ forceReanalyze, jobDescription }),
       });
-      const data = await res.json();
+      const data = await safeJsonResponse(res, 'Analysis failed. Please try again.');
 
       if (!data.success) {
         if (data.code === 'REQUIRES_PREMIUM_OR_BYOK' || data.code === 'AI_LIMIT_REACHED') {
@@ -216,11 +217,9 @@ export default function ResumeAnalyzerPage() {
       setReport(data.data as AnalysisReport);
       setCached(data.cached ?? false);
 
-
-
       setPageState('results');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Analysis failed.');
+      setError(formatUserError(err, 'We couldn\'t analyze your resume right now. Please try again.'));
       setPageState(report ? 'results' : 'error');
     }
   };
@@ -230,7 +229,7 @@ export default function ResumeAnalyzerPage() {
     async function loadStatus() {
       try {
         const res = await fetch('/api/resume-analyzer/status');
-        const data = await res.json();
+        const data = await safeJsonResponse(res, 'Failed to load analyzer status.');
         if (!data.success) throw new Error(data.error);
 
         const s: StatusData = data.data;
@@ -252,7 +251,7 @@ export default function ResumeAnalyzerPage() {
           setPageState('idle');
         }
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Failed to load status.');
+        setError(formatUserError(err, 'We couldn\'t load your resume status. Please try again.'));
         setPageState('error');
       }
     }
@@ -385,7 +384,7 @@ export default function ResumeAnalyzerPage() {
             initial={{ opacity: 0, y: -8 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0 }}
-            className="mb-4 p-4 rounded-xl bg-destructive/10 border border-destructive/20 text-destructive text-sm flex items-center gap-2 flex-shrink-0"
+            className="mb-4 p-4 rounded-xl bg-red-500/10 border border-red-500/20 text-red-600 dark:text-red-500 text-sm flex items-center gap-2 flex-shrink-0"
           >
             <AlertCircle className="w-4 h-4 flex-shrink-0" />
             {error}
@@ -510,7 +509,7 @@ export default function ResumeAnalyzerPage() {
               exit={{ opacity: 0 }}
               className="text-center py-16 space-y-4"
             >
-              <AlertCircle className="w-12 h-12 mx-auto text-destructive/50" />
+              <AlertCircle className="w-12 h-12 mx-auto text-red-500/50" />
               <p className="text-sm text-muted-foreground">Something went wrong during analysis.</p>
               <Button onClick={() => runAnalysis(false)} className="rounded-xl gradient-brand text-white border-0">
                 Retry Analysis

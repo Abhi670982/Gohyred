@@ -83,6 +83,39 @@ const SUGGESTIONS_MAP: Record<string, string[]> = {
 // In-memory cache for fast lookups
 const cache = new Map<string, string[]>();
 
+// Case-insensitive deduplication with canonical casing preservation
+function deduplicateSuggestions(items: string[], canonicalList: string[] = []): string[] {
+  const canonicalMap = new Map<string, string>();
+  canonicalList.forEach(item => {
+    const trimmed = item.trim();
+    if (trimmed) {
+      const key = trimmed.toLowerCase();
+      if (!canonicalMap.has(key)) {
+        canonicalMap.set(key, trimmed);
+      }
+    }
+  });
+
+  const resultMap = new Map<string, string>();
+  for (const item of items) {
+    const trimmed = item ? item.trim() : '';
+    if (!trimmed) continue;
+    const key = trimmed.toLowerCase();
+
+    if (canonicalMap.has(key)) {
+      resultMap.set(key, canonicalMap.get(key)!);
+    } else if (!resultMap.has(key)) {
+      resultMap.set(key, trimmed);
+    } else {
+      const existing = resultMap.get(key)!;
+      if (existing === existing.toLowerCase() && trimmed !== trimmed.toLowerCase()) {
+        resultMap.set(key, trimmed);
+      }
+    }
+  }
+  return Array.from(resultMap.values());
+}
+
 // Levenshtein edit distance for fuzzy matching
 function getEditDistance(a: string, b: string): number {
   if (a.length === 0) return b.length;
@@ -340,9 +373,10 @@ export async function GET(req: NextRequest) {
 
     localMatches.forEach(item => combinedSet.add(item));
 
-    // Convert Set back to Array and rank
+    // Convert Set back to Array, deduplicate case-insensitively using local canonical list, and rank
     const rawList = Array.from(combinedSet);
-    const ranked = rankSuggestions(rawList, q, isPrefixOnlyCategory);
+    const deduplicated = deduplicateSuggestions(rawList, localList);
+    const ranked = rankSuggestions(deduplicated, q, isPrefixOnlyCategory);
 
     // Slice to the requested limit
     const suggestions = ranked.slice(0, limit);

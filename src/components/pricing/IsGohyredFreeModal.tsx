@@ -64,8 +64,9 @@ export function IsGohyredFreeModal({ open, onClose }: IsGohyredFreeModalProps) {
             >
               {/* Close Button */}
               <button
+                type="button"
                 onClick={onClose}
-                aria-label="Close modal"
+                aria-label="Close"
                 className="absolute top-4 right-4 w-8 h-8 rounded-lg bg-muted/60 hover:bg-muted flex items-center justify-center transition-colors text-muted-foreground hover:text-foreground touch-auto z-20"
               >
                 <X className="w-4 h-4" aria-hidden="true" />

@@ -99,9 +99,12 @@ export function AiLimitModal({
   );
 }
 
+import { ProComingSoonModal } from "@/components/pricing/ProComingSoonModal";
+
 // Hook to handle AI limit errors from API responses
 export function useAiLimitHandler() {
   const [showModal, setShowModal] = useState(false);
+  const [comingSoonOpen, setComingSoonOpen] = useState(false);
 
   const handleApiError = (error: any) => {
     if (error?.code === "AI_LIMIT_REACHED" || error?.message === "Daily AI limit reached.") {
@@ -113,7 +116,7 @@ export function useAiLimitHandler() {
 
   const handleUpgrade = () => {
     setShowModal(false);
-    window.location.href = "/pricing";
+    setComingSoonOpen(true);
   };
 
   const handleUseOwnKey = () => {
@@ -128,12 +131,19 @@ export function useAiLimitHandler() {
     handleUpgrade,
     handleUseOwnKey,
     AiLimitModalComponent: () => (
-      <AiLimitModal
-        open={showModal}
-        onOpenChange={setShowModal}
-        onUpgrade={handleUpgrade}
-        onUseOwnKey={handleUseOwnKey}
-      />
+      <>
+        <AiLimitModal
+          open={showModal}
+          onOpenChange={setShowModal}
+          onUpgrade={handleUpgrade}
+          onUseOwnKey={handleUseOwnKey}
+        />
+        <ProComingSoonModal
+          open={comingSoonOpen}
+          onClose={() => setComingSoonOpen(false)}
+          planName="Pro"
+        />
+      </>
     ),
   };
 }

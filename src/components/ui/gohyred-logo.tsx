@@ -40,47 +40,44 @@ export function GohyredLogo({
   } else {
     switch (size) {
       case 'sm':
-        iconSize = 24;
+        iconSize = 22;
         textSizeClass = 'text-base sm:text-lg';
-        gapClass = 'gap-2';
+        gapClass = 'gap-1.5';
         break;
       case 'md':
-        iconSize = 32;
+        iconSize = 28;
         textSizeClass = 'text-lg sm:text-xl';
-        gapClass = 'gap-2.5';
+        gapClass = 'gap-2';
         break;
       case 'lg':
-        iconSize = 40;
+        iconSize = 34;
         textSizeClass = 'text-xl sm:text-2xl';
-        gapClass = 'gap-3';
+        gapClass = 'gap-2';
         break;
       case 'xl':
-        iconSize = 48;
+        iconSize = 42;
         textSizeClass = 'text-2xl sm:text-3xl';
-        gapClass = 'gap-3.5';
+        gapClass = 'gap-2.5';
         break;
     }
   }
 
-  // When a custom iconSrc is provided (e.g. the white logo with a blue background),
-  // apply mix-blend-mode: screen so the image's opaque background merges seamlessly
-  // into the panel gradient while the white logo shape stays crisp.
   const isCustomIcon = Boolean(iconSrc);
+  const logoSrc = iconSrc || "/gohyred-icon-white.png";
 
   const content = (
     <div className={cn('inline-flex items-center group select-none', gapClass, className)}>
       {/* Logo icon */}
       <Image
-        src={iconSrc || "/gohyred-icon.png"}
-        alt="Gohyred Icon"
-        width={iconSize}
+        src={logoSrc}
+        alt="Gohyred Logo"
+        width={typeof size === 'number' ? size * 4 : iconSize * 4}
         height={iconSize}
         priority
         className="object-contain flex-shrink-0 group-hover:scale-105 transition-transform duration-200"
         style={{
-          width: iconSize,
           height: iconSize,
-          ...(isCustomIcon ? { mixBlendMode: 'screen' as const } : {}),
+          width: 'auto',
         }}
       />
 

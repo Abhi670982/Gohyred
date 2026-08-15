@@ -377,8 +377,10 @@ export default function AdminManagement() {
                   <span className="text-sm font-bold text-[#f4f4f5]">Audit Log Inspector</span>
                 </div>
                 <button
+                  type="button"
+                  aria-label="Close"
                   onClick={() => setSelectedAdmin(null)}
-                  className="p-1.5 rounded-lg text-[#71717a] hover:text-[#f4f4f5] hover:bg-[#18181b]/50 border border-transparent transition-all touch-auto"
+                  className="w-7 h-7 flex items-center justify-center rounded-lg text-[#71717a] hover:text-[#f4f4f5] hover:bg-[#18181b]/50 transition-all touch-auto"
                 >
                   <X className="w-4.5 h-4.5" />
                 </button>
@@ -474,9 +476,11 @@ export default function AdminManagement() {
                   <span className="text-sm font-bold text-[#f4f4f5]">Invite New Admin</span>
                 </div>
                 <button
+                  type="button"
+                  aria-label="Close"
                   onClick={() => setInviteOpen(false)}
                   disabled={inviteLoading}
-                  className="p-1 rounded-lg text-[#71717a] hover:text-[#f4f4f5] hover:bg-[#27272a]/40 border border-transparent transition-all touch-auto"
+                  className="w-7 h-7 flex items-center justify-center rounded-lg text-[#71717a] hover:text-[#f4f4f5] hover:bg-[#27272a]/40 transition-all touch-auto"
                 >
                   <X className="w-4 h-4" />
                 </button>

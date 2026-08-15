@@ -18,32 +18,32 @@ export async function GET() {
     const { getActiveJobWhereClause } = await import("@/lib/job-freshness");
     const activeJobClause = getActiveJobWhereClause();
 
-    // Count Company Careers jobs
-    const careersCount = await prisma.job.count({
-      where: {
-        AND: [
-          activeJobClause,
-          {
-            OR: [
-              { source: "careers" },
-              { sourceCategory: JobSourceCategory.COMPANY_CAREER }
-            ]
-          }
-        ]
-      }
-    });
-
-    // Count Live Job Portal jobs (all other active sources)
-    const portalCount = await prisma.job.count({
-      where: {
-        AND: [
-          activeJobClause,
-          {
-            sourceCategory: JobSourceCategory.JOB_PORTAL
-          }
-        ]
-      }
-    });
+    // Count Company Careers jobs and Live Job Portal jobs in parallel
+    const [careersCount, portalCount] = await Promise.all([
+      prisma.job.count({
+        where: {
+          AND: [
+            activeJobClause,
+            {
+              OR: [
+                { source: "careers" },
+                { sourceCategory: JobSourceCategory.COMPANY_CAREER }
+              ]
+            }
+          ]
+        }
+      }),
+      prisma.job.count({
+        where: {
+          AND: [
+            activeJobClause,
+            {
+              sourceCategory: JobSourceCategory.JOB_PORTAL
+            }
+          ]
+        }
+      })
+    ]);
 
     const totalCount = careersCount + portalCount;
 
