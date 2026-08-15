@@ -696,12 +696,12 @@ export default function ResumePage() {
               Are you sure you want to remove your resume? This will also clear all auto-extracted skills and resume insights. This action cannot be undone.
             </p>
           </DialogHeader>
-          <DialogFooter className="sm:justify-center gap-3 mt-4">
-            <Button variant="outline" onClick={() => setDeleteModalOpen(false)} className="rounded-xl flex-1 max-w-[120px]">
-              Cancel
-            </Button>
+          <DialogFooter className="flex-row justify-center gap-3 mt-4">
             <Button onClick={async () => { setDeleteModalOpen(false); await handleDeleteResume(); }} className="rounded-xl bg-destructive hover:bg-destructive/90 text-white border-0 flex-1 max-w-[120px] btn-press">
               Yes, Delete
+            </Button>
+            <Button variant="outline" onClick={() => setDeleteModalOpen(false)} className="rounded-xl flex-1 max-w-[120px]">
+              Cancel
             </Button>
           </DialogFooter>
         </DialogContent>

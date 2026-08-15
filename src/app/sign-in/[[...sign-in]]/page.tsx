@@ -139,10 +139,10 @@ export default function CustomSignInPage() {
     localStorage.setItem('jf_failed_login_attempts', String(current));
 
     if (current >= 8) {
-      const lockoutUntil = Date.now() + 30000; // 30 seconds lockout
+      const lockoutUntil = Date.now() + 180000; // 3 minutes (180 seconds) lockout
       localStorage.setItem('jf_lockout_until', String(lockoutUntil));
       setIsLockedOut(true);
-      setLockoutRemaining(30);
+      setLockoutRemaining(180);
     }
   };
 
@@ -483,7 +483,7 @@ export default function CustomSignInPage() {
                     <h2>Too Many Login Attempts</h2>
                   </div>
                   <p className="text-[11px] xl:text-xs text-muted-foreground leading-relaxed">
-                    We noticed several unsuccessful sign-in attempts. For your account&apos;s security, login has been temporarily paused for 30 seconds. Please verify your credentials and try again shortly.
+                    We noticed several unsuccessful sign-in attempts. For your account&apos;s security, login has been temporarily paused for 3 minutes. Please verify your credentials and try again shortly.
                   </p>
                   <div className="flex items-center justify-between pt-1.5 border-t border-amber-500/20 text-[11px] xl:text-xs">
                     <span className="flex items-center gap-1 text-amber-600 dark:text-amber-400 font-semibold">

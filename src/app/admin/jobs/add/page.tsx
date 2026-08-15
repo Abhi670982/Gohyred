@@ -450,7 +450,7 @@ export default function AddJobPage() {
                   <button
                     type="button"
                     onClick={() => handleRemoveSkill(idx)}
-                    className="text-[#71717a] hover:text-[#f4f4f5] transition-colors"
+                    className="text-[#71717a] hover:text-[#f4f4f5] transition-colors touch-auto p-0.5 flex items-center justify-center hover:bg-black/20 rounded-full"
                   >
                     <X className="w-3 h-3" />
                   </button>

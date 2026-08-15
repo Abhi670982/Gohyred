@@ -87,8 +87,7 @@ const JOB_TYPES = [
 const DATE_POSTED = [
   { label: 'Last 24 Hours', value: '24h' },
   { label: 'Last 3 Days', value: '3d' },
-  { label: 'Last 7 Days', value: '7d' },
-  { label: 'Last 30 Days', value: '30d' }
+  { label: 'Last 7 Days', value: '7d' }
 ];
 
 function PremiumJobsLoader() {
@@ -407,7 +406,6 @@ export default function JobsPage() {
   const [selectedSkills, setSelectedSkills] = useState<string[]>([]);
   const [datePosted, setDatePosted] = useState<string>('');
   const [remoteOnly, setRemoteOnly] = useState(false);
-  const [salaryRange, setSalaryRange] = useState<number>(0); // Min salary in lakhs
 
   // AI Matching States
   const [matching, setMatching] = useState(false);
@@ -637,7 +635,7 @@ export default function JobsPage() {
         // If the profile later resolves different filters, a second fetch will replace these results.
         const hasExplicitFilters = params.get('q') || params.get('location') || params.get('remote') ||
           params.get('source') || params.get('jobType') || params.get('experienceLevel') ||
-          params.get('skills') || params.get('salaryMin');
+          params.get('skills');
         
         const optimisticQuery = hasExplicitFilters ? params.toString() : 'source=careers&sourceCategory=COMPANY_CAREER&sortBy=postedAt&order=desc';
         const optimisticFetchPromise = fetchFilteredJobs(optimisticQuery, false);
@@ -694,7 +692,6 @@ export default function JobsPage() {
         if (params.get('sortBy')) setSortBy(params.get('sortBy') as any);
         if (params.get('order')) setOrder(params.get('order') as any);
         if (params.get('datePosted')) setDatePosted(params.get('datePosted') || '');
-        if (params.get('salaryMin')) setSalaryRange(Math.floor(parseInt(params.get('salaryMin') || '0', 10) / 100000));
         if (params.get('page')) setCurrentPage(parseInt(params.get('page') || '1', 10));
         if (params.get('source')) setSelectedSources(params.get('source')!.split(','));
         if (params.get('jobType')) setSelectedJobTypes(params.get('jobType')!.split(','));
@@ -773,17 +770,12 @@ export default function JobsPage() {
     if (selectedJobTypes.length > 0) params.set('jobType', selectedJobTypes.join(','));
     if (selectedExpLevels.length > 0) params.set('experienceLevel', selectedExpLevels.join(','));
     if (selectedSkills.length > 0) params.set('skills', selectedSkills.join(','));
-    
-    if (salaryRange > 0) {
-      params.set('salaryMin', String(salaryRange * 100000));
-    }
 
     if (datePosted) {
       const date = new Date();
       if (datePosted === '24h') date.setHours(date.getHours() - 24);
       else if (datePosted === '3d') date.setDate(date.getDate() - 3);
       else if (datePosted === '7d') date.setDate(date.getDate() - 7);
-      else if (datePosted === '30d') date.setDate(date.getDate() - 30);
       params.set('postedAfter', date.toISOString());
       params.set('datePosted', datePosted); // Keep tag in URL
     }
@@ -825,7 +817,7 @@ export default function JobsPage() {
     setCurrentPage(1);
     handleFilterChange(1);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedSources, selectedJobTypes, selectedExpLevels, selectedSkills, datePosted, remoteOnly, salaryRange, sortBy, order]);
+  }, [selectedSources, selectedJobTypes, selectedExpLevels, selectedSkills, datePosted, remoteOnly, sortBy, order]);
 
   const handlePageChange = (newPage: number) => {
     setCurrentPage(newPage);
@@ -1077,7 +1069,6 @@ export default function JobsPage() {
     setSelectedExpLevels([]);
     setDatePosted('');
     setRemoteOnly(false);
-    setSalaryRange(0);
     setQueryInput('');
     setActiveQuery('');
     setLocationInput('');
@@ -1411,28 +1402,7 @@ export default function JobsPage() {
               />
             </div>
 
-            <Separator />
 
-            {/* Salary Slider (0-50L) */}
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Min Salary (INR)</h4>
-                <span className="text-xs font-bold text-primary">{salaryRange > 0 ? `₹${salaryRange}L+` : 'Any'}</span>
-              </div>
-              <input
-                type="range"
-                min="0"
-                max="50"
-                value={salaryRange}
-                onChange={(e) => setSalaryRange(parseInt(e.target.value, 10))}
-                className="w-full h-1.5 bg-muted rounded-lg appearance-none cursor-pointer accent-primary"
-              />
-              <div className="flex justify-between text-[9px] text-muted-foreground font-bold">
-                <span>₹0L</span>
-                <span>₹25L</span>
-                <span>₹50L</span>
-              </div>
-            </div>
 
             <Separator />
 

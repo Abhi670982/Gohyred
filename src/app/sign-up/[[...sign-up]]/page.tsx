@@ -41,7 +41,7 @@ export default function CustomSignUpPage() {
   const { isLoaded: isUserLoaded, isSignedIn } = useUser();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const redirectUrl = searchParams.get('redirect_url') || '/dashboard';
+  const redirectUrl = searchParams.get('redirect_url') || '/onboarding';
   
   const [dynamicRedirect, setDynamicRedirect] = useState(redirectUrl);
 
