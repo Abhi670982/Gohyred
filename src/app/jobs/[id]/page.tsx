@@ -19,6 +19,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { cn } from '@/lib/utils';
 import { trackVisitedJob } from '@/lib/visited-jobs';
+import { trackGAEvent } from '@/lib/analytics';
 import {
   fetchCurrentUser,
   fetchProfile,
@@ -129,6 +130,13 @@ export default function JobDetailPage() {
         if (jobData) {
           setJob(jobData);
           trackVisitedJob(jobData);
+          trackGAEvent('job_view', {
+            job_id: jobData._id,
+            job_title: jobData.title,
+            company: jobData.company,
+            location: jobData.location,
+            source: jobData.source
+          });
 
           if (currentUser) {
             setUser(currentUser);
@@ -187,8 +195,18 @@ export default function JobDetailPage() {
       try {
         if (nextSaved) {
           await saveJob(user._id, job._id);
+          trackGAEvent('save_job', {
+            job_id: job._id,
+            job_title: job.title,
+            company: job.company
+          });
         } else {
           await unsaveJob(user._id, job._id);
+          trackGAEvent('unsave_job', {
+            job_id: job._id,
+            job_title: job.title,
+            company: job.company
+          });
         }
       } catch (err) {
         console.error("Failed to toggle saved job:", err);
@@ -225,6 +243,7 @@ export default function JobDetailPage() {
       const uploadData = await uploadRes.json();
       
       if (uploadData.success && uploadData.data) {
+        trackGAEvent('resume_upload', { file_type: file.type, file_size: file.size });
         const updatedProf = {
           ...profile,
           resumeUrl: uploadData.data.resumeUrl,
@@ -272,6 +291,14 @@ export default function JobDetailPage() {
       .catch((err) => console.error("Failed to record application in background:", err))
       .finally(() => setActionLoading(false));
 
+    trackGAEvent('apply_job', {
+      job_id: job._id,
+      job_title: job.title,
+      company: job.company,
+      location: job.location,
+      application_source: job.source || 'careers'
+    });
+
     // Show redirect toast
     setToastMessage(`Redirecting you to the official verified application page...`);
     setShowSuccessToast(true);
@@ -309,6 +336,7 @@ export default function JobDetailPage() {
         }
 
         const uploadData = await uploadRes.json();
+        trackGAEvent('resume_upload', { file_type: resumeFile.type, file_size: resumeFile.size });
         currentResumeUrl = uploadData.data.resumeUrl;
         currentResumeName = uploadData.data.resumeName;
         setUploadingResume(false);
@@ -335,6 +363,13 @@ export default function JobDetailPage() {
       if (application) {
         setApplied(true);
         setShowDetailsModal(false);
+        trackGAEvent('apply_job', {
+          job_id: job._id,
+          job_title: job.title,
+          company: job.company,
+          location: job.location,
+          application_source: job.source || 'careers'
+        });
         setToastMessage("Get it! You can check it out - Applied successfully!");
         setShowSuccessToast(true);
         setTimeout(() => setShowSuccessToast(false), 5000);

@@ -28,6 +28,7 @@ import {
   DbUser,
   DbProfile
 } from '@/lib/api-helper';
+import { trackGAEvent } from '@/lib/analytics';
 import { EXPERIENCE_OPTIONS, normalizeExperience } from '@/lib/constants/experience';
 
 function SectionCard({
@@ -227,6 +228,7 @@ export default function ProfilePage() {
       });
       const data = await res.json();
       if (data.success && data.data) {
+        trackGAEvent('resume_upload', { file_type: file.type, file_size: file.size });
         const prof = await fetchProfile(user._id);
         if (prof) {
           setProfile(prof);

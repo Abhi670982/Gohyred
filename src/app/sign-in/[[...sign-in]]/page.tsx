@@ -167,6 +167,8 @@ export default function CustomSignInPage() {
   const finalizeAndNavigate = async () => {
     if (!signIn) return;
     handleSuccessfulAuth();
+    sessionStorage.setItem('auth_action', 'login');
+    sessionStorage.setItem('auth_method', 'email');
     await signIn.finalize({
       navigate: ({ session, decorateUrl }) => {
         if (session?.currentTask) {
@@ -230,6 +232,8 @@ export default function CustomSignInPage() {
     setError('');
 
     try {
+      sessionStorage.setItem('auth_action', 'login');
+      sessionStorage.setItem('auth_method', 'google');
       const { error: ssoErr } = await signIn.sso({
         strategy: 'oauth_google',
         redirectUrl: dynamicRedirect,

@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { PortalUnifiedJob as PortalJobDTOV1 } from '@/lib/portal-fetcher/adapters/base-adapter';
 import { openJob } from '@/lib/open-job';
-import { trackMonetizationEvent } from '@/lib/analytics';
+import { trackMonetizationEvent, trackGAEvent } from '@/lib/analytics';
 import { useAuthGuard } from '@/hooks/use-auth-guard';
 import SaveJobButton from '@/components/job-card-actions/SaveJobButton';
 import ShareJobButton from '@/components/job-card-actions/ShareJobButton';
@@ -95,6 +95,13 @@ export default function PortalJobCard({
       } catch (analyticsError) {
         console.warn('[Analytics Error]:', analyticsError);
       }
+      trackGAEvent('apply_job', {
+        job_id: jobIdentifier,
+        job_title: job.title,
+        company: job.company || 'Unknown Company',
+        location: job.location || 'Unknown Location',
+        application_source: portalKey
+      });
       openJob(job.applyUrl);
       return;
     }
@@ -134,6 +141,13 @@ export default function PortalJobCard({
         console.warn('[Analytics Error]:', analyticsError);
       }
       
+      trackGAEvent('apply_job', {
+        job_id: jobIdentifier,
+        job_title: job.title,
+        company: job.company || 'Unknown Company',
+        location: job.location || 'Unknown Location',
+        application_source: portalKey
+      });
       openJob(data.applyUrl || job.applyUrl);
     } catch (error) {
       console.warn('[Apply Gate Error]:', error);
@@ -142,6 +156,13 @@ export default function PortalJobCard({
       } catch (analyticsError) {
         console.warn('[Analytics Error]:', analyticsError);
       }
+      trackGAEvent('apply_job', {
+        job_id: jobIdentifier,
+        job_title: job.title,
+        company: job.company || 'Unknown Company',
+        location: job.location || 'Unknown Location',
+        application_source: portalKey
+      });
       openJob(job.applyUrl);
     }
   };
@@ -218,6 +239,8 @@ export default function PortalJobCard({
                 initialIsSaved={initialIsSaved}
                 onSavedToggle={onSavedToggle}
                 onLimitReached={onLimitReached}
+                jobTitle={job.title}
+                company={job.company || 'Unknown Company'}
               />
             )}
             <ShareJobButton

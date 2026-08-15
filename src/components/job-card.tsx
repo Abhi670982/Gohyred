@@ -14,7 +14,7 @@ import { DbJob, logActivity } from '@/lib/api-helper';
 import { trackVisitedJob } from '@/lib/visited-jobs';
 import { openJob } from '@/lib/open-job';
 
-import { trackMonetizationEvent } from '@/lib/analytics';
+import { trackMonetizationEvent, trackGAEvent } from '@/lib/analytics';
 import { useAuthGuard } from '@/hooks/use-auth-guard';
 import SaveJobButton from '@/components/job-card-actions/SaveJobButton';
 import ShareJobButton from '@/components/job-card-actions/ShareJobButton';
@@ -95,6 +95,13 @@ export default function JobCard({
       }
 
       if (data.applyUrl || job.applyUrl) {
+        trackGAEvent('apply_job', {
+          job_id: job._id,
+          job_title: job.title,
+          company: job.company,
+          location: job.location,
+          application_source: job.source || 'careers'
+        });
         openJob(data.applyUrl || job.applyUrl);
       } else {
         router.push(`/jobs/${job._id}`);
@@ -108,6 +115,13 @@ export default function JobCard({
         console.warn('[Analytics Error]:', analyticsError);
       }
       if (job.applyUrl) {
+        trackGAEvent('apply_job', {
+          job_id: job._id,
+          job_title: job.title,
+          company: job.company,
+          location: job.location,
+          application_source: job.source || 'careers'
+        });
         openJob(job.applyUrl);
       } else {
         router.push(`/jobs/${job._id}`);
@@ -215,6 +229,8 @@ export default function JobCard({
               initialIsSaved={initialIsSaved}
               onSavedToggle={onSavedToggle}
               onLimitReached={onLimitReached}
+              jobTitle={job.title}
+              company={job.company}
             />
             <ShareJobButton
               jobId={job._id}

@@ -156,6 +156,8 @@ export default function CustomSignUpPage() {
       }
 
       if (signUp.status === 'complete') {
+        sessionStorage.setItem('auth_action', 'sign_up');
+        sessionStorage.setItem('auth_method', 'email');
         await signUp.finalize({
           navigate: ({ decorateUrl }) => {
             const url = decorateUrl(dynamicRedirect);
@@ -206,6 +208,8 @@ export default function CustomSignUpPage() {
       }
 
       if (signUp.status === 'complete') {
+        sessionStorage.setItem('auth_action', 'sign_up');
+        sessionStorage.setItem('auth_method', 'email');
         await signUp.finalize({
           navigate: ({ decorateUrl }) => {
             const url = decorateUrl(dynamicRedirect);
@@ -251,6 +255,8 @@ export default function CustomSignUpPage() {
     setError('');
 
     try {
+      sessionStorage.setItem('auth_action', 'sign_up');
+      sessionStorage.setItem('auth_method', 'google');
       const { error: ssoErr } = await signUp.sso({
         strategy: 'oauth_google',
         redirectUrl: dynamicRedirect,
