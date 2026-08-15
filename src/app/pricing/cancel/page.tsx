@@ -27,14 +27,14 @@ export default function PricingCancelPage() {
           className="flex flex-col items-center"
         >
           {/* Animated cancel container */}
-          <div className="w-20 h-20 rounded-full bg-rose-500/10 border border-rose-500/25 flex items-center justify-center mb-6 shadow-[0_0_50px_rgba(244,63,94,0.15)]">
-            <XCircle className="w-10 h-10 text-rose-500" />
+          <div className="w-20 h-20 rounded-full bg-red-500/10 border border-red-500/25 flex items-center justify-center mb-6 shadow-[0_0_50px_rgba(220,38,38,0.15)]">
+            <XCircle className="w-10 h-10 text-red-500" />
           </div>
 
           <h1 className="text-3xl font-extrabold tracking-tight mb-3">
             Payment Cancelled
           </h1>
-          <p className="text-rose-600 dark:text-rose-400 font-semibold text-sm bg-rose-500/8 border border-rose-500/15 px-4 py-1.5 rounded-full mb-6">
+          <p className="text-red-600 dark:text-red-400 font-semibold text-sm bg-red-500/8 border border-red-500/15 px-4 py-1.5 rounded-full mb-6">
             Payment cancelled.
           </p>
 

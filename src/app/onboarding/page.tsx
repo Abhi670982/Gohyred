@@ -17,6 +17,7 @@ import { fetchLocationSuggestions } from '@/lib/location-service';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useUser } from '@clerk/nextjs';
 import { fetchCurrentUser, fetchProfile, updateProfile, DbUser, DbProfile } from '@/lib/api-helper';
+import { EXPERIENCE_OPTIONS } from '@/lib/constants/experience';
 
 export default function OnboardingPage() {
   const router = useRouter();
@@ -469,10 +470,11 @@ export default function OnboardingPage() {
                           <SelectValue placeholder="Select experience level" />
                         </SelectTrigger>
                         <SelectContent className="rounded-xl">
-                          <SelectItem value="entry">Entry-Level (0-2 years)</SelectItem>
-                          <SelectItem value="mid">Mid-Level (2-5 years)</SelectItem>
-                          <SelectItem value="senior">Senior (5-8 years)</SelectItem>
-                          <SelectItem value="lead">(8+ years)</SelectItem>
+                          {EXPERIENCE_OPTIONS.map((opt) => (
+                            <SelectItem key={opt.value} value={opt.value}>
+                              {opt.label}
+                            </SelectItem>
+                          ))}
                         </SelectContent>
                       </Select>
                     </div>

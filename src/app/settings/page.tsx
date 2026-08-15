@@ -25,6 +25,8 @@ import {
 } from '@/components/ui/dialog';
 import { useTheme } from 'next-themes';
 import { cn } from '@/lib/utils';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { EXPERIENCE_OPTIONS, normalizeExperience } from '@/lib/constants/experience';
 import {
   fetchCurrentUser,
   fetchProfile,
@@ -123,15 +125,49 @@ export default function SettingsPage() {
     setTimeout(() => setToast(null), 4000);
   };
 
+  const [headlineError, setHeadlineError] = useState<string | null>(null);
+  const [bioError, setBioError] = useState<string | null>(null);
+  const [locationError, setLocationError] = useState<string | null>(null);
+
   const handleEditSave = async () => {
     if (!user || saving) return;
+
+    const trimmedHeadline = editHeadline.trim();
+    const trimmedBio = editBio.trim();
+    const trimmedLocation = editLocation.trim();
+
+    let hasValidationError = false;
+
+    if (trimmedHeadline.length > 100) {
+      setHeadlineError('Headline must be 100 characters or less.');
+      hasValidationError = true;
+    } else {
+      setHeadlineError(null);
+    }
+
+    if (editBio.length > 500) {
+      setBioError('Bio must be 500 characters or less.');
+      hasValidationError = true;
+    } else {
+      setBioError(null);
+    }
+
+    if (trimmedLocation.length > 100) {
+      setLocationError('Location must be 100 characters or less.');
+      hasValidationError = true;
+    } else {
+      setLocationError(null);
+    }
+
+    if (hasValidationError) return;
+
     setSaving(true);
     try {
       const updated = await updateProfile(user._id, {
-        headline: editHeadline,
-        bio: editBio,
-        location: editLocation,
-        experience: editExperience,
+        headline: trimmedHeadline,
+        bio: trimmedBio,
+        location: trimmedLocation,
+        experience: normalizeExperience(editExperience),
       });
       if (updated) {
         setProfile(updated);
@@ -394,35 +430,35 @@ export default function SettingsPage() {
       <motion.div 
         initial={{ opacity: 0, y: 10 }} 
         animate={{ opacity: 1, y: 0 }} 
-        className="card-premium p-6 sm:p-8 space-y-4 border-rose-500/20 bg-rose-500/[0.02]"
+        className="card-premium p-6 sm:p-8 space-y-4 border-red-500/20 bg-red-500/[0.02]"
       >
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <h2 className="text-lg font-bold text-rose-500 dark:text-rose-400" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>Session</h2>
+            <h2 className="text-lg font-bold text-red-600 dark:text-red-400" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>Session</h2>
             <p className="text-xs text-muted-foreground mt-0.5 font-medium">Sign out of your active session on this device.</p>
           </div>
           <Button
             onClick={() => setConfirmLogoutOpen(true)}
             variant="outline"
-            className="border-rose-500/30 text-rose-500 hover:bg-rose-500/10 hover:text-rose-600 rounded-xl font-bold shadow-sm w-full sm:w-auto sm:max-w-xs gap-2 transition-all duration-200"
+            className="border-red-500/30 text-red-600 dark:text-red-400 hover:bg-red-500/10 hover:text-red-700 dark:hover:text-red-300 rounded-xl font-bold shadow-sm w-full sm:w-auto sm:max-w-xs gap-2 transition-all duration-200"
           >
             <LogOut className="w-4 h-4" />
             Sign Out
           </Button>
         </div>
 
-        <Separator className="bg-rose-500/10 my-2" />
+        <Separator className="bg-red-500/10 my-2" />
 
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <h3 className="text-base font-bold text-rose-600 dark:text-rose-400" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>Delete Account</h3>
+            <h3 className="text-base font-bold text-red-600 dark:text-red-400" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>Delete Account</h3>
             <p className="text-xs text-muted-foreground mt-0.5 font-medium">
               Permanently delete your account and all associated user data from Gohyred. This action is irreversible.
             </p>
           </div>
           <Button
             onClick={() => setConfirmDeleteOpen(true)}
-            className="bg-rose-600 hover:bg-rose-700 text-white rounded-xl font-bold shadow-md w-full sm:w-auto sm:max-w-xs gap-2 transition-all duration-200"
+            className="bg-red-600 hover:bg-red-700 text-white rounded-xl font-bold shadow-md w-full sm:w-auto sm:max-w-xs gap-2 transition-all duration-200"
           >
             <Trash2 className="w-4 h-4" />
             Delete Account
@@ -438,31 +474,95 @@ export default function SettingsPage() {
           </DialogHeader>
           <div className="space-y-4 py-3">
             <div className="space-y-2">
-              <Label htmlFor="headline" className="text-xs font-semibold text-muted-foreground uppercase">Headline</Label>
-              <Input id="headline" value={editHeadline} onChange={(e: React.ChangeEvent<HTMLInputElement>) => setEditHeadline(e.target.value)} placeholder="e.g. Senior Frontend Engineer" className="rounded-xl" />
+              <div className="flex justify-between items-center">
+                <Label htmlFor="headline" className="text-xs font-semibold text-muted-foreground uppercase">Headline</Label>
+                <span className={cn("text-[11px] font-medium", editHeadline.length > 100 ? "text-red-500 font-bold" : "text-muted-foreground")}>
+                  {editHeadline.length} / 100
+                </span>
+              </div>
+              <Input
+                id="headline"
+                value={editHeadline}
+                onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                  setEditHeadline(e.target.value);
+                  if (headlineError) setHeadlineError(null);
+                }}
+                placeholder="e.g. Senior Frontend Engineer"
+                maxLength={100}
+                className={cn("rounded-xl", headlineError && "border-red-500 focus-visible:ring-red-500")}
+              />
+              {headlineError && (
+                <p className="text-xs text-red-500 font-medium mt-1 animate-in fade-in duration-150">
+                  {headlineError}
+                </p>
+              )}
             </div>
             <div className="space-y-2">
-              <Label htmlFor="bio" className="text-xs font-semibold text-muted-foreground uppercase">About Me (Bio)</Label>
-              <Textarea id="bio" value={editBio} onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => setEditBio(e.target.value)} placeholder="Tell companies about yourself..." rows={4} className="rounded-xl" />
+              <div className="flex justify-between items-center">
+                <Label htmlFor="bio" className="text-xs font-semibold text-muted-foreground uppercase">About Me (Bio)</Label>
+                <span className={cn("text-[11px] font-medium", editBio.length > 500 ? "text-red-500 font-bold" : "text-muted-foreground")}>
+                  {editBio.length} / 500
+                </span>
+              </div>
+              <Textarea
+                id="bio"
+                value={editBio}
+                onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => {
+                  setEditBio(e.target.value);
+                  if (bioError) setBioError(null);
+                }}
+                placeholder="Tell companies about yourself..."
+                rows={4}
+                maxLength={500}
+                className={cn("rounded-xl resize-none w-full max-w-full", bioError && "border-red-500 focus-visible:ring-red-500")}
+              />
+              {bioError && (
+                <p className="text-xs text-red-500 font-medium mt-1 animate-in fade-in duration-150">
+                  {bioError}
+                </p>
+              )}
             </div>
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label htmlFor="location" className="text-xs font-semibold text-muted-foreground uppercase">Location</Label>
                 <AutocompleteInput 
                   id="location" 
                   value={editLocation} 
-                  onChange={(e: React.ChangeEvent<HTMLInputElement>) => setEditLocation(e.target.value)} 
-                  onSelect={(val) => setEditLocation(val)}
+                  onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                    setEditLocation(e.target.value);
+                    if (locationError) setLocationError(null);
+                  }} 
+                  onSelect={(val) => {
+                    setEditLocation(val);
+                    if (locationError) setLocationError(null);
+                  }}
                   dataSource={fetchLocationSuggestions}
                   debounceDelay={500}
                   dropdownDirection="up"
                   placeholder="e.g. Greater Noida, Uttar Pradesh, India" 
-                  className="rounded-xl" 
+                  maxLength={100}
+                  className={cn("rounded-xl", locationError && "border-red-500 focus-visible:ring-red-500")} 
                 />
+                {locationError && (
+                  <p className="text-xs text-red-500 font-medium mt-1 animate-in fade-in duration-150">
+                    {locationError}
+                  </p>
+                )}
               </div>
               <div className="space-y-2">
                 <Label htmlFor="experience" className="text-xs font-semibold text-muted-foreground uppercase">Total Experience</Label>
-                <Input id="experience" value={editExperience} onChange={(e: React.ChangeEvent<HTMLInputElement>) => setEditExperience(e.target.value)} placeholder="e.g. 6 years" className="rounded-xl" />
+                <Select value={normalizeExperience(editExperience)} onValueChange={(val) => setEditExperience(val)}>
+                  <SelectTrigger id="experience" className="rounded-xl text-xs h-10 border-input bg-background font-medium">
+                    <SelectValue placeholder="Select" />
+                  </SelectTrigger>
+                  <SelectContent className="rounded-xl z-[9999]">
+                    {EXPERIENCE_OPTIONS.map((opt) => (
+                      <SelectItem key={opt.value} value={opt.label} className="text-xs rounded-lg cursor-pointer">
+                        {opt.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
             </div>
           </div>
@@ -509,15 +609,15 @@ export default function SettingsPage() {
 
       {/* Delete Account Confirmation Dialog */}
       <Dialog open={confirmDeleteOpen} onOpenChange={setConfirmDeleteOpen}>
-        <DialogContent className="max-w-md rounded-2xl border-rose-500/30">
+        <DialogContent className="max-w-md rounded-2xl border-red-500/30">
           <DialogHeader>
-            <DialogTitle className="text-xl font-bold text-rose-600 dark:text-rose-400 flex items-start sm:items-center gap-2 pr-8 sm:pr-0">
+            <DialogTitle className="text-xl font-bold text-red-600 dark:text-red-400 flex items-start sm:items-center gap-2 pr-8 sm:pr-0">
               <AlertCircle className="w-5 h-5 flex-shrink-0 mt-0.5 sm:mt-0" />
               <span>Delete Account Permanently?</span>
             </DialogTitle>
           </DialogHeader>
           <div className="py-3 space-y-3">
-            <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-xs font-semibold text-rose-700 dark:text-rose-300">
+            <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-xs font-semibold text-red-700 dark:text-red-300">
               ⚠️ WARNING: This action cannot be undone. All your profile details, uploaded resumes, saved jobs, applications, AI analyses, and account history will be permanently deleted.
             </div>
             <p className="text-xs text-muted-foreground font-medium">
@@ -531,7 +631,7 @@ export default function SettingsPage() {
             <Button
               onClick={handleDeleteAccount}
               disabled={deletingAccount}
-              className="rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold gap-1.5 shadow-md btn-press touch-auto"
+              className="rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold gap-1.5 shadow-md btn-press touch-auto"
             >
               {deletingAccount ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
@@ -552,11 +652,11 @@ export default function SettingsPage() {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 20, scale: 0.95 }}
             className={`fixed bottom-6 right-6 z-50 max-w-sm w-full p-4 rounded-2xl glass border shadow-2xl flex items-start gap-3 bg-card/90 ${
-              toast.type === 'success' ? 'border-emerald-500/20' : 'border-rose-500/20'
+              toast.type === 'success' ? 'border-emerald-500/20' : 'border-red-500/20'
             }`}
           >
             <div className={`w-8 h-8 rounded-xl flex items-center justify-center flex-shrink-0 ${
-              toast.type === 'success' ? 'bg-emerald-500/10 text-emerald-500' : 'bg-rose-500/10 text-rose-500'
+              toast.type === 'success' ? 'bg-emerald-500/10 text-emerald-500' : 'bg-red-500/10 text-red-500'
             }`}>
               {toast.type === 'success' ? (
                 <CheckCircle2 className="w-4.5 h-4.5" />
@@ -566,7 +666,7 @@ export default function SettingsPage() {
             </div>
             <div className="flex-1 min-w-0">
               <h4 className={`text-xs font-bold uppercase tracking-wider ${
-                toast.type === 'success' ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
+                toast.type === 'success' ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'
               }`}>{toast.title}</h4>
               <p className="text-sm font-semibold text-foreground mt-0.5">{toast.message}</p>
             </div>

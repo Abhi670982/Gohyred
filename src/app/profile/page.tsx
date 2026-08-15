@@ -28,36 +28,7 @@ import {
   DbUser,
   DbProfile
 } from '@/lib/api-helper';
-
-const EXPERIENCE_OPTIONS = [
-  "Entry-Level (0-2 years)",
-  "Mid-Level (2-5 years)",
-  "Senior (5-8 years)",
-  "(8+ years)",
-];
-
-const matchExperienceOption = (val?: string | null): string => {
-  if (!val || !val.trim()) return "Entry-Level (0-2 years)";
-  const trimmed = val.trim();
-  const exact = EXPERIENCE_OPTIONS.find(opt => opt.toLowerCase() === trimmed.toLowerCase());
-  if (exact) return exact;
-
-  const lower = trimmed.toLowerCase();
-  if (lower.includes("fresh") || lower.includes("0") || lower.includes("1 year") || lower === "entry") {
-    return "Entry-Level (0-2 years)";
-  }
-  if (lower.includes("2 year") || lower.includes("3 year") || lower.includes("4 year") || lower === "mid") {
-    return "Mid-Level (2-5 years)";
-  }
-  if (lower.includes("5 year") || lower.includes("6 year") || lower === "senior") {
-    return "Senior (5-8 years)";
-  }
-  if (lower.includes("7+") || lower.includes("8+") || lower.includes("lead")) {
-    return "(8+ years)";
-  }
-
-  return "Entry-Level (0-2 years)";
-};
+import { EXPERIENCE_OPTIONS, normalizeExperience } from '@/lib/constants/experience';
 
 function SectionCard({
   title,
@@ -136,7 +107,7 @@ export default function ProfilePage() {
           setEditHeadline(prof.headline || '');
           setEditBio(prof.bio || '');
           setEditLocation(prof.location || '');
-          setEditExperience(matchExperienceOption(prof.experience));
+          setEditExperience(normalizeExperience(prof.experience));
         }
       } catch (err) {
         console.error("Error loading profile:", err);
@@ -147,21 +118,24 @@ export default function ProfilePage() {
     loadProfile();
   }, []);
 
+  const [bioError, setBioError] = useState<string | null>(null);
+
   const resetEditModalState = () => {
     if (profile) {
       setEditHeadline(profile.headline || '');
       setEditBio(profile.bio || '');
       setEditLocation(profile.location || '');
-      setEditExperience(matchExperienceOption(profile.experience));
+      setEditExperience(normalizeExperience(profile.experience));
     } else {
       setEditHeadline('');
       setEditBio('');
       setEditLocation('');
-      setEditExperience('Entry-Level (0-2 years)');
+      setEditExperience('');
     }
     setHeadlineValid(true);
     setLocationValid(true);
     setHeadlineError(null);
+    setBioError(null);
     setLocationError(null);
   };
 
@@ -178,16 +152,33 @@ export default function ProfilePage() {
   const handleEditSave = async () => {
     if (!user || saving) return;
 
+    const trimmedHeadline = editHeadline.trim();
+    const trimmedBio = editBio.trim();
+    const trimmedLocation = editLocation.trim();
+
     let hasValidationError = false;
 
-    if (editHeadline.trim() && !headlineValid) {
+    if (trimmedHeadline.length > 100) {
+      setHeadlineError('Headline must be 100 characters or less.');
+      hasValidationError = true;
+    } else if (trimmedHeadline && !headlineValid) {
       setHeadlineError('Please select a profession from the suggestions.');
       hasValidationError = true;
     } else {
       setHeadlineError(null);
     }
 
-    if (editLocation.trim() && !locationValid) {
+    if (editBio.length > 500) {
+      setBioError('Bio must be 500 characters or less.');
+      hasValidationError = true;
+    } else {
+      setBioError(null);
+    }
+
+    if (trimmedLocation.length > 100) {
+      setLocationError('Location must be 100 characters or less.');
+      hasValidationError = true;
+    } else if (trimmedLocation && !locationValid) {
       setLocationError('Please select a location from the suggestions.');
       hasValidationError = true;
     } else {
@@ -199,16 +190,17 @@ export default function ProfilePage() {
     setSaving(true);
     try {
       const updated = await updateProfile(user._id, {
-        headline: editHeadline,
-        bio: editBio,
-        location: editLocation,
-        experience: editExperience,
+        headline: trimmedHeadline,
+        bio: trimmedBio,
+        location: trimmedLocation,
+        experience: normalizeExperience(editExperience),
       });
       if (updated) {
         setProfile(updated);
         setHeadlineValid(true);
         setLocationValid(true);
         setHeadlineError(null);
+        setBioError(null);
         setLocationError(null);
         setEditOpen(false);
       }
@@ -627,7 +619,12 @@ export default function ProfilePage() {
           </DialogHeader>
           <div className="space-y-4 py-3">
             <div className="space-y-2">
-              <Label htmlFor="headline" className="text-xs font-semibold text-muted-foreground uppercase">Headline</Label>
+              <div className="flex justify-between items-center">
+                <Label htmlFor="headline" className="text-xs font-semibold text-muted-foreground uppercase">Headline</Label>
+                <span className={cn("text-[11px] font-medium", editHeadline.length > 100 ? "text-red-500 font-bold" : "text-muted-foreground")}>
+                  {editHeadline.length} / 100
+                </span>
+              </div>
               <AutocompleteInput
                 id="headline"
                 value={editHeadline}
@@ -644,6 +641,7 @@ export default function ProfilePage() {
                 dataSource="roles"
                 debounceDelay={200}
                 placeholder="e.g. Senior Frontend Engineer"
+                maxLength={100}
                 className={cn("rounded-xl", headlineError && "border-red-500 focus-visible:ring-red-500")}
               />
               {headlineError && (
@@ -655,19 +653,29 @@ export default function ProfilePage() {
             <div className="space-y-2">
               <div className="flex justify-between items-center">
                 <Label htmlFor="bio" className="text-xs font-semibold text-muted-foreground uppercase">About Me (Bio)</Label>
-                <span className="text-[11px] text-muted-foreground font-medium">{editBio.length} / 500</span>
+                <span className={cn("text-[11px] font-medium", editBio.length > 500 ? "text-red-500 font-bold" : "text-muted-foreground")}>
+                  {editBio.length} / 500
+                </span>
               </div>
               <Textarea
                 id="bio"
                 value={editBio}
-                onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => setEditBio(e.target.value)}
+                onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => {
+                  setEditBio(e.target.value);
+                  if (bioError) setBioError(null);
+                }}
                 placeholder="Tell companies about yourself..."
                 rows={4}
                 maxLength={500}
-                className="rounded-xl resize-none"
+                className={cn("rounded-xl resize-none w-full max-w-full", bioError && "border-red-500 focus-visible:ring-red-500")}
               />
+              {bioError && (
+                <p className="text-xs text-red-500 font-medium mt-1 animate-in fade-in duration-150">
+                  {bioError}
+                </p>
+              )}
             </div>
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label htmlFor="location" className="text-xs font-semibold text-muted-foreground uppercase">Location</Label>
                 <AutocompleteInput
@@ -687,6 +695,7 @@ export default function ProfilePage() {
                   debounceDelay={500}
                   dropdownDirection="up"
                   placeholder="e.g. Greater Noida, Uttar Pradesh, India"
+                  maxLength={100}
                   className={cn("rounded-xl", locationError && "border-red-500 focus-visible:ring-red-500")}
                 />
                 {locationError && (
@@ -697,14 +706,14 @@ export default function ProfilePage() {
               </div>
               <div className="space-y-2">
                 <Label htmlFor="experience" className="text-xs font-semibold text-muted-foreground uppercase">Total Experience</Label>
-                <Select value={editExperience || "Entry-Level (0-2 years)"} onValueChange={(val) => setEditExperience(val)}>
+                <Select value={normalizeExperience(editExperience)} onValueChange={(val) => setEditExperience(val)}>
                   <SelectTrigger id="experience" className="rounded-xl text-xs h-10 border-input bg-background font-medium">
-                    <SelectValue placeholder="Select experience..." />
+                    <SelectValue placeholder="Select" />
                   </SelectTrigger>
-                  <SelectContent className="rounded-xl z-[9999] max-h-[116px]">
+                  <SelectContent className="rounded-xl z-[9999]">
                     {EXPERIENCE_OPTIONS.map((opt) => (
-                      <SelectItem key={opt} value={opt} className="text-xs rounded-lg cursor-pointer">
-                        {opt}
+                      <SelectItem key={opt.value} value={opt.label} className="text-xs rounded-lg cursor-pointer">
+                        {opt.label}
                       </SelectItem>
                     ))}
                   </SelectContent>

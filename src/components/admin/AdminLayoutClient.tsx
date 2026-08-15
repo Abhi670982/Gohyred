@@ -27,6 +27,7 @@ import {
   Shield,
   Mail,
   CreditCard,
+  Clock,
 } from "lucide-react";
 import { GohyredLogo } from "@/components/ui/gohyred-logo";
 
@@ -74,6 +75,7 @@ export default function AdminLayoutClient({ children, adminUser }: AdminLayoutCl
   const links = [
     { name: "Dashboard", href: "/admin/dashboard", icon: LayoutDashboard },
     { name: "Users", href: "/admin/users", icon: Users },
+    { name: "Pro Waitlist", href: "/admin/waitlist", icon: Clock },
     { name: "Admins", href: "/admin/admins", icon: Shield },
     { name: "Jobs", href: "/admin/jobs", icon: Briefcase },
     { name: "Crawler Monitoring", href: "/admin/crawler", icon: Activity },

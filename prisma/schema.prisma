@@ -27,11 +27,24 @@ model User {
   userJobs        UserJob[]
   crawlState      UserCrawlState?
   resumeAnalyses  ResumeAnalysis[]
+  proWaitlist     ProWaitlist?
 
   @@index([createdAt(sort: Desc)])
   @@index([role])
   @@index([status])
   @@map("users")
+}
+
+model ProWaitlist {
+  id        String   @id @default(uuid())
+  userId    String   @unique
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  planName  String?  @default("Pro")
+  joinedAt  DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([joinedAt(sort: Desc)])
+  @@map("pro_waitlist")
 }
 
 model Settings {

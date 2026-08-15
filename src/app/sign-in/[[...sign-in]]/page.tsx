@@ -364,7 +364,7 @@ export default function CustomSignInPage() {
     <div className="min-h-screen grid lg:grid-cols-2 bg-background lg:h-screen lg:overflow-hidden">
       {/* Left Panel */}
       <div className="hidden lg:flex flex-col justify-between p-6 xl:p-10 gradient-brand relative overflow-hidden h-full">
-        <GohyredLogo href="/" variant="icon" size={72} iconSrc="/authentication page logo2 copy.png" className="relative z-10" />
+        <GohyredLogo href="/" variant="auth-desktop" size="lg" className="relative z-10" />
 
         <AuthIllustration />
 
@@ -378,7 +378,7 @@ export default function CustomSignInPage() {
           animate={{ opacity: 1, y: 0 }}
           className="w-full max-w-[380px] xl:max-w-md my-auto"
         >
-          <GohyredLogo href="/" variant="icon" size={40} iconSrc="/authentication page logo2 copy.png" className="lg:hidden mb-6" />
+          <GohyredLogo href="/" variant="auth-mobile" size="md" className="lg:hidden mb-6" />
 
           {/* ── VERIFICATION CODE STEP ── */}
           {verificationStep ? (

@@ -37,29 +37,42 @@ export async function POST(req: NextRequest) {
 
     if (trimmedName.length > 100) {
       return NextResponse.json(
-        { success: false, error: "Name must be less than 100 characters." },
+        { success: false, error: "Full name must be 100 characters or fewer." },
         { status: 400 }
       );
     }
 
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(trimmedEmail) || trimmedEmail.length > 254) {
+    if (trimmedEmail.length > 254) {
+      return NextResponse.json(
+        { success: false, error: "Email address must be 254 characters or fewer." },
+        { status: 400 }
+      );
+    }
+    if (!emailRegex.test(trimmedEmail)) {
       return NextResponse.json(
         { success: false, error: "Please provide a valid email address." },
         { status: 400 }
       );
     }
 
-    if (trimmedSubject.length > 200) {
+    if (trimmedSubject.length > 150) {
       return NextResponse.json(
-        { success: false, error: "Subject must be less than 200 characters." },
+        { success: false, error: "Subject must be 150 characters or fewer." },
         { status: 400 }
       );
     }
 
-    if (trimmedMessage.length < 10 || trimmedMessage.length > 5000) {
+    if (trimmedMessage.length < 10) {
       return NextResponse.json(
-        { success: false, error: "Message must be between 10 and 5000 characters." },
+        { success: false, error: "Message must be at least 10 characters." },
+        { status: 400 }
+      );
+    }
+
+    if (trimmedMessage.length > 1000) {
+      return NextResponse.json(
+        { success: false, error: "Message must be 1,000 characters or fewer." },
         { status: 400 }
       );
     }
