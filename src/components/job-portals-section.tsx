@@ -929,13 +929,8 @@ export default function JobPortalsSection({
                 <div className="space-y-1.5">
                   <h3 className="font-bold text-lg text-foreground">Jobs adding soon</h3>
                   <p className="text-muted-foreground text-xs max-w-sm mx-auto leading-relaxed">
-                    We are currently updating our sourcing pipelines for <strong>{activePortal === 'foundit' ? 'Foundit' : 'Naukri'}</strong>. New job listings will be live shortly. In the meantime, please check out the other active portals!
+                    New job listings will be live shortly. In the meantime, please check out the other active portals!
                   </p>
-                </div>
-                <div className="flex gap-2">
-                  <Button onClick={doRefresh} variant="outline" className="rounded-xl text-xs gap-1.5">
-                    <RefreshCw className="w-3.5 h-3.5" /> Refresh Portal
-                  </Button>
                 </div>
               </motion.div>
             ) : (
