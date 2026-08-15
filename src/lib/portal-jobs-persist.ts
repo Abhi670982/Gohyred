@@ -215,7 +215,14 @@ export async function persistPortalJobs(
 
     try {
       await prisma.$transaction(async (tx) => {
-        for (const item of batch) {
+        // Parallelize database queries: resolve existing records concurrently for this batch
+        const lookups = await Promise.all(
+          batch.map((item) => findExistingJob(tx, item.identity))
+        );
+
+        for (let idx = 0; idx < batch.length; idx++) {
+          const item = batch[idx];
+          const existing = lookups[idx];
           const { job, classified, identity, canonicalApplyUrl, parsedPostedDate, matchScore, contentHash } = item;
 
           const updateData: any = {
@@ -247,7 +254,7 @@ export async function persistPortalJobs(
             updateData.postedAt = toRelativeDisplay(parsedPostedDate);
           }
 
-          const existing = await findExistingJob(tx, identity);
+          let dbJobId: string | null = existing?.id || null;
 
           if (existing) {
             // Unchanged detection: identical content + already active → SKIP
@@ -311,7 +318,8 @@ export async function persistPortalJobs(
                 createData.sourceJobKey = identity.sourceJobKey;
                 createData.canonicalUrlKey = identity.canonicalUrlKey;
               }
-              await tx.job.create({ data: createData });
+              const created = await tx.job.create({ data: createData });
+              dbJobId = created.id;
               jobsInserted++;
             } catch (createErr: any) {
               // Race with a concurrent crawl inserting the SAME identity: the
@@ -321,6 +329,7 @@ export async function persistPortalJobs(
                 const winner = await findExistingJob(tx, identity);
                 if (winner) {
                   await tx.job.update({ where: { id: winner.id }, data: { ...updateData, isActive: true } });
+                  dbJobId = winner.id;
                   jobsUpdated++;
                 } else {
                   throw createErr;
@@ -331,15 +340,12 @@ export async function persistPortalJobs(
             }
           }
 
-          if (userId) {
-            const dbJob = existing || (await tx.job.findFirst({ where: { fingerprint: identity.fingerprint }, select: { id: true } }));
-            if (dbJob) {
-              await tx.userJob.upsert({
-                where: { userId_jobId: { userId, jobId: dbJob.id } },
-                update: { matchedSkills: lowerSkills, matchScore },
-                create: { userId, jobId: dbJob.id, matchedSkills: lowerSkills, matchScore, discoveredAt: new Date() },
-              });
-            }
+          if (userId && dbJobId) {
+            await tx.userJob.upsert({
+              where: { userId_jobId: { userId, jobId: dbJobId } },
+              update: { matchedSkills: lowerSkills, matchScore },
+              create: { userId, jobId: dbJobId, matchedSkills: lowerSkills, matchScore, discoveredAt: new Date() },
+            });
           }
         }
       }, { timeout: 60000 });

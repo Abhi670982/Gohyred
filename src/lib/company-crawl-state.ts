@@ -6,7 +6,7 @@ import { CrawlStatus } from "@prisma/client";
  * Uses PostgreSQL `companies` table to survive worker process restarts.
  */
 
-const BACKOFF_WINDOW_MS = 30 * 60 * 1000; // 30 minutes backoff after failure
+const BACKOFF_WINDOW_MS = 2 * 60 * 1000; // 2 minutes backoff after failure
 
 export async function isCompanyInBackoff(companyName: string): Promise<boolean> {
   try {

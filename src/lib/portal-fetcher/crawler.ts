@@ -370,9 +370,13 @@ export async function crawlPortalJobs(options: CrawlOptions = {}) {
         let providerError: string | null = null;
         let providerErrCat: string | null = null;
 
-        for (const currentKeyword of keywords) {
+        // Parallelize keyword scraping: execute keyword queries concurrently to minimize latency
+        const keywordScrapes = keywords.map(async (currentKeyword) => {
+          const keywordAttemptJobs: any[] = [];
           let currentPage = startPage;
           let hasMore = true;
+          let kwError: string | null = null;
+          let kwErrCat: string | null = null;
 
           while (currentPage <= maxPagesLimit && hasMore) {
             try {
@@ -430,26 +434,40 @@ export async function crawlPortalJobs(options: CrawlOptions = {}) {
                   hasMore = false;
                 }
 
-                providerAttemptJobs.push(...pageUnified);
-                console.log(`[Multi-Provider] ${portal} [${provider.name}] page ${currentPage}: fetched ${res.jobs.length} jobs`);
+                keywordAttemptJobs.push(...pageUnified);
+                console.log(`[Multi-Provider] ${portal} [${provider.name}] page ${currentPage} (${currentKeyword}): fetched ${res.jobs.length} jobs`);
                 currentPage++;
               } else if (res.status === "NO_DATA") {
                 hasMore = false;
                 break;
               } else {
-                providerError = res.error || "Provider failed";
-                providerErrCat = res.errorCategory || "UNKNOWN_ERROR";
+                kwError = res.error || "Provider failed";
+                kwErrCat = res.errorCategory || "UNKNOWN_ERROR";
                 hasMore = false;
                 break;
               }
             } catch (err: any) {
               failedRequests++;
               const classified = classifyCrawlerError(err);
-              providerError = classified.message;
-              providerErrCat = classified.category;
+              kwError = classified.message;
+              kwErrCat = classified.category;
               hasMore = false;
               break;
             }
+          }
+
+          return { jobs: keywordAttemptJobs, error: kwError, errorCategory: kwErrCat };
+        });
+
+        const scrapeResults = await Promise.all(keywordScrapes);
+
+        for (const res of scrapeResults) {
+          if (res.jobs.length > 0) {
+            providerAttemptJobs.push(...res.jobs);
+          }
+          if (res.error) {
+            providerError = res.error;
+            providerErrCat = res.errorCategory;
           }
         }
 

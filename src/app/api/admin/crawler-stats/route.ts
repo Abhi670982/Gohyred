@@ -242,6 +242,16 @@ export async function GET() {
           } else if (lastSourceRun.status === "SUCCESS" && lastSourceRun.rawJobs === 0) {
             status = "PARTIAL";
             statusReason = lastSourceRun.errorMessage || "Provider request succeeded but returned 0 jobs.";
+          } else if (lastSourceRun.status === "FAILED") {
+            // DEGRADED vs FAILED: if the source has a historical success, it is degraded
+            // (transient failure) rather than fully failed (never worked or misconfigured).
+            if (lastSuccessfulRun) {
+              status = "DEGRADED";
+              statusReason = `Latest run failed (${lastSourceRun.errorCategory || "UNKNOWN_ERROR"}): ${lastSourceRun.errorMessage || "Unknown error"}. Last successful run had ${lastSuccessfulRun.rawJobs} jobs.`;
+            } else {
+              status = "FAILED";
+              statusReason = lastSourceRun.errorMessage || lastSourceRun.errorCategory || "Source execution failed with no prior success.";
+            }
           } else {
             status = "FAILED";
             statusReason = lastSourceRun.errorMessage || lastSourceRun.errorCategory || "Source execution failed.";
@@ -262,6 +272,9 @@ export async function GET() {
             failedJobs: lastSourceRun?.status === "FAILED" ? 1 : 0,
             totalInDb,
             provider: lastSourceRun?.provider || (src === "internshala" ? "Direct" : "Apify"),
+            latestError: lastSourceRun?.status === "FAILED" ? (lastSourceRun?.errorMessage || null) : null,
+            latestErrorCategory: lastSourceRun?.status === "FAILED" ? (lastSourceRun?.errorCategory || null) : null,
+            retryCount: lastSourceRun?.retryCount || 0,
           };
         } catch {
           return {
@@ -279,6 +292,9 @@ export async function GET() {
             failedJobs: 0,
             totalInDb: 0,
             provider: "Apify",
+            latestError: null,
+            latestErrorCategory: null,
+            retryCount: 0,
           };
         }
       })

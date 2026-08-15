@@ -59,6 +59,9 @@ interface SourceBreakdownItem {
   failedJobs: number;
   totalInDb: number;
   provider: string;
+  latestError?: string | null;
+  latestErrorCategory?: string | null;
+  retryCount?: number;
 }
 
 interface ErrorLogItem {
@@ -274,6 +277,13 @@ export default function AdminCrawlerMonitoringPage() {
           <span className="flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-amber-500/10 border border-amber-500/20 text-amber-400">
             <AlertTriangle className="w-3.5 h-3.5" />
             PARTIAL
+          </span>
+        );
+      case "DEGRADED":
+        return (
+          <span className="flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-orange-500/10 border border-orange-500/20 text-orange-400">
+            <AlertTriangle className="w-3.5 h-3.5" />
+            DEGRADED
           </span>
         );
       case "FAILED":
@@ -497,10 +507,21 @@ export default function AdminCrawlerMonitoringPage() {
                         {s.statusReason && (
                           <p className="text-[10px] text-[#a1a1aa] font-normal mt-0.5">{s.statusReason}</p>
                         )}
+                        {(s.status === "FAILED" || s.status === "DEGRADED") && s.latestError && (
+                          <p className="text-[10px] text-rose-400/80 font-normal mt-0.5 max-w-[200px] truncate" title={s.latestError}>
+                            {s.latestErrorCategory && <span className="font-semibold">[{s.latestErrorCategory}] </span>}
+                            {s.latestError}
+                          </p>
+                        )}
                       </div>
                     </div>
                   </td>
-                  <td className="py-3 px-3 text-[#a1a1aa] font-medium">{s.provider}</td>
+                  <td className="py-3 px-3 text-[#a1a1aa] font-medium">
+                    <div>{s.provider}</div>
+                    {typeof s.retryCount === "number" && s.retryCount > 0 && (
+                      <div className="text-[10px] text-amber-400/80 mt-0.5">{s.retryCount} retries</div>
+                    )}
+                  </td>
                   <td className="py-3 px-3">
                     {getStatusBadge(s.status)}
                   </td>

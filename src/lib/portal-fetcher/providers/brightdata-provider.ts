@@ -1,5 +1,5 @@
 import { JobPortalSource } from "../adapters/base-adapter";
-import { fetchWithBrightDataProxy } from "../../brightdata-proxy";
+import { fetchWithBrightDataProxy, inspectHtmlForAntiBot } from "../../brightdata-proxy";
 import { classifyCrawlerError } from "../error-classifier";
 import { JobProvider, JobProviderFetchParams, JobProviderResult } from "./job-provider.interface";
 import * as cheerio from "cheerio";
@@ -35,8 +35,8 @@ export class BrightDataProxyProvider implements JobProvider {
       targetUrl = `https://www.foundit.in/seeker/job-search?query=${encodedKeyword}&locations=${encodeURIComponent(location || "India")}&start=${(page - 1) * 15}`;
     }
 
-    let requestCount = 1;
-    let retryCount = 0;
+    const requestCount = 1;
+    const retryCount = 0;
 
     try {
       console.log(`[BrightDataProxyProvider] Scraping ${source} via proxy URL: ${targetUrl}`);
@@ -56,6 +56,14 @@ export class BrightDataProxyProvider implements JobProvider {
           retryCount,
           requestCount,
         };
+      }
+
+      // Anti-bot detection: if the page is a challenge/CAPTCHA/access-denied page,
+      // throw an error so classifyCrawlerError classifies it properly (FORBIDDEN)
+      // and the provider chain falls back to the next provider (SerpAPI, Direct).
+      const antiBot = inspectHtmlForAntiBot(html);
+      if (antiBot.isBlocked) {
+        throw new Error(`ANTI_BOT_BLOCKED (${antiBot.reason}): ${source} blocked BrightData proxy request at ${targetUrl}`);
       }
 
       const $ = cheerio.load(html);
