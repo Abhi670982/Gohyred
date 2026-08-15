@@ -33,7 +33,21 @@ const isPublicRoute = createRouteMatcher([
   "/api/proxy-image(.*)",
   "/api/announcement(.*)",
   "/api/suggestions(.*)",
+  "/api/pro-waitlist(.*)",
   "/pricing(.*)",
+]);
+
+const isProtectedRoute = createRouteMatcher([
+  "/dashboard(.*)",
+  "/applications(.*)",
+  "/profile(.*)",
+  "/settings(.*)",
+  "/onboarding(.*)",
+  "/saved-jobs(.*)",
+  "/admin(.*)",
+  "/test-upload(.*)",
+  "/jobs/saved(.*)",
+  "/resume/analyzer(.*)",
 ]);
 
 const allowedOrigins = [
@@ -65,17 +79,15 @@ export default clerkMiddleware(async (auth, request) => {
     return response;
   }
 
-  if (!isPublicRoute(request)) {
-    if (request.nextUrl.pathname.startsWith('/api/')) {
-      const { userId } = await auth();
-      if (!userId) {
-        return NextResponse.json(
-          { success: false, error: 'Please sign in or create an account to continue.', code: 'AUTHENTICATION_REQUIRED' },
-          { status: 401 }
-        );
-      }
-    } else {
-      await auth.protect();
+  if (isProtectedRoute(request)) {
+    await auth.protect();
+  } else if (request.nextUrl.pathname.startsWith('/api/') && !isPublicRoute(request)) {
+    const { userId } = await auth();
+    if (!userId) {
+      return NextResponse.json(
+        { success: false, error: 'Please sign in or create an account to continue.', code: 'AUTHENTICATION_REQUIRED' },
+        { status: 401 }
+      );
     }
   }
 

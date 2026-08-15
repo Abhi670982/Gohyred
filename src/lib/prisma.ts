@@ -3,39 +3,75 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { Pool } from "pg";
 
 const globalForPrisma = globalThis as unknown as {
-  prisma: PrismaClient | undefined;
+  prisma: (PrismaClient & { _isFallbackProxy?: boolean }) | undefined;
 };
 
-let prismaInstance: PrismaClient;
+function createFallbackProxy(): PrismaClient {
+  const createProxy = (path: string): any => {
+    const fn = function () {
+      throw new Error(`Cannot call ${path}: DATABASE_URL environment variable is missing`);
+    };
+    return new Proxy(fn, {
+      get: (_target, prop: string) => {
+        if (prop === "_isFallbackProxy") return true;
+        if (typeof prop === "symbol") return undefined;
+        return createProxy(`${path}.${prop}`);
+      },
+    });
+  };
+  return createProxy("prisma");
+}
 
-if (globalForPrisma.prisma && (globalForPrisma.prisma as any).portalJob) {
-  prismaInstance = globalForPrisma.prisma;
-} else {
+function getPrismaClient(): PrismaClient {
   const connectionString = process.env.DATABASE_URL;
   if (!connectionString) {
-    console.warn("DATABASE_URL environment variable is not defined");
-    // Create a mock proxy that throws when used, but allows initialization to succeed
-    prismaInstance = new Proxy({}, {
-      get: function(target, prop) {
-        return function() {
-          throw new Error(`Cannot call prisma.${String(prop)}: DATABASE_URL is missing`);
-        };
-      }
-    }) as any;
-  } else {
-    // Use pg Pool with Supabase transaction pooler (PgBouncer)
+    console.warn("[Prisma Client] DATABASE_URL environment variable is not defined");
+    return createFallbackProxy();
+  }
+
+  // Check if cached client is valid and contains proWaitlist
+  if (
+    globalForPrisma.prisma &&
+    typeof globalForPrisma.prisma.$connect === "function" &&
+    !globalForPrisma.prisma._isFallbackProxy &&
+    Boolean((globalForPrisma.prisma as any).proWaitlist)
+  ) {
+    return globalForPrisma.prisma;
+  }
+
+  // If cached client is invalid or stale, purge it
+  if (globalForPrisma.prisma) {
+    delete globalForPrisma.prisma;
+  }
+
+  try {
     const pool = new Pool({
       connectionString,
       max: 10,
     });
     const adapter = new PrismaPg(pool);
+    const client = new PrismaClient({ adapter });
 
-    prismaInstance = new PrismaClient({ adapter });
-  }
+    if (process.env.NODE_ENV !== "production") {
+      globalForPrisma.prisma = client;
+    }
 
-  if (process.env.NODE_ENV !== "production") {
-    globalForPrisma.prisma = prismaInstance;
+    return client;
+  } catch (err) {
+    console.error("[Prisma Client] Failed to initialize PrismaClient:", err);
+    return createFallbackProxy();
   }
 }
 
-export const prisma = prismaInstance;
+// Proxy wrapper ensures dynamic resolution on every property access,
+// completely eliminating stale client references during Next.js hot reloads.
+export const prisma = new Proxy({} as PrismaClient, {
+  get(_target, prop: string | symbol) {
+    const client = getPrismaClient();
+    const value = (client as any)[prop];
+    if (typeof value === "function") {
+      return value.bind(client);
+    }
+    return value;
+  },
+});

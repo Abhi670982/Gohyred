@@ -4,18 +4,26 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { cn } from '@/lib/utils';
 
-interface GohyredLogoProps {
-  /** 'full' displays icon + white "Gohyred" text. 'icon' displays only the icon symbol. */
-  variant?: 'full' | 'icon';
+export interface GohyredLogoProps {
+  /**
+   * 'full': default website lockup (gohyred-icon.png + Gohyred text)
+   * 'auth': responsive auth lockup (desktop: gohyred-white logo.png, mobile: gohyred-icon.png)
+   * 'auth-desktop': desktop auth lockup (gohyred-white logo.png + white Gohyred text)
+   * 'auth-mobile': mobile auth lockup (gohyred-icon.png + theme Gohyred text)
+   * 'icon': icon symbol only (gohyred-icon.png)
+   */
+  variant?: 'full' | 'auth' | 'auth-desktop' | 'auth-mobile' | 'icon';
   /** Preset size: 'sm' (24px icon), 'md' (32px icon), 'lg' (40px icon), 'xl' (48px icon), or custom px number */
   size?: 'sm' | 'md' | 'lg' | 'xl' | number;
   /** Optional link destination (e.g. "/") */
   href?: string;
   /** Optional className for container styling */
   className?: string;
-  /** Whether to hide text on mobile screens (default: false, keeps full brand lockup) */
+  /** Whether to hide text on mobile screens (default: false) */
   hideTextOnMobile?: boolean;
-  /** Override the default icon image path (e.g. "/gohyred-icon-white.png" for light-on-dark panels) */
+  /** Optional text color override (e.g. "text-white" for dark panels) */
+  textColor?: string;
+  /** Override the default icon image path */
   iconSrc?: string;
   /** Optional click handler */
   onClick?: (e: React.MouseEvent<HTMLAnchorElement | HTMLDivElement>) => void;
@@ -27,68 +35,194 @@ export function GohyredLogo({
   href,
   className,
   hideTextOnMobile = false,
+  textColor,
   iconSrc,
   onClick,
 }: GohyredLogoProps) {
-  let iconSize = 32;
-  let textSizeClass = 'text-xl';
+  let iconHeight = 32;
+  let textSizeClass = 'text-lg sm:text-xl';
   let gapClass = 'gap-2.5';
 
   if (typeof size === 'number') {
-    iconSize = size;
-    textSizeClass = size < 28 ? 'text-lg' : size < 40 ? 'text-xl' : 'text-2xl';
+    iconHeight = size;
+    textSizeClass = size < 28 ? 'text-base sm:text-lg' : size < 40 ? 'text-lg sm:text-xl' : 'text-xl sm:text-2xl';
   } else {
     switch (size) {
       case 'sm':
-        iconSize = 22;
+        iconHeight = 24;
         textSizeClass = 'text-base sm:text-lg';
-        gapClass = 'gap-1.5';
+        gapClass = 'gap-2';
         break;
       case 'md':
-        iconSize = 28;
+        iconHeight = 32;
         textSizeClass = 'text-lg sm:text-xl';
-        gapClass = 'gap-2';
+        gapClass = 'gap-2.5';
         break;
       case 'lg':
-        iconSize = 34;
+        iconHeight = 40;
         textSizeClass = 'text-xl sm:text-2xl';
-        gapClass = 'gap-2';
+        gapClass = 'gap-2.5';
         break;
       case 'xl':
-        iconSize = 42;
+        iconHeight = 48;
         textSizeClass = 'text-2xl sm:text-3xl';
-        gapClass = 'gap-2.5';
+        gapClass = 'gap-3';
         break;
     }
   }
 
-  const isCustomIcon = Boolean(iconSrc);
-  const logoSrc = iconSrc || "/gohyred-icon-white.png";
+  // Determine logo asset source based on variant
+  const defaultIconSrc = iconSrc || '/gohyred-icon.png';
+  const whiteLogoSrc = '/gohyred-white%20logo.png';
+
+  // Responsive Auth Lockup (Desktop: gohyred-white logo.png, Mobile: gohyred-icon.png)
+  if (variant === 'auth') {
+    const authContent = (
+      <div className={cn('inline-flex items-center group select-none', className)}>
+        {/* Desktop View: gohyred-white logo.png + white text */}
+        <div className={cn('hidden lg:inline-flex items-center', gapClass)}>
+          <Image
+            src={whiteLogoSrc}
+            alt="Gohyred Logo"
+            width={iconHeight * 2}
+            height={iconHeight}
+            priority
+            className="object-contain flex-shrink-0 group-hover:scale-105 transition-transform duration-200"
+            style={{ height: iconHeight, width: 'auto' }}
+          />
+          <span
+            className={cn('font-bold tracking-tight text-white', textSizeClass)}
+            style={{ fontFamily: 'Inter, system-ui, -apple-system, sans-serif' }}
+          >
+            Gohyred
+          </span>
+        </div>
+
+        {/* Mobile View: gohyred-icon.png + theme text */}
+        <div className={cn('inline-flex lg:hidden items-center', gapClass)}>
+          <Image
+            src={defaultIconSrc}
+            alt="Gohyred Logo"
+            width={iconHeight * 2}
+            height={iconHeight}
+            priority
+            className="object-contain flex-shrink-0 group-hover:scale-105 transition-transform duration-200"
+            style={{ height: iconHeight, width: 'auto' }}
+          />
+          <span
+            className={cn(
+              'font-bold tracking-tight transition-colors duration-200',
+              textColor || 'text-foreground dark:text-white',
+              textSizeClass
+            )}
+            style={{ fontFamily: 'Inter, system-ui, -apple-system, sans-serif' }}
+          >
+            Gohyred
+          </span>
+        </div>
+      </div>
+    );
+
+    if (href) {
+      return (
+        <Link href={href} onClick={onClick} className="inline-flex items-center focus:outline-none">
+          {authContent}
+        </Link>
+      );
+    }
+    return authContent;
+  }
+
+  // Explicit Auth Desktop Lockup
+  if (variant === 'auth-desktop') {
+    const desktopContent = (
+      <div className={cn('inline-flex items-center group select-none', gapClass, className)}>
+        <Image
+          src={whiteLogoSrc}
+          alt="Gohyred Logo"
+          width={iconHeight * 2}
+          height={iconHeight}
+          priority
+          className="object-contain flex-shrink-0 group-hover:scale-105 transition-transform duration-200"
+          style={{ height: iconHeight, width: 'auto' }}
+        />
+        <span
+          className={cn('font-bold tracking-tight text-white', textSizeClass)}
+          style={{ fontFamily: 'Inter, system-ui, -apple-system, sans-serif' }}
+        >
+          Gohyred
+        </span>
+      </div>
+    );
+
+    if (href) {
+      return (
+        <Link href={href} onClick={onClick} className="inline-flex items-center focus:outline-none">
+          {desktopContent}
+        </Link>
+      );
+    }
+    return desktopContent;
+  }
+
+  // Explicit Auth Mobile Lockup
+  if (variant === 'auth-mobile') {
+    const mobileContent = (
+      <div className={cn('inline-flex items-center group select-none', gapClass, className)}>
+        <Image
+          src={defaultIconSrc}
+          alt="Gohyred Logo"
+          width={iconHeight * 2}
+          height={iconHeight}
+          priority
+          className="object-contain flex-shrink-0 group-hover:scale-105 transition-transform duration-200"
+          style={{ height: iconHeight, width: 'auto' }}
+        />
+        <span
+          className={cn(
+            'font-bold tracking-tight transition-colors duration-200',
+            textColor || 'text-foreground dark:text-white',
+            textSizeClass
+          )}
+          style={{ fontFamily: 'Inter, system-ui, -apple-system, sans-serif' }}
+        >
+          Gohyred
+        </span>
+      </div>
+    );
+
+    if (href) {
+      return (
+        <Link href={href} onClick={onClick} className="inline-flex items-center focus:outline-none">
+          {mobileContent}
+        </Link>
+      );
+    }
+    return mobileContent;
+  }
+
+  // Website-wide default lockup (variant="full" or variant="icon")
+  const currentLogoSrc = variant === 'icon' ? defaultIconSrc : (iconSrc || defaultIconSrc);
 
   const content = (
     <div className={cn('inline-flex items-center group select-none', gapClass, className)}>
-      {/* Logo icon */}
+      {/* Logo Icon */}
       <Image
-        src={logoSrc}
+        src={currentLogoSrc}
         alt="Gohyred Logo"
-        width={typeof size === 'number' ? size * 4 : iconSize * 4}
-        height={iconSize}
+        width={iconHeight * 2}
+        height={iconHeight}
         priority
         className="object-contain flex-shrink-0 group-hover:scale-105 transition-transform duration-200"
-        style={{
-          height: iconSize,
-          width: 'auto',
-        }}
+        style={{ height: iconHeight, width: 'auto' }}
       />
 
-      {/* Wordmark text */}
+      {/* Wordmark Text */}
       {variant === 'full' && (
         <span
           className={cn(
             'font-bold tracking-tight transition-colors duration-200',
-            isCustomIcon
-              ? 'text-white'
-              : 'text-blue-950 dark:text-white',
+            textColor || 'text-foreground dark:text-white',
             textSizeClass,
             hideTextOnMobile && 'hidden sm:inline-block'
           )}
@@ -112,4 +246,3 @@ export function GohyredLogo({
 }
 
 export default GohyredLogo;
-

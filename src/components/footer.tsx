@@ -6,6 +6,40 @@ import { useAuth } from '@clerk/nextjs';
 
 import { GohyredLogo } from '@/components/ui/gohyred-logo';
 
+const InstagramIcon = ({ className }: { className?: string }) => (
+  <svg
+    className={className}
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <rect width="20" height="20" x="2" y="2" rx="5" ry="5" />
+    <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z" />
+    <line x1="17.5" x2="17.51" y1="6.5" y2="6.5" />
+  </svg>
+);
+
+const LinkedinIcon = ({ className }: { className?: string }) => (
+  <svg
+    className={className}
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <path d="M16 8a6 6 0 0 1 6 6v7h-4v-7a2 2 0 0 0-2-2 2 2 0 0 0-2 2v7h-4v-7a6 6 0 0 1 6-6z" />
+    <rect width="4" height="12" x="2" y="9" />
+    <circle cx="4" cy="4" r="2" />
+  </svg>
+);
+
 const footerLinks = {
   Product: [
     { label: 'Find Jobs', href: '/jobs' },
@@ -34,10 +68,37 @@ export default function Footer() {
           {/* Brand */}
           <div className="lg:col-span-2">
             <GohyredLogo href="/" size="md" className="mb-4" />
-            <p className="text-sm text-muted-foreground leading-relaxed max-w-xs mb-6">
+            <p className="text-sm text-muted-foreground leading-relaxed max-w-xs mb-5">
               Search once. Discover opportunities everywhere.<br />
               Find thousands of jobs from leading platforms—all in one place.
             </p>
+
+            {/* Follow us */}
+            <div className="space-y-2">
+              <p className="text-xs font-semibold text-foreground uppercase tracking-wider">
+                Follow us
+              </p>
+              <div className="flex items-center gap-3">
+                <a
+                  href="https://www.instagram.com/gohyred/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="Gohyred on Instagram"
+                  className="w-9 h-9 rounded-xl bg-accent/50 hover:bg-accent text-muted-foreground hover:text-foreground border border-border/50 flex items-center justify-center transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary touch-auto"
+                >
+                  <InstagramIcon className="w-4 h-4" />
+                </a>
+                <a
+                  href="https://www.linkedin.com/company/gohyred"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="Gohyred on LinkedIn"
+                  className="w-9 h-9 rounded-xl bg-accent/50 hover:bg-accent text-muted-foreground hover:text-foreground border border-border/50 flex items-center justify-center transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary touch-auto"
+                >
+                  <LinkedinIcon className="w-4 h-4" />
+                </a>
+              </div>
+            </div>
           </div>
 
           {/* Links */}

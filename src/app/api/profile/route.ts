@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAuthUser, safeErrorResponse } from "@/lib/security";
+import { normalizeExperience } from "@/lib/constants/experience";
 
 export const dynamic = "force-dynamic";
 
@@ -216,10 +217,39 @@ export async function PUT(req: NextRequest) {
     }
 
     const updateData: any = {};
-    if (body.headline !== undefined) updateData.headline = body.headline;
-    if (body.bio !== undefined) updateData.bio = body.bio;
-    if (body.location !== undefined) updateData.location = body.location;
-    if (body.experience !== undefined) updateData.experience = body.experience;
+    if (body.headline !== undefined) {
+      const headline = String(body.headline).trim();
+      if (headline.length > 100) {
+        return NextResponse.json(
+          { success: false, error: "Headline must be 100 characters or less." },
+          { status: 400 }
+        );
+      }
+      updateData.headline = headline;
+    }
+    if (body.bio !== undefined) {
+      const bio = String(body.bio).trim();
+      if (bio.length > 500) {
+        return NextResponse.json(
+          { success: false, error: "Bio must be 500 characters or less." },
+          { status: 400 }
+        );
+      }
+      updateData.bio = bio;
+    }
+    if (body.location !== undefined) {
+      const location = String(body.location).trim();
+      if (location.length > 100) {
+        return NextResponse.json(
+          { success: false, error: "Location must be 100 characters or less." },
+          { status: 400 }
+        );
+      }
+      updateData.location = location;
+    }
+    if (body.experience !== undefined) {
+      updateData.experience = normalizeExperience(body.experience);
+    }
     if (body.resumeUrl !== undefined) updateData.resumeUrl = body.resumeUrl;
     if (body.resumeName !== undefined) updateData.resumeName = body.resumeName;
     if (body.resumeUpdatedAt !== undefined) updateData.resumeUpdatedAt = body.resumeUpdatedAt ? new Date(body.resumeUpdatedAt) : null;
