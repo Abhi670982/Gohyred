@@ -13,6 +13,7 @@ import { buildCanonicalFingerprint, buildJobIdentity, buildSourceJobKey, dedupeD
 import { saveCrawlerCheckpoint } from "./crawler-checkpoint";
 import { reconcileSourceJobs } from "./job-reconciliation";
 import { identityColumnsAvailable } from "./identity-support";
+import { computeFeatured } from "./featured-detect";
 
 
 // Helper to clean HTML from descriptions
@@ -934,6 +935,15 @@ export async function runSourceSync(
               pgType = unified.jobType || "full_time";
             }
 
+            const calculatedScore = calculateRelevanceScore(
+              {
+                title: unified.title,
+                skills: unified.skills,
+                description: unified.description,
+              },
+              keywords
+            );
+
             const newJob = await prisma.job.create({
               data: {
                 title: unified.title,
@@ -950,28 +960,9 @@ export async function runSourceSync(
                 type: pgType as any,
                 jobType: unified.jobType,
                 skills: unified.skills,
-                matchScore: 70 + Math.floor(Math.random() * 25),
-                // REAL source posting date — null (dateless) instead of crawl time
-                postedAt: jobDate ? toRelativeTimeString(jobDate) : "Recently listed",
-                postedAtDate: jobDate,
-                description: unified.description,
-                descriptionHtml: unified.descriptionHtml,
-                source: source,
-                sourceId: unified.sourceId,
-                sourceUrl: identity.canonicalUrl || unified.sourceUrl,
-                applyUrl: unified.applyUrl,
-                city: unified.city,
-                country: unified.country,
-                isRemote: unified.isRemote,
-                salaryCurrency: unified.salaryCurrency,
-                salaryPeriod: unified.salaryPeriod,
-                fetchedAt: unified.fetchedAt || new Date(),
-                dedupeHash: unified.dedupeHash,
-                fingerprint,
-                category: "Engineering",
-                featured: Math.random() > 0.85,
-                matchedSkill,
-                isActive: true,
+                matchScore: calculatedScore,
+                // Deterministic featured flag based on title and company
+                featured: computeFeatured(unified.title, unified.company),
                 ...(await identityColumnsAvailable()
                   ? { sourceJobKey: identity.sourceJobKey, canonicalUrlKey: identity.canonicalUrlKey }
                   : {}),

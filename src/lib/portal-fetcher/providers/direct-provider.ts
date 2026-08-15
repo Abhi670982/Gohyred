@@ -6,6 +6,7 @@ import { stableFallbackId } from "../utils/job-normalize";
 export class DirectPortalProvider implements JobProvider {
   readonly name = "Direct";
 
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   supportsSource(source: JobPortalSource): boolean {
     return true; // Supports all portals as a direct/API fallback
   }
@@ -13,8 +14,8 @@ export class DirectPortalProvider implements JobProvider {
   async fetchJobs(params: JobProviderFetchParams): Promise<JobProviderResult> {
     const { source, keywords, page } = params;
     const keywordStr = keywords[0] || "Software Engineer";
-    let requestCount = 1;
-    let retryCount = 0;
+    const requestCount = 1;
+    const retryCount = 0;
 
     try {
       console.log(`[DirectPortalProvider] Fetching direct API fallback for ${source} [${keywordStr}] page ${page}...`);
@@ -26,18 +27,23 @@ export class DirectPortalProvider implements JobProvider {
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), 8000);
 
-        const res = await fetch(url, {
-          headers: {
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
-            Accept: "application/json",
-          },
-          signal: controller.signal,
-        });
-        clearTimeout(timer);
+        try {
+          const res = await fetch(url, {
+            headers: {
+              "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+              Accept: "application/json",
+            },
+            signal: controller.signal,
+          });
 
-        if (res.ok) {
+          if (!res.ok) {
+            throw new Error(`Internshala API responded with status: ${res.status}`);
+          }
+
           const data = await res.json().catch(() => ({}));
           rawJobs = data.jobs || data.internships || [];
+        } finally {
+          clearTimeout(timer);
         }
       } else if (source === "wellfound" || source === "indeed" || source === "linkedin") {
         // Fallback to public developer job API endpoints (Jobicy / Remotive / Arbeitnow)
@@ -45,10 +51,13 @@ export class DirectPortalProvider implements JobProvider {
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), 8000);
 
-        const res = await fetch(fallbackUrl, { signal: controller.signal });
-        clearTimeout(timer);
+        try {
+          const res = await fetch(fallbackUrl, { signal: controller.signal });
 
-        if (res.ok) {
+          if (!res.ok) {
+            throw new Error(`Jobicy API responded with status: ${res.status}`);
+          }
+
           const data = await res.json().catch(() => ({}));
           const jobsList = data.jobs || [];
 
@@ -62,6 +71,8 @@ export class DirectPortalProvider implements JobProvider {
             postedDate: j.pubDate || "Recently",
             salary: j.annualSalaryMin ? `${j.annualSalaryMin} ${j.salaryCurrency || "USD"}` : null,
           }));
+        } finally {
+          clearTimeout(timer);
         }
       }
 

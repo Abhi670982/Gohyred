@@ -15,6 +15,8 @@ export interface RawAggregatorJob {
   descriptionHtml?: string;
   isRemote?: boolean;
 }
+import crypto from "crypto";
+import { isPlaceholder } from "../placeholder-detect";
 
 // Helper for fetching with exponential backoff & HTTP 429 rate limit handling
 async function fetchWithRetry(url: string, init?: RequestInit, maxRetries = 3): Promise<Response> {
@@ -80,7 +82,7 @@ export async function fetchHimalayasJobs(keyword: string): Promise<RawAggregator
       const salaryMax = job.maxSalary ? Number(job.maxSalary) : undefined;
       
       return {
-        id: job.guid || String(Math.random()),
+        id: isPlaceholder(job.guid) ? crypto.createHash('sha256').update(`${job.title}|${job.company}|${job.url}`).digest('hex').slice(0,12) : job.guid,
         title: job.title,
         company: job.companyName,
         companyLogoUrl: job.companyLogo || undefined,
@@ -122,7 +124,7 @@ export async function fetchArbeitnowJobs(keyword: string): Promise<RawAggregator
     );
     
     return filtered.map((job: any) => ({
-      id: job.slug || String(Math.random()),
+      id: isPlaceholder(job.slug) ? crypto.createHash('sha256').update(`${job.title}|${job.company}|${job.url}`).digest('hex').slice(0,12) : job.slug,
       title: job.title,
       company: job.company_name,
       location: job.location || "Remote",

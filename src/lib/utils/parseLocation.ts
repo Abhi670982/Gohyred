@@ -5,10 +5,7 @@ export interface ParsedIndiaLocationResult {
   isIndiaMatch: boolean;
 }
 
-const INDIA_KEYWORDS = [
-  "india", "bengaluru", "bangalore", "hyderabad", "gurgaon", "gurugram",
-  "noida", "mumbai", "pune", "chennai", "delhi", "ncr", "kolkata", "ahmedabad"
-];
+
 
 function extractCity(locLower: string): string | undefined {
   if (locLower.includes("bengaluru") || locLower.includes("bangalore")) return "Bengaluru";
@@ -35,74 +32,40 @@ function determineRemoteType(locLower: string): "remote" | "hybrid" | "onsite" {
 /**
  * Provider-agnostic location parser.
  * Retains rawLocation and maps city, country, state, and remoteType.
+ * Set to accept worldwide jobs (always matches isIndiaMatch: true).
  */
 export function parseJobLocation(rawLocation: string, atsCountry?: string): ParsedIndiaLocationResult {
   const loc = (rawLocation || "").trim();
   const locLower = loc.toLowerCase();
   const remoteType = determineRemoteType(locLower);
 
-  // 1. Structured country code check
+  let country = "United States";
   if (atsCountry) {
     const cLower = String(atsCountry).toLowerCase().trim();
     if (cLower === "in" || cLower === "ind" || cLower.includes("india")) {
-      return {
-        location: {
-          city: extractCity(locLower) || loc.split(",")[0]?.trim(),
-          country: "India",
-          remoteType,
-          rawLocation: loc,
-        },
-        isIndiaMatch: true,
-      };
+      country = "India";
+    } else {
+      country = atsCountry.trim();
+    }
+  } else {
+    const parts = loc.split(",");
+    const candidate = parts.length > 1 ? parts[parts.length - 1].trim() : "";
+    if (candidate) {
+      country = candidate;
+    } else if (remoteType === "remote") {
+      country = "Remote / Global";
     }
   }
 
-  // 2. Text keyword matching
-  const hasIndiaKeyword = INDIA_KEYWORDS.some((k) => locLower.includes(k));
-  if (hasIndiaKeyword) {
-    return {
-      location: {
-        city: extractCity(locLower) || loc.split(",")[0]?.trim(),
-        country: "India",
-        remoteType,
-        rawLocation: loc,
-      },
-      isIndiaMatch: true,
-    };
-  }
-
-  // 3. Global remote roles matching India eligibility
-  const isGlobalRemote = remoteType === "remote" && (
-    locLower.includes("global") ||
-    locLower.includes("worldwide") ||
-    locLower.includes("anywhere") ||
-    locLower.includes("asia")
-  );
-
-  if (isGlobalRemote) {
-    return {
-      location: {
-        city: "Remote",
-        country: "India",
-        remoteType: "remote",
-        rawLocation: loc,
-      },
-      isIndiaMatch: true,
-    };
-  }
-
-  // Fallback for non-India location
-  const parts = loc.split(",");
-  const countryCandidate = parts.length > 1 ? parts[parts.length - 1].trim() : undefined;
-  const cityCandidate = parts.length > 0 && parts[0].trim() !== "" ? parts[0].trim() : undefined;
+  const city = extractCity(locLower) || loc.split(",")[0]?.trim() || "Remote";
 
   return {
     location: {
-      city: cityCandidate,
-      country: countryCandidate,
+      city,
+      country,
       remoteType,
       rawLocation: loc,
     },
-    isIndiaMatch: false,
+    isIndiaMatch: true, // Always true to accept all worldwide jobs
   };
 }

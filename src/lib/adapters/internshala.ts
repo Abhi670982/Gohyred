@@ -45,7 +45,7 @@ export class InternshalaAdapter implements SourceAdapter {
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
       );
 
-      const delay = 1500 + Math.random() * 2000;
+      const delay = 2000;
       await new Promise((resolve) => setTimeout(resolve, delay));
 
       console.log(`[Internshala Adapter] Navigating to ${url}...`);

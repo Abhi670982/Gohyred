@@ -18,6 +18,7 @@ export interface ErrorClassification {
   isTransient: boolean;   // Eligible for limited retries with backoff
   isRateLimit: boolean;   // Rate limited (429)
   message: string;
+  isAborted?: boolean;    // Specific flag for user-initiated aborts
 }
 
 export function classifyCrawlerError(error: any): ErrorClassification {
@@ -75,8 +76,16 @@ export function classifyCrawlerError(error: any): ErrorClassification {
     };
   }
 
-  // 4. Forbidden (403)
-  if (status === 403 || lower.includes("403") || lower.includes("forbidden") || lower.includes("permission denied")) {
+  // 4. Forbidden (403 / Anti-bot)
+  if (
+    status === 403 ||
+    lower.includes("403") ||
+    lower.includes("forbidden") ||
+    lower.includes("permission denied") ||
+    lower.includes("captcha") ||
+    lower.includes("security check") ||
+    lower.includes("blocked")
+  ) {
     return {
       category: "FORBIDDEN",
       isHardFailure: true,
@@ -104,7 +113,13 @@ export function classifyCrawlerError(error: any): ErrorClassification {
   }
 
   // 6. Rate Limited (429)
-  if (status === 429 || lower.includes("429") || lower.includes("too many requests") || lower.includes("rate limit")) {
+  if (
+    status === 429 ||
+    lower.includes("429") ||
+    lower.includes("too many requests") ||
+    lower.includes("rate limit") ||
+    lower.includes("throttled")
+  ) {
     return {
       category: "RATE_LIMITED",
       isHardFailure: false,
@@ -114,14 +129,22 @@ export function classifyCrawlerError(error: any): ErrorClassification {
     };
   }
 
-  // 7. Timeouts
-  if (status === 408 || lower.includes("timeout") || lower.includes("timed out") || lower.includes("etimedout")) {
+  // 7. Timeouts / Aborts
+  if (
+    status === 408 ||
+    lower.includes("timeout") ||
+    lower.includes("timed out") ||
+    lower.includes("etimedout") ||
+    lower.includes("aborterror") ||
+    lower.includes("aborted")
+  ) {
     return {
       category: "TIMEOUT",
       isHardFailure: false,
       isTransient: true,
       isRateLimit: false,
       message: msg,
+      isAborted: lower.includes("abort"),
     };
   }
 
