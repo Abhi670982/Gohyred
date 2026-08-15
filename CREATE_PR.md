@@ -45,7 +45,7 @@ This PR merges the `Abhishek` development branch into `main`. It incorporates se
 - Polished pricing modal structures, pricing dynamic tier listings, and subscription details.
 
 ### 5. 🔍 Foundit & Naukri Placeholder Empty States
-- Custom placeholder screen for `foundit` and `naukri` tabs when zero jobs are returned, showing a clean Clock layout and a helpful "Jobs adding soon" explanation rather than a default "No jobs found" alert.
+- Custom placeholder screen for `foundit` and `naukri` tabs when zero jobs are returned, showing a clean Clock layout and direct message saying: *"New job listings will be live shortly. In the meantime, please check out the other active portals!"* (the "Refresh Portal" button was removed for a cleaner visual flow).
 
 ---
 
