@@ -290,7 +290,7 @@ export default function CustomSignUpPage() {
       </div>
 
       {/* Right Panel */}
-      <div className="flex items-center justify-center p-4 xl:p-8 bg-background h-full lg:overflow-hidden">
+      <div className="flex flex-col items-center p-4 xl:p-8 bg-background h-full overflow-y-auto">
         <motion.div
           initial={{ opacity: 0, y: 15 }}
           animate={{ opacity: 1, y: 0 }}
