@@ -5,6 +5,7 @@ import { Bookmark, BookmarkCheck } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAuthGuard } from '@/hooks/use-auth-guard';
 import { saveJob, unsaveJob } from '@/lib/api-helper';
+import { trackGAEvent } from '@/lib/analytics';
 
 interface SaveJobButtonProps {
   jobId: string;
@@ -13,6 +14,8 @@ interface SaveJobButtonProps {
   onSavedToggle?: (jobId: string, nowSaved: boolean) => void;
   onLimitReached?: (code?: string, message?: string) => void;
   className?: string;
+  jobTitle?: string;
+  company?: string;
 }
 
 export default function SaveJobButton({
@@ -21,7 +24,9 @@ export default function SaveJobButton({
   initialIsSaved = false,
   onSavedToggle,
   onLimitReached,
-  className
+  className,
+  jobTitle = '',
+  company = ''
 }: SaveJobButtonProps) {
   const [saved, setSaved] = useState(initialIsSaved);
   const [loading, setLoading] = useState(false);
@@ -40,15 +45,21 @@ export default function SaveJobButton({
           const result = await saveJob(userId, jobId);
           if (!result) { 
             setSaved(saved); 
-          } else if (onSavedToggle) {
-            onSavedToggle(jobId, true);
+          } else {
+            trackGAEvent('save_job', { job_id: jobId, job_title: jobTitle, company: company });
+            if (onSavedToggle) {
+              onSavedToggle(jobId, true);
+            }
           }
         } else {
           const success = await unsaveJob(userId, jobId);
           if (!success) { 
             setSaved(saved); 
-          } else if (onSavedToggle) {
-            onSavedToggle(jobId, false);
+          } else {
+            trackGAEvent('unsave_job', { job_id: jobId, job_title: jobTitle, company: company });
+            if (onSavedToggle) {
+              onSavedToggle(jobId, false);
+            }
           }
         }
       } catch (err: any) {

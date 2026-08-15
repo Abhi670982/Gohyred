@@ -1,3 +1,5 @@
+import { trackGAEvent } from '@/lib/analytics';
+
 export interface DbUser {
   _id: string;
   clerkId: string;
@@ -616,6 +618,7 @@ export async function uploadResume(userId: string, file: File, confirmOverwrite 
       };
     }
     if (data.success && (data as any).data) {
+      trackGAEvent('resume_upload', { file_type: file.type, file_size: file.size });
       profileCache.set(userId, { data: (data as any).data, time: Date.now() });
     } else {
       profileCache.delete(userId);

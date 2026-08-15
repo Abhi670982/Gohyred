@@ -13,6 +13,7 @@ import { PricingSection } from '@/components/pricing/PricingSection';
 import { TRUST_BADGES, FREE_PLAN_FEATURES, PRO_MONTHLY_FEATURES, PRO_YEARLY_FEATURES } from '@/lib/plans';
 import dynamic from 'next/dynamic';
 import Navbar from '@/components/navbar';
+import { trackGAEvent } from '@/lib/analytics';
 
 const Footer = dynamic(() => import('@/components/footer'), { ssr: true });
 
@@ -65,6 +66,7 @@ export default function PricingPage() {
   const [currentPlanId, setCurrentPlanId] = useState<string>('free');
 
   useEffect(() => {
+    trackGAEvent('pricing_view');
     async function loadStatus() {
       try {
         const res = await fetch('/api/user-plan/status');

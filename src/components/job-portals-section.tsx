@@ -20,6 +20,7 @@ import {
   DropdownMenuCheckboxItem,
 } from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
+import { trackGAEvent } from '@/lib/analytics';
 import PortalJobCard from '@/components/portal-job-card';
 import { PortalUnifiedJob as PortalJobDTOV1 } from '@/lib/portal-fetcher/adapters/base-adapter';
 import { parsePostedDate } from '@/lib/parse-posted-date';
@@ -288,18 +289,27 @@ export default function JobPortalsSection({
   }, [activePortal, portalTotalCounts, totalJobsCount]);
 
   const toggleJobType = (val: string) => {
+    const isAdding = !selectedJobTypes.includes(val);
     setSelectedJobTypes(prev =>
       prev.includes(val) ? prev.filter(v => v !== val) : [...prev, val]
     );
+    if (isAdding) {
+      trackGAEvent('job_filter', { filter_type: 'job_type', filter_value: val });
+    }
   };
 
   const toggleExpLevel = (val: string) => {
+    const isAdding = !selectedExpLevels.includes(val);
     setSelectedExpLevels(prev =>
       prev.includes(val) ? prev.filter(v => v !== val) : [...prev, val]
     );
+    if (isAdding) {
+      trackGAEvent('job_filter', { filter_type: 'experience_level', filter_value: val });
+    }
   };
 
   const clearAllFilters = () => {
+    trackGAEvent('job_filter', { filter_type: 'clear_all_portals', filter_value: 'true' });
     setSelectedJobTypes([]);
     setSelectedExpLevels([]);
     setRemoteOnly(false);
@@ -557,6 +567,11 @@ export default function JobPortalsSection({
             <Input
               value={locationOverride}
               onChange={(e) => setLocationOverride(e.target.value)}
+              onBlur={(e) => {
+                if (e.target.value.trim()) {
+                  trackGAEvent('job_filter', { filter_type: 'location_override', filter_value: e.target.value.trim() });
+                }
+              }}
               placeholder="City, country or remote..."
               className="pl-9 h-10 text-xs rounded-xl border-border bg-background"
             />
@@ -618,7 +633,11 @@ export default function JobPortalsSection({
           <Checkbox
             id="portal-remote-toggle"
             checked={remoteOnly}
-            onCheckedChange={() => setRemoteOnly(prev => !prev)}
+            onCheckedChange={() => {
+              const nextVal = !remoteOnly;
+              setRemoteOnly(nextVal);
+              trackGAEvent('job_filter', { filter_type: 'remote', filter_value: nextVal ? 'true' : 'false' });
+            }}
             className="rounded-lg border-border"
           />
         </div>
@@ -636,7 +655,18 @@ export default function JobPortalsSection({
             min="0"
             max="50"
             value={salaryRange}
-            onChange={(e) => setSalaryRange(parseInt(e.target.value, 10))}
+            onChange={(e) => {
+              const val = parseInt(e.target.value, 10);
+              setSalaryRange(val);
+            }}
+            onMouseUp={(e) => {
+              const val = parseInt((e.target as HTMLInputElement).value, 10);
+              trackGAEvent('job_filter', { filter_type: 'salary_range', filter_value: String(val) });
+            }}
+            onTouchEnd={(e) => {
+              const val = parseInt((e.target as HTMLInputElement).value, 10);
+              trackGAEvent('job_filter', { filter_type: 'salary_range', filter_value: String(val) });
+            }}
             className="w-full h-1.5 bg-muted rounded-lg appearance-none cursor-pointer accent-primary"
           />
           <div className="flex justify-between text-[9px] text-muted-foreground font-bold">

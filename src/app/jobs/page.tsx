@@ -29,6 +29,7 @@ import { JobsErrorBoundary } from '@/components/error-boundary';
 import { UpgradeModal } from '@/components/pricing/UpgradeModal';
 import { ProLimitReachedCard } from '@/components/plans/ProLimitReachedCard';
 import { cn } from '@/lib/utils';
+import { trackGAEvent } from '@/lib/analytics';
 import {
   fetchCurrentUser,
   fetchProfile,
@@ -543,6 +544,20 @@ export default function JobsPage() {
       setLoading(false);
       setIsSearching(false);
       setIsManualSearching(false);
+      if (isManual) {
+        trackGAEvent('job_search', {
+          search_term: activeQuery,
+          location: activeLocation,
+          filters: {
+            jobTypes: selectedJobTypes,
+            experienceLevels: selectedExpLevels,
+            remoteOnly,
+            skills: selectedSkills,
+            datePosted,
+          },
+          results_count: cached.total || 0,
+        });
+      }
       return;
     }
 
@@ -572,6 +587,21 @@ export default function JobsPage() {
           setJobs(data.data || []);
           setTotalJobsCount(data.total || 0);
           setTotalPages(data.totalPages || 1);
+
+          if (isManual) {
+            trackGAEvent('job_search', {
+              search_term: activeQuery,
+              location: activeLocation,
+              filters: {
+                jobTypes: selectedJobTypes,
+                experienceLevels: selectedExpLevels,
+                remoteOnly,
+                skills: selectedSkills,
+                datePosted,
+              },
+              results_count: data.total || 0,
+            });
+          }
 
           if (data.data && data.data.length > 0) {
             jobsMemoryCache.set(cacheKey, {
@@ -793,6 +823,20 @@ export default function JobsPage() {
     setActiveLocation(locationInput);
     setCurrentPage(1);
     handleFilterChange(1, undefined, queryInput, locationInput, true); // Pass true to indicate manual search
+
+    if (activeTab === 'portals') {
+      trackGAEvent('job_search', {
+        search_term: queryInput,
+        location: locationInput,
+        filters: {
+          jobTypes: selectedJobTypes,
+          experienceLevels: selectedExpLevels,
+          remoteOnly,
+          skills: selectedSkills,
+          datePosted,
+        }
+      });
+    }
   };
 
   // 5. Trigger filter update immediately when checkbox / dropdown filters change
@@ -1029,21 +1073,30 @@ export default function JobsPage() {
   };
 
   const toggleJobType = (type: string) => {
+    const isAdding = !selectedJobTypes.includes(type);
     setSelectedJobTypes(prev =>
       prev.includes(type) ? prev.filter(t => t !== type) : [...prev, type]
     );
+    if (isAdding) {
+      trackGAEvent('job_filter', { filter_type: 'job_type', filter_value: type });
+    }
   };
 
   const toggleExpLevel = (level: string) => {
+    const isAdding = !selectedExpLevels.includes(level);
     setSelectedExpLevels(prev =>
       prev.includes(level) ? prev.filter(l => l !== level) : [...prev, level]
     );
+    if (isAdding) {
+      trackGAEvent('job_filter', { filter_type: 'experience_level', filter_value: level });
+    }
   };
 
   const addSkill = (skill: string) => {
     const s = skill.toLowerCase();
     if (!selectedSkills.includes(s)) {
       setSelectedSkills(prev => [...prev, s]);
+      trackGAEvent('job_filter', { filter_type: 'skills', filter_value: s });
     }
     setSkillSearch('');
   };
@@ -1053,6 +1106,7 @@ export default function JobsPage() {
   };
 
   const clearAll = () => {
+    trackGAEvent('job_filter', { filter_type: 'clear_all', filter_value: 'true' });
     setSelectedSources([]);
     setSelectedJobTypes([]);
     setSelectedExpLevels([]);
@@ -1386,12 +1440,14 @@ export default function JobsPage() {
               <Checkbox
                 id="remote-toggle"
                 checked={remoteOnly}
-                onCheckedChange={() => setRemoteOnly(prev => !prev)}
+                onCheckedChange={() => {
+                  const nextVal = !remoteOnly;
+                  setRemoteOnly(nextVal);
+                  trackGAEvent('job_filter', { filter_type: 'remote', filter_value: nextVal ? 'true' : 'false' });
+                }}
                 className="rounded-lg border-border"
               />
             </div>
-
-
 
             <Separator />
 
@@ -1406,7 +1462,10 @@ export default function JobsPage() {
                       id={`date-${item.value}`}
                       name="datePosted"
                       checked={datePosted === item.value}
-                      onChange={() => setDatePosted(item.value)}
+                      onChange={() => {
+                        setDatePosted(item.value);
+                        trackGAEvent('job_filter', { filter_type: 'date_posted', filter_value: item.value });
+                      }}
                       className="w-3.5 h-3.5 text-primary border-border focus:ring-primary cursor-pointer accent-primary"
                     />
                     <Label htmlFor={`date-${item.value}`} className="text-xs font-semibold cursor-pointer">
@@ -1420,7 +1479,10 @@ export default function JobsPage() {
                     id="date-all"
                     name="datePosted"
                     checked={datePosted === ''}
-                    onChange={() => setDatePosted('')}
+                    onChange={() => {
+                      setDatePosted('');
+                      trackGAEvent('job_filter', { filter_type: 'date_posted', filter_value: 'any_time' });
+                    }}
                     className="w-3.5 h-3.5 text-primary border-border focus:ring-primary cursor-pointer accent-primary"
                   />
                   <Label htmlFor="date-all" className="text-xs font-semibold cursor-pointer">

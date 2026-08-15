@@ -17,6 +17,7 @@ import { fetchLocationSuggestions } from '@/lib/location-service';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useUser } from '@clerk/nextjs';
 import { fetchCurrentUser, fetchProfile, updateProfile, DbUser, DbProfile } from '@/lib/api-helper';
+import { trackGAEvent } from '@/lib/analytics';
 import { EXPERIENCE_OPTIONS } from '@/lib/constants/experience';
 
 export default function OnboardingPage() {
@@ -210,6 +211,7 @@ export default function OnboardingPage() {
 
       const data = await res.json();
       if (data.success && data.data) {
+        trackGAEvent('resume_upload', { file_type: file.type, file_size: file.size });
         setResumeName(data.data.resumeName);
         setResumeUrl(data.data.resumeUrl);
         if (data.data.skills) {

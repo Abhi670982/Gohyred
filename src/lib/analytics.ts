@@ -57,3 +57,29 @@ export function trackMonetizationEvent(
     }
   }
 }
+
+declare global {
+  interface Window {
+    gtag?: (...args: any[]) => void;
+  }
+}
+
+/**
+ * Track events to Google Analytics 4 (GA4) using gtag.js
+ */
+export function trackGAEvent(eventName: string, params: Record<string, any> = {}): void {
+  if (typeof window !== 'undefined' && typeof window.gtag === 'function') {
+    try {
+      window.gtag('event', eventName, params);
+      if (process.env.NODE_ENV !== 'production') {
+        console.log(`[GA4] 📊 Event sent: ${eventName}`, params);
+      }
+    } catch (err) {
+      console.warn('[GA4 Error]: Failed to send event to Google Analytics', err);
+    }
+  } else {
+    if (process.env.NODE_ENV !== 'production') {
+      console.log(`[GA4 Warning] 📊 gtag is not defined. Event: ${eventName}`, params);
+    }
+  }
+}

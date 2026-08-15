@@ -7,6 +7,7 @@ import { X, Sparkles, CheckCircle2, Clock, Bell } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
+import { trackGAEvent } from '@/lib/analytics';
 
 interface ProComingSoonModalProps {
   open: boolean;
@@ -83,6 +84,7 @@ export function ProComingSoonModal({
             description: "We'll notify you when Pro launches.",
           });
         } else {
+          trackGAEvent('pro_waitlist_join');
           toast.success("Successfully joined the waitlist!", {
             description: "You're on the list. We'll notify you when Pro launches.",
             duration: 5000,

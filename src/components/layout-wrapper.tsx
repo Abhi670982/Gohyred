@@ -5,11 +5,26 @@ import { useUser } from '@clerk/nextjs';
 import dynamic from 'next/dynamic';
 import Navbar from '@/components/navbar';
 
+import { useEffect } from 'react';
+import { trackGAEvent } from '@/lib/analytics';
+
 const Sidebar = dynamic(() => import('@/components/sidebar'), { ssr: false });
 
 export default function LayoutWrapper({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { isSignedIn, isLoaded } = useUser();
+
+  useEffect(() => {
+    if (isLoaded && isSignedIn) {
+      const action = sessionStorage.getItem('auth_action');
+      const method = sessionStorage.getItem('auth_method') || 'email';
+      if (action === 'login' || action === 'sign_up') {
+        trackGAEvent(action, { method });
+        sessionStorage.removeItem('auth_action');
+        sessionStorage.removeItem('auth_method');
+      }
+    }
+  }, [isLoaded, isSignedIn]);
 
   // Check if current route is a landing/auth page (no sidebar/navbar wrapper)
   const isPortalRoute = !['/sign-in', '/sign-up', '/onboarding', '/auth', '/test-upload', '/', '/admin', '/pricing'].some(
