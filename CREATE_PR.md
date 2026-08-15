@@ -1,102 +1,62 @@
-# Create Pull Request
+# Create Pull Request: Abhishek → main
 
 ## PR Link
-https://github.com/Abhi670982/Gohyred/compare/main...integrate-sudhanshu-unrelated
+[Compare & Create Pull Request (main...Abhishek)](https://github.com/Abhi670982/Gohyred/compare/main...Abhishek)
 
-## Title
+---
+
+## PR Title
 ```
-feat: integrate unrelated collaborator improvements
+feat: integrate user onboarding, theme customizations, auth UI layout fixes, and crawler stability updates
 ```
 
-## Description
+---
+
+## PR Description
 
 ```markdown
 ## Summary
 
-This PR integrates **only the unrelated improvements** from the collaborator's sudhanshu branch while preserving the complete plan-limits implementation from PR #35.
+This PR merges the `Abhishek` development branch into `main`. It incorporates several critical enhancements, including user onboarding improvements, dark mode default configuration, auth screen scrollability fixes, and crawler stability enhancements.
 
-## ✅ Unrelated Improvements Integrated
+---
 
-### 1. AI Provider Enhancement
-- Added `skipIncrement: boolean = false` parameter to `getAIConfig()`
-- Allows checking limits without consuming quota
-- Useful for resume analyzer to peek at weekly limits before expensive AI operations
+## Key Changes Included
 
-### 2. Resume Analyzer Status API
-- Added `weeklyUsage` object to status endpoint response
-- Uses existing plan-limits architecture:
-  - `getPlanLimits(planId)` for limit values
-  - `getUsageForPeriod(userId, RESUME_ANALYSIS_FEATURE, weekKey)` for usage
-  - Returns: `{ used, limit, remaining }`
-- **No hardcoded limits** - reads from `PLAN_LIMITS` config
+### 1. 🎨 Theme & UI Layout Enhancements
+- **Dark Mode Default**: Updated the app layout theme provider to default to `dark` mode for first-time visitors, while still allowing manual toggles.
+- **Auth Screen Scrollability**: 
+  - Redesigned the right panel form containers on the Sign In and Sign Up pages from a rigid centered layout to vertical flexboxes.
+  - Replaced `lg:overflow-hidden` with `overflow-y-auto` to allow vertical scrolling when contents (e.g. lockout cards, error messages, or password requirement checklists) overflow the screen.
+  - Vertically centered the form using `my-auto` to ensure it falls back elegantly to the top of the viewport instead of clipping.
 
-### 3. Copy Improvements
-- Landing page FAQ: `"Job visits: 200–250"` → `"Job visits: upto 200–250 job visits per day"`
-- Pricing modal: Same copy clarity improvements
-- Added clarity about "per day" frequency
+### 2. ⚡ Onboarding & Profile Enhancements
+- Restructured onboarding flow and profile panels to improve navigation and styling.
+- Fixed UI layout sizing issues for skill tags/chips in the onboarding and admin panels.
 
-### 4. Responsive Styling
-- Hero section: `pb-36` → `pb-12 md:pb-16` (better mobile spacing)
-- Features section: `py-28` → `pt-12 md:pt-16 pb-24 md:pb-28`
+### 3. 🕸️ Crawler Stability & Performance Optimizations
+- Stabilized crawler orchestration and query response latency.
+- Enabled worldwide job support.
+- Optimized database query performance and streamlined data fetch routines.
+- Added duplicate job detection and cleanup scripts to purge redundant records.
 
-### 5. Parser Improvements
-- Changed `console.error` → `console.warn` for PDF parse failures
-- Added `Promise.resolve().then(() => pdf(buffer))` wrapper
+### 4. 🔒 Plan Usage & Limit Enforcements
+- Implemented plan-based usage limits for saved jobs, daily searches, skills matching, and resume parsing.
+- Polished pricing modal structures, pricing dynamic tier listings, and subscription details.
 
-### 6. Code Cleanup
-- Removed duplicate comment lines in `pipeline.ts`
-
-## ❌ Duplicate Implementations Excluded
-
-The collaborator's branch contained duplicate plan-limits logic. These were **intentionally excluded**:
-
-- Hardcoded limit constants (PRO_MONTHLY_JOB_VISIT_LIMIT, etc.)
-- Competing usage tracking implementations
-- Alternative weekly-based resume upload limits
-- Simpler increment logic without atomic protection
-- All API route limit changes that conflicted with existing implementation
+---
 
 ## Verification Results
 
-✅ **TypeScript:** `npx tsc --noEmit` - PASSED  
-✅ **Build:** `npm run build` - PASSED  
-✅ **Git Check:** `git diff --check` - PASSED  
-✅ **Conflict Markers:** NONE  
-✅ **Plan Limits:** All values UNCHANGED
+- ✅ **TypeScript:** `npx tsc --noEmit` - PASSED
+- ✅ **Production Build:** `npm run build` - PASSED (Compiled successfully)
+- ✅ **Workspace Integrity:** No conflict markers, git status is clean.
 
-## Plan Limits Confirmed Unchanged
+---
 
-**FREE:** 50 visits/day, 2 searches/day, 2 Match Skills/day, 20 saved jobs, 2 uploads/day, 0 analysis  
-**PRO MONTHLY:** 200 visits/day, 5 uploads/day, 3 analyses/week, 3 ATS/week, unlimited search/skills  
-**PRO YEARLY:** 250 visits/day, 7 uploads/day, 5 analyses/week, 5 ATS/week, unlimited search/skills
-
-## Files Changed
-
-**Total:** 6 files, 36 insertions(+), 21 deletions(-)
-
-- `src/app/api/resume-analyzer/status/route.ts` (+15)
-- `src/app/page.tsx` (±6)
-- `src/components/pricing/IsGohyredFreeModal.tsx` (±2)
-- `src/lib/ai-provider.ts` (±28)
-- `src/lib/parser.ts` (±4)
-- `src/lib/pipeline.ts` (-2)
-
-## Core Files Untouched
-
-✅ `src/lib/plan-limits.ts` - 0 changes  
-✅ `src/lib/entitlements.ts` - 0 changes  
-✅ `src/lib/usageService.ts` - 0 changes  
-✅ `src/lib/plans.ts` - 0 changes  
-✅ `src/lib/subscription.ts` - 0 changes  
-✅ All API routes (except status endpoint) - 0 changes  
-✅ All components - 0 changes
-
-## Safe to Merge
-
-This PR:
-- ✅ Preserves existing plan-limits architecture
-- ✅ Contains only unrelated improvements
-- ✅ Passes all verification checks
-- ✅ Has no duplicate implementations
-- ✅ Maintains backward compatibility
+## How to Review
+1. Go to the **Files Changed** tab on GitHub.
+2. Confirm the styling updates in `src/app/layout.tsx`, `src/app/sign-in/[[...sign-in]]/page.tsx`, and `src/app/sign-up/[[...sign-up]]/page.tsx` are correct.
+3. Review the database scripts under `scripts/`.
+4. Run `npm run build` to confirm everything compiles correctly.
 ```
