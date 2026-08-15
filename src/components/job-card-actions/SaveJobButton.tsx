@@ -60,7 +60,7 @@ export default function SaveJobButton({
       } finally { 
         setLoading(false); 
       }
-    });
+    }, "Please sign in or create an account to save jobs.");
   };
 
   return (

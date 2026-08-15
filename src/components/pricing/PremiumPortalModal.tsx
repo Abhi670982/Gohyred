@@ -128,6 +128,7 @@ export function PremiumPortalModal({ open, onClose, portalName }: PremiumPortalM
 
               {/* Close Button */}
               <button
+                type="button"
                 onClick={handleCloseModal}
                 className="absolute top-4 right-4 w-8 h-8 rounded-lg bg-white/15 hover:bg-white/25 flex items-center justify-center transition-colors z-20 touch-auto text-white"
                 aria-label="Close"

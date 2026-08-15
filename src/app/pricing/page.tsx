@@ -59,6 +59,8 @@ const CARD_PLANS = [
   },
 ];
 
+import { safeJsonResponse } from '@/lib/api-helper';
+
 export default function PricingPage() {
   const [currentPlanId, setCurrentPlanId] = useState<string>('free');
 
@@ -66,14 +68,12 @@ export default function PricingPage() {
     async function loadStatus() {
       try {
         const res = await fetch('/api/user-plan/status');
-        const data = await res.json();
+        const data = await safeJsonResponse(res, 'Could not fetch subscription status');
         if (data && data.status) {
           setCurrentPlanId(data.status.planId);
         }
       } catch (err) {
-        // Use console.warn instead of console.error to prevent Next.js dev overlay 
-        // when ad-blockers block the '/api/subscription/*' endpoints.
-        console.warn('Could not fetch subscription status. It might be blocked by an ad-blocker.', err);
+        console.warn('Could not fetch subscription status.', err);
       }
     }
     loadStatus();

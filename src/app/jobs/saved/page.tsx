@@ -48,15 +48,14 @@ export default function SavedJobsPage() {
   useEffect(() => {
     async function loadData() {
       try {
-        const currentUser = await fetchCurrentUser();
-        if (currentUser) {
-          setUser(currentUser);
-          const saved = await fetchSavedJobs(currentUser._id);
-          setSavedJobs(saved);
-          
-          const apps = await fetchApplications(currentUser._id);
-          setAppliedJobIds(new Set(apps.map((a: DbApplication) => a.jobId?._id).filter(Boolean)));
-        }
+        const [currentUser, saved, apps] = await Promise.all([
+          fetchCurrentUser(),
+          fetchSavedJobs('me'),
+          fetchApplications('me')
+        ]);
+        if (currentUser) setUser(currentUser);
+        setSavedJobs(saved || []);
+        setAppliedJobIds(new Set((apps || []).map((a: DbApplication) => a.jobId?._id).filter(Boolean)));
       } catch (err) {
         console.error("Error loading saved jobs:", err);
       } finally {

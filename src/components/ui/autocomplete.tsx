@@ -183,9 +183,26 @@ export const AutocompleteInput = React.forwardRef<HTMLInputElement, Autocomplete
             }
           }
 
+          // Deduplicate suggestions case-insensitively while preserving canonical casing
+          const uniqueMap = new Map<string, string>();
+          results.forEach(item => {
+            if (!item) return;
+            const trimmed = item.trim();
+            const key = trimmed.toLowerCase();
+            if (!uniqueMap.has(key)) {
+              uniqueMap.set(key, trimmed);
+            } else {
+              const existing = uniqueMap.get(key)!;
+              if (existing === existing.toLowerCase() && trimmed !== trimmed.toLowerCase()) {
+                uniqueMap.set(key, trimmed);
+              }
+            }
+          });
+          const deduplicatedResults = Array.from(uniqueMap.values());
+
           // Cache and set state
-          autocompleteCache.set(cacheKey, results);
-          setSuggestions(results);
+          autocompleteCache.set(cacheKey, deduplicatedResults);
+          setSuggestions(deduplicatedResults);
         } catch (error: any) {
           if (error.name === 'AbortError' || error.message?.includes('Failed to fetch')) {
             // Ignore fetch abortion or unmount errors
@@ -241,7 +258,6 @@ export const AutocompleteInput = React.forwardRef<HTMLInputElement, Autocomplete
         e.preventDefault();
         e.stopPropagation();
         selectSuggestion(suggestions[activeIndex]);
-        if (onKeyDown) onKeyDown(e);
         return;
       }
 

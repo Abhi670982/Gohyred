@@ -15,6 +15,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { PlanBadge } from '@/components/plans/PlanBadge';
 import { UsageCard } from '@/components/plans/UsageCard';
 import { UpgradeToProCard } from '@/components/plans/UpgradeToProCard';
+import { ProComingSoonModal } from '@/components/pricing/ProComingSoonModal';
 import {
   AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer
 } from 'recharts';
@@ -129,27 +130,27 @@ export default function DashboardPage() {
   const [matchesCount, setMatchesCount] = useState(0);
   const [subscription, setSubscription] = useState<any>(null);
   const [usage, setUsage] = useState<any>(null);
+  const [comingSoonOpen, setComingSoonOpen] = useState(false);
 
   useEffect(() => {
     async function loadData() {
       try {
-        const dash = await fetchDashboardData();
+        const [dash, actRes, subRes, totalCountRes, usageRes] = await Promise.all([
+          fetchDashboardData(),
+          fetchDashboardActivity(), 
+          fetch('/api/user-plan/current').then(r => r.json()).catch(() => null),
+          fetch('/api/jobs/total-count').then(r => r.json()).catch(() => null),
+          fetch('/api/user/usage').then(r => r.json()).catch(() => null)
+        ]);
+
         if (dash?.user) {
           setUser(dash.user);
           if (dash.profile?.isOnboarded === false) { router.push('/onboarding'); return; }
           setProfile(dash.profile);
           setStats(dash.stats);
-
-          const [actRes, subRes, totalCountRes, usageRes] = await Promise.all([
-            fetchDashboardActivity(), 
-            fetch('/api/user-plan/current').then(r => r.json()),
-            fetch('/api/jobs/total-count').then(r => r.json()),
-            fetch('/api/user/usage').then(r => r.json()).catch(() => null)
-          ]);
           if (actRes) { setActivities(actRes.recentActivities || []); setChartData(actRes.chartData || []); }
           if (usageRes?.success) setUsage(usageRes.data);
           
-          // Use unified total count API as single source of truth
           if (totalCountRes && totalCountRes.success) {
             setMatchesCount(totalCountRes.totalCount || 0);
           } else {
@@ -342,17 +343,16 @@ export default function DashboardPage() {
           {/* Actions */}
           <div className="flex items-center gap-3 w-full sm:w-auto justify-end flex-shrink-0">
             {!usage?.isPro && !subscription?.features?.hasProAccess && (
-              <Link href="/pricing">
-                <Button
-                  id="dashboard-upgrade-btn"
-                  size="sm"
-                  className="rounded-xl gradient-brand text-white border-0 font-semibold text-[11px] px-4 hover:opacity-90 shadow-sm h-8"
-                  aria-label="Upgrade to Pro plan"
-                >
-                  <Sparkles className="w-3 h-3 mr-1.5" aria-hidden="true" />
-                  Upgrade to Pro
-                </Button>
-              </Link>
+              <Button
+                id="dashboard-upgrade-btn"
+                size="sm"
+                onClick={() => setComingSoonOpen(true)}
+                className="rounded-xl gradient-brand text-white border-0 font-semibold text-[11px] px-4 hover:opacity-90 shadow-sm h-8"
+                aria-label="Upgrade to Pro plan"
+              >
+                <Sparkles className="w-3 h-3 mr-1.5" aria-hidden="true" />
+                Upgrade to Pro
+              </Button>
             )}
             <Link href="/settings/billing">
               <Button
@@ -686,6 +686,12 @@ export default function DashboardPage() {
           </div>
         </div>
       </div>
+
+      <ProComingSoonModal
+        open={comingSoonOpen}
+        onClose={() => setComingSoonOpen(false)}
+        planName="Pro"
+      />
     </motion.div>
   );
 }

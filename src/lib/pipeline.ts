@@ -165,7 +165,7 @@ export async function queryCareersJobs(params: {
     // DB-level order: newest first (for latest mode this is the final order;
     // for relevance mode we re-sort in memory after scoring). Dateless (NULL)
     // jobs sort last.
-    orderBy: [{ postedAtDate: { sort: "desc", nulls: "last" } }, { id: "desc" }],
+    orderBy: [{ postedAtDate: "desc" }, { id: "desc" }],
   });
 
   // Server-side global dedup: even if a stray duplicate row existed in the DB,

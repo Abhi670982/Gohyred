@@ -335,9 +335,6 @@ export async function POST(req: NextRequest) {
       include: { skills: true }
     });
 
-    // Increment resume upload usage count ONLY on successful completion
-    await usageService.incrementUsage(userId, "resume-upload", mongoUser.clerkId || undefined);
-
     return NextResponse.json({
       success: true,
       data: {

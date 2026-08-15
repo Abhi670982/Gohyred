@@ -16,6 +16,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { GohyredLogo } from '@/components/ui/gohyred-logo';
 import { cn } from '@/lib/utils';
 import { fetchCurrentUser, fetchSavedJobs, DbUser } from '@/lib/api-helper';
+import { ProComingSoonModal } from '@/components/pricing/ProComingSoonModal';
 
 interface NavItem {
   href: string;
@@ -111,6 +112,7 @@ export default function Sidebar() {
   const [user, setUser] = useState<DbUser | null>(null);
   const [savedCount, setSavedCount] = useState<number>(0);
   const [isPro, setIsPro] = useState<boolean>(false);
+  const [comingSoonOpen, setComingSoonOpen] = useState(false);
 
   useEffect(() => {
     // Safely read client-only storage after mount to avoid hydration mismatch
@@ -193,25 +195,25 @@ export default function Sidebar() {
                   </p>
                 </div>
               </div>
-              <Link href="/pricing" className="block mt-3 relative z-10">
-                <Button
-                  size="sm"
-                  className="w-full h-8 rounded-xl gradient-brand text-white border-0 font-semibold text-xs hover:opacity-90 shadow-sm transition-all"
-                >
-                  Upgrade to Pro
-                  <Sparkles className="w-3 h-3 ml-1" />
-                </Button>
-              </Link>
+              <Button
+                size="sm"
+                onClick={() => setComingSoonOpen(true)}
+                className="w-full h-8 rounded-xl gradient-brand text-white border-0 font-semibold text-xs hover:opacity-90 shadow-sm transition-all mt-3 relative z-10"
+              >
+                Upgrade to Pro
+                <Sparkles className="w-3 h-3 ml-1" />
+              </Button>
             </div>
           ) : (
             <Tooltip delayDuration={0}>
               <TooltipTrigger asChild>
-                <Link
-                  href="/pricing"
-                  className="w-10 h-10 mx-auto rounded-xl gradient-brand flex items-center justify-center text-white shadow-sm hover:opacity-90 transition-all block"
+                <button
+                  type="button"
+                  onClick={() => setComingSoonOpen(true)}
+                  className="w-10 h-10 mx-auto rounded-xl gradient-brand flex items-center justify-center text-white shadow-sm hover:opacity-90 transition-all block cursor-pointer"
                 >
                   <Sparkles className="w-4 h-4" />
-                </Link>
+                </button>
               </TooltipTrigger>
               <TooltipContent side="right" className="rounded-lg text-xs font-medium">
                 Upgrade to Pro
@@ -220,6 +222,12 @@ export default function Sidebar() {
           )}
         </div>
       )}
+
+      <ProComingSoonModal
+        open={comingSoonOpen}
+        onClose={() => setComingSoonOpen(false)}
+        planName="Pro"
+      />
 
       {/* User Profile */}
       <div className={cn(

@@ -340,8 +340,10 @@ export default function AdminReports() {
                   <span className="text-xs font-bold text-[#f4f4f5]">Report Inspector</span>
                 </div>
                 <button
+                  type="button"
+                  aria-label="Close"
                   onClick={() => setSelectedReport(null)}
-                  className="p-1.5 rounded-lg text-[#71717a] hover:text-[#f4f4f5] hover:bg-[#27272a]/40 border border-transparent transition-all touch-auto"
+                  className="w-7 h-7 flex items-center justify-center rounded-lg text-[#71717a] hover:text-[#f4f4f5] hover:bg-[#27272a]/40 transition-all touch-auto"
                 >
                   <X className="w-4 h-4" />
                 </button>

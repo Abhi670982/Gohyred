@@ -66,7 +66,17 @@ export default clerkMiddleware(async (auth, request) => {
   }
 
   if (!isPublicRoute(request)) {
-    await auth.protect();
+    if (request.nextUrl.pathname.startsWith('/api/')) {
+      const { userId } = await auth();
+      if (!userId) {
+        return NextResponse.json(
+          { success: false, error: 'Please sign in or create an account to continue.', code: 'AUTHENTICATION_REQUIRED' },
+          { status: 401 }
+        );
+      }
+    } else {
+      await auth.protect();
+    }
   }
 
   const response = NextResponse.next();

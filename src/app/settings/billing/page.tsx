@@ -12,6 +12,8 @@ import { SubscriptionBadge } from '@/components/subscription/SubscriptionBadge';
 import { UsageCard } from '@/components/subscription/UsageCard';
 import { formatPrice, PLANS } from '@/lib/plans';
 
+import { safeJsonResponse } from '@/lib/api-helper';
+
 export default function BillingPage() {
   const router = useRouter();
   const [loading, setLoading] = useState(true);
@@ -24,14 +26,14 @@ export default function BillingPage() {
         setLoading(true);
         // Fetch current subscription details
         const subRes = await fetch('/api/user-plan/current');
-        const subData = await subRes.json();
+        const subData = await safeJsonResponse(subRes, "We couldn't load your plan details right now.");
         if (subData && subData.subscription) {
           setSubscription(subData.subscription);
         }
 
         // Fetch payment history logs
         const payRes = await fetch('/api/user-plan/payments');
-        const payData = await payRes.json();
+        const payData = await safeJsonResponse(payRes, "We couldn't load your payment history right now.");
         if (payData && payData.payments) {
           setPayments(payData.payments);
         }

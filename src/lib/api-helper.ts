@@ -168,6 +168,123 @@ export function clearApiCache() {
   lastJobsFetchTime = 0;
 }
 
+// ─── Error Handling & Parsing Utilities ────────────────────────────────────
+
+/**
+ * Contextually translates raw technical/network/server errors into friendly user messages.
+ * Preserves explicit business-rule messages while sanitizing HTML/Syntax/Prisma/HTTP errors.
+ */
+export function formatUserError(rawError: any, fallbackMessage = "We couldn't complete that request right now. Please try again."): string {
+  if (!rawError) return fallbackMessage;
+
+  const message = typeof rawError === 'string' ? rawError : (rawError.message || rawError.error || '');
+
+  if (!message) return fallbackMessage;
+
+  // Check for raw technical or JSON/HTML parser patterns
+  const isTechnical = 
+    message.includes("Unexpected token") ||
+    message.includes("<!DOCTYPE") ||
+    message.includes("is not valid JSON") ||
+    message.includes("SyntaxError") ||
+    message.includes("TypeError") ||
+    message.includes("ReferenceError") ||
+    message.includes("HTTP error! status:") ||
+    message.includes("PrismaClient") ||
+    message.includes("Failed to fetch") ||
+    message.includes("ECONNREFUSED") ||
+    message.includes("NetworkError");
+
+  if (isTechnical) {
+    if (message.includes("401") || message.toLowerCase().includes("unauthorized")) {
+      return "Please sign in or create an account to continue.";
+    }
+    if (message.includes("403") || message.toLowerCase().includes("forbidden")) {
+      return "You don't have permission to perform this action.";
+    }
+    if (message.includes("429")) {
+      return "Too many requests right now. Please wait a moment and try again.";
+    }
+    if (message.includes("Failed to fetch") || message.includes("NetworkError")) {
+      return "Unable to connect right now. Please check your internet connection and try again.";
+    }
+    return fallbackMessage;
+  }
+
+  // Preserve meaningful business messages
+  return message;
+}
+
+/**
+ * Safely parses a Response object as JSON.
+ * Returns a clean JSON payload without throwing SyntaxError even if HTML or non-JSON is returned.
+ */
+export async function safeJsonResponse<T = any>(
+  res: Response,
+  fallbackMessage = "We couldn't complete that request right now. Please try again."
+): Promise<any> {
+  const status = res.status;
+  try {
+    const contentType = res.headers.get("content-type") || "";
+
+    if (contentType.includes("application/json")) {
+      const json = await res.json();
+      if (!json.success && json.error) {
+        json.error = formatUserError(json.error, fallbackMessage);
+      }
+      return { ...json, status };
+    }
+
+    // Handle non-JSON status codes
+    if (status === 401) {
+      return {
+        success: false,
+        error: "Please sign in or create an account to continue.",
+        code: "UNAUTHENTICATED",
+        status
+      };
+    }
+    if (status === 403) {
+      return {
+        success: false,
+        error: "You don't have permission to perform this action.",
+        code: "FORBIDDEN",
+        status
+      };
+    }
+    if (status === 429) {
+      return {
+        success: false,
+        error: "Too many requests. Please wait a moment and try again.",
+        code: "RATE_LIMITED",
+        status
+      };
+    }
+
+    // Fallback: try parsing text as JSON in case header was omitted
+    const text = await res.text();
+    try {
+      const json = JSON.parse(text);
+      if (!json.success && json.error) {
+        json.error = formatUserError(json.error, fallbackMessage);
+      }
+      return { ...json, status };
+    } catch {
+      return {
+        success: false,
+        error: res.ok ? fallbackMessage : (status >= 500 ? fallbackMessage : "Please sign in or create an account to continue."),
+        status
+      };
+    }
+  } catch (err) {
+    return {
+      success: false,
+      error: fallbackMessage,
+      status: status || 500
+    };
+  }
+}
+
 // ─── API Helper Functions ───────────────────────────────────────────────────
 
 export async function fetchCurrentUser(forceRefresh = false): Promise<DbUser | null> {
@@ -210,42 +327,47 @@ export async function fetchCurrentUser(forceRefresh = false): Promise<DbUser | n
   return cachedUserPromise;
 }
 
-export async function fetchProfile(userId: string, forceRefresh = false): Promise<DbProfile | null> {
+export async function fetchProfile(userId?: string, forceRefresh = false): Promise<DbProfile | null> {
+  const targetKey = userId && userId !== 'me' ? userId : 'me';
   const now = Date.now();
-  const cached = profileCache.get(userId);
+  const cached = profileCache.get(targetKey);
   if (!forceRefresh && cached && (now - cached.time < CACHE_TTL)) {
     return cached.data;
   }
   
-  let promise = profilePromiseCache.get(userId);
+  let promise = profilePromiseCache.get(targetKey);
   if (!forceRefresh && promise) {
     return promise;
   }
 
   promise = (async () => {
     try {
-      const res = await fetch(`/api/profile?userId=${userId}`);
+      const url = targetKey !== 'me' ? `/api/profile?userId=${targetKey}` : '/api/profile';
+      const res = await fetch(url);
       if (!res.ok) {
         if (res.status === 401 || res.status === 404) {
-          profileCache.set(userId, { data: null, time: Date.now() });
+          profileCache.set(targetKey, { data: null, time: Date.now() });
           return null;
         }
         throw new Error(`HTTP error! status: ${res.status}`);
       }
       const data = await res.json();
       if (data.success) {
-        profileCache.set(userId, { data: data.data, time: Date.now() });
+        profileCache.set(targetKey, { data: data.data, time: Date.now() });
+        if (data.data?.userId?._id) {
+          profileCache.set(data.data.userId._id, { data: data.data, time: Date.now() });
+        }
         return data.data;
       }
     } catch (error) {
-      console.error(`[Frontend API] Error fetching profile for user ${userId}:`, error);
+      console.error(`[Frontend API] Error fetching profile:`, error);
     } finally {
-      profilePromiseCache.delete(userId);
+      profilePromiseCache.delete(targetKey);
     }
     return null;
   })();
 
-  profilePromiseCache.set(userId, promise);
+  profilePromiseCache.set(targetKey, promise);
   return promise;
 }
 
@@ -261,6 +383,7 @@ export async function updateProfile(userId: string, profileData: Partial<DbProfi
     const data = await res.json();
     if (data.success) {
       profileCache.set(userId, { data: data.data, time: Date.now() });
+      profileCache.set('me', { data: data.data, time: Date.now() });
       return data.data;
     }
   } catch (error) {
@@ -312,23 +435,25 @@ export async function fetchJobById(id: string): Promise<DbJob | null> {
   return null;
 }
 
-export async function fetchApplications(userId: string, forceRefresh = false): Promise<DbApplication[]> {
+export async function fetchApplications(userId?: string, forceRefresh = false): Promise<DbApplication[]> {
+  const targetKey = userId && userId !== 'me' ? userId : 'me';
   const now = Date.now();
-  const cached = applicationsCache.get(userId);
+  const cached = applicationsCache.get(targetKey);
   if (!forceRefresh && cached && (now - cached.time < CACHE_TTL)) {
     return cached.data;
   }
-  let promise = applicationsPromiseCache.get(userId);
+  let promise = applicationsPromiseCache.get(targetKey);
   if (!forceRefresh && promise) {
     return promise;
   }
 
   promise = (async () => {
     try {
-      const res = await fetch(`/api/applications?userId=${userId}`);
+      const url = targetKey !== 'me' ? `/api/applications?userId=${targetKey}` : '/api/applications';
+      const res = await fetch(url);
       if (!res.ok) {
         if (res.status === 401) {
-          applicationsCache.set(userId, { data: [], time: Date.now() });
+          applicationsCache.set(targetKey, { data: [], time: Date.now() });
           return [];
         }
         throw new Error(`HTTP error! status: ${res.status}`);
@@ -336,18 +461,18 @@ export async function fetchApplications(userId: string, forceRefresh = false): P
       const data = await res.json();
 
       if (data.success) {
-        applicationsCache.set(userId, { data: data.data, time: Date.now() });
+        applicationsCache.set(targetKey, { data: data.data, time: Date.now() });
         return data.data;
       }
     } catch (error) {
-      console.error(`[Frontend API] Error fetching applications for user ${userId}:`, error);
+      console.error(`[Frontend API] Error fetching applications:`, error);
     } finally {
-      applicationsPromiseCache.delete(userId);
+      applicationsPromiseCache.delete(targetKey);
     }
     return [];
   })();
 
-  applicationsPromiseCache.set(userId, promise);
+  applicationsPromiseCache.set(targetKey, promise);
   return promise;
 }
 
@@ -363,6 +488,7 @@ export async function applyToJob(userId: string, jobId: string): Promise<DbAppli
     const data = await res.json();
     if (data.success) {
       applicationsCache.delete(userId);
+      applicationsCache.delete('me');
       return data.data;
     }
   } catch (error) {
@@ -371,23 +497,25 @@ export async function applyToJob(userId: string, jobId: string): Promise<DbAppli
   return null;
 }
 
-export async function fetchSavedJobs(userId: string, forceRefresh = false): Promise<DbSavedJob[]> {
+export async function fetchSavedJobs(userId?: string, forceRefresh = false): Promise<DbSavedJob[]> {
+  const targetKey = userId && userId !== 'me' ? userId : 'me';
   const now = Date.now();
-  const cached = savedJobsCache.get(userId);
+  const cached = savedJobsCache.get(targetKey);
   if (!forceRefresh && cached && (now - cached.time < CACHE_TTL)) {
     return cached.data;
   }
-  let promise = savedJobsPromiseCache.get(userId);
+  let promise = savedJobsPromiseCache.get(targetKey);
   if (!forceRefresh && promise) {
     return promise;
   }
 
   promise = (async () => {
     try {
-      const res = await fetch(`/api/saved-jobs?userId=${userId}`);
+      const url = targetKey !== 'me' ? `/api/saved-jobs?userId=${targetKey}` : '/api/saved-jobs';
+      const res = await fetch(url);
       if (!res.ok) {
         if (res.status === 401) {
-          savedJobsCache.set(userId, { data: [], time: Date.now() });
+          savedJobsCache.set(targetKey, { data: [], time: Date.now() });
           return [];
         }
         throw new Error(`HTTP error! status: ${res.status}`);
@@ -395,18 +523,18 @@ export async function fetchSavedJobs(userId: string, forceRefresh = false): Prom
       const data = await res.json();
 
       if (data.success) {
-        savedJobsCache.set(userId, { data: data.data, time: Date.now() });
+        savedJobsCache.set(targetKey, { data: data.data, time: Date.now() });
         return data.data;
       }
     } catch (error) {
-      console.error(`[Frontend API] Error fetching saved jobs for user ${userId}:`, error);
+      console.error(`[Frontend API] Error fetching saved jobs:`, error);
     } finally {
-      savedJobsPromiseCache.delete(userId);
+      savedJobsPromiseCache.delete(targetKey);
     }
     return [];
   })();
 
-  savedJobsPromiseCache.set(userId, promise);
+  savedJobsPromiseCache.set(targetKey, promise);
   return promise;
 }
 
@@ -478,12 +606,17 @@ export async function uploadResume(userId: string, file: File, confirmOverwrite 
       body: formData,
     });
 
-    const data = await res.json();
-    if (!res.ok) {
-      return { success: false, code: data.code, error: data.error || `HTTP error! status: ${res.status}`, hasExisting: data.hasExisting };
+    const data = await safeJsonResponse(res, "We couldn't upload your resume. Please try again or upload a different file.");
+    if (!res.ok || !data.success) {
+      return { 
+        success: false, 
+        code: data.code, 
+        error: data.error || "We couldn't upload your resume. Please try again or upload a different file.", 
+        hasExisting: (data as any).hasExisting 
+      };
     }
-    if (data.success && data.data) {
-      profileCache.set(userId, { data: data.data, time: Date.now() });
+    if (data.success && (data as any).data) {
+      profileCache.set(userId, { data: (data as any).data, time: Date.now() });
     } else {
       profileCache.delete(userId);
     }
@@ -491,7 +624,10 @@ export async function uploadResume(userId: string, file: File, confirmOverwrite 
   } catch (error: any) {
     console.error(`[Frontend API] Error uploading resume for user ${userId}:`, error);
     profileCache.delete(userId);
-    throw error;
+    return {
+      success: false,
+      error: formatUserError(error, "We couldn't upload your resume. Please try again or upload a different file.")
+    };
   }
 }
 
@@ -503,13 +639,12 @@ export async function parseResume(userId: string): Promise<any> {
       body: JSON.stringify({ userId }),
     });
 
-    if (!res.ok) {
-      const data = await res.json();
-      throw new Error(data.error || `HTTP error! status: ${res.status}`);
+    const data = await safeJsonResponse(res, "We couldn't analyze your resume. Please try again.");
+    if (!res.ok || !data.success) {
+      throw new Error(data.error || "We couldn't analyze your resume. Please try again.");
     }
-    const data = await res.json();
-    if (data.success && data.data) {
-      profileCache.set(userId, { data: data.data, time: Date.now() });
+    if (data.success && (data as any).data) {
+      profileCache.set(userId, { data: (data as any).data, time: Date.now() });
     } else {
       profileCache.delete(userId);
     }
@@ -517,21 +652,17 @@ export async function parseResume(userId: string): Promise<any> {
   } catch (error: any) {
     console.error(`[Frontend API] Error parsing resume for user ${userId}:`, error);
     profileCache.delete(userId);
-    throw error;
+    throw new Error(formatUserError(error, "We couldn't analyze your resume. Please try again."));
   }
 }
 
 export async function fetchDashboardData(): Promise<any> {
   try {
     const res = await fetch('/api/dashboard');
-    if (!res.ok) {
-      if (res.status === 401) return null;
-      throw new Error(`HTTP error! status: ${res.status}`);
-    }
-    const data = await res.json();
+    const data = await safeJsonResponse(res, "We couldn't load your dashboard data right now.");
     return data.success ? data : null;
   } catch (error) {
-    console.error("[Frontend API] Error fetching dashboard data:", error);
+    console.error(`[Frontend API] Error fetching dashboard data:`, error);
     return null;
   }
 }
@@ -539,11 +670,7 @@ export async function fetchDashboardData(): Promise<any> {
 export async function fetchDashboardStats(): Promise<any> {
   try {
     const res = await fetch('/api/dashboard/stats');
-    if (!res.ok) {
-      if (res.status === 401) return null;
-      throw new Error(`HTTP error! status: ${res.status}`);
-    }
-    const data = await res.json();
+    const data = await safeJsonResponse(res, "We couldn't load dashboard stats right now.");
     return data.success ? data.stats : null;
   } catch (error) {
     console.error("[Frontend API] Error fetching dashboard stats:", error);
@@ -554,11 +681,7 @@ export async function fetchDashboardStats(): Promise<any> {
 export async function fetchDashboardActivity(): Promise<any> {
   try {
     const res = await fetch('/api/dashboard/activity');
-    if (!res.ok) {
-      if (res.status === 401) return null;
-      throw new Error(`HTTP error! status: ${res.status}`);
-    }
-    const data = await res.json();
+    const data = await safeJsonResponse(res, "We couldn't load dashboard activity right now.");
     return data.success ? data : null;
   } catch (error) {
     console.error("[Frontend API] Error fetching dashboard activity:", error);
