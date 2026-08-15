@@ -34,6 +34,7 @@ import {
   fetchProfile,
   fetchSavedJobs,
   fetchApplications,
+  safeJsonResponse,
   DbUser,
   DbJob,
   DbSavedJob,
@@ -566,7 +567,7 @@ export default function JobsPage() {
     const fetchPromise = (async () => {
       try {
         const res = await fetch(`/api/jobs?${searchParamsString}`);
-        const data = await res.json();
+        const data = await safeJsonResponse(res, "We couldn't load jobs right now. Please try again.");
         if (data.success) {
           setJobs(data.data || []);
           setTotalJobsCount(data.total || 0);
@@ -642,41 +643,29 @@ export default function JobsPage() {
 
         // ── PARALLEL AUTH + DATA FETCH ─────────────────────────────────────────
         let profVal: DbProfile | null = null;
-        const currentUser = await fetchCurrentUser();
+        const [userRes, savedRes, appsRes, profRes, usageRes] = await Promise.allSettled([
+          fetchCurrentUser(),
+          fetchSavedJobs('me'),
+          fetchApplications('me'),
+          fetchProfile('me'),
+          fetch('/api/user/usage').then(r => r.json()).catch(() => null)
+        ]);
 
-        if (currentUser) {
-          setUser(currentUser);
-
-          // Now that we have the userId, fetch user-specific data in parallel
-          const [saved, apps, prof] = await Promise.allSettled([
-            fetchSavedJobs(currentUser._id),
-            fetchApplications(currentUser._id),
-            fetchProfile(currentUser._id),
-          ]);
-
-          if (saved.status === 'fulfilled') {
-            setSavedJobIds(new Set(saved.value.map((s: DbSavedJob) => s.jobId?._id).filter(Boolean)));
-          }
-          if (apps.status === 'fulfilled') {
-            setAppliedJobIds(new Set(apps.value.map((a: DbApplication) => a.jobId?._id).filter(Boolean)));
-          }
-          if (prof.status === 'fulfilled' && prof.value) {
-            profVal = prof.value;
-            setProfile(profVal);
-          }
-
-          // Fetch usage stats
-          try {
-            const usageRes = await fetch(`/api/user/usage?userId=${currentUser._id}`);
-            if (usageRes.ok) {
-              const usageData = await usageRes.json();
-              if (usageData.success) {
-                setUsageStats(usageData.data);
-              }
-            }
-          } catch (e) {
-            console.error("Failed to fetch usage stats:", e);
-          }
+        if (userRes.status === 'fulfilled' && userRes.value) {
+          setUser(userRes.value);
+        }
+        if (savedRes.status === 'fulfilled' && savedRes.value) {
+          setSavedJobIds(new Set(savedRes.value.map((s: DbSavedJob) => s.jobId?._id).filter(Boolean)));
+        }
+        if (appsRes.status === 'fulfilled' && appsRes.value) {
+          setAppliedJobIds(new Set(appsRes.value.map((a: DbApplication) => a.jobId?._id).filter(Boolean)));
+        }
+        if (profRes.status === 'fulfilled' && profRes.value) {
+          profVal = profRes.value;
+          setProfile(profVal);
+        }
+        if (usageRes.status === 'fulfilled' && usageRes.value?.success) {
+          setUsageStats(usageRes.value.data);
         }
 
         // Restore filter UI state from URL params
@@ -903,7 +892,7 @@ export default function JobsPage() {
 
       // Perform the fetch and WAIT for the response before updating any UI state.
       const res = await fetch(`/api/jobs?${matchFetchQuery}`);
-      const data = await res.json();
+      const data = await safeJsonResponse(res, "We couldn't match your skills right now. Please try again.");
 
       if (!data.success) {
         // Free user over the daily limit → Upgrade to Pro experience, do NOT execute.
@@ -1896,7 +1885,12 @@ export default function JobsPage() {
               <h4 className="text-xs font-bold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider">Skill Match Complete</h4>
               <p className="text-sm font-semibold text-foreground mt-0.5 break-words">{toastMessage}</p>
             </div>
-            <button onClick={() => setShowSuccessToast(false)} className="text-muted-foreground hover:text-foreground touch-auto flex-shrink-0">
+            <button
+              type="button"
+              aria-label="Close"
+              onClick={() => setShowSuccessToast(false)}
+              className="w-6 h-6 flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors touch-auto flex-shrink-0"
+            >
               <X className="w-4 h-4" />
             </button>
           </motion.div>

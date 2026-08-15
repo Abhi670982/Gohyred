@@ -95,7 +95,7 @@ export async function GET() {
 
     const activeJobs = await prisma.job.findMany({
       where: jobWhere,
-      orderBy: { postedAtDate: { sort: "desc", nulls: "last" } }
+      orderBy: { postedAtDate: "desc" }
     });
 
     // Server-side global dedup: one card per job regardless of source/URL.

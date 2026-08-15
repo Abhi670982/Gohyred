@@ -29,6 +29,8 @@ import {
   fetchCurrentUser,
   fetchProfile,
   updateProfile,
+  safeJsonResponse,
+  formatUserError,
   DbUser,
   DbProfile
 } from '@/lib/api-helper';
@@ -61,16 +63,16 @@ export default function SettingsPage() {
     setDeletingAccount(true);
     try {
       const res = await fetch('/api/user/delete-account', { method: 'DELETE' });
-      const data = await res.json();
+      const data = await safeJsonResponse(res, 'Failed to delete account. Please try again.');
       if (!data.success) {
-        showToast('error', 'Deletion Failed', data.error || 'Failed to delete account.');
+        showToast('error', 'Deletion Failed', formatUserError(data.error, 'Failed to delete account. Please try again.'));
         setDeletingAccount(false);
         return;
       }
       await signOut({ redirectUrl: '/' });
     } catch (err) {
       console.error("Account deletion error:", err);
-      showToast('error', 'Deletion Failed', 'An error occurred during account deletion.');
+      showToast('error', 'Deletion Failed', formatUserError(err, 'An error occurred during account deletion. Please try again.'));
       setDeletingAccount(false);
     }
   };
@@ -95,17 +97,17 @@ export default function SettingsPage() {
     
     async function loadData() {
       try {
-        const currentUser = await fetchCurrentUser();
-        if (currentUser) {
-          setUser(currentUser);
-          const prof = await fetchProfile(currentUser._id);
-          if (prof) {
-            setProfile(prof);
-            setEditHeadline(prof.headline || '');
-            setEditBio(prof.bio || '');
-            setEditLocation(prof.location || '');
-            setEditExperience(prof.experience || '');
-          }
+        const [currentUser, prof] = await Promise.all([
+          fetchCurrentUser(),
+          fetchProfile('me')
+        ]);
+        if (currentUser) setUser(currentUser);
+        if (prof) {
+          setProfile(prof);
+          setEditHeadline(prof.headline || '');
+          setEditBio(prof.bio || '');
+          setEditLocation(prof.location || '');
+          setEditExperience(prof.experience || '');
         }
       } catch (err) {
         console.error("Error loading settings profile data:", err);
@@ -492,7 +494,7 @@ export default function SettingsPage() {
             <Button
               onClick={handleSignOut}
               disabled={loggingOut}
-              className="rounded-xl bg-destructive text-destructive-foreground hover:bg-destructive/90 gap-1.5 shadow-md btn-press touch-auto"
+              className="rounded-xl bg-red-600 hover:bg-red-700 text-white gap-1.5 shadow-md btn-press touch-auto"
             >
               {loggingOut ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
@@ -568,7 +570,12 @@ export default function SettingsPage() {
               }`}>{toast.title}</h4>
               <p className="text-sm font-semibold text-foreground mt-0.5">{toast.message}</p>
             </div>
-            <button onClick={() => setToast(null)} className="text-muted-foreground hover:text-foreground touch-auto">
+            <button
+              type="button"
+              aria-label="Close"
+              onClick={() => setToast(null)}
+              className="w-6 h-6 flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors touch-auto flex-shrink-0"
+            >
               <X className="w-4 h-4" />
             </button>
           </motion.div>

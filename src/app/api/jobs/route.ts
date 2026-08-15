@@ -556,7 +556,7 @@ export async function GET(req: NextRequest) {
       select: JOB_LIST_SELECT,
       // postedAtDate DESC with NULL (dateless) jobs last — real posting dates
       // always rank above dateless rows, never crawl time.
-      orderBy: [{ postedAtDate: { sort: "desc", nulls: "last" } }, { id: "desc" }],
+      orderBy: [{ postedAtDate: "desc" }, { id: "desc" }],
     });
 
     // Server-side global dedup (authoritative): one card per canonical

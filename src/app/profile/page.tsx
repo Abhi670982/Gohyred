@@ -126,17 +126,17 @@ export default function ProfilePage() {
   useEffect(() => {
     async function loadProfile() {
       try {
-        const currentUser = await fetchCurrentUser();
-        if (currentUser) {
-          setUser(currentUser);
-          const prof = await fetchProfile(currentUser._id);
-          if (prof) {
-            setProfile(prof);
-            setEditHeadline(prof.headline || '');
-            setEditBio(prof.bio || '');
-            setEditLocation(prof.location || '');
-            setEditExperience(matchExperienceOption(prof.experience));
-          }
+        const [currentUser, prof] = await Promise.all([
+          fetchCurrentUser(),
+          fetchProfile('me')
+        ]);
+        if (currentUser) setUser(currentUser);
+        if (prof) {
+          setProfile(prof);
+          setEditHeadline(prof.headline || '');
+          setEditBio(prof.bio || '');
+          setEditLocation(prof.location || '');
+          setEditExperience(matchExperienceOption(prof.experience));
         }
       } catch (err) {
         console.error("Error loading profile:", err);
