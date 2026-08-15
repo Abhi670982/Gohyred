@@ -21,6 +21,7 @@ export function ProComingSoonModal({
 }: ProComingSoonModalProps) {
   const [mounted, setMounted] = useState(false);
   const [isWaitlisted, setIsWaitlisted] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     setMounted(true);
@@ -58,12 +59,48 @@ export function ProComingSoonModal({
     };
   }, [open, mounted]);
 
-  const handleJoinWaitlist = () => {
-    setIsWaitlisted(true);
-    toast.success("You're on the list!", {
-      description: "We'll notify you as soon as Pro plans launch.",
-      duration: 5000,
-    });
+  const handleJoinWaitlist = async () => {
+    setSubmitting(true);
+    try {
+      const res = await fetch('/api/pro-waitlist', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ planName }),
+      });
+      const data = await res.json();
+
+      if (res.status === 401 || data.code === "AUTHENTICATION_REQUIRED") {
+        toast.error("Sign in required", {
+          description: "Please sign in to join the Pro waitlist.",
+        });
+        return;
+      }
+
+      if (data.success) {
+        setIsWaitlisted(true);
+        if (data.alreadyJoined) {
+          toast.info("You're already on the waitlist!", {
+            description: "We'll notify you when Pro launches.",
+          });
+        } else {
+          toast.success("Successfully joined the waitlist!", {
+            description: "You're on the list. We'll notify you when Pro launches.",
+            duration: 5000,
+          });
+        }
+      } else {
+        toast.error("Unable to join waitlist", {
+          description: data.error || data.message || "Failed to join waitlist.",
+        });
+      }
+    } catch (err) {
+      console.error(err);
+      toast.error("Unable to join waitlist", {
+        description: "Failed to join waitlist.",
+      });
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const handleModalExitComplete = () => {
@@ -170,10 +207,11 @@ export function ProComingSoonModal({
                     <div className="space-y-2 pt-2">
                       <Button
                         onClick={handleJoinWaitlist}
+                        disabled={submitting}
                         className="w-full rounded-xl gradient-brand text-white border-0 font-semibold shadow-md hover:opacity-90 h-11 text-sm btn-press"
                       >
                         <Sparkles className="w-4 h-4 mr-2" aria-hidden="true" />
-                        Join the Waitlist
+                        {submitting ? "Joining..." : "Join the Waitlist"}
                       </Button>
 
                       <Button

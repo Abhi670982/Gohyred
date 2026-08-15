@@ -259,7 +259,7 @@ export default function BillingPage() {
                       <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold ${
                         p.status === 'paid'
                           ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
-                          : 'bg-rose-500/10 text-rose-600 dark:text-rose-400'
+                          : 'bg-red-500/10 text-red-600 dark:text-red-400'
                       }`}>
                         {p.status === 'paid' ? 'Paid' : 'Failed'}
                       </span>

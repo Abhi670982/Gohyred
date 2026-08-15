@@ -34,30 +34,30 @@ export default function ContactPage() {
     if (!name.trim()) {
       tempErrors.name = 'Full Name is required';
     } else if (name.trim().length > 100) {
-      tempErrors.name = 'Name must be under 100 characters';
+      tempErrors.name = 'Full name must be 100 characters or fewer.';
     }
 
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     if (!email.trim()) {
       tempErrors.email = 'Email Address is required';
+    } else if (email.trim().length > 254) {
+      tempErrors.email = 'Email address must be 254 characters or fewer.';
     } else if (!emailRegex.test(email.trim())) {
       tempErrors.email = 'Please enter a valid email address';
-    } else if (email.trim().length > 254) {
-      tempErrors.email = 'Email must be under 254 characters';
     }
 
     if (!subject.trim()) {
       tempErrors.subject = 'Subject is required';
-    } else if (subject.trim().length > 200) {
-      tempErrors.subject = 'Subject must be under 200 characters';
+    } else if (subject.trim().length > 150) {
+      tempErrors.subject = 'Subject must be 150 characters or fewer.';
     }
 
     if (!message.trim()) {
       tempErrors.message = 'Message is required';
     } else if (message.trim().length < 10) {
       tempErrors.message = 'Message must be at least 10 characters';
-    } else if (message.trim().length > 5000) {
-      tempErrors.message = 'Message must be under 5000 characters';
+    } else if (message.trim().length > 1000) {
+      tempErrors.message = 'Message must be 1,000 characters or fewer.';
     }
 
     setErrors(tempErrors);
@@ -142,6 +142,7 @@ export default function ContactPage() {
               <Input
                 id="name"
                 value={name}
+                maxLength={100}
                 onChange={(e) => {
                   setName(e.target.value);
                   if (errors.name) setErrors((prev) => ({ ...prev, name: '' }));
@@ -171,6 +172,7 @@ export default function ContactPage() {
                 id="email"
                 type="email"
                 value={email}
+                maxLength={254}
                 onChange={(e) => {
                   setEmail(e.target.value);
                   if (errors.email) setErrors((prev) => ({ ...prev, email: '' }));
@@ -199,6 +201,7 @@ export default function ContactPage() {
               <Input
                 id="subject"
                 value={subject}
+                maxLength={150}
                 onChange={(e) => {
                   setSubject(e.target.value);
                   if (errors.subject) setErrors((prev) => ({ ...prev, subject: '' }));
@@ -219,14 +222,20 @@ export default function ContactPage() {
 
           {/* Message */}
           <div className="space-y-1.5">
-            <Label htmlFor="message" className="text-xs font-semibold text-muted-foreground uppercase">
-              Message
-            </Label>
+            <div className="flex items-center justify-between">
+              <Label htmlFor="message" className="text-xs font-semibold text-muted-foreground uppercase">
+                Message
+              </Label>
+              <span className="text-[11px] text-muted-foreground/80 font-mono">
+                {message.length} / 1000
+              </span>
+            </div>
             <div className="relative">
               <MessageSquare className="absolute left-3.5 top-3.5 w-4 h-4 text-muted-foreground/80" />
               <Textarea
                 id="message"
                 value={message}
+                maxLength={1000}
                 onChange={(e) => {
                   setMessage(e.target.value);
                   if (errors.message) setErrors((prev) => ({ ...prev, message: '' }));

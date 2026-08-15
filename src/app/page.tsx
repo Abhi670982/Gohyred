@@ -46,7 +46,7 @@ export default function LandingPage() {
 
       <main>
         {/* ── HERO SECTION (CRITICAL RENDERING PATH) ────────────────────────── */}
-        <section className="relative pt-24 pb-12 md:pb-16 px-4 overflow-hidden isolate bg-transparent">
+        <section id="hero" className="relative pt-24 pb-12 md:pb-16 px-4 overflow-hidden isolate bg-transparent">
 
           {/* Premium Animated Hero Background */}
           <HeroBackground />
