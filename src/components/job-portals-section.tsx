@@ -5,7 +5,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   RefreshCw, AlertTriangle, ChevronLeft, ChevronRight,
   SlidersHorizontal, X, MapPin,
-  LayoutGrid, List, Activity, Sparkles
+  LayoutGrid, List, Activity, Sparkles, Clock
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -916,6 +916,27 @@ export default function JobPortalsSection({
                     Go to Resume Section
                   </Button>
                 </Link>
+              </motion.div>
+            ) : (activePortal === 'foundit' || activePortal === 'naukri') ? (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                className="flex flex-col items-center justify-center py-16 text-center space-y-4"
+              >
+                <div className="w-16 h-16 rounded-2xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center mb-2 text-amber-500">
+                  <Clock className="w-8 h-8 animate-pulse" />
+                </div>
+                <div className="space-y-1.5">
+                  <h3 className="font-bold text-lg text-foreground">Jobs adding soon</h3>
+                  <p className="text-muted-foreground text-xs max-w-sm mx-auto leading-relaxed">
+                    We are currently updating our sourcing pipelines for <strong>{activePortal === 'foundit' ? 'Foundit' : 'Naukri'}</strong>. New job listings will be live shortly. In the meantime, please check out the other active portals!
+                  </p>
+                </div>
+                <div className="flex gap-2">
+                  <Button onClick={doRefresh} variant="outline" className="rounded-xl text-xs gap-1.5">
+                    <RefreshCw className="w-3.5 h-3.5" /> Refresh Portal
+                  </Button>
+                </div>
               </motion.div>
             ) : (
               <motion.div
