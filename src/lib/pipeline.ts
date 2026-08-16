@@ -769,7 +769,11 @@ export async function runSourceSync(
       }
     } else {
       const allRawJobs: any[] = [];
-      for (const keyword of keywordsToSearch) {
+      const consolidatedKeywords = keywordsToSearch.length > 0
+        ? [keywordsToSearch.join(" OR ")]
+        : ["Developer OR Manager OR Designer OR Sales OR Marketing OR HR OR Operations OR Finance OR Executive"];
+
+      for (const keyword of consolidatedKeywords) {
         try {
           console.log(`[Pipeline] Fetching jobs from ${source} for keyword: "${keyword}"`);
           const rawJobs = await adapter.fetchJobs({
