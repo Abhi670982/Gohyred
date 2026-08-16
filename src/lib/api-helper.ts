@@ -151,11 +151,27 @@ let cachedJobsPromise: Promise<DbJob[]> | null = null;
 let cachedJobs: DbJob[] = [];
 let lastJobsFetchTime = 0;
 
-const CACHE_TTL = 15000; // 15 seconds TTL for personalized profile, saved items, and applications
+const dashboardDataCache = { data: null as any, time: 0 };
+const dashboardStatsCache = { data: null as any, time: 0 };
+const dashboardActivityCache = { data: null as any, time: 0 };
+const dashboardMatchesCache = { data: null as any, time: 0 };
+const DASHBOARD_CACHE_TTL = 30000; // 30 seconds
+
+export function clearDashboardCache() {
+  dashboardDataCache.data = null;
+  dashboardDataCache.time = 0;
+  dashboardStatsCache.data = null;
+  dashboardStatsCache.time = 0;
+  dashboardActivityCache.data = null;
+  dashboardActivityCache.time = 0;
+  dashboardMatchesCache.data = null;
+  dashboardMatchesCache.time = 0;
+}
+
+const CACHE_TTL = 120000; // 2 minutes (120 seconds) TTL for personalized profile, saved items, and applications
 const JOBS_CACHE_TTL = 30000; // 30 seconds TTL for jobs listing
 
 export function clearApiCache() {
-
   cachedUserPromise = null;
   cachedUser = null;
   lastUserFetchTime = 0;
@@ -168,6 +184,7 @@ export function clearApiCache() {
   cachedJobsPromise = null;
   cachedJobs = [];
   lastJobsFetchTime = 0;
+  clearDashboardCache();
 }
 
 // ─── Error Handling & Parsing Utilities ────────────────────────────────────
@@ -386,6 +403,10 @@ export async function updateProfile(userId: string, profileData: Partial<DbProfi
     if (data.success) {
       profileCache.set(userId, { data: data.data, time: Date.now() });
       profileCache.set('me', { data: data.data, time: Date.now() });
+      clearDashboardCache();
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('profile_updated'));
+      }
       return data.data;
     }
   } catch (error) {
@@ -529,6 +550,7 @@ export async function applyToJob(userId: string, jobId: string): Promise<DbAppli
     if (data.success) {
       applicationsCache.delete(userId);
       applicationsCache.delete('me');
+      clearDashboardCache();
       return data.data;
     }
   } catch (error) {
@@ -596,6 +618,10 @@ export async function saveJob(userId: string, jobId: string): Promise<DbSavedJob
     const data = await res.json();
     if (res.ok && data.success) {
       savedJobsCache.delete(userId);
+      clearDashboardCache();
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('saved_jobs_updated'));
+      }
       return data.data;
     }
 
@@ -624,6 +650,10 @@ export async function unsaveJob(userId: string, jobId: string): Promise<boolean>
     const data = await res.json();
     if (data.success) {
       savedJobsCache.delete(userId);
+      clearDashboardCache();
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('saved_jobs_updated'));
+      }
       return true;
     }
   } catch (error) {
@@ -697,37 +727,61 @@ export async function parseResume(userId: string): Promise<any> {
   }
 }
 
-export async function fetchDashboardData(): Promise<any> {
+export async function fetchDashboardData(forceRefresh = false): Promise<any> {
+  const now = Date.now();
+  if (!forceRefresh && dashboardDataCache.data && (now - dashboardDataCache.time < DASHBOARD_CACHE_TTL)) {
+    return dashboardDataCache.data;
+  }
   try {
     const res = await fetch('/api/dashboard');
     const data = await safeJsonResponse(res, "We couldn't load your dashboard data right now.");
-    return data.success ? data : null;
+    if (data.success) {
+      dashboardDataCache.data = data;
+      dashboardDataCache.time = Date.now();
+      return data;
+    }
   } catch (error) {
     console.error(`[Frontend API] Error fetching dashboard data:`, error);
-    return null;
   }
+  return null;
 }
 
-export async function fetchDashboardStats(): Promise<any> {
+export async function fetchDashboardStats(forceRefresh = false): Promise<any> {
+  const now = Date.now();
+  if (!forceRefresh && dashboardStatsCache.data && (now - dashboardStatsCache.time < DASHBOARD_CACHE_TTL)) {
+    return dashboardStatsCache.data;
+  }
   try {
     const res = await fetch('/api/dashboard/stats');
     const data = await safeJsonResponse(res, "We couldn't load dashboard stats right now.");
-    return data.success ? data.stats : null;
+    if (data.success) {
+      dashboardStatsCache.data = data.stats;
+      dashboardStatsCache.time = Date.now();
+      return data.stats;
+    }
   } catch (error) {
     console.error("[Frontend API] Error fetching dashboard stats:", error);
-    return null;
   }
+  return null;
 }
 
-export async function fetchDashboardActivity(): Promise<any> {
+export async function fetchDashboardActivity(forceRefresh = false): Promise<any> {
+  const now = Date.now();
+  if (!forceRefresh && dashboardActivityCache.data && (now - dashboardActivityCache.time < DASHBOARD_CACHE_TTL)) {
+    return dashboardActivityCache.data;
+  }
   try {
     const res = await fetch('/api/dashboard/activity');
     const data = await safeJsonResponse(res, "We couldn't load dashboard activity right now.");
-    return data.success ? data : null;
+    if (data.success) {
+      dashboardActivityCache.data = data;
+      dashboardActivityCache.time = Date.now();
+      return data;
+    }
   } catch (error) {
     console.error("[Frontend API] Error fetching dashboard activity:", error);
-    return null;
   }
+  return null;
 }
 
 export async function logActivity(activityData: {
@@ -745,11 +799,15 @@ export async function logActivity(activityData: {
     });
     if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`);
     const data = await res.json();
-    return !!data.success;
+    if (data.success) {
+      dashboardActivityCache.data = null;
+      dashboardActivityCache.time = 0;
+      return true;
+    }
   } catch (error) {
     console.error("[Frontend API] Error logging activity:", error);
-    return false;
   }
+  return false;
 }
 
 export async function fetchDashboardNotifications(): Promise<any[]> {
@@ -757,17 +815,24 @@ export async function fetchDashboardNotifications(): Promise<any[]> {
   return [];
 }
 
-
-export async function fetchDashboardMatches(): Promise<any> {
+export async function fetchDashboardMatches(forceRefresh = false): Promise<any> {
+  const now = Date.now();
+  if (!forceRefresh && dashboardMatchesCache.data && (now - dashboardMatchesCache.time < DASHBOARD_CACHE_TTL)) {
+    return dashboardMatchesCache.data;
+  }
   try {
     const res = await fetch('/api/dashboard/matches');
     if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`);
     const data = await res.json();
-    return data.success ? data : null;
+    if (data.success) {
+      dashboardMatchesCache.data = data;
+      dashboardMatchesCache.time = Date.now();
+      return data;
+    }
   } catch (error) {
     console.error("[Frontend API] Error fetching job matches:", error);
-    return null;
   }
+  return null;
 }
 
 export async function fetchAnalyzerStatus(): Promise<any> {

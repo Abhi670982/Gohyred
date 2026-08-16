@@ -80,6 +80,100 @@ export class CareersAdapter implements SourceAdapter {
     const allJobs: any[] = [];
     const seenHashes = new Set<string>();
 
+    const unknownCompanies = companies.filter(
+      (c: CompanySource) => c.enabled !== false && c.atsType === "unknown"
+    );
+
+    let rawPostingsFetched = 0;
+
+    // Step 1: SerpAPI call for unknown companies first
+    if (unknownCompanies.length > 0) {
+      let keys: string[] = [];
+      const keysStr = process.env.SERPAPI_KEYS || "";
+      if (keysStr) {
+        keys = keysStr.split(",")
+          .map(k => k.trim().replace(/^["']|["']$/g, '').replace(/[\r\n]/g, ''))
+          .filter(Boolean);
+      } else {
+        const k1 = process.env.SERPAPI_KEY || process.env.SERPAPI_API_KEY || "";
+        const k2 = process.env.SERPAPI_KEY_TWO || process.env.SERP_API_KEY_TWO || "";
+        const k3 = process.env.SERPAPI_KEY_THREE || process.env.SERP_API_KEY_THREE || "";
+        keys = [k1, k2, k3].map(k => k.trim().replace(/^["']|["']$/g, '').replace(/[\r\n]/g, '')).filter(Boolean);
+      }
+
+      if (keys.length > 0) {
+        const companyOrBlock = unknownCompanies.map(c => `company:"${c.company}"`).join(" OR ");
+        const serpQuery = `("software" OR "developer" OR "engineer" OR "tech" OR "data") (${companyOrBlock})`;
+        const url = `https://serpapi.com/search.json?engine=google_jobs&q=${encodeURIComponent(serpQuery)}&location=${encodeURIComponent("India")}&start=0&chips=date_posted:month&api_key=`;
+
+        let currentKeyIndex = 0;
+        const maxRetries = keys.length - 1;
+        let retryCount = 0;
+
+        while (true) {
+          const apiKey = keys[currentKeyIndex];
+          if (!apiKey) break;
+
+          try {
+            console.log(`[Careers Adapter SerpAPI] Executing combined fetch for unknown companies via key index ${currentKeyIndex}...`);
+            const res = await fetch(url + apiKey);
+            if (!res.ok) {
+              if ((res.status === 429 || res.status === 402) && currentKeyIndex < keys.length - 1 && retryCount < maxRetries) {
+                currentKeyIndex++;
+                retryCount++;
+                continue;
+              }
+              throw new Error(`HTTP ${res.status}`);
+            }
+
+            const data = await res.json();
+            const rawJobs = data.jobs_results || [];
+            console.log(`[Careers Adapter SerpAPI] Successfully fetched ${rawJobs.length} jobs for top companies`);
+            rawPostingsFetched += rawJobs.length;
+
+            for (const rj of rawJobs) {
+              const matchCompany = unknownCompanies.find(
+                c => c.company.toLowerCase() === (rj.company_name || "").toLowerCase()
+              );
+
+              if (matchCompany) {
+                const rawObj = {
+                  title: rj.title || "Software Engineer",
+                  company: matchCompany.company,
+                  location: rj.location || "India",
+                  description: rj.description || "",
+                  url: rj.related_links?.[0]?.link || rj.share_link || matchCompany.careersUrl,
+                  first_published_at: rj.detected_extensions?.posted_at || new Date(),
+                  jobType: rj.detected_extensions?.schedule_type || "full-time",
+                  sourceJobId: rj.job_id || null,
+                  _isCareersCrawled: true,
+                };
+
+                const mapped = this.mapToUnified(rawObj);
+                if (!seenHashes.has(mapped.dedupeHash)) {
+                  seenHashes.add(mapped.dedupeHash);
+                  allJobs.push({
+                    ...rawObj,
+                    _mappedHash: mapped.dedupeHash,
+                  });
+                }
+              }
+            }
+            break;
+          } catch (err: any) {
+            if (currentKeyIndex < keys.length - 1 && retryCount < maxRetries) {
+              currentKeyIndex++;
+              retryCount++;
+              continue;
+            }
+            console.error(`[Careers Adapter SerpAPI Failed]`, err.message || err);
+            break;
+          }
+        }
+      }
+    }
+
+    // Step 2: Fetch 0-cost jobs from active ATS known companies
     const activeAtsCompanies = companies.filter(
       (c: CompanySource) => c.enabled !== false && c.atsType !== "unknown"
     );
@@ -91,7 +185,6 @@ export class CareersAdapter implements SourceAdapter {
     let attemptedCompanies = 0;
     let successfulCompanies = 0;
     let failedCompanies = 0;
-    let rawPostingsFetched = 0;
 
     const providerMetrics: Record<string, { total: number; success: number; failed: number }> = {};
 

@@ -5,9 +5,38 @@ import { requireAuthUser, verifyOwnership, safeErrorResponse } from "@/lib/secur
 
 export const dynamic = "force-dynamic";
 
-type SavedJobWithUserAndJob = Prisma.SavedJobGetPayload<{
-  include: { user: true; job: true };
-}>;
+type SavedJobWithUserAndJob = any;
+
+const SAVED_JOB_SELECT = {
+  id: true,
+  title: true,
+  company: true,
+  companyLogo: true,
+  companyColor: true,
+  location: true,
+  locationType: true,
+  salary: true,
+  salaryMin: true,
+  salaryMax: true,
+  experience: true,
+  experienceLevel: true,
+  type: true,
+  skills: true,
+  postedAt: true,
+  postedAtDate: true,
+  category: true,
+  source: true,
+  applyUrl: true,
+  sourceId: true,
+  sourceUrl: true,
+  city: true,
+  country: true,
+  isRemote: true,
+  salaryCurrency: true,
+  salaryPeriod: true,
+  isActive: true,
+  expiresAt: true
+};
 
 function mapSavedJob(sj: SavedJobWithUserAndJob | null) {
   if (!sj || !sj.job) return null;
@@ -39,10 +68,6 @@ function mapSavedJob(sj: SavedJobWithUserAndJob | null) {
       experienceLevel: sj.job.experienceLevel,
       type: sj.job.type === "full_time" ? "full-time" : (sj.job.type === "part_time" ? "part-time" : sj.job.type),
       skills: sj.job.skills || [],
-      description: sj.job.description || "",
-      requirements: sj.job.requirements || [],
-      responsibilities: sj.job.responsibilities || [],
-      benefits: sj.job.benefits || [],
       postedAt: sj.job.postedAt,
       postedAtDate: sj.job.postedAtDate,
       category: sj.job.category,
@@ -126,7 +151,7 @@ export async function POST(req: NextRequest) {
       },
       include: {
         user: true,
-        job: true
+        job: { select: SAVED_JOB_SELECT }
       }
     });
 
@@ -151,7 +176,7 @@ export async function GET(req: NextRequest) {
     if (id) {
       const savedJob = await prisma.savedJob.findUnique({
         where: { id },
-        include: { user: true, job: true }
+        include: { user: true, job: { select: SAVED_JOB_SELECT } }
       });
 
       if (!savedJob) {
@@ -175,7 +200,7 @@ export async function GET(req: NextRequest) {
         userId: user.id,
         job: getActiveJobWhereClause(),
       },
-      include: { user: true, job: true },
+      include: { user: true, job: { select: SAVED_JOB_SELECT } },
       orderBy: { savedAt: "desc" }
     });
 

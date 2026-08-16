@@ -37,7 +37,11 @@ export async function GET() {
 
       const apps = await prisma.application.findMany({
         where: { userId: userIdStr },
-        include: { job: true }
+        include: {
+          job: {
+            select: { title: true, company: true }
+          }
+        }
       });
       for (const app of apps) {
         seedActivities.push({
@@ -81,7 +85,11 @@ export async function GET() {
 
       const saved = await prisma.savedJob.findMany({
         where: { userId: userIdStr },
-        include: { job: true }
+        include: {
+          job: {
+            select: { title: true, company: true }
+          }
+        }
       });
       for (const s of saved) {
         seedActivities.push({

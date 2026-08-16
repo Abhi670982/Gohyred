@@ -370,6 +370,7 @@ const jobsInFlight = new Map<string, Promise<void>>();
 
 export default function JobsPage() {
   const router = useRouter();
+  const [loadMoreRef, setLoadMoreRef] = useState<HTMLDivElement | null>(null);
   const [loading, setLoading] = useState(true); // true on mount — resolved instantly from cache or after fetch
   const [isSearching, setIsSearching] = useState(false);
   const [isManualSearching, setIsManualSearching] = useState(false); // Only for user-initiated searches
@@ -523,6 +524,21 @@ export default function JobsPage() {
   useEffect(() => {
     fetchTotalJobsCount();
   }, []);
+
+  // Infinite Scroll IntersectionObserver effect
+  useEffect(() => {
+    if (!loadMoreRef) return;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries[0].isIntersecting && !loading && !isSearching && currentPage < totalPages) {
+        const nextPage = currentPage + 1;
+        setCurrentPage(nextPage);
+        handleFilterChange(nextPage);
+      }
+    }, { threshold: 0.1 });
+
+    observer.observe(loadMoreRef);
+    return () => observer.disconnect();
+  }, [loadMoreRef, loading, isSearching, currentPage, totalPages]);
  
   // 2. Fetch jobs — serve from the in-memory cache when possible.
   //    The cache survives client-side navigation (component remount) but is
@@ -533,12 +549,22 @@ export default function JobsPage() {
     if (isManual) {
       setIsManualSearching(true);
     }
+    const parsedParams = new URLSearchParams(searchParamsString);
+    const requestedPage = parseInt(parsedParams.get('page') || '1', 10);
     const cacheKey = JOBS_CACHE_PREFIX + searchParamsString;
 
     // 1) Cache hit → restore the previous results instantly, no API call.
     const cached = jobsMemoryCache.get(cacheKey);
     if (cached) {
-      setJobs(cached.jobs || []);
+      if (requestedPage === 1) {
+        setJobs(cached.jobs || []);
+      } else {
+        setJobs(prev => {
+          const existingIds = new Set(prev.map((j: any) => j._id));
+          const newJobs = (cached.jobs || []).filter((j: any) => !existingIds.has(j._id));
+          return [...prev, ...newJobs];
+        });
+      }
       setTotalJobsCount(cached.total || 0);
       setTotalPages(cached.totalPages || 1);
       setLoading(false);
@@ -568,7 +594,15 @@ export default function JobsPage() {
       await pending;
       const settled = jobsMemoryCache.get(cacheKey);
       if (settled) {
-        setJobs(settled.jobs || []);
+        if (requestedPage === 1) {
+          setJobs(settled.jobs || []);
+        } else {
+          setJobs(prev => {
+            const existingIds = new Set(prev.map((j: any) => j._id));
+            const newJobs = (settled.jobs || []).filter((j: any) => !existingIds.has(j._id));
+            return [...prev, ...newJobs];
+          });
+        }
         setTotalJobsCount(settled.total || 0);
         setTotalPages(settled.totalPages || 1);
       }
@@ -584,7 +618,15 @@ export default function JobsPage() {
         const res = await fetch(`/api/jobs?${searchParamsString}`);
         const data = await safeJsonResponse(res, "We couldn't load jobs right now. Please try again.");
         if (data.success) {
-          setJobs(data.data || []);
+          if (requestedPage === 1) {
+            setJobs(data.data || []);
+          } else {
+            setJobs(prev => {
+              const existingIds = new Set(prev.map((j: any) => j._id));
+              const newJobs = (data.data || []).filter((j: any) => !existingIds.has(j._id));
+              return [...prev, ...newJobs];
+            });
+          }
           setTotalJobsCount(data.total || 0);
           setTotalPages(data.totalPages || 1);
 
@@ -859,12 +901,14 @@ export default function JobsPage() {
 
   // Scroll to top on any page change
   useEffect(() => {
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-    document.documentElement.scrollTo({ top: 0, behavior: 'smooth' });
-    document.body.scrollTo({ top: 0, behavior: 'smooth' });
-    const mainEl = document.querySelector('main');
-    if (mainEl) {
-      mainEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (currentPage === 1) {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      document.documentElement.scrollTo({ top: 0, behavior: 'smooth' });
+      document.body.scrollTo({ top: 0, behavior: 'smooth' });
+      const mainEl = document.querySelector('main');
+      if (mainEl) {
+        mainEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
     }
   }, [currentPage]);
 
@@ -1695,30 +1739,22 @@ export default function JobsPage() {
               </div>
             </JobsErrorBoundary>
 
-            {/* Pagination Controls */}
-            {!loading && !skillWarning && totalPages > 1 && (
-              <div className="flex items-center justify-between pt-6 border-t border-border/70 mt-6">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => handlePageChange(Math.max(currentPage - 1, 1))}
-                  disabled={currentPage === 1}
-                  className="rounded-xl gap-1"
-                >
-                  <ArrowLeft className="w-4 h-4" /> Previous
-                </Button>
-                <span className="text-xs text-muted-foreground font-semibold">
-                  Page {currentPage} of {totalPages}
-                </span>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => handlePageChange(Math.min(currentPage + 1, totalPages))}
-                  disabled={currentPage === totalPages}
-                  className="rounded-xl gap-1"
-                >
-                  Next <ArrowRight className="w-4 h-4" />
-                </Button>
+            {/* Infinite Scroll Trigger */}
+            {activeTab === 'careers' && !loading && !skillWarning && currentPage < totalPages && (
+              <div
+                ref={setLoadMoreRef}
+                className="w-full py-8 flex items-center justify-center border-t border-border/40 mt-6"
+              >
+                {isSearching ? (
+                  <div className="flex items-center gap-2 text-xs text-muted-foreground font-medium">
+                    <Loader2 className="w-4 h-4 animate-spin text-primary" />
+                    Loading more jobs...
+                  </div>
+                ) : (
+                  <span className="text-xs text-muted-foreground/60 font-medium">
+                    Scroll down to load more
+                  </span>
+                )}
               </div>
             )}
           </div>

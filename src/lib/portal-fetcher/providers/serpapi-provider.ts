@@ -38,27 +38,25 @@ export class SerpApiProvider implements JobProvider {
 
     let requestCount = 0;
     let retryCount = 0;
-    const maxRetries = 2;
 
+    let keys: string[] = [];
     const keysStr = process.env.SERPAPI_KEYS || "";
-    const keys = keysStr.split(",")
-      .map(k => k.trim().replace(/^["']|["']$/g, '').replace(/[\r\n]/g, ''))
-      .filter(Boolean);
+    if (keysStr) {
+      keys = keysStr.split(",")
+        .map(k => k.trim().replace(/^["']|["']$/g, '').replace(/[\r\n]/g, ''))
+        .filter(Boolean);
+    } else {
+      const k1 = process.env.SERPAPI_KEY || process.env.SERPAPI_API_KEY || "";
+      const k2 = process.env.SERPAPI_KEY_TWO || process.env.SERP_API_KEY_TWO || "";
+      const k3 = process.env.SERPAPI_KEY_THREE || process.env.SERP_API_KEY_THREE || "";
+      keys = [k1, k2, k3].map(k => k.trim().replace(/^["']|["']$/g, '').replace(/[\r\n]/g, '')).filter(Boolean);
+    }
+
+    const maxRetries = keys.length > 0 ? keys.length - 1 : 0;
+    let currentKeyIndex = 0;
 
     while (true) {
-      const globalForSerpApi = globalThis as any;
-      if (globalForSerpApi.__currentSerpApiKeyIndex === undefined) {
-        globalForSerpApi.__currentSerpApiKeyIndex = 0;
-      }
-
-      let apiKey = "";
-      if (keys.length > 0) {
-        const idx = globalForSerpApi.__currentSerpApiKeyIndex % keys.length;
-        apiKey = keys[idx];
-      } else {
-        const rawSingle = process.env.SERPAPI_KEY || process.env.SERPAPI_API_KEY || "";
-        apiKey = rawSingle.trim().replace(/^["']|["']$/g, '').replace(/[\r\n]/g, '');
-      }
+      const apiKey = keys[currentKeyIndex];
 
       if (!apiKey) {
         return {
@@ -77,7 +75,7 @@ export class SerpApiProvider implements JobProvider {
       requestCount++;
 
       try {
-        console.log(`[SerpApiProvider Request] Searching Google Jobs via SerpAPI for ${source} (Query: "${query}", Key Index: ${globalForSerpApi.__currentSerpApiKeyIndex || 0})...`);
+        console.log(`[SerpApiProvider Request] Searching Google Jobs via SerpAPI for ${source} (Query: "${query}", Key Index: ${currentKeyIndex})...`);
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), 15000);
 
@@ -93,9 +91,9 @@ export class SerpApiProvider implements JobProvider {
 
           const errMessage = errorBody ? `SerpAPI HTTP ${res.status}: ${errorBody}` : `SerpAPI HTTP ${res.status}`;
           
-          if ((res.status === 429 || res.status === 402 || errMessage.toLowerCase().includes("run out of searches") || errMessage.toLowerCase().includes("quota")) && keys.length > 1 && retryCount < maxRetries) {
-            globalForSerpApi.__currentSerpApiKeyIndex = (globalForSerpApi.__currentSerpApiKeyIndex + 1) % keys.length;
-            console.warn(`[SerpApiProvider Rotate] Key index ${globalForSerpApi.__currentSerpApiKeyIndex - 1} hit quota/rate limit. Rotating to key index ${globalForSerpApi.__currentSerpApiKeyIndex}...`);
+          if ((res.status === 429 || res.status === 402 || errMessage.toLowerCase().includes("run out of searches") || errMessage.toLowerCase().includes("quota")) && currentKeyIndex < keys.length - 1 && retryCount < maxRetries) {
+            currentKeyIndex++;
+            console.warn(`[SerpApiProvider Rotate] Key index ${currentKeyIndex - 1} hit quota/rate limit. Rotating to key index ${currentKeyIndex}...`);
             retryCount++;
             continue;
           }
@@ -138,11 +136,10 @@ export class SerpApiProvider implements JobProvider {
         };
       } catch (err: any) {
         const classification = classifyCrawlerError(err);
-        const globalForSerpApi = globalThis as any;
         
-        if (classification.category === "RATE_LIMITED" && keys.length > 1 && retryCount < maxRetries) {
-          globalForSerpApi.__currentSerpApiKeyIndex = (globalForSerpApi.__currentSerpApiKeyIndex + 1) % keys.length;
-          console.warn(`[SerpApiProvider Rotate Catch] Key index rate limited. Rotating to index ${globalForSerpApi.__currentSerpApiKeyIndex}...`);
+        if (classification.category === "RATE_LIMITED" && currentKeyIndex < keys.length - 1 && retryCount < maxRetries) {
+          currentKeyIndex++;
+          console.warn(`[SerpApiProvider Rotate Catch] Key index ${currentKeyIndex - 1} rate limited. Rotating to index ${currentKeyIndex}...`);
           retryCount++;
           continue;
         }
