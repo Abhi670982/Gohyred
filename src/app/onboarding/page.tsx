@@ -287,6 +287,7 @@ export default function OnboardingPage() {
     try {
       const updated = await updateProfile(user._id, payload as any);
       if (updated) {
+        trackGAEvent('onboarding_complete');
         setShowSuccessModal(true);
         setTimeout(() => {
           router.push('/resume');

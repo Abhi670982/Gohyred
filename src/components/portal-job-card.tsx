@@ -106,6 +106,63 @@ export default function PortalJobCard({
       return;
     }
 
+    // Open loading tab immediately to bypass popup blocker and improve user responsiveness
+    const newTab = window.open('about:blank', '_blank');
+    if (newTab) {
+      newTab.document.write(`
+        <html>
+          <head>
+            <title>Loading Application...</title>
+            <meta name="viewport" content="width=device-width, initial-scale=1">
+            <style>
+              body {
+                background-color: #0b0f19;
+                color: #f3f4f6;
+                font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+                display: flex;
+                flex-direction: column;
+                justify-content: center;
+                align-items: center;
+                height: 100vh;
+                margin: 0;
+                padding: 20px;
+                box-sizing: border-box;
+                text-align: center;
+              }
+              .loader {
+                width: 40px;
+                height: 40px;
+                border: 3px solid rgba(255, 255, 255, 0.1);
+                border-left-color: #3b82f6;
+                border-radius: 50%;
+                animation: spin 0.8s linear infinite;
+                margin-bottom: 20px;
+              }
+              @keyframes spin {
+                to { transform: rotate(360deg); }
+              }
+              h2 {
+                margin: 0 0 8px;
+                font-size: 1.15rem;
+                font-weight: 600;
+              }
+              p {
+                margin: 0;
+                font-size: 0.85rem;
+                color: #9ca3af;
+              }
+            </style>
+          </head>
+          <body>
+            <div class="loader"></div>
+            <h2>Redirecting to Sourced Portal</h2>
+            <p>Please wait while we verify your application link...</p>
+          </body>
+        </html>
+      `);
+      newTab.document.close();
+    }
+
     try {
       const payload = { 
         jobId: jobIdentifier, 
@@ -124,6 +181,7 @@ export default function PortalJobCard({
       console.log("[Portal Apply Debug] Response:", { status: res.status, data });
 
       if (!res.ok || !data.allowed) {
+        if (newTab) newTab.close(); // Close immediately on denial
         try {
           trackMonetizationEvent('Portal Click Attempt', { portal: portalKey, allowed: false });
         } catch (analyticsError) {
@@ -148,7 +206,12 @@ export default function PortalJobCard({
         location: job.location || 'Unknown Location',
         application_source: portalKey
       });
-      openJob(data.applyUrl || job.applyUrl);
+      
+      if (newTab) {
+        newTab.location.href = data.applyUrl || job.applyUrl || '';
+      } else {
+        openJob(data.applyUrl || job.applyUrl);
+      }
     } catch (error) {
       console.warn('[Apply Gate Error]:', error);
       try {
@@ -163,7 +226,11 @@ export default function PortalJobCard({
         location: job.location || 'Unknown Location',
         application_source: portalKey
       });
-      openJob(job.applyUrl);
+      if (newTab) {
+        newTab.location.href = job.applyUrl || '';
+      } else {
+        openJob(job.applyUrl);
+      }
     }
   };
 
