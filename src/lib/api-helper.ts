@@ -403,6 +403,34 @@ export async function fetchJobs(forceRefresh = false): Promise<DbJob[]> {
     return cachedJobsPromise;
   }
 
+  const isClient = typeof window !== 'undefined';
+  if (!forceRefresh && isClient) {
+    try {
+      const storedData = localStorage.getItem('gohyred_cached_jobs');
+      const storedTimeStr = localStorage.getItem('gohyred_cached_jobs_timestamp');
+      if (storedData && storedTimeStr) {
+        const storedTime = parseInt(storedTimeStr, 10);
+        const storedDate = new Date(storedTime);
+        const currentDate = new Date(now);
+        
+        const isSameDay = storedDate.getFullYear() === currentDate.getFullYear() &&
+                          storedDate.getMonth() === currentDate.getMonth() &&
+                          storedDate.getDate() === currentDate.getDate();
+                          
+        if (isSameDay && (now - storedTime < 24 * 60 * 60 * 1000)) {
+          const parsed = JSON.parse(storedData);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            cachedJobs = parsed;
+            lastJobsFetchTime = storedTime;
+            return parsed;
+          }
+        }
+      }
+    } catch (e) {
+      console.warn("[LocalStorage Cache] Failed to load jobs cache:", e);
+    }
+  }
+
   cachedJobsPromise = (async () => {
     try {
       const res = await fetch('/api/jobs');
@@ -412,6 +440,16 @@ export async function fetchJobs(forceRefresh = false): Promise<DbJob[]> {
       if (data.success) {
         cachedJobs = data.data;
         lastJobsFetchTime = Date.now();
+        
+        if (isClient) {
+          try {
+            localStorage.setItem('gohyred_cached_jobs', JSON.stringify(data.data));
+            localStorage.setItem('gohyred_cached_jobs_timestamp', String(lastJobsFetchTime));
+          } catch (e) {
+            console.warn("[LocalStorage Cache] Failed to write jobs cache:", e);
+          }
+        }
+        
         return data.data;
       }
     } catch (error) {

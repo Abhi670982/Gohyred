@@ -17,7 +17,7 @@ export interface ApifyCrawlParams {
 export async function runApifyActor(
   actorId: string,
   input: Record<string, any>,
-  timeoutMs = 45000,
+  timeoutMs = 120000,
   maxRetries = 2
 ): Promise<any[]> {
   if (!isAuthorizedCrawlerExecution()) {
@@ -109,14 +109,14 @@ export async function crawlLinkedInViaApify(params: ApifyCrawlParams): Promise<a
   const { keyword, location = "India", maxItems = 50 } = params;
   const actorId = apifyActors.linkedin;
 
-  const searchUrl = `https://www.linkedin.com/jobs/search/?keywords=${encodeURIComponent(keyword)}&location=${encodeURIComponent(location)}`;
+  const searchUrl = `https://www.linkedin.com/jobs/search/?keywords=${encodeURIComponent(keyword)}&location=${encodeURIComponent(location)}&sortBy=DD`;
   const input = {
     urls: [searchUrl],
     maxJobs: maxItems,
   };
 
   try {
-    const items = await runApifyActor(actorId, input, 45000);
+    const items = await runApifyActor(actorId, input, 120000);
     return items.map((item: any) => ({
       title: item.title || keyword,
       company: item.companyName || item.company || "LinkedIn Employer",
@@ -144,14 +144,14 @@ export async function crawlIndeedViaApify(params: ApifyCrawlParams): Promise<any
   const { keyword, location = "India", maxItems = 50 } = params;
   const actorId = apifyActors.indeed;
 
-  const indeedUrl = `https://in.indeed.com/jobs?q=${encodeURIComponent(keyword)}&l=${encodeURIComponent(location)}`;
+  const indeedUrl = `https://in.indeed.com/jobs?q=${encodeURIComponent(keyword)}&l=${encodeURIComponent(location)}&sort=date`;
   const input = {
     urls: [indeedUrl],
     maxJobs: maxItems,
   };
 
   try {
-    const items = await runApifyActor(actorId, input, 45000);
+    const items = await runApifyActor(actorId, input, 120000);
     return items.map((item: any) => {
       let company = "Indeed Employer";
       if (typeof item.employer === "string") company = item.employer;
@@ -199,7 +199,7 @@ export async function crawlWellfoundViaApify(params: ApifyCrawlParams): Promise<
   };
 
   try {
-    const items = await runApifyActor(actorId, input, 40000);
+    const items = await runApifyActor(actorId, input, 120000);
     return items.map((item: any) => ({
       title: item.job_title || item.title || keyword,
       company: item.company_name || item.company || "Wellfound Employer",
@@ -232,7 +232,7 @@ export async function crawlNaukriViaApify(params: ApifyCrawlParams): Promise<any
   };
 
   try {
-    const items = await runApifyActor(actorId, input, 40000);
+    const items = await runApifyActor(actorId, input, 120000);
     return items.map((item: any) => ({
       title: item.title || item.jobTitle || keyword,
       company: item.companyName || item.company || "Naukri Employer",
@@ -258,14 +258,14 @@ export async function crawlFounditViaApify(params: ApifyCrawlParams): Promise<an
   const { keyword, location = "India", maxItems = 30 } = params;
   const actorId = apifyActors.foundit;
 
-  const founditUrl = `https://www.foundit.in/seeker/job-search?query=${encodeURIComponent(keyword)}&locations=${encodeURIComponent(location)}`;
+  const founditUrl = `https://www.foundit.in/seeker/job-search?query=${encodeURIComponent(keyword)}&locations=${encodeURIComponent(location)}&sort=1`;
   const input = {
     searchUrl: founditUrl,
     maxJobs: maxItems,
   };
 
   try {
-    const items = await runApifyActor(actorId, input, 40000);
+    const items = await runApifyActor(actorId, input, 120000);
     return items.map((item: any) => ({
       title: item.title || item.jobTitle || keyword,
       company: item.company || item.companyName || "Foundit Employer",

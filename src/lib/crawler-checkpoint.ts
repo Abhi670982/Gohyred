@@ -35,8 +35,8 @@ export interface CrawlerCheckpointData {
   lastRunDurationMs?: number;
 }
 
-/** Default crawl lookback window for incremental runs (7 days of listings). */
-export const DEFAULT_CRAWL_WINDOW_DAYS = 7;
+/** Default crawl lookback window for incremental runs (1 day of listings). */
+export const DEFAULT_CRAWL_WINDOW_DAYS = 1;
 
 /** Load the checkpoint for a provider. Returns null when never run. */
 export async function getCrawlerCheckpoint(source: string): Promise<CrawlerCheckpointData | null> {

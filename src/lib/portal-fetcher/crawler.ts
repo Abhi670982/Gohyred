@@ -152,7 +152,7 @@ export async function crawlPortalJobs(options: CrawlOptions = {}) {
   } else if (rawSkills.length > 0) {
     keywords = expandSkillsToQueries(rawSkills);
   } else {
-    keywords = ["Software Engineer", "Full Stack Developer", "Frontend Engineer"];
+    keywords = ["Software Developer", "Web Developer", "Tech Lead"];
   }
 
   const registeredPortals = portalRegistry.getRegisteredSources();

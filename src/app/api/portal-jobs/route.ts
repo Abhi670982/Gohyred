@@ -194,7 +194,6 @@ export async function GET(req: NextRequest) {
       salary: j.salary,
       salaryMin: j.salaryMin || null,
       salaryMax: j.salaryMax || null,
-      description: j.description || "",
       postedDate: j.postedAtDate ? j.postedAtDate.toISOString() : "",
       postedAtISO: j.postedAtDate ? j.postedAtDate.toISOString() : "",
       skills: j.skills,

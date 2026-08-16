@@ -55,7 +55,7 @@ export class FounditPortalAdapter extends BasePortalAdapter {
 
     // 3. Direct Fetch Fallback
     const start = (page - 1) * 15;
-    const url = `https://www.foundit.in/seeker/job-search?query=${encodeURIComponent(keyword)}&locations=${encodeURIComponent(location)}&start=${start}`;
+    const url = `https://www.foundit.in/seeker/job-search?query=${encodeURIComponent(keyword)}&locations=${encodeURIComponent(location)}&start=${start}&sort=1`;
 
     try {
       const res = await fetchWithBrightDataProxy(url, {
