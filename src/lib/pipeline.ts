@@ -734,7 +734,7 @@ export async function runSourceSync(
                     fetchedAt: unified.fetchedAt || new Date(),
                     dedupeHash: unified.dedupeHash,
                     fingerprint,
-                    category: "Engineering",
+                    category: unified.category || "General",
                     featured: false,
                     matchedSkill,
                     isActive: true,
@@ -827,11 +827,7 @@ export async function runSourceSync(
             }
           }
 
-          // RULE 2: Matched skill verification
-          if (!matchedSkill) {
-            rejectedNoSkill++;
-            continue;
-          }
+
 
           const fingerprint = buildCanonicalFingerprint({
             company: unified.company,
@@ -953,6 +949,7 @@ export async function runSourceSync(
                 jobType: unified.jobType,
                 skills: unified.skills,
                 matchScore: calculatedScore,
+                category: unified.category || "General",
                 // Deterministic featured flag based on title and company
                 featured: computeFeatured(unified.title, unified.company),
                 ...(await identityColumnsAvailable()
