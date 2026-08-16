@@ -304,6 +304,7 @@ export default function JobCard({
               jobId={job._id}
               jobTitle={job.title}
               company={job.company}
+              location={job.location || undefined}
             />
           </div>
         </div>

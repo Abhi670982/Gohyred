@@ -190,6 +190,7 @@ export default function SharedJobView({ job }: SharedJobViewProps) {
                   jobId={job.id}
                   jobTitle={job.title}
                   company={job.company}
+                  location={job.location || undefined}
                 />
               </div>
             </div>

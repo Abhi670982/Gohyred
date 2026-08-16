@@ -314,6 +314,7 @@ export default function PortalJobCard({
               jobId={job.id || job.sourceId || `temp-${Date.now()}`}
               jobTitle={job.title}
               company={job.company || 'Unknown Company'}
+              location={job.location || undefined}
             />
           </div>
         </div>

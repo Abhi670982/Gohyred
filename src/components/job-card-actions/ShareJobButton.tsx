@@ -9,6 +9,7 @@ interface ShareJobButtonProps {
   jobId: string;
   jobTitle: string;
   company: string;
+  location?: string;
   className?: string;
 }
 
@@ -16,12 +17,18 @@ export default function ShareJobButton({
   jobId,
   jobTitle,
   company,
+  location,
   className
 }: ShareJobButtonProps) {
   const [showMenu, setShowMenu] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [copiedMsg, setCopiedMsg] = useState(false);
 
   const shareUrl = `${typeof window !== 'undefined' ? window.location.origin : ''}/shared-job/${jobId}`;
+
+  const getFormattedMessage = () => {
+    return `Job Opportunity:\n\nRole: ${jobTitle}\nCompany: ${company}\nLocation: ${location || 'Not Specified'}\nApply Link: ${shareUrl}\n\nShared via Gohyred.`;
+  };
 
   const handleShare = async (e: React.MouseEvent) => {
     e.preventDefault();
@@ -32,7 +39,7 @@ export default function ShareJobButton({
       try {
         await navigator.share({
           title: `${jobTitle} at ${company}`,
-          text: `Check out this job: ${jobTitle} at ${company}`,
+          text: getFormattedMessage(),
           url: shareUrl,
         });
         return;
@@ -59,10 +66,23 @@ export default function ShareJobButton({
     }
   };
 
+  const handleCopyMessage = async (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    
+    try {
+      await navigator.clipboard.writeText(getFormattedMessage());
+      setCopiedMsg(true);
+      setTimeout(() => setCopiedMsg(false), 2000);
+    } catch (err) {
+      console.error('Failed to copy message:', err);
+    }
+  };
+
   const handleWhatsApp = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    const text = encodeURIComponent(`Check out this job: ${jobTitle} at ${company} - ${shareUrl}`);
+    const text = encodeURIComponent(getFormattedMessage());
     window.open(`https://wa.me/?text=${text}`, '_blank');
   };
 
@@ -77,7 +97,7 @@ export default function ShareJobButton({
     e.preventDefault();
     e.stopPropagation();
     const subject = encodeURIComponent(`Job Opportunity: ${jobTitle} at ${company}`);
-    const body = encodeURIComponent(`Check out this job opportunity:\n\n${jobTitle}\n${company}\n\n${shareUrl}`);
+    const body = encodeURIComponent(getFormattedMessage());
     window.open(`mailto:?subject=${subject}&body=${body}`, '_blank');
   };
 
@@ -110,6 +130,15 @@ export default function ShareJobButton({
             >
               {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
               {copied ? 'Link copied' : 'Copy link'}
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={handleCopyMessage}
+              className="w-full justify-start gap-2 h-9 text-xs"
+            >
+              {copiedMsg ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+              {copiedMsg ? 'Message copied' : 'Copy message'}
             </Button>
             <Button
               variant="ghost"
