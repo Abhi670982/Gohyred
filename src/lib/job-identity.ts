@@ -88,6 +88,28 @@ export interface FingerprintInput {
   type?: string | null;
 }
 
+export function normalizeTitle(input: string | null | undefined): string {
+  let base = normalizeIdentityText(input);
+  if (!base) return "";
+
+  // Strip noise words
+  const NOISE_WORDS = [
+    "senior", "sr",
+    "junior", "jr",
+    "associate", "lead", "principal",
+    "remote", "wfh",
+    "hiring", "urgent", "immediate",
+    "work from home", "full time", "part time", "contract"
+  ];
+
+  for (const word of NOISE_WORDS) {
+    const regex = new RegExp(`\\b${word}\\b`, "g");
+    base = base.replace(regex, "");
+  }
+
+  return base.replace(WS_RE, " ").trim();
+}
+
 /**
  * Deterministic canonical fingerprint for a job.
  *
@@ -97,8 +119,8 @@ export interface FingerprintInput {
  * different fingerprints.
  */
 export function buildCanonicalFingerprint(input: FingerprintInput): string {
-  const company = normalizeIdentityText(input.company);
-  const title = normalizeIdentityText(input.title);
+  const company = normalizeCompany(input.company);
+  const title = normalizeTitle(input.title);
   const location = normalizeLocation(input.location);
   const empType = normalizeEmploymentType(input.employmentType ?? input.type);
 
