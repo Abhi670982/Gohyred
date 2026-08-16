@@ -122,27 +122,41 @@ export default function Sidebar() {
     const cachedCount = sessionStorage.getItem('gohyred_saved_count');
     if (cachedCount) setSavedCount(parseInt(cachedCount, 10));
 
-    fetchCurrentUser().then(u => {
-      if (u) { setUser(u); sessionStorage.setItem('gohyred_user', JSON.stringify(u)); }
-    }).catch(() => { });
+    const loadUserAndPlan = () => {
+      fetchCurrentUser().then(u => {
+        if (u) { setUser(u); sessionStorage.setItem('gohyred_user', JSON.stringify(u)); }
+      }).catch(() => { });
 
-    fetch('/api/user-plan/status')
-      .then(res => res.json())
-      .then(data => {
-        if (data && data.status) {
-          setIsPro(data.status.isPro);
-        }
-      })
-      .catch(() => {});
-  }, [pathname]);
+      fetch('/api/user-plan/status')
+        .then(res => res.json())
+        .then(data => {
+          if (data && data.status) {
+            setIsPro(data.status.isPro);
+          }
+        })
+        .catch(() => {});
+    };
+
+    loadUserAndPlan();
+
+    window.addEventListener('profile_updated', loadUserAndPlan);
+    return () => window.removeEventListener('profile_updated', loadUserAndPlan);
+  }, []);
 
   useEffect(() => {
     if (!user) return;
-    fetchSavedJobs(user._id).then(saved => {
-      setSavedCount(saved.length);
-      sessionStorage.setItem('gohyred_saved_count', String(saved.length));
-    }).catch(() => { });
-  }, [pathname, user]);
+    const updateCount = () => {
+      fetchSavedJobs(user._id).then(saved => {
+        setSavedCount(saved.length);
+        sessionStorage.setItem('gohyred_saved_count', String(saved.length));
+      }).catch(() => { });
+    };
+
+    updateCount();
+
+    window.addEventListener('saved_jobs_updated', updateCount);
+    return () => window.removeEventListener('saved_jobs_updated', updateCount);
+  }, [user]);
 
   const getInitials = () => {
     if (!user) return 'U';

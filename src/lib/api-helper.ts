@@ -404,6 +404,9 @@ export async function updateProfile(userId: string, profileData: Partial<DbProfi
       profileCache.set(userId, { data: data.data, time: Date.now() });
       profileCache.set('me', { data: data.data, time: Date.now() });
       clearDashboardCache();
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('profile_updated'));
+      }
       return data.data;
     }
   } catch (error) {
@@ -616,6 +619,9 @@ export async function saveJob(userId: string, jobId: string): Promise<DbSavedJob
     if (res.ok && data.success) {
       savedJobsCache.delete(userId);
       clearDashboardCache();
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('saved_jobs_updated'));
+      }
       return data.data;
     }
 
@@ -645,6 +651,9 @@ export async function unsaveJob(userId: string, jobId: string): Promise<boolean>
     if (data.success) {
       savedJobsCache.delete(userId);
       clearDashboardCache();
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('saved_jobs_updated'));
+      }
       return true;
     }
   } catch (error) {

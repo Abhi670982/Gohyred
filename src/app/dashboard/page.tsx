@@ -135,29 +135,18 @@ export default function DashboardPage() {
   useEffect(() => {
     async function loadData() {
       try {
-        const [dash, actRes, subRes, totalCountRes, usageRes] = await Promise.all([
-          fetchDashboardData(),
-          fetchDashboardActivity(), 
-          fetch('/api/user-plan/current').then(r => r.json()).catch(() => null),
-          fetch('/api/jobs/total-count').then(r => r.json()).catch(() => null),
-          fetch('/api/user/usage').then(r => r.json()).catch(() => null)
-        ]);
+        const dash = await fetchDashboardData();
 
         if (dash?.user) {
           setUser(dash.user);
           if (dash.profile?.isOnboarded === false) { router.push('/onboarding'); return; }
           setProfile(dash.profile);
           setStats(dash.stats);
-          if (actRes) { setActivities(actRes.recentActivities || []); setChartData(actRes.chartData || []); }
-          if (usageRes?.success) setUsage(usageRes.data);
-          
-          if (totalCountRes && totalCountRes.success) {
-            setMatchesCount(totalCountRes.totalCount || 0);
-          } else {
-            setMatchesCount(0);
-          }
-          
-          if (subRes && subRes.subscription) setSubscription(subRes.subscription);
+          setActivities(dash.recentActivities || []);
+          setChartData(dash.chartData || []);
+          setUsage(dash.usage || null);
+          setMatchesCount(dash.totalCount || 0);
+          setSubscription(dash.subscription || null);
         } else {
           router.push('/sign-in');
         }
