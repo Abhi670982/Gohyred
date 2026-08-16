@@ -40,7 +40,6 @@ export default function ShareJobButton({
         await navigator.share({
           title: `${jobTitle} at ${company}`,
           text: getFormattedMessage(),
-          url: shareUrl,
         });
         return;
       } catch (err) {

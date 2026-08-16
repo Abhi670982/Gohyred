@@ -152,12 +152,44 @@ export async function crawlPortalJobs(options: CrawlOptions = {}) {
   } else if (rawSkills.length > 0) {
     keywords = expandSkillsToQueries(rawSkills);
   } else {
-    keywords = ["Software Developer", "Web Developer", "Tech Lead"];
+    keywords = ["Developer", "Manager", "Designer", "Sales", "Marketing", "HR", "Operations", "Finance", "Executive"];
+  }
+
+  // Consolidate keywords into a single Boolean OR query to minimize API calls
+  if (keywords.length > 1) {
+    keywords = [keywords.join(" OR ")];
   }
 
   const registeredPortals = portalRegistry.getRegisteredSources();
-  const portalsToCrawl: JobPortalSource[] =
-    portalParam === "all" ? registeredPortals : [portalParam];
+  let portalsToCrawl: JobPortalSource[] = [];
+
+  if (portalParam === "all") {
+    try {
+      const lastRun = await prisma.crawlerSourceRun.findFirst({
+        where: {
+          status: "SUCCESS",
+          source: { in: registeredPortals }
+        },
+        orderBy: { finishedAt: "desc" },
+        select: { source: true }
+      });
+
+      if (lastRun && lastRun.source) {
+        const lastIndex = registeredPortals.indexOf(lastRun.source as JobPortalSource);
+        const nextIndex = (lastIndex + 1) % registeredPortals.length;
+        portalsToCrawl = [registeredPortals[nextIndex]];
+        console.log(`[Crawler Rotation] Last successfully crawled source: "${lastRun.source}". Next source in rotation cycle: "${portalsToCrawl[0]}".`);
+      } else {
+        portalsToCrawl = [registeredPortals[0]];
+        console.log(`[Crawler Rotation] No successful source run history found. Starting cycle with: "${portalsToCrawl[0]}".`);
+      }
+    } catch (err: any) {
+      console.warn(`[Crawler Rotation Warning] Failed to determine next source, defaulting to all:`, err.message);
+      portalsToCrawl = registeredPortals;
+    }
+  } else {
+    portalsToCrawl = [portalParam];
+  }
 
   // 2. Resolve / Pre-create DB record for CrawlerRun BEFORE lock check
   let crawlerRunId = options.crawlerRunId || null;
@@ -422,6 +454,39 @@ export async function crawlPortalJobs(options: CrawlOptions = {}) {
                   } catch (mapErr: any) {
                     console.warn(`[Crawler Map Error] ${portal}: ${mapErr.message}`);
                   }
+                }
+
+                // Smart Incremental Stop: If >= 75% of the jobs on the current page already exist and are active in the DB, stop pagination
+                const jobKeys = pageUnified.map((u) => buildSourceJobKey(portal, u.sourceId)).filter(Boolean) as string[];
+                const fingerprints = pageUnified.map((u) => {
+                  return buildCanonicalFingerprint({
+                    company: u.company,
+                    title: u.title,
+                    location: u.location,
+                    employmentType: u.employmentType,
+                  });
+                }).filter(Boolean);
+
+                try {
+                  const existingCount = await prisma.job.count({
+                    where: {
+                      OR: [
+                        { sourceJobKey: { in: jobKeys } },
+                        { fingerprint: { in: fingerprints } }
+                      ],
+                      isActive: true
+                    }
+                  });
+
+                  const duplicateRatio = pageUnified.length > 0 ? existingCount / pageUnified.length : 0;
+                  console.log(`[Smart Incremental Stop Check] Portal: ${portal}, Page: ${currentPage}, Duplicate/Existing ratio: ${(duplicateRatio * 100).toFixed(1)}% (${existingCount}/${pageUnified.length} jobs)`);
+                  
+                  if (pageUnified.length >= 5 && duplicateRatio >= 0.75) {
+                    console.log(`[Smart Incremental Stop Triggered] Stopping pagination for ${portal} since duplicate/existing ratio is >= 75%.`);
+                    hasMore = false;
+                  }
+                } catch (dbErr: any) {
+                  console.warn(`[Smart Incremental Stop Warning] Failed to check duplicates count:`, dbErr.message);
                 }
 
                 // STOP CONDITION: the newest posting on this page is already

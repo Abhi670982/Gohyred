@@ -33,7 +33,7 @@ export class SerpApiProvider implements JobProvider {
     else if (source === "foundit") siteDomain = "foundit.in";
     else if (source === "internshala") siteDomain = "internshala.com";
 
-    const query = siteDomain ? `${keywordStr} site:${siteDomain}` : keywordStr;
+    const query = siteDomain ? `${keywordStr} via ${source}` : keywordStr;
     const startOffset = (page - 1) * 10;
 
     let requestCount = 0;

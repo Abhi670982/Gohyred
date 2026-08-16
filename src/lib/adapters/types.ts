@@ -51,6 +51,7 @@ export interface UnifiedJob {
   // Deduplication
   sourceJobId?: string;
   dedupeHash: string;          // SHA-256 of (title + company + location).toLowerCase()
+  category?: string;
 }
 
 export interface SourceAdapter {
