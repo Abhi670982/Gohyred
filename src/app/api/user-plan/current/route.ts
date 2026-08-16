@@ -18,15 +18,27 @@ export async function GET() {
     const { user, errorResponse } = await requireAuthUser();
     if (errorResponse) return errorResponse;
 
-    const plan = await getCurrentPlan(user.id);
-    const proAccess = await hasProAccess(user.id);
-    const resumeAIGate = await canUseResumeAI(user.id);
-    const coverLetterGate = await canGenerateCoverLetter(user.id);
-    const interviewPrepGate = await canUseInterviewPrep(user.id);
-    const smartMatchGate = await canUseSmartMatch(user.id);
-    const aiUsage = await getAIUsage(user.id);
     const { getPlanUsageSnapshot } = await import("@/lib/entitlements");
-    const usageSnapshot = await getPlanUsageSnapshot(user.id);
+
+    const [
+      plan,
+      proAccess,
+      resumeAIGate,
+      coverLetterGate,
+      interviewPrepGate,
+      smartMatchGate,
+      aiUsage,
+      usageSnapshot
+    ] = await Promise.all([
+      getCurrentPlan(user.id),
+      hasProAccess(user.id),
+      canUseResumeAI(user.id),
+      canGenerateCoverLetter(user.id),
+      canUseInterviewPrep(user.id),
+      canUseSmartMatch(user.id),
+      getAIUsage(user.id),
+      getPlanUsageSnapshot(user.id)
+    ]);
 
     return NextResponse.json({
       subscription: {

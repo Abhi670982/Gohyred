@@ -154,6 +154,8 @@ model Job {
   @@index([sourceCategory])
   @@index([sourceCategory, postedAtDate(sort: Desc)])
   @@index([sourceCategory, isActive])
+  @@index([isActive, postedAtDate(sort: Desc)])
+  @@index([isActive, expiresAt])
   @@index([title])
   @@index([company])
   @@index([location])
@@ -341,6 +343,10 @@ model Activity {
   job        Job?         @relation(fields: [jobId], references: [id])
   user       User?        @relation(fields: [userId], references: [id])
 
+  @@index([userId])
+  @@index([userId, type])
+  @@index([createdAt(sort: Desc)])
+  @@index([jobId])
   @@map("activities")
 }
 

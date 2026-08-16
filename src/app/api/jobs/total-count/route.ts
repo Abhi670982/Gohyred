@@ -2,7 +2,10 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { JobSourceCategory } from "@prisma/client";
 
-export const dynamic = "force-dynamic";
+// Cache this response for 60 seconds at the Next.js edge layer.
+// Job counts don't need to be real-time — this prevents 2 heavy COUNT
+// queries from running on every dashboard load and every jobs page open.
+export const revalidate = 60;
 
 /**
  * GET /api/jobs/total-count

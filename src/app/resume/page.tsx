@@ -59,38 +59,36 @@ export default function ResumePage() {
   const [selectedWorkflow, setSelectedWorkflow] = useState<'merge' | 'replace'>('merge');
   const [tempProfileData, setTempProfileData] = useState<any>(null);
 
-  const fetchPlanAndUsage = async () => {
-    try {
-      const res = await fetch('/api/user-plan/current');
-      const d = await res.json();
-      if (d?.subscription) {
-        if (d.subscription.planId) setPlanId(d.subscription.planId);
-        if (d.subscription.usage?.resumeUploads) {
-          setUploadUsage(d.subscription.usage.resumeUploads);
-        }
-      }
-    } catch (err) {
-      console.error("Failed to fetch upload usage:", err);
-    }
-  };
 
   useEffect(() => {
     async function loadData() {
       try {
         setLoading(true);
-        const currentUser = await fetchCurrentUser();
-        if (currentUser) {
-          setUser(currentUser);
-          setProfile(await fetchProfile(currentUser._id));
+
+
+        // Fire ALL independent fetches in parallel instead of sequentially
+        const [currentUser, planRes, profileData] = await Promise.all([
+          fetchCurrentUser(),
+          fetch('/api/user-plan/current').then(r => r.json()).catch(() => null),
+          fetchProfile(), // backend knows the user securely, no need to wait for ID
+          // Analyzer status is non-blocking — fire and forget
+          fetch('/api/resume-analyzer/status')
+            .then(r => r.json())
+            .then(d => { if (d.success) setAnalyzerStatus(d.data); })
+            .catch(() => {}),
+        ]);
+
+        // Apply plan data immediately (doesn't depend on user)
+        if (planRes?.subscription) {
+          if (planRes.subscription.planId) setPlanId(planRes.subscription.planId);
+          if (planRes.subscription.usage?.resumeUploads) {
+            setUploadUsage(planRes.subscription.usage.resumeUploads);
+          }
         }
-        await fetchPlanAndUsage();
-        // Fetch analyzer status (non-blocking)
-        fetch('/api/resume-analyzer/status')
-          .then(r => r.json())
-          .then(d => {
-            if (d.success) setAnalyzerStatus(d.data);
-          })
-          .catch(() => {});
+
+        if (currentUser) setUser(currentUser);
+        if (profileData) setProfile(profileData);
+
       } catch (err) {
         console.error("Error loading resume details:", err);
       } finally {
@@ -146,7 +144,12 @@ export default function ResumePage() {
         setTempProfileData(result.data);
         setSelectedWorkflow('merge'); // default suggestion
         setShowWorkflowModal(true);
-        await fetchPlanAndUsage();
+        fetch('/api/user-plan/current').then(r => r.json()).then(d => {
+          if (d?.subscription) {
+            if (d.subscription.planId) setPlanId(d.subscription.planId);
+            if (d.subscription.usage?.resumeUploads) setUploadUsage(d.subscription.usage.resumeUploads);
+          }
+        }).catch(() => {});
       } else if (result.code === 'CONFIRM_REPLACE') {
         setPendingFile(file);
         setConfirmReplaceModalOpen(true);
@@ -163,11 +166,21 @@ export default function ResumePage() {
         setError(result.error || "You've reached today's free resume upload limit. Upgrade to Pro for more resume uploads every day.");
       } else {
         setError(result.error || 'Please upload a valid resume file.');
-        await fetchPlanAndUsage();
+        fetch('/api/user-plan/current').then(r => r.json()).then(d => {
+          if (d?.subscription) {
+            if (d.subscription.planId) setPlanId(d.subscription.planId);
+            if (d.subscription.usage?.resumeUploads) setUploadUsage(d.subscription.usage.resumeUploads);
+          }
+        }).catch(() => {});
       }
     } catch (err: any) {
       setError(err.message || 'Please upload a valid resume file.');
-      await fetchPlanAndUsage();
+      fetch('/api/user-plan/current').then(r => r.json()).then(d => {
+        if (d?.subscription) {
+          if (d.subscription.planId) setPlanId(d.subscription.planId);
+          if (d.subscription.usage?.resumeUploads) setUploadUsage(d.subscription.usage.resumeUploads);
+        }
+      }).catch(() => {});
     } finally {
       setUploading(false);
     }
@@ -491,26 +504,31 @@ export default function ResumePage() {
             {/* Current Resume Card */}
             {profile?.resumeUrl && (
               <motion.div initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }}
-                className="card-premium p-5 flex items-center justify-between gap-4">
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-10 h-10 rounded-xl bg-red-500/10 flex items-center justify-center flex-shrink-0">
+                className="card-premium p-5 flex flex-col justify-center gap-4 relative min-h-[90px]">
+                
+                {/* Absolute Top-Right Corner Button */}
+                <div className="absolute top-4 right-4 z-10">
+                  <Button size="sm" variant="ghost" onClick={() => setDeleteModalOpen(true)}
+                    className="rounded-lg h-8 px-2.5 text-xs text-destructive hover:bg-destructive/10 gap-1 touch-auto">
+                    <Trash2 className="w-3.5 h-3.5" />Remove
+                  </Button>
+                </div>
+
+                <div className="flex items-start gap-3 min-w-0 pr-24">
+                  <div className="w-10 h-10 rounded-xl bg-red-500/10 flex items-center justify-center flex-shrink-0 mt-0.5">
                     <FileText className="w-5 h-5 text-red-500" />
                   </div>
                   <div className="min-w-0">
                     <p className="text-sm font-semibold truncate">{profile.resumeName || 'Uploaded Resume'}</p>
-                    <p className="text-xs text-muted-foreground flex items-center gap-1 mt-0.5">
+                    <p className="text-xs text-muted-foreground flex items-center gap-1 mt-1">
                       <Clock className="w-3 h-3" /> Uploaded: {formatDate(profile.resumeUpdatedAt)}
                     </p>
                     {profile.resumeCategory && (
-                      <Badge variant="secondary" className="mt-1.5 text-[10px] rounded-full font-bold bg-muted text-muted-foreground border-border/80 border">
+                      <Badge variant="secondary" className="mt-2 text-[10px] rounded-full font-bold bg-muted text-muted-foreground border-border/80 border">
                         {profile.resumeCategory}
                       </Badge>
                     )}
                   </div>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Button size="sm" variant="ghost" onClick={() => setDeleteModalOpen(true)}
-                    className="rounded-lg h-8 px-2.5 text-xs text-destructive hover:bg-destructive/10 gap-1 touch-auto"><Trash2 className="w-3.5 h-3.5" />Remove</Button>
                 </div>
               </motion.div>
             )}
@@ -696,14 +714,14 @@ export default function ResumePage() {
               Are you sure you want to remove your resume? This will also clear all auto-extracted skills and resume insights. This action cannot be undone.
             </p>
           </DialogHeader>
-          <DialogFooter className="flex-row justify-center gap-3 mt-4">
-            <Button onClick={async () => { setDeleteModalOpen(false); await handleDeleteResume(); }} className="rounded-xl bg-destructive hover:bg-destructive/90 text-white border-0 flex-1 max-w-[120px] btn-press">
+          <div className="flex w-full justify-center gap-12 mt-6">
+            <Button onClick={async () => { setDeleteModalOpen(false); await handleDeleteResume(); }} className="rounded-xl bg-destructive hover:bg-destructive/90 text-white border-0 w-[120px] btn-press">
               Yes, Delete
             </Button>
-            <Button variant="outline" onClick={() => setDeleteModalOpen(false)} className="rounded-xl flex-1 max-w-[120px]">
+            <Button variant="outline" onClick={() => setDeleteModalOpen(false)} className="rounded-xl w-[120px]">
               Cancel
             </Button>
-          </DialogFooter>
+          </div>
         </DialogContent>
       </Dialog>
 

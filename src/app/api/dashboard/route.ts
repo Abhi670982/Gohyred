@@ -12,7 +12,7 @@ import {
   getPlanDisplayName
 } from "@/lib/subscription";
 import { getPlanUsageSnapshot } from "@/lib/entitlements";
-import { JobSourceCategory, Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 
 export const dynamic = "force-dynamic";
 
@@ -38,9 +38,6 @@ export async function GET() {
 
     const userIdStr = user.id;
 
-    // Get active job fresh rules
-    const { getActiveJobWhereClause } = await import("@/lib/job-freshness");
-    const activeJobClause = getActiveJobWhereClause();
 
     const kolkataTime = new Date().toLocaleString("en-US", { timeZone: "Asia/Kolkata" });
     const today = new Date(kolkataTime);
@@ -73,24 +70,21 @@ export async function GET() {
       prisma.savedJob.count({
         where: { userId: userIdStr }
       }),
-      // 3. Visited jobs
-      prisma.activity.findMany({
-        select: { jobId: true },
-        where: {
-          userId: userIdStr,
-          type: "viewed",
-          jobId: { not: null }
-        },
-        distinct: ["jobId"]
+      // 3. Visited jobs — use groupBy count instead of loading entire array
+      prisma.activity.groupBy({
+        by: ["jobId"],
+        where: { userId: userIdStr, type: "viewed", jobId: { not: null } },
+        _count: { jobId: true }
       }),
       // 4. Applied count
       prisma.application.count({
         where: { userId: userIdStr }
       }),
-      // 5. Activities
+      // 5. Activities — limit to 20 most recent, not the entire history
       prisma.activity.findMany({
         where: { userId: userIdStr },
-        orderBy: { createdAt: "desc" }
+        orderBy: { createdAt: "desc" },
+        take: 20
       }),
       // 6. Current Plan details
       getCurrentPlan(userIdStr),
@@ -112,34 +106,22 @@ export async function GET() {
       prisma.userJobVisitLog.count({
         where: { userId: userIdStr, usageDate }
       }),
-      // 15. Careers jobs count
+      // 15 & 16. Job counts — direct Prisma counts are reliable in all environments
       prisma.job.count({
         where: {
-          AND: [
-            activeJobClause,
-            {
-              OR: [
-                { source: "careers" },
-                { sourceCategory: JobSourceCategory.COMPANY_CAREER }
-              ]
-            }
+          isActive: true,
+          OR: [
+            { source: "careers" },
+            { sourceCategory: "COMPANY_CAREER" }
           ]
         }
       }),
-      // 16. Portal jobs count
       prisma.job.count({
-        where: {
-          AND: [
-            activeJobClause,
-            {
-              sourceCategory: JobSourceCategory.JOB_PORTAL
-            }
-          ]
-        }
+        where: { isActive: true, sourceCategory: "JOB_PORTAL" }
       })
     ]);
 
-    const visitedCount = visitedJobs.length;
+    const visitedCount = visitedJobs.length; // groupBy returns one row per distinct jobId
     const appliedCount = appliedCountResult || 0;
 
     // Seeding activities if not present
@@ -254,7 +236,20 @@ export async function GET() {
       }
     }
 
-    // Chart Data calculations
+    // Chart Data — query DB directly for last 7 days instead of filtering all activities in JS
+    const sevenDaysAgo = new Date(Date.now() - 6 * 24 * 60 * 60 * 1000);
+    sevenDaysAgo.setHours(0, 0, 0, 0);
+
+    const recentViewedActivities = await prisma.activity.findMany({
+      where: {
+        userId: userIdStr,
+        type: "viewed",
+        jobId: { not: null },
+        createdAt: { gte: sevenDaysAgo }
+      },
+      select: { jobId: true, createdAt: true }
+    });
+
     const daysOfWeek = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
     const chartData = [];
     const now = new Date();
@@ -262,23 +257,16 @@ export async function GET() {
     for (let i = 6; i >= 0; i--) {
       const targetDate = new Date(now.getTime() - i * 24 * 60 * 60 * 1000);
       const dayName = daysOfWeek[targetDate.getDay()];
-      
       const dayStart = new Date(targetDate.getFullYear(), targetDate.getMonth(), targetDate.getDate(), 0, 0, 0);
       const dayEnd = new Date(targetDate.getFullYear(), targetDate.getMonth(), targetDate.getDate(), 23, 59, 59);
 
-      const dayActivities = activities.filter(act => {
-        const actDate = new Date(act.createdAt);
-        return actDate >= dayStart && actDate <= dayEnd;
+      const dayViews = recentViewedActivities.filter(act => {
+        const d = new Date(act.createdAt);
+        return d >= dayStart && d <= dayEnd;
       });
 
-      const dayViewActivities = dayActivities.filter(act => act.type === "viewed" && act.jobId);
-      const uniqueJobIds = Array.from(new Set(dayViewActivities.map(act => act.jobId!.toString())));
-      const visitedJobCount = uniqueJobIds.length;
-
-      chartData.push({
-        day: dayName,
-        visited: visitedJobCount,
-      });
+      const uniqueJobIds = new Set(dayViews.map(act => act.jobId!));
+      chartData.push({ day: dayName, visited: uniqueJobIds.size });
     }
 
     const mappedActivities = activities.slice(0, 15).map(mapActivity);
