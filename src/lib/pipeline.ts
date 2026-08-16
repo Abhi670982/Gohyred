@@ -92,7 +92,7 @@ export const JOB_LIST_SELECT = {
   fetchedAt: true, dedupeHash: true, isActive: true, createdAt: true, updatedAt: true,
 } as const;
 
-const TEN_DAYS_MS = 10 * 24 * 60 * 60 * 1000;
+const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 
 /**
  * Shared Careers Query Service — Single Source of Truth for Company Careers retrieval.
@@ -571,7 +571,7 @@ export async function runSourceSync(
             const hasValidPostedAt = Boolean(unified.postedAt && !isNaN(new Date(unified.postedAt).getTime()));
             const jobDate: Date | null = hasValidPostedAt ? new Date(unified.postedAt!) : null;
 
-            if (jobDate && (Date.now() - jobDate.getTime() > TEN_DAYS_MS)) {
+            if (jobDate && (Date.now() - jobDate.getTime() > THIRTY_DAYS_MS)) {
               rejectedTooOld++;
               continue;
             }
@@ -829,7 +829,7 @@ export async function runSourceSync(
           }
           if (jobDate) {
             const ageMs = Date.now() - jobDate.getTime();
-            if (ageMs > TEN_DAYS_MS) {
+            if (ageMs > THIRTY_DAYS_MS) {
               rejectedTooOld++;
               continue;
             }
@@ -1021,7 +1021,7 @@ export async function runSourceSync(
     // a wrongly-closed job is revived by the next crawl that re-discovers it.
     let closedJobs = 0;
     if (seenSourceJobKeys.size > 0) {
-      const windowStart = new Date(Date.now() - TEN_DAYS_MS);
+      const windowStart = new Date(Date.now() - THIRTY_DAYS_MS);
       closedJobs = await reconcileSourceJobs(source, seenSourceJobKeys, windowStart);
     }
 
