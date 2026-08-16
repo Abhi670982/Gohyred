@@ -5,9 +5,26 @@ import { requireAuthUser, verifyOwnership, safeErrorResponse } from "@/lib/secur
 
 export const dynamic = "force-dynamic";
 
-type ApplicationWithUserAndJob = Prisma.ApplicationGetPayload<{
-  include: { user: true; job: true };
-}>;
+type ApplicationWithUserAndJob = any;
+
+const APPLICATION_JOB_SELECT = {
+  id: true,
+  title: true,
+  company: true,
+  companyLogo: true,
+  companyColor: true,
+  location: true,
+  locationType: true,
+  salary: true,
+  experience: true,
+  experienceLevel: true,
+  type: true,
+  postedAt: true,
+  postedAtDate: true,
+  category: true,
+  source: true,
+  applyUrl: true
+};
 
 function mapApplication(app: ApplicationWithUserAndJob | null) {
   if (!app) return null;
@@ -115,7 +132,7 @@ export async function POST(req: NextRequest) {
       },
       include: {
         user: true,
-        job: true
+        job: { select: APPLICATION_JOB_SELECT }
       }
     });
 
@@ -141,7 +158,7 @@ export async function GET(req: NextRequest) {
     if (id) {
       const application = await prisma.application.findUnique({
         where: { id },
-        include: { user: true, job: true }
+        include: { user: true, job: { select: APPLICATION_JOB_SELECT } }
       });
       if (!application) {
         return NextResponse.json(
@@ -158,7 +175,7 @@ export async function GET(req: NextRequest) {
     // Query user's applications exclusively
     const applications = await prisma.application.findMany({
       where: { userId: user.id },
-      include: { user: true, job: true },
+      include: { user: true, job: { select: APPLICATION_JOB_SELECT } },
       orderBy: { appliedAt: "desc" }
     });
 
@@ -215,7 +232,7 @@ export async function PUT(req: NextRequest) {
     const updatedApplication = await prisma.application.update({
       where: { id },
       data: dataToUpdate,
-      include: { user: true, job: true }
+      include: { user: true, job: { select: APPLICATION_JOB_SELECT } }
     });
 
     return NextResponse.json({ success: true, data: mapApplication(updatedApplication) });

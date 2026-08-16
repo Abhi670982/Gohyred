@@ -44,10 +44,15 @@ export async function GET(req: NextRequest) {
       postedAfter,
     });
 
+    const cleanJobs = result.jobs.map((job: any) => {
+      const { description, requirements, responsibilities, benefits, ...rest } = job;
+      return rest;
+    });
+
     return NextResponse.json({
       success: true,
       source: "careers",
-      count: result.jobs.length,
+      count: cleanJobs.length,
       totalFound: result.totalFound,
       totalPages: result.totalPages,
       page: result.page,
@@ -55,7 +60,7 @@ export async function GET(req: NextRequest) {
       expandedBuckets: result.expandedBuckets,
       newestJobAt: result.newestJobAt,
       oldestJobAt: result.oldestJobAt,
-      jobs: result.jobs,
+      jobs: cleanJobs,
     });
   } catch (error: any) {
     console.error("[Company Careers API] Error:", error);

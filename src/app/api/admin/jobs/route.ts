@@ -6,7 +6,7 @@ import { Prisma, Job, JobType, LocationType } from "@prisma/client";
 
 export const dynamic = "force-dynamic";
 
-function mapJob(job: Job | null) {
+function mapJob(job: any) {
   if (!job) return null;
   return {
     _id: job.id,
@@ -116,6 +116,43 @@ export async function GET(req: NextRequest) {
     const [pgJobs, total] = await Promise.all([
       prisma.job.findMany({
         where: queryConditions,
+        select: {
+          id: true,
+          title: true,
+          company: true,
+          companyLogo: true,
+          companyColor: true,
+          location: true,
+          locationType: true,
+          salary: true,
+          salaryMin: true,
+          salaryMax: true,
+          experience: true,
+          experienceLevel: true,
+          type: true,
+          skills: true,
+          postedAt: true,
+          postedAtDate: true,
+          applicants: true,
+          featured: true,
+          category: true,
+          source: true,
+          applyUrl: true,
+          sourceId: true,
+          sourceUrl: true,
+          city: true,
+          country: true,
+          isRemote: true,
+          jobType: true,
+          salaryCurrency: true,
+          salaryPeriod: true,
+          expiresAt: true,
+          fetchedAt: true,
+          dedupeHash: true,
+          isActive: true,
+          createdAt: true,
+          updatedAt: true
+        },
         orderBy: [
           { postedAtDate: "desc" },
           { createdAt: "desc" }
