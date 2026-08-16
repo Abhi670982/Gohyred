@@ -103,7 +103,7 @@ export class CareersAdapter implements SourceAdapter {
 
       if (keys.length > 0) {
         const companyOrBlock = unknownCompanies.map(c => `company:"${c.company}"`).join(" OR ");
-        const serpQuery = `"${skill}" (${companyOrBlock})`;
+        const serpQuery = `("software" OR "developer" OR "engineer" OR "tech" OR "data") (${companyOrBlock})`;
         const url = `https://serpapi.com/search.json?engine=google_jobs&q=${encodeURIComponent(serpQuery)}&location=${encodeURIComponent("India")}&start=0&chips=date_posted:month&api_key=`;
 
         let currentKeyIndex = 0;
