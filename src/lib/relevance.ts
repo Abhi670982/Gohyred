@@ -274,36 +274,13 @@ export function calculateDetailedRelevance(input: RelevanceInput, userSkills: st
     }
   }
 
-  // Strict Role Domain Compatibility Check (Section 13 Requirement)
-  // Prevent surfacing completely unrelated non-software job titles
-  const isUnrelatedRoleDomain = /\b(accountant|auditor|financial analyst|bookkeeper|human resources|hr manager|recruiter|talent acquisition|sales associate|sales executive|sales manager|nursing|nurse|physician|doctor|pharmacist|civil engineer|mechanical engineer|structural engineer|marketing specialist|marketing manager|customer support|telecaller)\b/i.test(titleText);
-
-  // Technical Role Title check (e.g., Software Engineer, Full Stack, Frontend, Backend, Web Developer)
-  const isTechnicalTitle = /\b(software engineer|software developer|fullstack|full-stack|full stack|frontend|front-end|backend|back-end|web developer|systems engineer|devops engineer|data engineer|mobile developer|platform engineer|sre|site reliability engineer)\b/i.test(titleText);
-
-  // If title is an explicitly unrelated non-tech domain, reject match immediately
-  if (isUnrelatedRoleDomain && !isTechnicalTitle) {
+  // Step 1: Check if there are any matching skills
+  if (matchedTechSet.size === 0) {
     return {
       score: 0,
       tier: "NONE",
       matchedSkills: [],
-      eligibilityReason: "Failed Domain Compatibility: Unrelated non-tech job domain"
-    };
-  }
-
-  // STEP 1 ELIGIBILITY RULE:
-  // Must have at least ONE CORE technical skill match OR (technical title AND at least 1 skill match).
-  // Roles matching ONLY supporting skills (e.g. Git, Jira) without a core skill or technical title fail eligibility.
-  const isEligible = matchedCoreTechCount > 0 || (isTechnicalTitle && matchedTechSet.size > 0);
-
-  if (!isEligible || matchedTechSet.size === 0) {
-    return {
-      score: 0,
-      tier: "NONE",
-      matchedSkills: [],
-      eligibilityReason: matchedTechSet.size === 0
-        ? "No matching skills"
-        : "Failed Step 1 Eligibility: Matched only supporting skills without core tech or technical title",
+      eligibilityReason: "No matching skills",
     };
   }
 
@@ -311,8 +288,6 @@ export function calculateDetailedRelevance(input: RelevanceInput, userSkills: st
 
   if (titleTechMatches > 0) {
     rawScore += 35 + (titleTechMatches - 1) * 15;
-  } else if (isTechnicalTitle) {
-    rawScore += 20;
   }
 
   rawScore += explicitTechMatches * 15;
@@ -331,6 +306,6 @@ export function calculateDetailedRelevance(input: RelevanceInput, userSkills: st
     score: finalScore,
     tier,
     matchedSkills,
-    eligibilityReason: `Eligible: ${matchedCoreTechCount} core skills matched, isTechTitle=${isTechnicalTitle}`,
+    eligibilityReason: `Eligible: ${matchedTechSet.size} skills matched`,
   };
 }

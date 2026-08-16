@@ -38,6 +38,7 @@ export interface PortalUnifiedJob {
   skills: string[];
   matchedSkills?: string[];
   dedupeHash?: string;
+  category?: string;
 }
 
 export abstract class BasePortalAdapter {

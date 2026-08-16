@@ -24,80 +24,105 @@ export async function runApifyActor(
     throw new Error("UNAUTHORIZED_PROVIDER_ACCESS: Apify Actors can only be executed within an authorized crawler run context.");
   }
 
-  const token = process.env.APIFY_TOKEN || process.env.APIFY_API_TOKEN || "";
-  if (!token) {
+  let keys: string[] = [];
+  const k1 = process.env.APIFY_TOKEN || process.env.APIFY_API_TOKEN || "";
+  const k2 = process.env.APIFY_TOKEN_TWO || process.env.APIFY_TOKEN_2 || process.env.APIFY_API_TOKEN_TWO || process.env.APIFY_API_TOKEN_2 || "";
+  keys = [k1, k2].map(k => k.trim().replace(/^["']|["']$/g, '').replace(/[\r\n]/g, '')).filter(Boolean);
+
+  if (keys.length === 0) {
     throw new Error("APIFY_NOT_CONFIGURED: APIFY_TOKEN or APIFY_API_TOKEN environment variable is missing.");
   }
 
-  // Pre-flight Verification: Verify actor exists and token has access before launching
-  const verification = await verifyApifyActor(actorId, token);
-  if (!verification.valid) {
-    console.error(`[Apify Runner Verification Failed] Actor "${actorId}" cannot be executed: ${verification.error}`);
-    throw new Error(`APIFY_PREFLIGHT_FAILED: ${verification.error}`);
-  }
+  let currentKeyIndex = 0;
+  const maxKeyRetries = keys.length - 1;
+  let keyRetryCount = 0;
 
-  console.log(`[Apify Runner Verified] Target Actor "${actorId}" (${verification.title}) verified. Launching run...`);
-
-  const encodedActorId = encodeURIComponent(actorId);
-  const url = `https://api.apify.com/v2/acts/${encodedActorId}/run-sync-get-dataset-items?token=${token}&memory=1024&timeout=${Math.floor(timeoutMs / 1000)}`;
-
-  let attempt = 0;
   while (true) {
-    attempt++;
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const token = keys[currentKeyIndex];
+    if (!token) {
+      throw new Error("APIFY_NOT_CONFIGURED: Valid APIFY_TOKEN is missing.");
+    }
 
     try {
-      console.log(`[Apify Runner] Executing actor "${actorId}" (attempt ${attempt}/${maxRetries + 1}) for input:`, JSON.stringify(input));
+      // Pre-flight Verification: Verify actor exists and token has access before launching
+      const verification = await verifyApifyActor(actorId, token);
+      if (!verification.valid) {
+        console.error(`[Apify Runner Verification Failed] Actor "${actorId}" cannot be executed with key index ${currentKeyIndex}: ${verification.error}`);
+        throw new Error(`APIFY_PREFLIGHT_FAILED: ${verification.error}`);
+      }
 
-      const res = await fetch(url, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(input),
-        signal: controller.signal,
-      });
+      console.log(`[Apify Runner Verified] Target Actor "${actorId}" (${verification.title}) verified with key index ${currentKeyIndex}. Launching run...`);
 
-      clearTimeout(timer);
+      const encodedActorId = encodeURIComponent(actorId);
+      const url = `https://api.apify.com/v2/acts/${encodedActorId}/run-sync-get-dataset-items?token=${token}&memory=1024&timeout=${Math.floor(timeoutMs / 1000)}`;
 
-      if (!res.ok) {
-        const errorText = await res.text().catch(() => "Unknown error");
+      let attempt = 0;
+      while (true) {
+        attempt++;
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), timeoutMs);
 
-        // FAST BYPASS: Detect Apify Monthly Quota Hard Limit (HTTP 403) immediately on attempt 1!
-        if (res.status === 403 || errorText.includes("Monthly usage hard limit exceeded") || errorText.includes("platform-feature-disabled")) {
-          console.error(`[Apify Quota Exceeded] Apify monthly usage limit reached for actor "${actorId}" (HTTP 403). Bypassing retries immediately.`);
-          throw new Error(`APIFY_QUOTA_EXCEEDED: Monthly usage hard limit exceeded for ${actorId}`);
+        try {
+          console.log(`[Apify Runner] Executing actor "${actorId}" (attempt ${attempt}/${maxRetries + 1}) for input:`, JSON.stringify(input));
+
+          const res = await fetch(url, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify(input),
+            signal: controller.signal,
+          });
+
+          clearTimeout(timer);
+
+          if (!res.ok) {
+            const errorText = await res.text().catch(() => "Unknown error");
+
+            // FAST BYPASS: Detect Apify Monthly Quota Hard Limit (HTTP 403) immediately on attempt 1!
+            if (res.status === 403 || errorText.includes("Monthly usage hard limit exceeded") || errorText.includes("platform-feature-disabled")) {
+              console.error(`[Apify Quota Exceeded] Apify monthly usage limit reached for actor "${actorId}" (HTTP 403) with key index ${currentKeyIndex}. Bypassing retries immediately.`);
+              throw new Error(`APIFY_QUOTA_EXCEEDED: Monthly usage hard limit exceeded for ${actorId}`);
+            }
+
+            throw new Error(`Apify Actor ${actorId} returned HTTP ${res.status}: ${errorText}`);
+          }
+
+          const data = await res.json();
+          if (!Array.isArray(data)) {
+            console.warn(`[Apify Runner] Actor ${actorId} returned non-array dataset:`, data);
+            return [];
+          }
+
+          console.log(`[Apify Runner Success] Actor "${actorId}" returned ${data.length} items successfully.`);
+          return data;
+        } catch (err: any) {
+          clearTimeout(timer);
+
+          // Throw immediately to key rotation loop if Quota limit or preflight failure is caught
+          if (err.message?.includes("APIFY_QUOTA_EXCEEDED") || err.message?.includes("APIFY_PREFLIGHT_FAILED")) {
+            throw err;
+          }
+
+          if (attempt <= maxRetries) {
+            const backoffMs = 1500 * Math.pow(2, attempt - 1);
+            console.warn(`[Apify Runner Retry] Actor "${actorId}" execution failed (${err.message}). Retrying in ${backoffMs}ms...`);
+            await new Promise((res) => setTimeout(res, backoffMs));
+            continue;
+          }
+
+          console.error(`[Apify Runner Exhausted] Actor "${actorId}" failed after ${maxRetries + 1} attempts: ${err.message}`);
+          throw err;
         }
-
-        throw new Error(`Apify Actor ${actorId} returned HTTP ${res.status}: ${errorText}`);
       }
-
-      const data = await res.json();
-      if (!Array.isArray(data)) {
-        console.warn(`[Apify Runner] Actor ${actorId} returned non-array dataset:`, data);
-        return [];
-      }
-
-      console.log(`[Apify Runner Success] Actor "${actorId}" returned ${data.length} items successfully.`);
-      return data;
-    } catch (err: any) {
-      clearTimeout(timer);
-
-      // Immediately throw without retrying if Quota Limit was exceeded or Pre-flight failed
-      if (err.message?.includes("APIFY_QUOTA_EXCEEDED") || err.message?.includes("APIFY_PREFLIGHT_FAILED")) {
-        throw err;
-      }
-
-      if (attempt <= maxRetries) {
-        const backoffMs = 1500 * Math.pow(2, attempt - 1);
-        console.warn(`[Apify Runner Retry] Actor "${actorId}" execution failed (${err.message}). Retrying in ${backoffMs}ms...`);
-        await new Promise((res) => setTimeout(res, backoffMs));
+    } catch (keyErr: any) {
+      if (currentKeyIndex < keys.length - 1 && keyRetryCount < maxKeyRetries) {
+        currentKeyIndex++;
+        keyRetryCount++;
+        console.warn(`[Apify Runner Rotate] Key index ${currentKeyIndex - 1} failed or hit quota. Rotating to key index ${currentKeyIndex}...`);
         continue;
       }
-
-      console.error(`[Apify Runner Exhausted] Actor "${actorId}" failed after ${maxRetries + 1} attempts: ${err.message}`);
-      throw err;
+      throw keyErr;
     }
   }
 }

@@ -144,27 +144,97 @@ export async function queryCareersJobs(params: {
     ? extractNormalizedSkills(userSkills.join(" "))
     : [];
 
-  // For 'latest' mode we fetch ALL active careers jobs and sort purely by date.
-  // For 'relevance' mode we pre-filter to skill-matching candidates, then tier-sort.
-  const candidateJobs = await prisma.job.findMany({
-    where: getActiveJobWhereClause({
-      AND: [
-        { source: "careers" },
-        // Strict category allowlist — a portal job must NEVER appear here, even
-        // if it was mislabeled with source='careers'. Legacy rows with NULL
-        // sourceCategory are included because their source is unambiguous.
+  const baseWhere = getActiveJobWhereClause({
+    AND: [
+      { source: "careers" },
+      // Strict category allowlist — a portal job must NEVER appear here, even
+      // if it was mislabeled with source='careers'. Legacy rows with NULL
+      // sourceCategory are included because their source is unambiguous.
+      {
+        OR: [
+          { sourceCategory: null },
+          { sourceCategory: JobSourceCategory.COMPANY_CAREER },
+        ],
+      },
+    ],
+  });
+
+  if (sortMode === 'latest' || sortMode === 'oldest') {
+    // 1. Get total count at database level
+    const totalFound = await prisma.job.count({
+      where: baseWhere
+    });
+
+    // 2. Fetch paginated records directly with skip & take
+    const dbJobs = await prisma.job.findMany({
+      where: baseWhere,
+      select: JOB_LIST_SELECT,
+      orderBy: sortMode === 'latest' 
+        ? [{ postedAtDate: "desc" }, { id: "desc" }]
+        : [{ postedAtDate: "asc" }, { id: "asc" }],
+      skip: (page - 1) * limit,
+      take: limit,
+    });
+
+    const { unique: pageJobs } = dedupeDbJobs(dbJobs);
+
+    // Calculate suitability scores for this page's jobs only
+    const scoredPageJobs = pageJobs.map((job) => {
+      const suitability = calculateCandidateSuitability(
         {
-          OR: [
-            { sourceCategory: null },
-            { sourceCategory: JobSourceCategory.COMPANY_CAREER },
-          ],
+          title: job.title,
+          company: job.company,
+          skills: job.skills,
+          description: job.description,
+          requirements: job.requirements,
+          postedAtDate: job.postedAtDate,
         },
-      ],
-    }),
+        {
+          userSkills: normalizedUserSkills,
+          userExperienceYears: params.userExperienceYears,
+        }
+      );
+
+      const baseScore = suitability.baseRelevanceScore;
+      const score = baseScore > 0
+        ? baseScore
+        : techRoleFallbackScore(job.title, normalizedUserSkills.length > 0);
+
+      return {
+        ...job,
+        matchScore: score,
+        userMatchScore: score,
+        suitabilityScore: suitability.suitabilityScore,
+        rankingMetadata: suitability.metadata,
+      };
+    });
+
+    const totalPages = Math.ceil(totalFound / limit) || 1;
+    const now2 = Date.now();
+    let expandedBuckets2 = 0;
+    if (scoredPageJobs.length > 0) {
+      const oldest = scoredPageJobs[scoredPageJobs.length - 1];
+      const oldestCandidateDate = oldest.postedAtDate ? new Date(oldest.postedAtDate).getTime() : now2;
+      const ageMs2 = now2 - oldestCandidateDate;
+      expandedBuckets2 = Math.min(7, Math.max(1, Math.ceil(ageMs2 / (24 * 60 * 60 * 1000))));
+    }
+
+    return {
+      jobs: scoredPageJobs,
+      totalFound,
+      totalPages,
+      page,
+      limit,
+      expandedBuckets: expandedBuckets2,
+      newestJobAt: scoredPageJobs[0]?.postedAtDate ?? null,
+      oldestJobAt: scoredPageJobs[scoredPageJobs.length - 1]?.postedAtDate ?? null,
+    };
+  }
+
+  // For 'relevance' mode we fetch ALL active careers jobs and sort purely by relevance tier in memory.
+  const candidateJobs = await prisma.job.findMany({
+    where: baseWhere,
     select: JOB_LIST_SELECT,
-    // DB-level order: newest first (for latest mode this is the final order;
-    // for relevance mode we re-sort in memory after scoring). Dateless (NULL)
-    // jobs sort last.
     orderBy: [{ postedAtDate: "desc" }, { id: "desc" }],
   });
 
@@ -206,85 +276,7 @@ export async function queryCareersJobs(params: {
     };
   });
 
-  // --------------------------------------------------------------------------
-  // Sort Mode: 'latest'
-  // Pure chronological descending — no tier, no score influence.
-  // Jobs with null/invalid postedAtDate sort to the bottom.
-  // --------------------------------------------------------------------------
-  if (sortMode === 'latest') {
-    const withDate = scoredCandidates.filter((j) => j.postedAtDate != null);
-    const withoutDate = scoredCandidates.filter((j) => j.postedAtDate == null);
-    const relevantCandidates = [...withDate, ...withoutDate];
 
-    const totalFound = relevantCandidates.length;
-    const totalPages = Math.ceil(totalFound / limit) || 1;
-    const offset = (page - 1) * limit;
-    const pageJobs = relevantCandidates.slice(offset, offset + limit);
-
-    const now2 = Date.now();
-    let expandedBuckets2 = 0;
-    if (relevantCandidates.length > 0) {
-      const oldest = relevantCandidates[relevantCandidates.length - 1];
-      const oldestCandidateDate = oldest.postedAtDate ? new Date(oldest.postedAtDate).getTime() : now2;
-      const ageMs2 = now2 - oldestCandidateDate;
-      expandedBuckets2 = Math.min(7, Math.max(1, Math.ceil(ageMs2 / (24 * 60 * 60 * 1000))));
-    }
-
-    return {
-      jobs: pageJobs,
-      totalFound,
-      totalPages,
-      page,
-      limit,
-      expandedBuckets: expandedBuckets2,
-      newestJobAt: pageJobs[0]?.postedAtDate ?? null,
-      oldestJobAt: pageJobs[pageJobs.length - 1]?.postedAtDate ?? null,
-    };
-  }
-
-  // --------------------------------------------------------------------------
-  // Sort Mode: 'oldest' (chronological ascending for testing)
-  // Pure chronological ascending — oldest dates first.
-  // Jobs with null/invalid postedAtDate sort to the bottom.
-  // --------------------------------------------------------------------------
-  if (sortMode === 'oldest') {
-    const withDate = scoredCandidates.filter((j) => j.postedAtDate != null);
-    const withoutDate = scoredCandidates.filter((j) => j.postedAtDate == null);
-    
-    // Sort oldest first (ASC)
-    withDate.sort((a, b) => {
-      const aDate = new Date(a.postedAtDate!).getTime();
-      const bDate = new Date(b.postedAtDate!).getTime();
-      return aDate - bDate;
-    });
-
-    const relevantCandidates = [...withDate, ...withoutDate];
-
-    const totalFound = relevantCandidates.length;
-    const totalPages = Math.ceil(totalFound / limit) || 1;
-    const offset = (page - 1) * limit;
-    const pageJobs = relevantCandidates.slice(offset, offset + limit);
-
-    const now2 = Date.now();
-    let expandedBuckets2 = 0;
-    if (relevantCandidates.length > 0) {
-      const oldest = relevantCandidates[relevantCandidates.length - 1];
-      const oldestCandidateDate = oldest.postedAtDate ? new Date(oldest.postedAtDate).getTime() : now2;
-      const ageMs2 = now2 - oldestCandidateDate;
-      expandedBuckets2 = Math.min(7, Math.max(1, Math.ceil(ageMs2 / (24 * 60 * 60 * 1000))));
-    }
-
-    return {
-      jobs: pageJobs,
-      totalFound,
-      totalPages,
-      page,
-      limit,
-      expandedBuckets: expandedBuckets2,
-      newestJobAt: pageJobs[0]?.postedAtDate ?? null,
-      oldestJobAt: pageJobs[pageJobs.length - 1]?.postedAtDate ?? null,
-    };
-  }
 
   // --------------------------------------------------------------------------
   // Sort Mode: 'relevance' (default for skill matching)
@@ -742,7 +734,7 @@ export async function runSourceSync(
                     fetchedAt: unified.fetchedAt || new Date(),
                     dedupeHash: unified.dedupeHash,
                     fingerprint,
-                    category: "Engineering",
+                    category: unified.category || "General",
                     featured: false,
                     matchedSkill,
                     isActive: true,
@@ -835,11 +827,7 @@ export async function runSourceSync(
             }
           }
 
-          // RULE 2: Matched skill verification
-          if (!matchedSkill) {
-            rejectedNoSkill++;
-            continue;
-          }
+
 
           const fingerprint = buildCanonicalFingerprint({
             company: unified.company,
@@ -961,6 +949,7 @@ export async function runSourceSync(
                 jobType: unified.jobType,
                 skills: unified.skills,
                 matchScore: calculatedScore,
+                category: unified.category || "General",
                 // Deterministic featured flag based on title and company
                 featured: computeFeatured(unified.title, unified.company),
                 ...(await identityColumnsAvailable()

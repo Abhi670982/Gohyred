@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAuthUser, safeErrorResponse } from "@/lib/security";
 import { dedupeDbJobs } from "@/lib/job-identity";
+import { JOB_LIST_SELECT } from "@/lib/pipeline";
 
 export const dynamic = "force-dynamic";
 
@@ -80,6 +81,7 @@ export async function POST(req: NextRequest) {
     const { getActiveJobWhereClause } = await import("@/lib/job-freshness");
     const activeJobs = await prisma.job.findMany({
       where: getActiveJobWhereClause(),
+      select: JOB_LIST_SELECT,
       orderBy: { postedAtDate: "desc" }
     });
 
