@@ -596,6 +596,57 @@ export async function GET(req: NextRequest) {
       });
     }
 
+    const isRelevanceMode = (sortBy as string) === "relevance";
+
+    // Fast-path: database-level pagination if not matching by relevance and no user skills are present
+    if (!isRelevanceMode && userResumeSkills.length === 0) {
+      const total = await prisma.job.count({
+        where: queryConditions,
+      });
+
+      const totalPages = Math.ceil(total / limit) || 1;
+
+      const dbJobs = await prisma.job.findMany({
+        where: queryConditions,
+        select: JOB_LIST_SELECT,
+        orderBy: (sortBy as string) === 'oldest' || searchParams.get('order') === 'asc'
+          ? [{ postedAtDate: "asc" }, { id: "asc" }]
+          : [{ postedAtDate: "desc" }, { id: "desc" }],
+        skip: (page - 1) * limit,
+        take: limit,
+      });
+
+      const { unique: dedupedJobs } = dedupeDbJobs(dbJobs);
+      const jobs = dedupedJobs.map(mapJobListJob);
+
+      const getSourceCount = async (src: string) => {
+        const baseConditions = andConditions.filter((c) => !c.source);
+        baseConditions.push({ source: src });
+        return prisma.job.count({
+          where: baseConditions.length > 0 ? { AND: baseConditions } : {},
+        });
+      };
+
+      const [wellfoundCount, careersCount, aggregatorCount] = await Promise.all([
+        getSourceCount("wellfound"),
+        getSourceCount("careers"),
+        getSourceCount("aggregator"),
+      ]);
+
+      return NextResponse.json({
+        success: true,
+        data: jobs,
+        total,
+        page,
+        totalPages,
+        sourceCounts: {
+          wellfound: wellfoundCount,
+          careers: careersCount,
+          aggregator: aggregatorCount,
+        },
+      });
+    }
+
     // Retrieve all active matching candidates for server-side relevance ranking.
     // Only the columns the UI needs are fetched (excludes the large
     // descriptionHtml blob) so ranking thousands of jobs stays fast.
@@ -610,8 +661,6 @@ export async function GET(req: NextRequest) {
     // Server-side global dedup (authoritative): one card per canonical
     // fingerprint, so a user can never see the same job twice from any source.
     const { unique: allCandidateJobsUnique } = dedupeDbJobs(allCandidateJobs);
-
-    const isRelevanceMode = (sortBy as string) === "relevance";
 
     // Score all candidates against the user's resume/profile.
     // Relevance mode uses the SAME suitability engine as the Company Careers
