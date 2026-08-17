@@ -16,6 +16,9 @@ export const KNOWN_JOB_PORTAL_PROVIDERS = new Set([
   "glassdoor",
   "ziprecruiter",
   "aggregator",
+  "jooble",
+  "adzuna",
+  "himalayas",
 ]);
 
 export const KNOWN_COMPANY_CAREER_PROVIDERS = new Set([
@@ -34,6 +37,7 @@ export const KNOWN_COMPANY_CAREER_PROVIDERS = new Set([
   "careers",
   "company_career",
   "official_website",
+  "jobicy",
 ]);
 
 export interface ClassifiedSource {
@@ -91,6 +95,15 @@ export function classifySourceCategory(
   if (sourceStr.includes("foundit") || sourceStr.includes("monster")) {
     return { category: JobSourceCategory.JOB_PORTAL, provider: "FOUNDIT", isVerified: true };
   }
+  if (sourceStr.includes("jooble")) {
+    return { category: JobSourceCategory.JOB_PORTAL, provider: "JOOBLE", isVerified: true };
+  }
+  if (sourceStr.includes("adzuna")) {
+    return { category: JobSourceCategory.JOB_PORTAL, provider: "ADZUNA", isVerified: true };
+  }
+  if (sourceStr.includes("himalayas")) {
+    return { category: JobSourceCategory.JOB_PORTAL, provider: "HIMALAYAS", isVerified: true };
+  }
   if (sourceStr.includes("greenhouse")) {
     return { category: JobSourceCategory.COMPANY_CAREER, provider: "GREENHOUSE", isVerified: true };
   }
@@ -108,6 +121,9 @@ export function classifySourceCategory(
   }
   if (sourceStr.includes("careers")) {
     return { category: JobSourceCategory.COMPANY_CAREER, provider: "CAREERS", isVerified: true };
+  }
+  if (sourceStr.includes("jobicy")) {
+    return { category: JobSourceCategory.COMPANY_CAREER, provider: "JOBICY", isVerified: true };
   }
 
   // UNKNOWN SOURCE: DO NOT GUESS!

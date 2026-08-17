@@ -5,6 +5,9 @@ import { InternshalaPortalAdapter } from "./adapters/internshala";
 import { WellfoundPortalAdapter } from "./adapters/wellfound";
 import { NaukriPortalAdapter } from "./adapters/naukri";
 import { FounditPortalAdapter } from "./adapters/foundit";
+import { JooblePortalAdapter } from "./adapters/jooble";
+import { AdzunaPortalAdapter } from "./adapters/adzuna";
+import { HimalayasPortalAdapter } from "./adapters/himalayas";
 
 export type { JobPortalSource };
 export type AdapterHealthStatus = "Healthy" | "Degraded" | "Offline";
@@ -20,6 +23,9 @@ class PortalAdapterRegistry {
     this.register("wellfound", () => new WellfoundPortalAdapter());
     this.register("naukri", () => new NaukriPortalAdapter());
     this.register("foundit", () => new FounditPortalAdapter());
+    this.register("jooble", () => new JooblePortalAdapter());
+    this.register("adzuna", () => new AdzunaPortalAdapter());
+    this.register("himalayas", () => new HimalayasPortalAdapter());
   }
 
   register(source: JobPortalSource, creator: () => BasePortalAdapter) {

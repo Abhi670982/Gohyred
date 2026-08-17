@@ -14,6 +14,7 @@ export interface RawAggregatorJob {
   description?: string;
   descriptionHtml?: string;
   isRemote?: boolean;
+  source?: string;
 }
 import crypto from "crypto";
 import { isPlaceholder } from "../placeholder-detect";
@@ -166,6 +167,7 @@ export async function fetchJobicyJobs(keyword: string): Promise<RawAggregatorJob
       description: job.jobDescription ? job.jobDescription.replace(/<[^>]*>/g, " ").substring(0, 300) : undefined,
       descriptionHtml: job.jobDescription || undefined,
       isRemote: true,
+      source: "jobicy",
     }));
   } catch (err: any) {
     console.error("[Aggregator API] Jobicy fetch failed:", err.message);

@@ -56,31 +56,8 @@ export class IndeedPortalAdapter extends BasePortalAdapter {
           return apifyJobs;
         }
       } catch (apifyErr: any) {
-        console.warn(`[Indeed Adapter] Apify fetch failed (${apifyErr.message}). Switching to remote feeds fallback...`);
+        console.warn(`[Indeed Adapter] Apify fetch failed (${apifyErr.message}).`);
       }
-    }
-
-    // 3. Fallback: Remote Feeds
-    try {
-      console.log(`[Indeed Adapter] Falling back to Jobicy + Remotive remote feeds...`);
-      const res = await fetch(`https://jobicy.com/api/v2/remote-jobs?count=20&tag=${encodeURIComponent(keyword)}`);
-      if (res.ok) {
-        const data = await res.json();
-        return (data.jobs || []).map((j: any) => ({
-          title: j.jobTitle,
-          company: j.companyName,
-          location: j.jobGeo || location,
-          applyUrl: j.url,
-          description: j.jobDescription || "",
-          postedText: j.pubDate || "Recently listed",
-          salary: j.annualSalaryMin ? `$${j.annualSalaryMin} - $${j.annualSalaryMax}` : "Not disclosed",
-          thumbnail: j.companyLogo,
-          sourceId: String(j.id) || stableFallbackId(j.jobTitle, j.companyName, j.jobGeo || location, j.url),
-          _isRemoteFeed: true,
-        }));
-      }
-    } catch (feedErr: any) {
-      console.warn(`[Indeed Adapter] Remote feed fallback failed (${feedErr.message}). Returning empty list.`);
     }
 
     return [];

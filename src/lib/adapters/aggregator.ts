@@ -83,7 +83,7 @@ export class AggregatorAdapter implements SourceAdapter {
 
     return {
       sourceId: raw.id || dedupeHash.substring(0, 12),
-      source: this.source,
+      source: raw.source === "jobicy" ? "careers" : this.source,
       sourceUrl: raw.url || `https://remotive.com`,
       applyUrl: raw.url || null,
       title,
