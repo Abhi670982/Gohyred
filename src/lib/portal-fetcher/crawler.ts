@@ -152,7 +152,7 @@ export async function crawlPortalJobs(options: CrawlOptions = {}) {
   } else if (rawSkills.length > 0) {
     keywords = expandSkillsToQueries(rawSkills);
   } else {
-    keywords = ["Developer", "Manager", "Designer", "Sales", "Marketing", "HR", "Operations", "Finance", "Executive"];
+    keywords = ["Developer", "Manager", "Designer", "Sales", "Marketing", "HR", "Operations", "Finance", "Executive", "Intern", "Internship"];
   }
 
   // Consolidate keywords into a single Boolean OR query to minimize API calls

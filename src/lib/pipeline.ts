@@ -771,7 +771,7 @@ export async function runSourceSync(
       const allRawJobs: any[] = [];
       const consolidatedKeywords = keywordsToSearch.length > 0
         ? [keywordsToSearch.join(" OR ")]
-        : ["Developer OR Manager OR Designer OR Sales OR Marketing OR HR OR Operations OR Finance OR Executive"];
+        : ["Developer OR Manager OR Designer OR Sales OR Marketing OR HR OR Operations OR Finance OR Executive OR Intern OR Internship"];
 
       for (const keyword of consolidatedKeywords) {
         try {

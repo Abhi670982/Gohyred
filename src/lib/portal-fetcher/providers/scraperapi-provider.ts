@@ -34,7 +34,7 @@ export class ScraperApiProvider implements JobProvider {
 
     let targetUrl = "";
     if (source === "internshala") {
-      targetUrl = `https://internshala.com/jobs/keyword-${encodedKeyword}/page-${page}/`;
+      targetUrl = `https://internshala.com/internships/keywords-${encodedKeyword}/page-${page}/`;
     } else if (source === "linkedin") {
       targetUrl = `https://www.linkedin.com/jobs/search?keywords=${encodedKeyword}&location=Worldwide&start=${(page - 1) * 25}`;
     } else if (source === "indeed") {
