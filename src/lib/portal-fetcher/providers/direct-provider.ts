@@ -13,7 +13,10 @@ export class DirectPortalProvider implements JobProvider {
 
   async fetchJobs(params: JobProviderFetchParams): Promise<JobProviderResult> {
     const { source, keywords, page } = params;
-    const keywordStr = keywords[0] || "Software Engineer";
+    let keywordStr = keywords[0] || "Software Engineer";
+    if (keywordStr.includes(" OR ")) {
+      keywordStr = keywordStr.split(" OR ")[0];
+    }
     const requestCount = 1;
     const retryCount = 0;
 

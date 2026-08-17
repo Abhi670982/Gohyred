@@ -15,7 +15,11 @@ export class BrightDataProxyProvider implements JobProvider {
 
   async fetchJobs(params: JobProviderFetchParams): Promise<JobProviderResult> {
     const { source, keywords, location, page } = params;
-    const keywordStr = keywords.join(" ");
+    let keywordStr = keywords.join(" ");
+    const isOrSupported = source === "linkedin" || source === "indeed" || source === "wellfound";
+    if (!isOrSupported && keywordStr.includes(" OR ")) {
+      keywordStr = keywordStr.split(" OR ")[0];
+    }
     const encodedKeyword = encodeURIComponent(keywordStr);
 
     let targetUrl = "";
