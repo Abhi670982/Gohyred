@@ -38,6 +38,9 @@ function mapJob(job: any) {
     country: job.country,
     isRemote: job.isRemote,
     jobType: job.jobType,
+    salary: job.salary,
+    salaryMin: job.salaryMin,
+    salaryMax: job.salaryMax,
     salaryCurrency: job.salaryCurrency,
     salaryPeriod: job.salaryPeriod,
     descriptionHtml: job.descriptionHtml,
@@ -138,6 +141,9 @@ export async function GET(req: NextRequest) {
           country: true,
           isRemote: true,
           jobType: true,
+          salary: true,
+          salaryMin: true,
+          salaryMax: true,
           salaryCurrency: true,
           salaryPeriod: true,
           expiresAt: true,
@@ -201,6 +207,7 @@ export async function POST(req: NextRequest) {
       featured,
       isActive,
       companyWebsite,
+      salary,
     } = body;
 
     // Field Validations
@@ -297,6 +304,7 @@ export async function POST(req: NextRequest) {
         type: pgType as JobType,
         locationType: finalMode as LocationType,
         location: location || "Remote",
+        salary: salary || "",
         applyUrl: applyUrl.trim(),
         sourceUrl: sourceUrl || "",
         expiresAt: expiresAt ? new Date(expiresAt) : null,
