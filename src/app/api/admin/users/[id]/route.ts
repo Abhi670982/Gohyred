@@ -159,6 +159,7 @@ export async function GET(
         experience: app.job.experience,
         experienceLevel: app.job.experienceLevel,
         type: app.job.type,
+        salary: app.job.salary,
         postedAt: app.job.postedAt,
         postedAtDate: app.job.postedAtDate,
         category: app.job.category,

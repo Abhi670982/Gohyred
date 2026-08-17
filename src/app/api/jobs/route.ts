@@ -22,6 +22,9 @@ function mapJob(job: Partial<Job> | null) {
     companyColor: job.companyColor,
     location: job.location,
     locationType: job.locationType,
+    salary: job.salary,
+    salaryMin: job.salaryMin,
+    salaryMax: job.salaryMax,
     experience: job.experience,
     experienceLevel: job.experienceLevel,
     type:
@@ -72,6 +75,9 @@ function mapJobListJob(job: Partial<Job> | null) {
     companyColor: job.companyColor,
     location: job.location,
     locationType: job.locationType,
+    salary: job.salary,
+    salaryMin: job.salaryMin,
+    salaryMax: job.salaryMax,
     experience: job.experience,
     experienceLevel: job.experienceLevel,
     type:
@@ -119,7 +125,7 @@ export async function POST(req: NextRequest) {
     }
 
     const body = await req.json();
-    const { title, company, location, description, source, applyUrl } = body;
+    const { title, company, location, salary, description, source, applyUrl } = body;
 
     // Validate required fields
     if (!title || !company) {
@@ -135,6 +141,7 @@ export async function POST(req: NextRequest) {
         title: String(title).slice(0, 200),
         company: String(company).slice(0, 200),
         location: location ? String(location).slice(0, 200) : null,
+        salary: salary ? String(salary).slice(0, 100) : null,
         description: description ? String(description).slice(0, 10000) : null,
         source: source ? String(source).slice(0, 50) : null,
         applyUrl: applyUrl ? String(applyUrl).slice(0, 1000) : null,
@@ -150,6 +157,7 @@ export async function POST(req: NextRequest) {
       title: job.title,
       company: job.company,
       location: job.location,
+      salary: job.salary,
       description: job.description,
       source: job.source,
       applyUrl: job.applyUrl,
@@ -800,12 +808,13 @@ export async function PUT(req: NextRequest) {
       );
     }
 
-    const { title, company, location, description, source, applyUrl, type } = body;
+    const { title, company, location, salary, description, source, applyUrl, type } = body;
     const dataToUpdate: Prisma.JobUpdateInput = {};
 
     if (title !== undefined) dataToUpdate.title = String(title).slice(0, 200);
     if (company !== undefined) dataToUpdate.company = String(company).slice(0, 200);
     if (location !== undefined) dataToUpdate.location = location ? String(location).slice(0, 200) : null;
+    if (salary !== undefined) dataToUpdate.salary = salary ? String(salary).slice(0, 100) : null;
     if (description !== undefined) dataToUpdate.description = description ? String(description).slice(0, 10000) : null;
     if (source !== undefined) dataToUpdate.source = source ? String(source).slice(0, 50) : null;
     if (applyUrl !== undefined) dataToUpdate.applyUrl = applyUrl ? String(applyUrl).slice(0, 1000) : null;
@@ -826,6 +835,7 @@ export async function PUT(req: NextRequest) {
       title: updatedJob.title,
       company: updatedJob.company,
       location: updatedJob.location,
+      salary: updatedJob.salary,
       description: updatedJob.description,
       source: updatedJob.source,
       applyUrl: updatedJob.applyUrl,
@@ -869,6 +879,7 @@ export async function DELETE(req: NextRequest) {
       title: deletedJob.title,
       company: deletedJob.company,
       location: deletedJob.location,
+      salary: deletedJob.salary,
       description: deletedJob.description,
       source: deletedJob.source,
       applyUrl: deletedJob.applyUrl,

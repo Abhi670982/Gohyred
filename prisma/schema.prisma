@@ -116,6 +116,9 @@ model Job {
   country          String?
   isRemote         Boolean            @default(false)
   jobType          String?
+  salary           String?
+  salaryMin        Int                @default(0)
+  salaryMax        Int                @default(0)
   salaryCurrency   String?
   salaryPeriod     String?
   descriptionHtml  String?
@@ -165,8 +168,6 @@ model Job {
   @@index([fingerprint])
   @@index([source, sourceJobKey])
   @@index([canonicalUrlKey])
-  @@index([isActive, expiresAt])
-  @@index([isActive, postedAtDate(sort: Desc)])
   @@map("jobs")
 }
 

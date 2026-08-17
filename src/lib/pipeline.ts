@@ -82,7 +82,7 @@ export function techRoleFallbackScore(
 // for thousands of jobs (Match My Skills ranks EVERY job) dominates latency.
 export const JOB_LIST_SELECT = {
   id: true, title: true, company: true, companyLogo: true, companyColor: true,
-  location: true, locationType: true,
+  location: true, locationType: true, salary: true, salaryMin: true, salaryMax: true,
   experience: true, experienceLevel: true, type: true, skills: true, matchScore: true,
   matchedSkill: true, postedAt: true, postedAtDate: true, description: true,
   requirements: true, responsibilities: true, benefits: true, applicants: true,

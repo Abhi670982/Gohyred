@@ -38,6 +38,7 @@ async function main() {
       id: true, title: true, company: true, location: true, source: true,
       sourceId: true, applyUrl: true, sourceUrl: true, description: true,
       postedAtDate: true, type: true, jobType: true, isRemote: true,
+      salary: true,
       fingerprint: true,
     },
   });

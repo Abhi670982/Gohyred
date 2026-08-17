@@ -29,6 +29,9 @@ interface SharedJobViewProps {
     experienceLevel: 'entry' | 'mid' | 'senior' | 'lead' | 'executive';
     type: 'full_time' | 'part_time' | 'contract' | 'internship' | 'freelance';
     skills: string[];
+    salary: string | null;
+    salaryMin: number;
+    salaryMax: number;
     postedAt: string;
     postedAtDate?: string | Date | null;
     description: string | null;
