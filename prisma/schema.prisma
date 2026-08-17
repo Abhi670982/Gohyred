@@ -1,5 +1,6 @@
 generator client {
-  provider = "prisma-client-js"
+  provider        = "prisma-client-js"
+  previewFeatures = ["partialIndexes"]
 }
 
 datasource db {
@@ -7,27 +8,27 @@ datasource db {
 }
 
 model User {
-  id           String             @id @default(uuid())
-  clerkId      String?            @unique
-  fullName     String
-  email        String             @unique
-  profileImage String?
-  role         String             @default("jobseeker")
-  status       UserStatus         @default(active)
-  createdAt    DateTime           @default(now())
-  updatedAt    DateTime           @updatedAt
-  activities      Activity[]
-  applications    Application[]
-  profile         Profile?
-  reports         Report[]
-  parsingLogs     ResumeParsingLog[]
-  savedJobs       SavedJob[]
-  subscription    Subscription?
-  usages          UserUsage[]
-  userJobs        UserJob[]
-  crawlState      UserCrawlState?
-  resumeAnalyses  ResumeAnalysis[]
-  proWaitlist     ProWaitlist?
+  id             String             @id @default(uuid())
+  clerkId        String?            @unique
+  fullName       String
+  email          String             @unique
+  profileImage   String?
+  role           String             @default("jobseeker")
+  status         UserStatus         @default(active)
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+  activities     Activity[]
+  applications   Application[]
+  proWaitlist    ProWaitlist?
+  profile        Profile?
+  reports        Report[]
+  resumeAnalyses ResumeAnalysis[]
+  parsingLogs    ResumeParsingLog[]
+  savedJobs      SavedJob[]
+  subscription   Subscription?
+  crawlState     UserCrawlState?
+  userJobs       UserJob[]
+  usages         UserUsage[]
 
   @@index([createdAt(sort: Desc)])
   @@index([role])
@@ -38,28 +39,28 @@ model User {
 model ProWaitlist {
   id        String   @id @default(uuid())
   userId    String   @unique
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   planName  String?  @default("Pro")
   joinedAt  DateTime @default(now())
   updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([joinedAt(sort: Desc)])
   @@map("pro_waitlist")
 }
 
 model Settings {
-  id                   String   @id @default(uuid())
-  settingsId           String   @unique @default("global")
-  maintenanceMode      Boolean  @default(false)
-  homepageAnnouncement String   @default("")
-  geminiKeyPlaceholder String   @default("")
-  featureFlags         Json     @default("{\"resumeParsing\": true, \"scraperEnabled\": true, \"aiRecommendations\": true}")
-  futureIntegrations   Json     @default("{}")
-  allowedAdminEmails   String[] @default([])
-  contactEmail         String   @default("akchauhan1172@gmail.com")
+  id                   String    @id @default(uuid())
+  settingsId           String    @unique @default("global")
+  maintenanceMode      Boolean   @default(false)
+  homepageAnnouncement String    @default("")
+  geminiKeyPlaceholder String    @default("")
+  featureFlags         Json      @default("{\"resumeParsing\": true, \"scraperEnabled\": true, \"aiRecommendations\": true}")
+  futureIntegrations   Json      @default("{}")
+  allowedAdminEmails   String[]  @default([])
+  contactEmail         String    @default("akchauhan1172@gmail.com")
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
   lastCrawlAt          DateTime?
-  createdAt            DateTime @default(now())
-  updatedAt            DateTime @updatedAt
 
   @@map("settings")
 }
@@ -82,68 +83,62 @@ model Company {
 }
 
 model Job {
-  id               String          @id @default(uuid())
+  id               String             @id @default(uuid())
   title            String
   company          String
-  companyLogo      String          @default("")
-  companyColor     String          @default("#6366f1")
+  companyLogo      String             @default("")
+  companyColor     String             @default("#6366f1")
   location         String?
-  locationType     LocationType    @default(remote)
-  salary           String?
-  salaryMin        Int             @default(0)
-  salaryMax        Int             @default(0)
+  locationType     LocationType       @default(remote)
   experience       String?
-  experienceLevel  ExperienceLevel @default(mid)
-  type             JobType         @default(full_time)
-  skills           String[]        @default([])
-  matchScore       Int             @default(80)
-  postedAt         String          @default("Just now")
-  /**
-   * ACTUAL posting timestamp from the ORIGINAL source (exact or derived from
-   * relative text like "3 days ago"). NULL when the source provides no
-   * reliable date — NEVER set to crawl time. Crawl metadata lives in fetchedAt.
-   */
+  experienceLevel  ExperienceLevel    @default(mid)
+  type             JobType            @default(full_time)
+  skills           String[]           @default([])
+  matchScore       Int                @default(80)
+  postedAt         String             @default("Just now")
+  /// *
+  /// * ACTUAL posting timestamp from the ORIGINAL source (exact or derived from
+  /// * relative text like "3 days ago"). NULL when the source provides no
+  /// * reliable date — NEVER set to crawl time. Crawl metadata lives in fetchedAt.
   postedAtDate     DateTime?
   description      String?
-  requirements     String[]        @default([])
-  responsibilities String[]        @default([])
-  benefits         String[]        @default([])
-  applicants       Int             @default(0)
-  featured         Boolean         @default(false)
-  category         String          @default("Engineering")
+  requirements     String[]           @default([])
+  responsibilities String[]           @default([])
+  benefits         String[]           @default([])
+  applicants       Int                @default(0)
+  featured         Boolean            @default(false)
+  category         String             @default("Engineering")
   source           String?
-  sourceCategory   JobSourceCategory?
-  sourceProvider   String?
   applyUrl         String?
   sourceId         String?
   sourceUrl        String?
-  /**
-   * LEVEL-1 identity: sha256(normalize(source) + ":" + normalize(sourceJobId)).
-   * Populated ONLY when the source provides a stable job ID. Backed by a
-   * partial unique index on ACTIVE rows (see migration).
-   */
-  sourceJobKey     String?
-  /**
-   * LEVEL-2 identity: sha256(canonicalizeUrl(sourceUrl or applyUrl)).
-   * Populated when a canonical URL is available. Backed by a partial unique
-   * index on ACTIVE rows (see migration).
-   */
-  canonicalUrlKey  String?
   city             String?
   country          String?
-  isRemote         Boolean         @default(false)
+  isRemote         Boolean            @default(false)
   jobType          String?
   salaryCurrency   String?
   salaryPeriod     String?
   descriptionHtml  String?
   expiresAt        DateTime?
-  fetchedAt        DateTime        @default(now())
-  dedupeHash       String?         @unique
-  fingerprint      String?
-  isActive         Boolean         @default(true)
+  fetchedAt        DateTime           @default(now())
+  dedupeHash       String?            @unique
+  isActive         Boolean            @default(true)
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
   matchedSkill     String?
-  createdAt        DateTime        @default(now())
-  updatedAt        DateTime        @updatedAt
+  sourceCategory   JobSourceCategory?
+  sourceProvider   String?
+  fingerprint      String?            @unique(map: "jobs_active_fingerprint_key", where: raw("((\"isActive\" = true) AND (fingerprint IS NOT NULL))"))
+  /// *
+  /// * LEVEL-1 identity: sha256(normalize(source) + ":" + normalize(sourceJobId)).
+  /// * Populated ONLY when the source provides a stable job ID. Backed by a
+  /// * partial unique index on ACTIVE rows (see migration).
+  sourceJobKey     String?
+  /// *
+  /// * LEVEL-2 identity: sha256(canonicalizeUrl(sourceUrl or applyUrl)).
+  /// * Populated when a canonical URL is available. Backed by a partial unique
+  /// * index on ACTIVE rows (see migration).
+  canonicalUrlKey  String?
   activities       Activity[]
   applications     Application[]
   reports          Report[]
@@ -168,6 +163,8 @@ model Job {
   @@index([fingerprint])
   @@index([source, sourceJobKey])
   @@index([canonicalUrlKey])
+  @@index([isActive, expiresAt])
+  @@index([isActive, postedAtDate(sort: Desc)])
   @@map("jobs")
 }
 
@@ -242,8 +239,8 @@ model Profile {
   skills                         ProfileSkill[]
   user                           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
   projects                       Project[]
-  experiences                    WorkExperience[]
   resumeAnalysis                 ResumeAnalysis?
+  experiences                    WorkExperience[]
 
   @@map("profiles")
 }
@@ -341,6 +338,10 @@ model Activity {
   job        Job?         @relation(fields: [jobId], references: [id])
   user       User?        @relation(fields: [userId], references: [id])
 
+  @@index([createdAt(sort: Desc)])
+  @@index([jobId])
+  @@index([userId])
+  @@index([userId, type])
   @@map("activities")
 }
 
@@ -405,7 +406,7 @@ model CrawlerCheckpoint {
   source                String    @unique
   lastSuccessfulCrawlAt DateTime?
   lastAttemptedCrawlAt  DateTime?
-  lastRunStatus         String    @default("NEVER_RUN") // NEVER_RUN, SUCCESS, PARTIAL_SUCCESS, FAILED, RUNNING
+  lastRunStatus         String    @default("NEVER_RUN")
   lastError             String?
   lastErrorCategory     String?
   newestPostingDate     DateTime?
@@ -435,9 +436,9 @@ model CrawlerRun {
   id                String             @id @default(uuid())
   startedAt         DateTime           @default(now())
   finishedAt        DateTime?
-  status            String             @default("RUNNING") // RUNNING, SUCCESS, PARTIAL_SUCCESS, FAILED
+  status            String             @default("RUNNING")
   durationMs        Int                @default(0)
-  triggeredBy       String             @default("SCHEDULER") // SCHEDULER, MANUAL_ADMIN, MANUAL_CLI
+  triggeredBy       String             @default("SCHEDULER")
   totalSources      Int                @default(0)
   successfulSources Int                @default(0)
   failedSources     Int                @default(0)
@@ -445,13 +446,13 @@ model CrawlerRun {
   newJobs           Int                @default(0)
   updatedJobs       Int                @default(0)
   duplicateJobs     Int                @default(0)
-  /** Jobs already in the DB and unchanged → skipped without a write. */
-  skippedKnownJobs  Int                @default(0)
   expiredJobs       Int                @default(0)
   rejectedJobs      Int                @default(0)
   errorCount        Int                @default(0)
   createdAt         DateTime           @default(now())
   updatedAt         DateTime           @updatedAt
+  /// * Jobs already in the DB and unchanged → skipped without a write.
+  skippedKnownJobs  Int                @default(0)
   sourceRuns        CrawlerSourceRun[]
 
   @@index([status])
@@ -460,34 +461,34 @@ model CrawlerRun {
 }
 
 model CrawlerSourceRun {
-  id               String      @id @default(uuid())
+  id               String     @id @default(uuid())
   crawlerRunId     String
-  crawlerRun       CrawlerRun  @relation(fields: [crawlerRunId], references: [id], onDelete: Cascade)
   source           String
-  status           String      @default("RUNNING") // RUNNING, SUCCESS, PARTIAL_SUCCESS, FAILED
-  startedAt        DateTime    @default(now())
+  status           String     @default("RUNNING")
+  startedAt        DateTime   @default(now())
   finishedAt       DateTime?
-  durationMs       Int         @default(0)
-  pagesAttempted   Int         @default(1)
-  pagesSucceeded   Int         @default(0)
-  rawJobs          Int         @default(0)
-  validJobs        Int         @default(0)
-  newJobs          Int         @default(0)
-  updatedJobs      Int         @default(0)
-  duplicateJobs    Int         @default(0)
-  /** Jobs already in the DB and unchanged → skipped without a write. */
-  skippedKnownJobs Int         @default(0)
-  rejectedJobs     Int         @default(0)
-  failedJobs       Int         @default(0)
-  retryCount       Int         @default(0)
-  provider         String?     // Apify, SerpAPI, BrightData, Direct
-  errorCategory    String?     // CONFIGURATION_ERROR, AUTHENTICATION_ERROR, RATE_LIMIT, HTTP_ERROR, TIMEOUT, PARSER_ERROR, DATABASE_ERROR, PROVIDER_ERROR, INVALID_ACTOR, UNKNOWN_ERROR
+  durationMs       Int        @default(0)
+  pagesAttempted   Int        @default(1)
+  pagesSucceeded   Int        @default(0)
+  rawJobs          Int        @default(0)
+  validJobs        Int        @default(0)
+  newJobs          Int        @default(0)
+  updatedJobs      Int        @default(0)
+  duplicateJobs    Int        @default(0)
+  rejectedJobs     Int        @default(0)
+  failedJobs       Int        @default(0)
+  retryCount       Int        @default(0)
+  provider         String?
+  errorCategory    String?
   errorMessage     String?
   httpStatus       Int?
-  usedFallback     Boolean     @default(false)
+  usedFallback     Boolean    @default(false)
   lastSuccessfulAt DateTime?
-  createdAt        DateTime    @default(now())
-  updatedAt        DateTime    @updatedAt
+  createdAt        DateTime   @default(now())
+  updatedAt        DateTime   @updatedAt
+  /// * Jobs already in the DB and unchanged → skipped without a write.
+  skippedKnownJobs Int        @default(0)
+  crawlerRun       CrawlerRun @relation(fields: [crawlerRunId], references: [id], onDelete: Cascade)
 
   @@index([crawlerRunId])
   @@index([source, startedAt(sort: Desc)])
@@ -541,6 +542,223 @@ model ResumeParsingLog {
 
   @@index([status, timestamp(sort: Desc)])
   @@map("resume_parsing_logs")
+}
+
+model Plan {
+  id            String           @id @default(uuid())
+  planId        PlanId           @unique
+  name          String
+  price         Int              @default(0)
+  interval      BillingInterval?
+  features      String[]         @default([])
+  isActive      Boolean          @default(true)
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+  subscriptions Subscription[]
+
+  @@map("plans")
+}
+
+model Subscription {
+  id                     String             @id @default(uuid())
+  userId                 String             @unique
+  planId                 String
+  status                 SubscriptionStatus @default(active)
+  interval               BillingInterval?
+  currentPeriodStart     DateTime           @default(now())
+  currentPeriodEnd       DateTime?
+  cancelAtPeriodEnd      Boolean            @default(false)
+  clerkUserId            String?
+  email                  String?
+  checkoutSessionId      String?
+  dodoCustomerId         String?
+  dodoSubscriptionId     String?
+  billingCycle           String?
+  paymentProvider        String?
+  customerId             String?
+  providerSubscriptionId String?
+  createdAt              DateTime           @default(now())
+  updatedAt              DateTime           @updatedAt
+  payments               Payment[]
+  plan                   Plan               @relation(fields: [planId], references: [id])
+  user                   User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([status])
+  @@index([status, planId])
+  @@map("subscriptions")
+}
+
+model Payment {
+  id                String       @id @default(uuid())
+  subscriptionId    String
+  amount            Int
+  currency          String       @default("INR")
+  status            String       @default("pending")
+  paymentProvider   String?
+  providerPaymentId String?
+  metadata          Json?
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+  subscription      Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+
+  @@index([subscriptionId, createdAt(sort: Desc)])
+  @@map("payments")
+}
+
+model WebhookEvent {
+  id        String   @id @default(uuid())
+  eventId   String   @unique
+  provider  String   @default("dodo")
+  eventType String
+  payload   Json
+  processed Boolean  @default(false)
+  error     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("webhook_events")
+}
+
+model UserUsage {
+  id          String   @id @default(uuid())
+  userId      String
+  clerkUserId String?
+  featureName String
+  usageCount  Int      @default(0)
+  usageDate   String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, featureName, usageDate])
+  @@index([usageDate])
+  @@map("user_usages")
+}
+
+model UserJob {
+  id            String   @id @default(uuid())
+  userId        String
+  jobId         String
+  matchedSkills String[] @default([])
+  matchScore    Int      @default(0)
+  discoveredAt  DateTime @default(now())
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  job           Job      @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, jobId])
+  @@index([userId])
+  @@index([jobId])
+  @@map("user_jobs")
+}
+
+model UserCrawlState {
+  id                    String    @id @default(uuid())
+  userId                String    @unique
+  lastSuccessfulCrawlAt DateTime?
+  crawlStatus           String    @default("idle")
+  crawlStartedAt        DateTime?
+  skillsHash            String    @default("")
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_crawl_states")
+}
+
+model ResumeAnalysis {
+  id                   String   @id @default(uuid())
+  profileId            String   @unique
+  userId               String
+  analysisJson         Json
+  overallScore         Int      @default(0)
+  atsScore             Int      @default(0)
+  resumeHash           String   @default("")
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+  targetJobDescription String?
+  profile              Profile  @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  user                 User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("resume_analyses")
+}
+
+model PortalJob {
+  id              String                 @id @default(uuid())
+  sourceId        String?
+  sourcePortal    PortalSource
+  sourceUrl       String?
+  applyUrl        String?
+  title           String
+  company         String
+  companyLogo     String?
+  location        String?
+  isRemote        Boolean                @default(false)
+  employmentType  PortalEmploymentType?
+  experienceLevel PortalExperienceLevel?
+  salaryText      String?
+  salaryMin       Int?
+  salaryMax       Int?
+  description     String?
+  skills          String[]               @default([])
+  postedAt        DateTime               @default(now())
+  isDateless      Boolean                @default(false)
+  dedupeHash      String                 @unique
+  isActive        Boolean                @default(true)
+  fetchedAt       DateTime               @default(now())
+  createdAt       DateTime               @default(now())
+  updatedAt       DateTime               @updatedAt
+
+  @@index([isActive, postedAt(sort: Desc)])
+  @@index([isActive, sourcePortal, postedAt(sort: Desc)])
+  @@index([title])
+  @@index([company])
+  @@index([location])
+  @@index([skills])
+  @@map("portal_jobs")
+}
+
+model TrackedSkill {
+  id            String      @id @default(uuid())
+  name          String      @unique
+  demandCount   Int         @default(1)
+  isSeed        Boolean     @default(false)
+  lastDemandAt  DateTime    @default(now())
+  lastCrawledAt DateTime?
+  crawlStatus   CrawlStatus @default(idle)
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  @@index([demandCount(sort: Desc)])
+  @@index([crawlStatus, lastCrawledAt])
+  @@map("tracked_skills")
+}
+
+model UserSearchLog {
+  id         String   @id @default(uuid())
+  userId     String
+  searchHash String
+  usageDate  String
+  createdAt  DateTime @default(now())
+
+  @@unique([userId, usageDate, searchHash])
+  @@index([userId, usageDate])
+  @@map("user_search_logs")
+}
+
+model UserJobVisitLog {
+  id        String   @id @default(uuid())
+  userId    String
+  jobId     String
+  usageDate String
+  createdAt DateTime @default(now())
+
+  @@unique([userId, usageDate, jobId])
+  @@index([userId, usageDate])
+  @@map("user_job_visit_logs")
 }
 
 enum UserStatus {
@@ -649,12 +867,6 @@ enum ParsingStatus {
   failed
 }
 
-
-// ============================================================
-// SUBSCRIPTION & BILLING MODELS
-// (Placeholder — payment logic will be added later via Dodo)
-// ============================================================
-
 enum PlanId {
   free
   pro_monthly
@@ -673,166 +885,6 @@ enum BillingInterval {
   monthly
   yearly
 }
-
-model Plan {
-  id            String          @id @default(uuid())
-  planId        PlanId          @unique
-  name          String
-  price         Int             @default(0) // in paise (0 = free)
-  interval      BillingInterval?
-  features      String[]        @default([])
-  isActive      Boolean         @default(true)
-  createdAt     DateTime        @default(now())
-  updatedAt     DateTime        @updatedAt
-  subscriptions Subscription[]
-
-  @@map("plans")
-}
-
-model Subscription {
-  id                     String             @id @default(uuid())
-  userId                 String             @unique
-  planId                 String
-  status                 SubscriptionStatus @default(active)
-  interval               BillingInterval?
-  currentPeriodStart     DateTime           @default(now())
-  currentPeriodEnd       DateTime?
-  cancelAtPeriodEnd      Boolean            @default(false)
-  
-  // Extra fields requested for Phase 2 Subscription Management
-  clerkUserId            String?
-  email                  String?
-  checkoutSessionId      String?
-  dodoCustomerId         String?
-  dodoSubscriptionId     String?
-  billingCycle           String?            // "monthly" | "yearly"
-
-  // Payment provider fields — filled in when Dodo is integrated
-  paymentProvider        String?            // e.g. "dodo"
-  customerId             String?            // Dodo customer ID
-  providerSubscriptionId String?            // Dodo subscription ID
-  createdAt              DateTime           @default(now())
-  updatedAt              DateTime           @updatedAt
-  plan                   Plan               @relation(fields: [planId], references: [id])
-  user                   User               @relation(fields: [userId], references: [id], onDelete: Cascade)
-  payments               Payment[]
-
-  @@index([userId])
-  @@index([status])
-  @@index([status, planId])
-  @@map("subscriptions")
-}
-
-model Payment {
-  id                String       @id @default(uuid())
-  subscriptionId    String
-  amount            Int          // in paise
-  currency          String       @default("INR")
-  status            String       @default("pending") // "paid" | "failed" | "pending"
-  // Payment provider fields — filled in when Dodo is integrated
-  paymentProvider   String?      // e.g. "dodo"
-  providerPaymentId String?      // Dodo payment ID
-  metadata          Json?
-  createdAt         DateTime     @default(now())
-  updatedAt         DateTime     @updatedAt
-  subscription      Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
-
-  @@index([subscriptionId, createdAt(sort: Desc)])
-  @@map("payments")
-}
-
-model WebhookEvent {
-  id         String   @id @default(uuid())
-  eventId    String   @unique
-  provider   String   @default("dodo")
-  eventType  String
-  payload    Json
-  processed  Boolean  @default(false)
-  error      String?
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
-
-  @@map("webhook_events")
-}
-
-model UserUsage {
-  id          String   @id @default(uuid())
-  userId      String
-  clerkUserId String?
-  featureName String
-  usageCount  Int      @default(0)
-  usageDate   String   // Format: YYYY-MM-DD
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
-
-  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@unique([userId, featureName, usageDate])
-  @@index([usageDate])
-  @@map("user_usages")
-}
-
-
-model UserJob {
-  id            String   @id @default(uuid())
-  userId        String
-  jobId         String
-  matchedSkills String[] @default([])
-  matchScore    Int      @default(0)
-  discoveredAt  DateTime @default(now())
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
-
-  job  Job  @relation(fields: [jobId], references: [id], onDelete: Cascade)
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@unique([userId, jobId])
-  @@index([userId])
-  @@index([jobId])
-  @@map("user_jobs")
-}
-
-model UserCrawlState {
-  id                    String    @id @default(uuid())
-  userId                String    @unique
-  lastSuccessfulCrawlAt DateTime?
-  crawlStatus           String    @default("idle")
-  crawlStartedAt        DateTime?
-  skillsHash            String    @default("")
-  createdAt             DateTime  @default(now())
-  updatedAt             DateTime  @updatedAt
-
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@map("user_crawl_states")
-}
-
-// ============================================================
-// RESUME ANALYZER — Persisted analysis results
-// ============================================================
-
-model ResumeAnalysis {
-  id                   String   @id @default(uuid())
-  profileId            String   @unique
-  userId               String
-  analysisJson         Json     // Full AnalysisReport blob
-  overallScore         Int      @default(0)
-  atsScore             Int      @default(0)
-  resumeHash           String   @default("") // MD5-like hash of resumeText for cache invalidation
-  targetJobDescription String?  // Stores optional target Job Description text
-  createdAt            DateTime @default(now())
-  updatedAt            DateTime @updatedAt
-
-  profile Profile @relation(fields: [profileId], references: [id], onDelete: Cascade)
-  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@index([userId])
-  @@map("resume_analyses")
-}
-
-// ============================================================
-// JOB PORTALS — Dedicated Persistent Engine (Isolated from Company Careers)
-// ============================================================
 
 enum PortalSource {
   linkedin
@@ -854,83 +906,4 @@ enum PortalExperienceLevel {
   mid
   senior
   lead
-}
-
-model PortalJob {
-  id               String                 @id @default(uuid())
-  sourceId         String?
-  sourcePortal     PortalSource
-  sourceUrl        String?
-  applyUrl         String?
-  title            String
-  company          String
-  companyLogo      String?
-  location         String?
-  isRemote         Boolean                @default(false)
-  employmentType   PortalEmploymentType?
-  experienceLevel  PortalExperienceLevel?
-  salaryText       String?
-  salaryMin        Int?
-  salaryMax        Int?
-  description      String?
-  skills           String[]               @default([])
-  postedAt         DateTime               @default(now())
-  isDateless       Boolean                @default(false)
-  dedupeHash       String                 @unique
-  isActive         Boolean                @default(true)
-  fetchedAt        DateTime               @default(now())
-  createdAt        DateTime               @default(now())
-  updatedAt        DateTime               @updatedAt
-
-  @@index([isActive, postedAt(sort: Desc)])
-  @@index([isActive, sourcePortal, postedAt(sort: Desc)])
-  @@index([title])
-  @@index([company])
-  @@index([location])
-  @@index([skills])
-  @@map("portal_jobs")
-}
-
-model TrackedSkill {
-  id            String      @id @default(uuid())
-  name          String      @unique
-  demandCount   Int         @default(1)
-  isSeed        Boolean     @default(false)
-  lastDemandAt  DateTime    @default(now())
-  lastCrawledAt DateTime?
-  crawlStatus   CrawlStatus @default(idle)
-  createdAt     DateTime    @default(now())
-  updatedAt     DateTime    @updatedAt
-
-  @@index([demandCount(sort: Desc)])
-  @@index([crawlStatus, lastCrawledAt])
-  @@map("tracked_skills")
-}
-
-
-
-
-
-model UserSearchLog {
-  id        String   @id @default(uuid())
-  userId    String
-  searchHash String
-  usageDate String
-  createdAt DateTime @default(now())
-
-  @@unique([userId, usageDate, searchHash])
-  @@index([userId, usageDate])
-  @@map("user_search_logs")
-}
-
-model UserJobVisitLog {
-  id        String   @id @default(uuid())
-  userId    String
-  jobId     String
-  usageDate String
-  createdAt DateTime @default(now())
-
-  @@unique([userId, usageDate, jobId])
-  @@index([userId, usageDate])
-  @@map("user_job_visit_logs")
 }

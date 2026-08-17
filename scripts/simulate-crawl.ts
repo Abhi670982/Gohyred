@@ -37,7 +37,7 @@ async function main() {
     select: {
       id: true, title: true, company: true, location: true, source: true,
       sourceId: true, applyUrl: true, sourceUrl: true, description: true,
-      postedAtDate: true, salary: true, type: true, jobType: true, isRemote: true,
+      postedAtDate: true, type: true, jobType: true, isRemote: true,
       fingerprint: true,
     },
   });
@@ -148,13 +148,13 @@ async function main() {
       title: sample.title, company: sample.company, location: sample.location,
       applyUrl: sample.applyUrl, sourceUrl: sample.sourceUrl,
       description: sample.description, postedAtDate: sample.postedAtDate,
-      salary: sample.salary, employmentType: sample.jobType ?? sample.type, isRemote: sample.isRemote,
+      employmentType: sample.jobType ?? sample.type, isRemote: sample.isRemote,
     });
     const content2 = buildContentHash({
       title: sample.title, company: sample.company, location: sample.location,
       applyUrl: sample.applyUrl, sourceUrl: sample.sourceUrl,
       description: sample.description, postedAtDate: sample.postedAtDate,
-      salary: sample.salary, employmentType: sample.jobType ?? sample.type, isRemote: sample.isRemote,
+      employmentType: sample.jobType ?? sample.type, isRemote: sample.isRemote,
     });
     console.log(`   contentHash stable (unchanged → skip): ${content === content2 ? "PASS ✅" : "FAIL"}`);
   }

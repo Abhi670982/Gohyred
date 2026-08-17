@@ -25,9 +25,6 @@ interface SharedJobViewProps {
     companyColor: string;
     location: string | null;
     locationType: 'remote' | 'hybrid' | 'onsite';
-    salary: string | null;
-    salaryMin: number;
-    salaryMax: number;
     experience: string | null;
     experienceLevel: 'entry' | 'mid' | 'senior' | 'lead' | 'executive';
     type: 'full_time' | 'part_time' | 'contract' | 'internship' | 'freelance';
@@ -218,9 +215,6 @@ export default function SharedJobView({ job }: SharedJobViewProps) {
                 <MapPin className="w-4 h-4" />
                 <span>{job.location || 'Location not specified'}</span>
               </div>
-              {job.salary && job.salary !== 'Not disclosed' && (
-                <span className="font-semibold text-foreground">{job.salary}</span>
-              )}
             </div>
 
             {/* Skills */}

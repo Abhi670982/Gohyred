@@ -16,7 +16,6 @@ export async function GET(req: NextRequest) {
   const jobTypeParam = searchParams.get("jobType") || searchParams.get("employmentType") || "";
   const expParam = searchParams.get("experienceLevel") || searchParams.get("experience") || "";
   const remoteParam = searchParams.get("remote") || "";
-  const salaryMinParam = searchParams.get("salaryMin") || "";
   const skillsParam = searchParams.get("skills") || "";
 
   const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10));
@@ -123,21 +122,7 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    // 7. Salary Filter
-    if (salaryMinParam.trim()) {
-      const minSal = parseInt(salaryMinParam, 10);
-      if (!isNaN(minSal) && minSal > 0) {
-        andConditions.push({
-          OR: [
-            { salaryMax: { gte: minSal } },
-            { salaryMin: { gte: minSal } },
-            { salaryMin: 0 },
-          ],
-        });
-      }
-    }
-
-    // 8. Skill & Role Relevance Matching Filter
+    // 7. Skill & Role Relevance Matching Filter
     if (skillsParam.trim()) {
       const skillList = skillsParam.split(",").map((s) => s.trim()).filter(Boolean);
       if (skillList.length > 0) {
@@ -193,9 +178,6 @@ export async function GET(req: NextRequest) {
       isRemote: j.isRemote,
       employmentType: j.type === "full_time" ? "full-time" : j.type === "part_time" ? "part-time" : (j.type as any),
       experience: j.experienceLevel as any,
-      salary: j.salary,
-      salaryMin: j.salaryMin || null,
-      salaryMax: j.salaryMax || null,
       postedDate: j.postedAtDate ? j.postedAtDate.toISOString() : "",
       postedAtISO: j.postedAtDate ? j.postedAtDate.toISOString() : "",
       skills: j.skills,
