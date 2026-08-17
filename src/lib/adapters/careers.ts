@@ -9,6 +9,8 @@ import {
   fetchAshbyJobs,
   fetchSmartRecruitersJobs,
   fetchRecruiteeJobs,
+  fetchWorkableJobs,
+  fetchBreezyJobs,
 } from "./ats-apis";
 import { canonicalizeUrl } from "../url-cleaner";
 import {
@@ -142,7 +144,7 @@ export class CareersAdapter implements SourceAdapter {
                   company: matchCompany.company,
                   location: rj.location || "India",
                   description: rj.description || "",
-                  url: rj.related_links?.[0]?.link || rj.share_link || matchCompany.careersUrl,
+                  url: rj.apply_options?.[0]?.link || rj.related_links?.[0]?.link || rj.share_link || matchCompany.careersUrl,
                   first_published_at: rj.detected_extensions?.posted_at || new Date(),
                   jobType: rj.detected_extensions?.schedule_type || "full-time",
                   sourceJobId: rj.job_id || null,
@@ -220,6 +222,10 @@ export class CareersAdapter implements SourceAdapter {
               rawJobs = await getCachedApiJobs(companyName, () => fetchSmartRecruitersJobs(slug));
             } else if (company.atsType === "recruitee") {
               rawJobs = await getCachedApiJobs(companyName, () => fetchRecruiteeJobs(slug));
+            } else if (company.atsType === "workable") {
+              rawJobs = await getCachedApiJobs(companyName, () => fetchWorkableJobs(slug));
+            } else if (company.atsType === "breezy") {
+              rawJobs = await getCachedApiJobs(companyName, () => fetchBreezyJobs(slug));
             }
 
             rawPostingsFetched += rawJobs.length;

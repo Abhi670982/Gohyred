@@ -5,6 +5,8 @@ import { LeverAdapter } from "./LeverAdapter";
 import { AshbyAdapter } from "./AshbyAdapter";
 import { SmartRecruitersAdapter } from "./SmartRecruitersAdapter";
 import { RecruiteeAdapter } from "./RecruiteeAdapter";
+import { WorkableAdapter } from "./WorkableAdapter";
+import { BreezyAdapter } from "./BreezyAdapter";
 
 export interface ParsedLocation {
   rawLocation: string;
@@ -164,6 +166,38 @@ export async function fetchSmartRecruitersJobs(slug: string): Promise<RawATSJob[
 export async function fetchRecruiteeJobs(slug: string): Promise<RawATSJob[]> {
   const adapter = AdapterRegistry.getAdapter<RecruiteeAdapter>("recruitee");
   if (!adapter) throw new Error("Recruitee adapter is not registered");
+  const normalized = await adapter.fetchJobs({ slug, companyName: slug });
+  return normalized.map(job => ({
+    sourceJobId: job.metadata?.sourceJobId || job.id,
+    title: job.title,
+    location: job.location.rawLocation || job.location.city || "Remote",
+    parsedLocation: parseIndiaLocation(job.location.rawLocation || ""),
+    url: job.applyUrl,
+    postedAt: job.postedAt ? job.postedAt.toISOString() : undefined,
+    dateConfidence: job.metadata?.dateConfidence || "unknown",
+    jobType: job.employmentType,
+  }));
+}
+
+export async function fetchWorkableJobs(slug: string): Promise<RawATSJob[]> {
+  const adapter = AdapterRegistry.getAdapter<WorkableAdapter>("workable");
+  if (!adapter) throw new Error("Workable adapter is not registered");
+  const normalized = await adapter.fetchJobs({ slug, companyName: slug });
+  return normalized.map(job => ({
+    sourceJobId: job.metadata?.sourceJobId || job.id,
+    title: job.title,
+    location: job.location.rawLocation || job.location.city || "Remote",
+    parsedLocation: parseIndiaLocation(job.location.rawLocation || ""),
+    url: job.applyUrl,
+    postedAt: job.postedAt ? job.postedAt.toISOString() : undefined,
+    dateConfidence: job.metadata?.dateConfidence || "unknown",
+    jobType: job.employmentType,
+  }));
+}
+
+export async function fetchBreezyJobs(slug: string): Promise<RawATSJob[]> {
+  const adapter = AdapterRegistry.getAdapter<BreezyAdapter>("breezy");
+  if (!adapter) throw new Error("Breezy adapter is not registered");
   const normalized = await adapter.fetchJobs({ slug, companyName: slug });
   return normalized.map(job => ({
     sourceJobId: job.metadata?.sourceJobId || job.id,

@@ -5,6 +5,8 @@ export type ATSType =
   | "smartrecruiters" 
   | "recruitee" 
   | "workday" 
+  | "workable"
+  | "breezy"
   | "custom" 
   | "unknown";
 

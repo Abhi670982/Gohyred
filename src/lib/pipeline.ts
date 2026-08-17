@@ -94,6 +94,27 @@ export const JOB_LIST_SELECT = {
 
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 
+function sanitizeApplyUrl(url: string | null | undefined, source: string): string | null {
+  if (!url) return null;
+  const cleaned = url.trim();
+  const lower = cleaned.toLowerCase();
+  if (
+    lower.includes("google.com/search") ||
+    lower.includes("google.co.in/search") ||
+    lower.includes("google.com/jobs") ||
+    lower.includes("google.co.in/jobs") ||
+    lower.includes("ibp=htl")
+  ) {
+    if (source === "linkedin") return "https://www.linkedin.com/jobs";
+    if (source === "indeed") return "https://www.indeed.com";
+    if (source === "naukri") return "https://www.naukri.com";
+    if (source === "internshala") return "https://internshala.com/internships";
+    if (source === "foundit") return "https://www.foundit.in";
+    return null;
+  }
+  return cleaned;
+}
+
 /**
  * Shared Careers Query Service — Single Source of Truth for Company Careers retrieval.
  * Computes dynamic user-specific relevance scoring, supports broad technical title fallbacks,
@@ -497,7 +518,7 @@ export async function runSourceSync(
         console.log(`[Pipeline] Executing ONE single shared board acquisition for ${source}...`);
         allRawJobs = await adapter.fetchJobs({
           keywords: keywordsToSearch,
-          location: "India",
+          location: "Worldwide",
           page: 1,
         });
       } catch (err: any) {
@@ -505,7 +526,7 @@ export async function runSourceSync(
       }
 
       rawFetchedCount = allRawJobs.length;
-      indiaEligibleCount = allRawJobs.length; // ATS APIs strictly filter countryCode === "IN" before returning
+      indiaEligibleCount = allRawJobs.length;
 
       console.log(`[Pipeline] Total raw careers jobs acquired in single pass: ${rawFetchedCount}`);
 
@@ -529,11 +550,11 @@ export async function runSourceSync(
 
       normalizedCount = mappedJobs.length;
 
-      // Progressive loop over 7 daily windows
+      // Progressive loop over 30 daily windows
       const requestNow = new Date();
       const relevantJobKeys = new Set<string>();
 
-      for (let day = 0; day < 7; day++) {
+      for (let day = 0; day < 30; day++) {
         const crawlFrom = new Date(requestNow.getTime() - (day + 1) * 24 * 60 * 60 * 1000);
         const crawlTo = new Date(requestNow.getTime() - day * 24 * 60 * 60 * 1000);
 
@@ -551,6 +572,8 @@ export async function runSourceSync(
         for (const item of dailyJobs) {
           try {
             const { unified } = item;
+            unified.applyUrl = sanitizeApplyUrl(unified.applyUrl, source);
+            unified.sourceUrl = sanitizeApplyUrl(unified.sourceUrl, source) || "";
 
             // Record stable source identity for reconciliation.
             const sourceKey = buildSourceJobKey(source, unified.sourceJobId || unified.sourceId);
@@ -704,7 +727,7 @@ export async function runSourceSync(
                     company: unified.company,
                     companyLogo: unified.companyLogoUrl || unified.company.charAt(0),
                     companyColor: getCompanyColor(source),
-                    location: unified.location || "Remote, India",
+                    location: unified.location || "Remote",
                     locationType: unified.isRemote ? "remote" : "onsite",
                     salary: salaryString,
                     salaryMin: unified.salaryMin || 0,
@@ -771,14 +794,14 @@ export async function runSourceSync(
       const allRawJobs: any[] = [];
       const consolidatedKeywords = keywordsToSearch.length > 0
         ? [keywordsToSearch.join(" OR ")]
-        : ["Developer OR Manager OR Designer OR Sales OR Marketing OR HR OR Operations OR Finance OR Executive"];
+        : ["Developer OR Manager OR Designer OR Sales OR Marketing OR HR OR Operations OR Finance OR Executive OR Intern OR Internship"];
 
       for (const keyword of consolidatedKeywords) {
         try {
           console.log(`[Pipeline] Fetching jobs from ${source} for keyword: "${keyword}"`);
           const rawJobs = await adapter.fetchJobs({
             keywords: [keyword],
-            location: "India",
+            location: "Worldwide",
             page: 1,
           });
           console.log(
@@ -806,6 +829,8 @@ export async function runSourceSync(
       for (const raw of allRawJobs) {
         try {
           const unified = adapter.mapToUnified(raw);
+          unified.applyUrl = sanitizeApplyUrl(unified.applyUrl, source);
+          unified.sourceUrl = sanitizeApplyUrl(unified.sourceUrl, source) || "";
           const matchedSkill: string | null = raw._matchedSkill || null;
 
           // Record stable source identity for reconciliation.
@@ -859,6 +884,8 @@ export async function runSourceSync(
           if (existingJob) {
             const updateData: any = {
               fetchedAt: new Date(),
+              source: source,
+              sourceCategory: JobSourceCategory.JOB_PORTAL,
               applyUrl: unified.applyUrl || existingJob.applyUrl,
               sourceUrl: identity.canonicalUrl || unified.sourceUrl || existingJob.sourceUrl,
               matchedSkill,
@@ -942,7 +969,7 @@ export async function runSourceSync(
                 company: unified.company,
                 companyLogo: unified.companyLogoUrl || unified.company.charAt(0),
                 companyColor: getCompanyColor(source),
-                location: unified.location || "Remote, India",
+                location: unified.location || "Remote",
                 locationType: unified.isRemote ? "remote" : "onsite",
                 salary: salaryString,
                 salaryMin: unified.salaryMin || 0,
@@ -953,6 +980,23 @@ export async function runSourceSync(
                 jobType: unified.jobType,
                 skills: unified.skills,
                 matchScore: calculatedScore,
+                postedAt: jobDate ? toRelativeTimeString(jobDate) : "Recently listed",
+                postedAtDate: jobDate,
+                description: unified.description,
+                descriptionHtml: unified.descriptionHtml,
+                source: source,
+                sourceCategory: JobSourceCategory.JOB_PORTAL,
+                sourceProvider: "crawler",
+                sourceId: unified.sourceJobId || unified.sourceId,
+                sourceUrl: identity.canonicalUrl || unified.sourceUrl,
+                applyUrl: unified.applyUrl,
+                city: unified.city,
+                country: unified.country,
+                isRemote: unified.isRemote,
+                salaryCurrency: unified.salaryCurrency,
+                salaryPeriod: unified.salaryPeriod,
+                fetchedAt: unified.fetchedAt || new Date(),
+                dedupeHash: unified.dedupeHash,
                 category: unified.category || "General",
                 // Deterministic featured flag based on title and company
                 featured: computeFeatured(unified.title, unified.company),

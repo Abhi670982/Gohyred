@@ -85,7 +85,7 @@ export function getTodayDateBounds(timeZone: string = "Asia/Kolkata"): { startOf
 
 export async function crawlPortalJobs(options: CrawlOptions = {}) {
   const portalParam = options.portal || "all";
-  const location = options.location || "India";
+  const location = options.location || "Worldwide";
   const startPage = 1;
   const maxPagesLimit = options.maxPages || 3;
 
@@ -152,7 +152,7 @@ export async function crawlPortalJobs(options: CrawlOptions = {}) {
   } else if (rawSkills.length > 0) {
     keywords = expandSkillsToQueries(rawSkills);
   } else {
-    keywords = ["Developer", "Manager", "Designer", "Sales", "Marketing", "HR", "Operations", "Finance", "Executive"];
+    keywords = ["Developer", "Manager", "Designer", "Sales", "Marketing", "HR", "Operations", "Finance", "Executive", "Intern", "Internship"];
   }
 
   // Consolidate keywords into a single Boolean OR query to minimize API calls

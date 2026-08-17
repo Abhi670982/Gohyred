@@ -118,7 +118,7 @@ export class LinkedInPortalAdapter extends BasePortalAdapter {
   mapToUnified(raw: any): PortalUnifiedJob {
     const title = (raw.title || "").trim();
     const company = (raw.company || "").trim();
-    const location = (raw.location || "Remote, India").trim();
+    const location = (raw.location || "Remote").trim();
 
     const description = raw.description || `Job listing from LinkedIn: ${title} at ${company} located in ${location}.`;
     const extractedSkills = extractSkills(title + " " + description).map((s) => s.name.toLowerCase());

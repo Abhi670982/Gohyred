@@ -7,7 +7,7 @@ export class InternshalaAdapter implements SourceAdapter {
 
   async fetchJobs(query: FetchQuery): Promise<any[]> {
     const keyword = query.keywords[0] || "react";
-    const url = `https://internshala.com/jobs/keyword-${encodeURIComponent(keyword)}/`;
+    const url = `https://internshala.com/internships/keywords-${encodeURIComponent(keyword)}/`;
 
     console.log(`[Internshala Adapter] Starting scrape: ${url}`);
 
