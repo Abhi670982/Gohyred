@@ -156,7 +156,6 @@ export async function GET(
         companyColor: app.job.companyColor,
         location: app.job.location,
         locationType: app.job.locationType,
-        salary: app.job.salary,
         experience: app.job.experience,
         experienceLevel: app.job.experienceLevel,
         type: app.job.type,

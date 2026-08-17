@@ -16,8 +16,6 @@ export async function GET(req: NextRequest) {
     const experienceLevel = searchParams.get("experienceLevel") || "";
     const locationType = searchParams.get("locationType") || "";
     const remote = searchParams.get("remote") === "true";
-    const salaryMinParam = searchParams.get("salaryMin");
-    const salaryMin = salaryMinParam ? parseInt(salaryMinParam, 10) : undefined;
     const datePosted = searchParams.get("datePosted") || "";
     const postedAfter = searchParams.get("postedAfter") || "";
     const sortBy = searchParams.get("sortBy") || "";
@@ -39,7 +37,6 @@ export async function GET(req: NextRequest) {
       experienceLevel,
       locationType,
       remote,
-      salaryMin,
       datePosted,
       postedAfter,
     });

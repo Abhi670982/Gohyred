@@ -82,7 +82,7 @@ export function techRoleFallbackScore(
 // for thousands of jobs (Match My Skills ranks EVERY job) dominates latency.
 export const JOB_LIST_SELECT = {
   id: true, title: true, company: true, companyLogo: true, companyColor: true,
-  location: true, locationType: true, salary: true, salaryMin: true, salaryMax: true,
+  location: true, locationType: true,
   experience: true, experienceLevel: true, type: true, skills: true, matchScore: true,
   matchedSkill: true, postedAt: true, postedAtDate: true, description: true,
   requirements: true, responsibilities: true, benefits: true, applicants: true,
@@ -140,7 +140,6 @@ export async function queryCareersJobs(params: {
   experienceLevel?: string;
   locationType?: string;
   remote?: boolean;
-  salaryMin?: number;
   datePosted?: string;
   postedAfter?: string;
 }): Promise<{
@@ -729,9 +728,6 @@ export async function runSourceSync(
                     companyColor: getCompanyColor(source),
                     location: unified.location || "Remote",
                     locationType: unified.isRemote ? "remote" : "onsite",
-                    salary: salaryString,
-                    salaryMin: unified.salaryMin || 0,
-                    salaryMax: unified.salaryMax || 0,
                     experience: experienceString,
                     experienceLevel: (unified.experienceLevel || "mid") as any,
                     type: pgType as any,
@@ -971,9 +967,6 @@ export async function runSourceSync(
                 companyColor: getCompanyColor(source),
                 location: unified.location || "Remote",
                 locationType: unified.isRemote ? "remote" : "onsite",
-                salary: salaryString,
-                salaryMin: unified.salaryMin || 0,
-                salaryMax: unified.salaryMax || 0,
                 experience: experienceString,
                 experienceLevel: (unified.experienceLevel || "mid") as any,
                 type: pgType as any,
