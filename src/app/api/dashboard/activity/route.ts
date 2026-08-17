@@ -20,158 +20,98 @@ function mapActivity(a: Activity | null) {
   };
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
     const { user, errorResponse } = await requireAuthUser();
     if (errorResponse) return errorResponse;
 
     const userIdStr = user.id;
+    const { searchParams } = new URL(req.url);
+    const page = parseInt(searchParams.get("page") || "1");
+    const limit = parseInt(searchParams.get("limit") || "15");
+    const skip = (page - 1) * limit;
 
     let activities = await prisma.activity.findMany({
       where: { userId: userIdStr },
-      orderBy: { createdAt: "desc" }
+      orderBy: { createdAt: "desc" },
+      skip,
+      take: limit
     });
 
-    if (activities.length === 0) {
+    if (activities.length === 0 && page === 1) {
       const seedActivities: Prisma.ActivityCreateManyInput[] = [];
 
       const apps = await prisma.application.findMany({
         where: { userId: userIdStr },
-        include: {
-          job: {
-            select: { title: true, company: true }
-          }
-        }
+        include: { job: { select: { title: true, company: true } } }
       });
       for (const app of apps) {
-        seedActivities.push({
-          userId: userIdStr,
-          type: "applied",
-          jobId: app.jobId,
-          jobTitle: app.job?.title || "Unknown Position",
-          company: app.job?.company || "Unknown Company",
-          createdAt: app.appliedAt || app.createdAt,
-        });
-
-        if (app.status === "Interview") {
-          seedActivities.push({
-            userId: userIdStr,
-            type: "interview",
-            jobId: app.jobId,
-            jobTitle: app.job?.title || "Unknown Position",
-            company: app.job?.company || "Unknown Company",
-            createdAt: app.updatedAt || app.appliedAt,
-          });
-        } else if (app.status === "Offer") {
-          seedActivities.push({
-            userId: userIdStr,
-            type: "offer",
-            jobId: app.jobId,
-            jobTitle: app.job?.title || "Unknown Position",
-            company: app.job?.company || "Unknown Company",
-            createdAt: app.updatedAt || app.appliedAt,
-          });
-        } else if (app.status === "Rejected") {
-          seedActivities.push({
-            userId: userIdStr,
-            type: "rejected",
-            jobId: app.jobId,
-            jobTitle: app.job?.title || "Unknown Position",
-            company: app.job?.company || "Unknown Company",
-            createdAt: app.updatedAt || app.appliedAt,
-          });
-        }
+        seedActivities.push({ userId: userIdStr, type: "applied", jobId: app.jobId, jobTitle: app.job?.title || "Unknown Position", company: app.job?.company || "Unknown Company", createdAt: app.appliedAt || app.createdAt });
+        if (app.status === "Interview") seedActivities.push({ userId: userIdStr, type: "interview", jobId: app.jobId, jobTitle: app.job?.title || "Unknown Position", company: app.job?.company || "Unknown Company", createdAt: app.updatedAt || app.appliedAt });
+        else if (app.status === "Offer") seedActivities.push({ userId: userIdStr, type: "offer", jobId: app.jobId, jobTitle: app.job?.title || "Unknown Position", company: app.job?.company || "Unknown Company", createdAt: app.updatedAt || app.appliedAt });
+        else if (app.status === "Rejected") seedActivities.push({ userId: userIdStr, type: "rejected", jobId: app.jobId, jobTitle: app.job?.title || "Unknown Position", company: app.job?.company || "Unknown Company", createdAt: app.updatedAt || app.appliedAt });
       }
 
       const saved = await prisma.savedJob.findMany({
         where: { userId: userIdStr },
-        include: {
-          job: {
-            select: { title: true, company: true }
-          }
-        }
+        include: { job: { select: { title: true, company: true } } }
       });
       for (const s of saved) {
-        seedActivities.push({
-          userId: userIdStr,
-          type: "saved",
-          jobId: s.jobId,
-          jobTitle: s.job?.title || "Unknown Position",
-          company: s.job?.company || "Unknown Company",
-          createdAt: s.savedAt || s.createdAt,
-        });
+        seedActivities.push({ userId: userIdStr, type: "saved", jobId: s.jobId, jobTitle: s.job?.title || "Unknown Position", company: s.job?.company || "Unknown Company", createdAt: s.savedAt || s.createdAt });
       }
 
-      const profile = await prisma.profile.findUnique({
-        where: { userId: userIdStr }
-      });
+      const profile = await prisma.profile.findUnique({ where: { userId: userIdStr } });
       if (profile) {
-        if (profile.resumeUrl) {
-          seedActivities.push({
-            userId: userIdStr,
-            type: "updated_resume",
-            details: "Uploaded and parsed resume",
-            createdAt: profile.resumeUpdatedAt || profile.updatedAt,
-          });
-        }
-        if (profile.isOnboarded) {
-          seedActivities.push({
-            userId: userIdStr,
-            type: "updated_profile",
-            details: "Completed profile onboarding",
-            createdAt: profile.updatedAt,
-          });
-        }
+        if (profile.resumeUrl) seedActivities.push({ userId: userIdStr, type: "updated_resume", details: "Uploaded and parsed resume", createdAt: profile.resumeUpdatedAt || profile.updatedAt });
+        if (profile.isOnboarded) seedActivities.push({ userId: userIdStr, type: "updated_profile", details: "Completed profile onboarding", createdAt: profile.updatedAt });
       }
 
-      if (seedActivities.length === 0) {
-        seedActivities.push({
-          userId: userIdStr,
-          type: "updated_profile",
-          details: "Registered and signed in to Gohyred",
-          createdAt: user.createdAt || new Date(),
-        });
-      }
+      if (seedActivities.length === 0) seedActivities.push({ userId: userIdStr, type: "updated_profile", details: "Registered and signed in to Gohyred", createdAt: user.createdAt || new Date() });
 
       if (seedActivities.length > 0) {
-        await prisma.activity.createMany({
-          data: seedActivities
-        });
-
+        await prisma.activity.createMany({ data: seedActivities });
         activities = await prisma.activity.findMany({
           where: { userId: userIdStr },
-          orderBy: { createdAt: "desc" }
+          orderBy: { createdAt: "desc" },
+          skip,
+          take: limit
         });
       }
     }
 
+    const now = new Date();
+    const sevenDaysAgo = new Date(now.getTime() - 6 * 24 * 60 * 60 * 1000);
+    sevenDaysAgo.setHours(0, 0, 0, 0);
+
+    const recentViews = await prisma.activity.findMany({
+      where: {
+        userId: userIdStr,
+        type: "viewed",
+        jobId: { not: null },
+        createdAt: { gte: sevenDaysAgo }
+      },
+      select: { jobId: true, createdAt: true }
+    });
+
     const daysOfWeek = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
     const chartData = [];
-    const now = new Date();
 
     for (let i = 6; i >= 0; i--) {
       const targetDate = new Date(now.getTime() - i * 24 * 60 * 60 * 1000);
       const dayName = daysOfWeek[targetDate.getDay()];
-      
       const dayStart = new Date(targetDate.getFullYear(), targetDate.getMonth(), targetDate.getDate(), 0, 0, 0);
       const dayEnd = new Date(targetDate.getFullYear(), targetDate.getMonth(), targetDate.getDate(), 23, 59, 59);
 
-      const dayActivities = activities.filter(act => {
+      const dayViewActivities = recentViews.filter(act => {
         const actDate = new Date(act.createdAt);
         return actDate >= dayStart && actDate <= dayEnd;
       });
 
-      const dayViewActivities = dayActivities.filter(act => act.type === "viewed" && act.jobId);
       const uniqueJobIds = Array.from(new Set(dayViewActivities.map(act => act.jobId!.toString())));
-      const visitedCount = uniqueJobIds.length;
-
-      chartData.push({
-        day: dayName,
-        visited: visitedCount,
-      });
+      chartData.push({ day: dayName, visited: uniqueJobIds.length });
     }
 
-    const mappedActivities = activities.slice(0, 15).map(mapActivity);
+    const mappedActivities = activities.map(mapActivity);
 
     return NextResponse.json({
       success: true,
