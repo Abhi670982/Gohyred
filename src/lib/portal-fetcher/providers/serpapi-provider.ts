@@ -120,7 +120,7 @@ export class SerpApiProvider implements JobProvider {
           company: rj.company_name || "Hiring Company",
           location: rj.location || location || "Worldwide",
           description: rj.description || "",
-          url: rj.related_links?.[0]?.link || rj.share_link || `https://www.${siteDomain}`,
+          url: rj.apply_options?.[0]?.link || rj.related_links?.[0]?.link || rj.share_link || `https://www.${siteDomain}`,
           postedDate: rj.detected_extensions?.posted_at || "Recently",
           salary: rj.detected_extensions?.salary || null,
           sourcePortal: source,

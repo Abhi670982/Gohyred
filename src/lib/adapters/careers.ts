@@ -142,7 +142,7 @@ export class CareersAdapter implements SourceAdapter {
                   company: matchCompany.company,
                   location: rj.location || "India",
                   description: rj.description || "",
-                  url: rj.related_links?.[0]?.link || rj.share_link || matchCompany.careersUrl,
+                  url: rj.apply_options?.[0]?.link || rj.related_links?.[0]?.link || rj.share_link || matchCompany.careersUrl,
                   first_published_at: rj.detected_extensions?.posted_at || new Date(),
                   jobType: rj.detected_extensions?.schedule_type || "full-time",
                   sourceJobId: rj.job_id || null,

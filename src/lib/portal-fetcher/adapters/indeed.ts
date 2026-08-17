@@ -32,7 +32,7 @@ export class IndeedPortalAdapter extends BasePortalAdapter {
             title: j.title,
             company: j.company_name,
             location: j.location,
-            applyUrl: j.related_links?.[0]?.link || j.share_link || "",
+            applyUrl: j.apply_options?.[0]?.link || j.related_links?.[0]?.link || j.share_link || "",
             description: j.description || "",
             postedText: j.detected_extensions?.posted_at || "Recently listed",
             salary: j.detected_extensions?.salary || "Not disclosed",
