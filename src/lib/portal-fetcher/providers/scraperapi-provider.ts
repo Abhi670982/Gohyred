@@ -29,7 +29,11 @@ export class ScraperApiProvider implements JobProvider {
       };
     }
 
-    const keywordStr = keywords.join(" ");
+    let keywordStr = keywords.join(" ");
+    const isOrSupported = source === "linkedin" || source === "indeed" || source === "wellfound";
+    if (!isOrSupported && keywordStr.includes(" OR ")) {
+      keywordStr = keywordStr.split(" OR ")[0];
+    }
     const encodedKeyword = encodeURIComponent(keywordStr);
 
     let targetUrl = "";

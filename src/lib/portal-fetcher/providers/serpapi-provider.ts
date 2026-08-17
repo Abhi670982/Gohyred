@@ -77,7 +77,7 @@ export class SerpApiProvider implements JobProvider {
       try {
         console.log(`[SerpApiProvider Request] Searching Google Jobs via SerpAPI for ${source} (Query: "${query}", Key Index: ${currentKeyIndex})...`);
         const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 15000);
+        const timer = setTimeout(() => controller.abort(), 45000);
 
         const res = await fetch(url, { signal: controller.signal });
         clearTimeout(timer);

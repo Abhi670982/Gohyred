@@ -11,7 +11,10 @@ export class InternshalaPortalAdapter extends BasePortalAdapter {
   readonly source = "internshala" as const;
 
   async fetchJobs(query: PortalFetchQuery): Promise<any[]> {
-    const keyword = query.keywords[0] || "react developer";
+    let keyword = query.keywords[0] || "react developer";
+    if (keyword.includes(" OR ")) {
+      keyword = keyword.split(" OR ")[0];
+    }
     const page = query.page || 1;
     const url = page > 1 
       ? `https://internshala.com/jobs/keyword-${encodeURIComponent(keyword)}/page-${page}/`

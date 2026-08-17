@@ -8,7 +8,10 @@ export class NaukriPortalAdapter extends BasePortalAdapter {
   readonly source = "naukri" as const;
 
   async fetchJobs(query: PortalFetchQuery): Promise<any[]> {
-    const keyword = query.keywords[0] || "software engineer";
+    let keyword = query.keywords[0] || "software engineer";
+    if (keyword.includes(" OR ")) {
+      keyword = keyword.split(" OR ")[0];
+    }
     const location = query.location || "India";
     const page = query.page || 1;
 
