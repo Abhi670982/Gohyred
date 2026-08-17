@@ -6,8 +6,6 @@ import HeroBackground from '@/components/hero-background';
 export default function HeroSection() {
   return (
     <>
-      <HeroBackground />
-      
       <h1
         className="hero-title text-5xl md:text-7xl font-extrabold leading-[1.05] tracking-tight mb-6 animate-hero-fade-in"
         style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}
