@@ -48,35 +48,6 @@ export class DirectPortalProvider implements JobProvider {
         } finally {
           clearTimeout(timer);
         }
-      } else if (source === "wellfound" || source === "indeed" || source === "linkedin") {
-        // Fallback to public developer job API endpoints (Jobicy / Remotive / Arbeitnow)
-        const fallbackUrl = `https://jobicy.com/api/v2/remote-jobs?count=20&tag=${encodeURIComponent(keywordStr)}`;
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 8000);
-
-        try {
-          const res = await fetch(fallbackUrl, { signal: controller.signal });
-
-          if (!res.ok) {
-            throw new Error(`Jobicy API responded with status: ${res.status}`);
-          }
-
-          const data = await res.json().catch(() => ({}));
-          const jobsList = data.jobs || [];
-
-          rawJobs = jobsList.map((j: any) => ({
-            id: String(j.id) || stableFallbackId(j.jobTitle || j.title, j.companyName || j.company, j.url || j.jobUrl),
-            title: j.jobTitle || j.title || keywordStr,
-            company: j.companyName || j.company || "Hiring Company",
-            location: j.jobGeo || j.location || "Worldwide",
-            description: j.jobDescription || j.description || "",
-            url: j.url || j.jobUrl || "https://jobicy.com",
-            postedDate: j.pubDate || "Recently",
-            salary: j.annualSalaryMin ? `${j.annualSalaryMin} ${j.salaryCurrency || "USD"}` : null,
-          }));
-        } finally {
-          clearTimeout(timer);
-        }
       }
 
       if (!rawJobs || rawJobs.length === 0) {

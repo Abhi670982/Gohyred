@@ -160,7 +160,9 @@ export async function crawlPortalJobs(options: CrawlOptions = {}) {
     keywords = [keywords.join(" OR ")];
   }
 
-  const registeredPortals = portalRegistry.getRegisteredSources();
+  const registeredPortals = portalRegistry.getRegisteredSources().filter(
+    (p) => p !== "jooble" && p !== "adzuna" && p !== "himalayas"
+  ) as JobPortalSource[];
   let portalsToCrawl: JobPortalSource[] = [];
 
   if (portalParam === "all") {
@@ -189,6 +191,11 @@ export async function crawlPortalJobs(options: CrawlOptions = {}) {
     }
   } else {
     portalsToCrawl = [portalParam];
+  }
+
+  // Always run general aggregator APIs alongside portal crawl runs
+  if (portalParam === "all") {
+    portalsToCrawl = [...portalsToCrawl, "jooble", "adzuna", "himalayas"];
   }
 
   // 2. Resolve / Pre-create DB record for CrawlerRun BEFORE lock check
