@@ -22,7 +22,7 @@ import {
 import { cn } from '@/lib/utils';
 import { useRouter } from 'next/navigation';
 import {
-  fetchDashboardData, fetchDashboardActivity,
+  fetchDashboardData, fetchDashboardActivity, fetchDashboardStats,
   DbUser, DbProfile
 } from '@/lib/api-helper';
 
@@ -135,28 +135,46 @@ export default function DashboardPage() {
   useEffect(() => {
     async function loadData() {
       try {
-        const dash = await fetchDashboardData();
+        const dash = await fetchDashboardData(); 
 
         if (dash?.user) {
           setUser(dash.user);
           if (dash.profile?.isOnboarded === false) { router.push('/onboarding'); return; }
           setProfile(dash.profile);
-          setStats(dash.stats);
-          setActivities(dash.recentActivities || []);
-          setChartData(dash.chartData || []);
           setUsage(dash.usage || null);
           setMatchesCount(dash.totalCount || 0);
           setSubscription(dash.subscription || null);
         } else {
           router.push('/sign-in');
         }
-      } catch (err) {
-        console.error('Dashboard load error:', err);
-      } finally {
-        setLoading(false);
+      } catch (error) {
+        console.error("Dashboard Load Error", error);
+        router.push('/sign-in');
       }
     }
-    loadData();
+    
+    async function loadStats() {
+       const newStats = await fetchDashboardStats();
+       if (newStats) {
+         setStats(newStats);
+         if (newStats.monetization) setSubscription(newStats.monetization);
+       }
+    }
+    
+    async function loadActivity() {
+       const newActivity = await fetchDashboardActivity();
+       if (newActivity) {
+         setActivities(newActivity.recentActivities || []);
+         setChartData(newActivity.chartData || []);
+       }
+       setLoading(false);
+    }
+
+    Promise.allSettled([
+      loadData(),
+      loadStats(),
+      loadActivity()
+    ]).finally(() => setLoading(false));
 
     // Revalidate stats on window focus/tab return for real-time accuracy
     const handleFocus = () => { loadData(); };

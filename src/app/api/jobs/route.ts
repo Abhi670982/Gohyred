@@ -491,13 +491,12 @@ export async function GET(req: NextRequest) {
       andConditions.length > 0 ? { AND: andConditions } : {};
 
     // 13. Server-side Resume Relevance Skill Resolution
+    // Re-use authUser that was already fetched above — no duplicate DB call.
     let userResumeSkills: string[] = [];
-    const authUserForMatching = await getOrCreateMongoUser();
-
-    if (authUserForMatching) {
+    if (authUser) {
       const userProfile = await prisma.profile.findUnique({
-        where: { userId: authUserForMatching.id },
-        include: { skills: true },
+        where: { userId: authUser.id },
+        select: { skills: { select: { name: true } } },
       });
       if (userProfile && userProfile.skills.length > 0) {
         userResumeSkills = userProfile.skills.map((s) => s.name);

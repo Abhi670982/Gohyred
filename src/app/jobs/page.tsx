@@ -797,7 +797,7 @@ export default function JobsPage() {
 
   // 3. Build search params, update browser URL, and trigger fetch
   // currentRelevanceMode is passed explicitly so callers can override the state
-  const handleFilterChange = (page = currentPage, currentRelevanceMode = relevanceMode, qOverride?: string, locOverride?: string, isManual = false) => {
+  function handleFilterChange(page = currentPage, currentRelevanceMode = relevanceMode, qOverride?: string, locOverride?: string, isManual = false) {
     const params = new URLSearchParams();
 
     const qToUse = qOverride !== undefined ? qOverride : activeQuery;

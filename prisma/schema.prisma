@@ -149,6 +149,8 @@ model Job {
   @@index([sourceCategory])
   @@index([sourceCategory, postedAtDate(sort: Desc)])
   @@index([sourceCategory, isActive])
+  @@index([isActive, postedAtDate(sort: Desc)])
+  @@index([isActive, expiresAt])
   @@index([title])
   @@index([company])
   @@index([location])
