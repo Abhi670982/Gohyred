@@ -1,5 +1,5 @@
 import {ClerkProvider} from '@clerk/nextjs';
-import { GoogleAnalytics } from '@next/third-parties/google'
+import ConditionalGoogleAnalytics from '@/components/google-analytics';
 import type { Metadata, Viewport } from 'next';
 import { Inter, Plus_Jakarta_Sans } from 'next/font/google';
 import './globals.css';
@@ -80,7 +80,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <AnnouncementBanner />
         </ClerkProvider>
       </body>
-      <GoogleAnalytics gaId="G-06453CV8BB" />
+      <ConditionalGoogleAnalytics />
     </html>
   );
 }
