@@ -3,6 +3,7 @@
 import dynamic from 'next/dynamic';
 import Navbar from '@/components/navbar';
 import HeroSection from '@/components/landing/hero-section';
+import HeroBackground from '@/components/hero-background';
 import SearchSection from '@/components/landing/search-section';
 import { CompanyMarquee } from '@/components/company-marquee';
 import { motion } from 'framer-motion';
@@ -36,6 +37,7 @@ export default function LandingPage() {
       <main>
         {/* ── HERO SECTION (CRITICAL RENDERING PATH) ────────────────────────── */}
         <section id="hero" className="relative pt-24 pb-12 md:pb-16 px-4 overflow-hidden isolate bg-transparent">
+          <HeroBackground />
           <div className="relative z-10 max-w-5xl mx-auto text-center">
             <HeroSection />
             <SearchSection />
