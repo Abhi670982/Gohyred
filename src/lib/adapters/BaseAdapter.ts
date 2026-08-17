@@ -22,6 +22,8 @@ export type LeverAdapterOptions = SlugAdapterOptions;
 export type AshbyAdapterOptions = SlugAdapterOptions;
 export type SmartRecruitersAdapterOptions = SlugAdapterOptions;
 export type RecruiteeAdapterOptions = SlugAdapterOptions;
+export type WorkableAdapterOptions = SlugAdapterOptions;
+export type BreezyAdapterOptions = SlugAdapterOptions;
 
 export interface AdapterHealthMetrics {
   requestDurationMs: number;

@@ -10,6 +10,8 @@ import "./LeverAdapter";
 import "./AshbyAdapter";
 import "./SmartRecruitersAdapter";
 import "./RecruiteeAdapter";
+import "./WorkableAdapter";
+import "./BreezyAdapter";
 
 export { WorkdayAdapter } from "./WorkdayAdapter";
 export { GreenhouseAdapter } from "./GreenhouseAdapter";
@@ -17,3 +19,5 @@ export { LeverAdapter } from "./LeverAdapter";
 export { AshbyAdapter } from "./AshbyAdapter";
 export { SmartRecruitersAdapter } from "./SmartRecruitersAdapter";
 export { RecruiteeAdapter } from "./RecruiteeAdapter";
+export { WorkableAdapter } from "./WorkableAdapter";
+export { BreezyAdapter } from "./BreezyAdapter";

@@ -4,7 +4,9 @@ export type AdapterSource =
   | "lever"
   | "ashby"
   | "smartrecruiters"
-  | "recruitee";
+  | "recruitee"
+  | "workable"
+  | "breezy";
 
 export interface JobLocation {
   city?: string;

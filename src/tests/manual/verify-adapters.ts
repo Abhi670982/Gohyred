@@ -34,6 +34,14 @@ const SAMPLE_CONFIGS: Record<AdapterSource, any> = {
     slug: "hotjar",
     companyName: "Hotjar",
   },
+  workable: {
+    slug: "huggingface",
+    companyName: "Hugging Face",
+  },
+  breezy: {
+    slug: "acme",
+    companyName: "ACME",
+  },
 };
 
 async function verifyAllAdapters() {
