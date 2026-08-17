@@ -167,8 +167,8 @@ export async function crawlPortalJobs(options: CrawlOptions = {}) {
     try {
       const lastRun = await prisma.crawlerSourceRun.findFirst({
         where: {
-          status: "SUCCESS",
-          source: { in: registeredPortals }
+          source: { in: registeredPortals },
+          finishedAt: { not: null }
         },
         orderBy: { finishedAt: "desc" },
         select: { source: true }
@@ -178,10 +178,10 @@ export async function crawlPortalJobs(options: CrawlOptions = {}) {
         const lastIndex = registeredPortals.indexOf(lastRun.source as JobPortalSource);
         const nextIndex = (lastIndex + 1) % registeredPortals.length;
         portalsToCrawl = [registeredPortals[nextIndex]];
-        console.log(`[Crawler Rotation] Last successfully crawled source: "${lastRun.source}". Next source in rotation cycle: "${portalsToCrawl[0]}".`);
+        console.log(`[Crawler Rotation] Last attempted crawled source: "${lastRun.source}". Next source in rotation cycle: "${portalsToCrawl[0]}".`);
       } else {
         portalsToCrawl = [registeredPortals[0]];
-        console.log(`[Crawler Rotation] No successful source run history found. Starting cycle with: "${portalsToCrawl[0]}".`);
+        console.log(`[Crawler Rotation] No previous source run history found. Starting cycle with: "${portalsToCrawl[0]}".`);
       }
     } catch (err: any) {
       console.warn(`[Crawler Rotation Warning] Failed to determine next source, defaulting to all:`, err.message);

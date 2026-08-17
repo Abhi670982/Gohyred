@@ -13,7 +13,7 @@ export class ScraperApiProvider implements JobProvider {
 
   async fetchJobs(params: JobProviderFetchParams): Promise<JobProviderResult> {
     const { source, keywords, location, page } = params;
-    const apiKey = process.env.SCRAPERAPI_KEY || process.env.SCRAPER_API_KEY || "";
+    const apiKey = process.env.SCRAPERAPI_KEY || process.env.SCRAPER_API_KEY || process.env.ScraperAPI || process.env.scraperapi || "";
 
     if (!apiKey) {
       console.warn("[ScraperApiProvider] SCRAPERAPI_KEY is not configured in .env");
