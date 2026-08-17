@@ -22,9 +22,9 @@ export class BrightDataProxyProvider implements JobProvider {
     if (source === "internshala") {
       targetUrl = `https://internshala.com/jobs/keyword-${encodedKeyword}/page-${page}/`;
     } else if (source === "linkedin") {
-      targetUrl = `https://www.linkedin.com/jobs/search?keywords=${encodedKeyword}&location=India&start=${(page - 1) * 25}`;
+      targetUrl = `https://www.linkedin.com/jobs/search?keywords=${encodedKeyword}&location=Worldwide&start=${(page - 1) * 25}`;
     } else if (source === "indeed") {
-      targetUrl = `https://in.indeed.com/jobs?q=${encodedKeyword}&l=India&start=${(page - 1) * 10}`;
+      targetUrl = `https://www.indeed.com/jobs?q=${encodedKeyword}&l=Worldwide&start=${(page - 1) * 10}`;
     } else if (source === "naukri") {
       const slug = keywordStr.toLowerCase().replace(/[^a-z0-9]+/g, "-");
       targetUrl = page === 1
@@ -33,7 +33,7 @@ export class BrightDataProxyProvider implements JobProvider {
     } else if (source === "wellfound") {
       targetUrl = `https://wellfound.com/jobs?q=${encodedKeyword}`;
     } else if (source === "foundit") {
-      targetUrl = `https://www.foundit.in/seeker/job-search?query=${encodedKeyword}&locations=${encodeURIComponent(location || "India")}&start=${(page - 1) * 15}`;
+      targetUrl = `https://www.foundit.in/seeker/job-search?query=${encodedKeyword}&locations=${encodeURIComponent(location || "Worldwide")}&start=${(page - 1) * 15}`;
     }
 
     const requestCount = 1;

@@ -85,7 +85,7 @@ export function getTodayDateBounds(timeZone: string = "Asia/Kolkata"): { startOf
 
 export async function crawlPortalJobs(options: CrawlOptions = {}) {
   const portalParam = options.portal || "all";
-  const location = options.location || "India";
+  const location = options.location || "Worldwide";
   const startPage = 1;
   const maxPagesLimit = options.maxPages || 3;
 

@@ -71,7 +71,7 @@ export class LinkedInAdapter implements SourceAdapter {
     if (raw._isGuestScraped) {
       const title = raw.title;
       const company = raw.company;
-      const location = raw.location || "Remote, India";
+      const location = raw.location || "Remote";
 
       const rawHashInput = `${title}${company}${location}`.toLowerCase();
       const dedupeHash = crypto.createHash("sha256").update(rawHashInput).digest("hex");
@@ -142,7 +142,7 @@ export class LinkedInAdapter implements SourceAdapter {
 
     const title = (raw.job_title || "").trim();
     const company = (raw.employer_name || "").trim();
-    const location = [raw.job_city, raw.job_country].filter(Boolean).join(", ") || "Remote, India";
+    const location = [raw.job_city, raw.job_country].filter(Boolean).join(", ") || "Remote";
 
     const rawHashInput = `${title}${company}${location}`.toLowerCase();
     const dedupeHash = crypto.createHash("sha256").update(rawHashInput).digest("hex");

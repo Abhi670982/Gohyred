@@ -65,7 +65,7 @@ export class DirectPortalProvider implements JobProvider {
             id: String(j.id) || stableFallbackId(j.jobTitle || j.title, j.companyName || j.company, j.url || j.jobUrl),
             title: j.jobTitle || j.title || keywordStr,
             company: j.companyName || j.company || "Hiring Company",
-            location: j.jobGeo || j.location || "India",
+            location: j.jobGeo || j.location || "Worldwide",
             description: j.jobDescription || j.description || "",
             url: j.url || j.jobUrl || "https://jobicy.com",
             postedDate: j.pubDate || "Recently",

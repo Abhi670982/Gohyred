@@ -497,7 +497,7 @@ export async function runSourceSync(
         console.log(`[Pipeline] Executing ONE single shared board acquisition for ${source}...`);
         allRawJobs = await adapter.fetchJobs({
           keywords: keywordsToSearch,
-          location: "India",
+          location: "Worldwide",
           page: 1,
         });
       } catch (err: any) {
@@ -505,7 +505,7 @@ export async function runSourceSync(
       }
 
       rawFetchedCount = allRawJobs.length;
-      indiaEligibleCount = allRawJobs.length; // ATS APIs strictly filter countryCode === "IN" before returning
+      indiaEligibleCount = allRawJobs.length;
 
       console.log(`[Pipeline] Total raw careers jobs acquired in single pass: ${rawFetchedCount}`);
 
@@ -704,7 +704,7 @@ export async function runSourceSync(
                     company: unified.company,
                     companyLogo: unified.companyLogoUrl || unified.company.charAt(0),
                     companyColor: getCompanyColor(source),
-                    location: unified.location || "Remote, India",
+                    location: unified.location || "Remote",
                     locationType: unified.isRemote ? "remote" : "onsite",
                     salary: salaryString,
                     salaryMin: unified.salaryMin || 0,
@@ -778,7 +778,7 @@ export async function runSourceSync(
           console.log(`[Pipeline] Fetching jobs from ${source} for keyword: "${keyword}"`);
           const rawJobs = await adapter.fetchJobs({
             keywords: [keyword],
-            location: "India",
+            location: "Worldwide",
             page: 1,
           });
           console.log(
@@ -942,7 +942,7 @@ export async function runSourceSync(
                 company: unified.company,
                 companyLogo: unified.companyLogoUrl || unified.company.charAt(0),
                 companyColor: getCompanyColor(source),
-                location: unified.location || "Remote, India",
+                location: unified.location || "Remote",
                 locationType: unified.isRemote ? "remote" : "onsite",
                 salary: salaryString,
                 salaryMin: unified.salaryMin || 0,

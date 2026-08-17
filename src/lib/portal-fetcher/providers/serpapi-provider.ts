@@ -71,7 +71,7 @@ export class SerpApiProvider implements JobProvider {
         };
       }
 
-      const url = `https://serpapi.com/search.json?engine=google_jobs&q=${encodeURIComponent(query)}&location=${encodeURIComponent(location || "India")}&start=${startOffset}&chips=date_posted:today&api_key=${apiKey}`;
+      const url = `https://serpapi.com/search.json?engine=google_jobs&q=${encodeURIComponent(query)}&location=${encodeURIComponent(location || "Worldwide")}&start=${startOffset}&chips=date_posted:today&api_key=${apiKey}`;
       requestCount++;
 
       try {
@@ -118,7 +118,7 @@ export class SerpApiProvider implements JobProvider {
         const mappedJobs = rawJobs.map((rj: any) => ({
           title: rj.title || "Software Engineer",
           company: rj.company_name || "Hiring Company",
-          location: rj.location || location || "India",
+          location: rj.location || location || "Worldwide",
           description: rj.description || "",
           url: rj.related_links?.[0]?.link || rj.share_link || `https://www.${siteDomain}`,
           postedDate: rj.detected_extensions?.posted_at || "Recently",

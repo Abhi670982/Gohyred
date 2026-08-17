@@ -30,12 +30,11 @@ export function parseCheerioHtmlJobs(source: JobPortalSource, html: string, targ
       const company = $(el).find(".base-search-card__subtitle, h4").text().trim();
       const location = $(el).find(".job-search-card__location").text().trim();
       const link = $(el).find("a.base-card__full-link").attr("href");
-
       if (title && company) {
         rawJobs.push({
           title,
           company,
-          location: location || "India",
+          location: location || "Worldwide",
           url: link || targetUrl,
           postedDate: "Recently",
         });
