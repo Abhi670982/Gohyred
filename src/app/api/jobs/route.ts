@@ -588,7 +588,7 @@ export async function GET(req: NextRequest) {
           aggregator: aggregatorCount,
         },
         meta: {
-          careersFreshnessWindowHours: 168,
+          careersFreshnessWindowHours: 720,
           oldestJobAt: careersRes.oldestJobAt,
           newestJobAt: careersRes.newestJobAt,
           skillsUsed: userResumeSkills.map((s) => s.toLowerCase().trim()).filter(Boolean),

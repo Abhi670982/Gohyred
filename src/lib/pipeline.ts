@@ -529,11 +529,11 @@ export async function runSourceSync(
 
       normalizedCount = mappedJobs.length;
 
-      // Progressive loop over 7 daily windows
+      // Progressive loop over 30 daily windows
       const requestNow = new Date();
       const relevantJobKeys = new Set<string>();
 
-      for (let day = 0; day < 7; day++) {
+      for (let day = 0; day < 30; day++) {
         const crawlFrom = new Date(requestNow.getTime() - (day + 1) * 24 * 60 * 60 * 1000);
         const crawlTo = new Date(requestNow.getTime() - day * 24 * 60 * 60 * 1000);
 
