@@ -46,7 +46,7 @@ export default function CtaSection() {
                   </Button>
                 </Link>
               )}
-              <Link href={isSignedIn ? "/jobs" : "/sign-in"} prefetch={false}>
+              <Link href="/jobs" prefetch={false}>
                 <Button size="lg" variant="outline" className="bg-transparent border-white/30 text-white hover:bg-white/10 hover:text-white rounded-xl font-semibold px-8 h-12">
                   Browse Jobs
                 </Button>

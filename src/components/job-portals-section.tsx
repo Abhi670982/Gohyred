@@ -4,8 +4,8 @@ import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   RefreshCw, AlertTriangle, ChevronLeft, ChevronRight,
-  SlidersHorizontal, X, MapPin,
-  LayoutGrid, List, Activity, Sparkles, Clock
+  SlidersHorizontal, X, Upload,
+  LayoutGrid, List, Activity, Clock
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -119,7 +119,13 @@ const EXP_LEVELS = [
   { label: 'Entry Level', value: 'entry' },
   { label: 'Mid Level', value: 'mid' },
   { label: 'Senior Level', value: 'senior' },
-  { label: 'Lead', value: 'lead' }
+  { label: 'Lead / Principal', value: 'lead' }
+];
+
+const DATE_POSTED = [
+  { label: 'Last 24 Hours', value: '24h' },
+  { label: 'Last 3 Days', value: '3d' },
+  { label: 'Last 7 Days', value: '7d' },
 ];
 
 function PortalJobSkeleton() {
@@ -154,6 +160,8 @@ interface JobPortalsSectionProps {
   keyword?: string;
   locationInput?: string;
   profileSkills?: string[];
+  hasResume?: boolean;
+  isLoggedOut?: boolean;
   mobileFilters: boolean;
   setMobileFilters: React.Dispatch<React.SetStateAction<boolean>>;
   filtersCollapsed: boolean;
@@ -177,6 +185,8 @@ export default function JobPortalsSection({
   keyword = '',
   locationInput = '',
   profileSkills = [],
+  hasResume = false,
+  isLoggedOut = false,
   mobileFilters,
   setMobileFilters,
   filtersCollapsed,
@@ -192,6 +202,7 @@ export default function JobPortalsSection({
   onLimitReached,
 }: JobPortalsSectionProps) {
   const [activePortal, setActivePortal] = useState('all');
+  
   // Per-portal state. When the "All Portals" tab is active the API is queried
   // ONCE with portal=all (server-side global dedup + accurate totals) and the
   // result is stored under the 'all' key, so the same job from LinkedIn and
@@ -248,13 +259,13 @@ export default function JobPortalsSection({
     }
   }, [currentPage]);
 
-  const [selectedJobTypes, setSelectedJobTypes] = useState<string[]>([]);
-  const [selectedExpLevels, setSelectedExpLevels] = useState<string[]>([]);
+  const [selectedJobType, setSelectedJobType] = useState<string>('');
+  const [selectedExpLevel, setSelectedExpLevel] = useState<string>('');
   const [remoteOnly, setRemoteOnly] = useState(false);
-  const [salaryRange, setSalaryRange] = useState<number>(0);
-  const [locationOverride, setLocationOverride] = useState('');
+  const [datePosted, setDatePosted] = useState<string>('');
+  const [selectedSkills, setSelectedSkills] = useState<string[]>([]);
+  const [skillInput, setSkillInput] = useState<string>('');
   const [sortBy, setSortBy] = useState<'postedAt' | 'salaryMin'>('postedAt');
-  const [optimizeWithSkills, setOptimizeWithSkills] = useState(false);
 
   const lastFetchedKeys = useRef<Record<string, string>>({});
   const abortControllersRef = useRef<Record<string, AbortController | null>>({});
@@ -278,43 +289,42 @@ export default function JobPortalsSection({
     loadUserData();
   }, []);
 
+  const hasExplicitInput = useMemo(() => Boolean(
+    (keyword && keyword.trim()) ||
+    (locationInput && locationInput.trim()) ||
+    selectedSkills.length > 0 ||
+    skillInput.trim() ||
+    selectedJobType ||
+    selectedExpLevel ||
+    remoteOnly ||
+    datePosted
+  ), [keyword, locationInput, selectedSkills, skillInput, selectedJobType, selectedExpLevel, remoteOnly, datePosted]);
+
+  const canShowPortalJobs = useMemo(() => Boolean(
+    isLoggedOut || hasResume || (profileSkills && profileSkills.length > 0) || hasExplicitInput
+  ), [isLoggedOut, hasResume, profileSkills, hasExplicitInput]);
+
   // Accurate server-reported totals. The 'all' tab uses the portal=all response
   // directly (already globally deduplicated), NOT a sum of per-portal counts.
   const totalPagesCount = useMemo(() => {
-    return portalTotalPages[activePortal] ?? 1;
-  }, [activePortal, portalTotalPages]);
+    const actualPages = portalTotalPages[activePortal] ?? 1;
+    return isLoggedOut ? Math.min(actualPages, 2) : actualPages;
+  }, [activePortal, portalTotalPages, isLoggedOut]);
 
   const effectiveTotalCount = useMemo(() => {
-    return portalTotalCounts[activePortal] ?? totalJobsCount ?? 0;
-  }, [activePortal, portalTotalCounts, totalJobsCount]);
-
-  const toggleJobType = (val: string) => {
-    const isAdding = !selectedJobTypes.includes(val);
-    setSelectedJobTypes(prev =>
-      prev.includes(val) ? prev.filter(v => v !== val) : [...prev, val]
-    );
-    if (isAdding) {
-      trackGAEvent('job_filter', { filter_type: 'job_type', filter_value: val });
-    }
-  };
-
-  const toggleExpLevel = (val: string) => {
-    const isAdding = !selectedExpLevels.includes(val);
-    setSelectedExpLevels(prev =>
-      prev.includes(val) ? prev.filter(v => v !== val) : [...prev, val]
-    );
-    if (isAdding) {
-      trackGAEvent('job_filter', { filter_type: 'experience_level', filter_value: val });
-    }
-  };
+    if (!canShowPortalJobs) return 0;
+    const count = portalTotalCounts[activePortal] ?? totalJobsCount ?? 0;
+    return isLoggedOut ? Math.min(count, 40) : count;
+  }, [canShowPortalJobs, activePortal, portalTotalCounts, totalJobsCount, isLoggedOut]);
 
   const clearAllFilters = () => {
     trackGAEvent('job_filter', { filter_type: 'clear_all_portals', filter_value: 'true' });
-    setSelectedJobTypes([]);
-    setSelectedExpLevels([]);
+    setSelectedJobType('');
+    setSelectedExpLevel('');
     setRemoteOnly(false);
-    setSalaryRange(0);
-    setLocationOverride('');
+    setDatePosted('');
+    setSelectedSkills([]);
+    setSkillInput('');
   };
 
   const resolveTs = (job: PortalJobDTOV1): number => {
@@ -334,7 +344,10 @@ export default function JobPortalsSection({
 
   // When "Match My Skills" results are present, show those (ranked by the
   // backend suitability engine) instead of the plain portal listings.
-  const displayJobs = matchedJobs && matchedJobs.length > 0 ? matchedJobs : pagedJobs;
+  const displayJobs = useMemo(() => {
+    if (!canShowPortalJobs) return [];
+    return matchedJobs && matchedJobs.length > 0 ? matchedJobs : pagedJobs;
+  }, [canShowPortalJobs, matchedJobs, pagedJobs]);
 
   const fetchSinglePortal = useCallback(async (
     portal: string,
@@ -344,12 +357,16 @@ export default function JobPortalsSection({
     pageNum = 1,
     forceRefresh = false
   ) => {
-    const skillsQuery = optSkills && profileSkills.length > 0 ? profileSkills.join(",") : "";
-    const jobTypeStr = selectedJobTypes.join(",");
-    const expStr = selectedExpLevels.join(",");
-    const queryKey = `${kw}::${loc}::${skillsQuery}::${pageNum}::${jobTypeStr}::${expStr}::${remoteOnly}::${salaryRange}`;
+    if (isLoggedOut && pageNum > 2) return;
+    const skillsQuery = selectedSkills.length > 0
+      ? selectedSkills.join(",")
+      : skillInput.trim();
+    const jobTypeStr = selectedJobType;
+    const expStr = selectedExpLevel;
+    const datePostedStr = datePosted;
+    const queryKey = `${kw}::${loc}::${skillsQuery}::${pageNum}::${jobTypeStr}::${expStr}::${remoteOnly}::${datePostedStr}`;
     const PORTAL_CACHE_PREFIX = 'gohyred_portal_cache_';
-    const cacheKey = `${PORTAL_CACHE_PREFIX}${portal}_${kw}_${loc}_${skillsQuery}_p${pageNum}_${jobTypeStr}_${expStr}_${remoteOnly}_${salaryRange}`;
+    const cacheKey = `${PORTAL_CACHE_PREFIX}${portal}_${kw}_${loc}_${skillsQuery}_p${pageNum}_${jobTypeStr}_${expStr}_${remoteOnly}_${datePostedStr}`;
     
     if (!forceRefresh) {
       const cached = sessionStorage.getItem(cacheKey);
@@ -358,9 +375,9 @@ export default function JobPortalsSection({
           const { jobs, totalJobs, totalPages, timestamp } = JSON.parse(cached);
           const isFresh = (Date.now() - timestamp) < 5 * 60 * 1000;
           
-          if (isFresh) {
-            const cachedCount = typeof totalJobs === 'number' ? totalJobs : (jobs || []).length;
-            setPortalJobs(prev => ({ ...prev, [portal]: jobs || [] }));
+          if (isFresh && Array.isArray(jobs) && jobs.length > 0) {
+            const cachedCount = typeof totalJobs === 'number' ? totalJobs : jobs.length;
+            setPortalJobs(prev => ({ ...prev, [portal]: jobs }));
             setPortalTotalCounts(prev => ({ ...prev, [portal]: cachedCount }));
             setPortalTotalPages(prev => ({ ...prev, [portal]: totalPages || 1 }));
             if (portal === activePortal) {
@@ -405,10 +422,10 @@ export default function JobPortalsSection({
 
     if (kw.trim()) params.append('keyword', kw.trim());
     if (skillsQuery) params.append('skills', skillsQuery);
-    if (selectedJobTypes.length > 0) params.append('jobType', selectedJobTypes.join(','));
-    if (selectedExpLevels.length > 0) params.append('experienceLevel', selectedExpLevels.join(','));
+    if (selectedJobType) params.append('jobType', selectedJobType);
+    if (selectedExpLevel) params.append('experienceLevel', selectedExpLevel);
     if (remoteOnly) params.append('remote', 'true');
-    if (salaryRange > 0) params.append('salaryMin', (salaryRange * 100000).toString());
+    if (datePosted) params.append('datePosted', datePosted);
 
     try {
       const res = await fetch(`/api/portal-jobs?${params}`, {
@@ -426,12 +443,14 @@ export default function JobPortalsSection({
           setTotalJobsCount(prev => (portal === activePortal ? count : prev));
         }
         
-        sessionStorage.setItem(cacheKey, JSON.stringify({
-          jobs: jobsList,
-          totalJobs: count,
-          totalPages: data.totalPages || 1,
-          timestamp: Date.now()
-        }));
+        if (jobsList.length > 0) {
+          sessionStorage.setItem(cacheKey, JSON.stringify({
+            jobs: jobsList,
+            totalJobs: count,
+            totalPages: data.totalPages || 1,
+            timestamp: Date.now()
+          }));
+        }
 
         if (data.errors?.length) {
           setPortalErrors(prev => ({ ...prev, [portal]: data.errors.join(", ") }));
@@ -445,7 +464,7 @@ export default function JobPortalsSection({
     } finally {
       setPortalLoading(prev => ({ ...prev, [portal]: false }));
     }
-  }, [activePortal, profileSkills, selectedJobTypes, selectedExpLevels, remoteOnly, salaryRange]);
+  }, [activePortal, selectedJobType, selectedExpLevel, remoteOnly, datePosted, selectedSkills, skillInput, isLoggedOut]);
 
   const triggerFetch = useCallback((
     targetPortal: string,
@@ -455,6 +474,8 @@ export default function JobPortalsSection({
     pageNum = 1,
     forceRefresh = false
   ) => {
+    if (!canShowPortalJobs) return;
+    if (isLoggedOut && pageNum > 2) return;
     // 'all' is served by ONE globally-deduplicated portal=all query.
     const portalsToCrawl = targetPortal === 'all' ? ['all'] : [targetPortal];
 
@@ -468,17 +489,17 @@ export default function JobPortalsSection({
     portalsToCrawl.forEach(p => {
       fetchSinglePortal(p, kw, loc, optSkills, pageNum, forceRefresh);
     });
-  }, [fetchSinglePortal]);
+  }, [canShowPortalJobs, isLoggedOut, fetchSinglePortal]);
 
-  const effectiveLocation = locationOverride || locationInput;
+  const effectiveLocation = locationInput;
 
   useEffect(() => {
-    triggerFetch(activePortal, keyword, effectiveLocation, optimizeWithSkills, currentPage);
-  }, [activePortal, keyword, effectiveLocation, optimizeWithSkills, currentPage, triggerFetch]);
+    triggerFetch(activePortal, keyword, effectiveLocation, false, currentPage);
+  }, [activePortal, keyword, effectiveLocation, currentPage, triggerFetch]);
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [selectedJobTypes, selectedExpLevels, remoteOnly, salaryRange, locationOverride]);
+  }, [selectedJobType, selectedExpLevel, remoteOnly, datePosted, selectedSkills, skillInput]);
 
   useEffect(() => {
     const currentControllers = abortControllersRef.current;
@@ -500,7 +521,7 @@ export default function JobPortalsSection({
     portalsToFetch.forEach(p => {
       delete lastFetchedKeys.current[p];
       
-      const skillsQuery = optimizeWithSkills && profileSkills.length > 0 ? profileSkills.join(",") : "";
+      const skillsQuery = selectedSkills.length > 0 ? selectedSkills.join(",") : skillInput.trim();
       const cacheKey = `${PORTAL_CACHE_PREFIX}${p}_${keyword}_${effectiveLocation}_${skillsQuery}`;
       sessionStorage.removeItem(cacheKey);
 
@@ -510,7 +531,7 @@ export default function JobPortalsSection({
       }
     });
 
-    triggerFetch(activePortal, keyword, effectiveLocation, optimizeWithSkills, 1, true);
+    triggerFetch(activePortal, keyword, effectiveLocation, false, 1, true);
   };
 
   const isAnyLoading = useMemo(() => {
@@ -537,60 +558,23 @@ export default function JobPortalsSection({
           </Button>
         </div>
 
-        {profileSkills.length > 0 && (
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <Label htmlFor="skills-optimizer" className="text-xs font-bold cursor-pointer select-none flex items-center gap-1.5 text-primary">
-                <Sparkles className="w-3.5 h-3.5" />
-                Resume Skills Search
-              </Label>
-              <Checkbox
-                id="skills-optimizer"
-                checked={optimizeWithSkills}
-                onCheckedChange={() => setOptimizeWithSkills(prev => !prev)}
-                className="rounded-lg border-border"
-              />
-            </div>
-            <p className="text-[10px] text-muted-foreground leading-normal">
-              Query portals using resume skills: <strong className="text-foreground">{profileSkills.slice(0, 3).join(", ")}</strong>.
-            </p>
-          </div>
-        )}
-
-        {profileSkills.length > 0 && <Separator />}
-
-        {/* Location Override Search */}
-        <div className="space-y-3">
-          <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Location</h4>
-          <div className="relative">
-            <MapPin className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-            <Input
-              value={locationOverride}
-              onChange={(e) => setLocationOverride(e.target.value)}
-              onBlur={(e) => {
-                if (e.target.value.trim()) {
-                  trackGAEvent('job_filter', { filter_type: 'location_override', filter_value: e.target.value.trim() });
-                }
-              }}
-              placeholder="City, country or remote..."
-              className="pl-9 h-10 text-xs rounded-xl border-border bg-background"
-            />
-          </div>
-        </div>
-
-        <Separator />
-
-        {/* Job Type Checklist */}
+        {/* 1. Job Type */}
         <div className="space-y-3">
           <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Job Type</h4>
           <div className="space-y-2.5">
             {JOB_TYPES.map(type => (
               <div key={type.value} className="flex items-center gap-2.5">
-                <Checkbox
+                <input
+                  type="radio"
                   id={`portal-type-${type.value}`}
-                  checked={selectedJobTypes.includes(type.value)}
-                  onCheckedChange={() => toggleJobType(type.value)}
-                  className="rounded-lg border-border"
+                  name="portalJobType"
+                  checked={selectedJobType === type.value}
+                  onChange={() => {
+                    const nextVal = selectedJobType === type.value ? '' : type.value;
+                    setSelectedJobType(nextVal);
+                    trackGAEvent('job_filter', { filter_type: 'job_type', filter_value: type.value });
+                  }}
+                  className="w-3.5 h-3.5 text-primary border-border focus:ring-primary cursor-pointer accent-primary"
                 />
                 <Label htmlFor={`portal-type-${type.value}`} className="text-xs font-semibold cursor-pointer select-none">
                   {type.label}
@@ -602,17 +586,23 @@ export default function JobPortalsSection({
 
         <Separator />
 
-        {/* Experience Level Checklist */}
+        {/* 2. Experience Level */}
         <div className="space-y-3">
           <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Experience Level</h4>
           <div className="space-y-2.5">
             {EXP_LEVELS.map(lvl => (
               <div key={lvl.value} className="flex items-center gap-2.5">
-                <Checkbox
+                <input
+                  type="radio"
                   id={`portal-lvl-${lvl.value}`}
-                  checked={selectedExpLevels.includes(lvl.value)}
-                  onCheckedChange={() => toggleExpLevel(lvl.value)}
-                  className="rounded-lg border-border"
+                  name="portalExpLevel"
+                  checked={selectedExpLevel === lvl.value}
+                  onChange={() => {
+                    const nextVal = selectedExpLevel === lvl.value ? '' : lvl.value;
+                    setSelectedExpLevel(nextVal);
+                    trackGAEvent('job_filter', { filter_type: 'experience_level', filter_value: lvl.value });
+                  }}
+                  className="w-3.5 h-3.5 text-primary border-border focus:ring-primary cursor-pointer accent-primary"
                 />
                 <Label htmlFor={`portal-lvl-${lvl.value}`} className="text-xs font-semibold cursor-pointer select-none">
                   {lvl.label}
@@ -624,11 +614,11 @@ export default function JobPortalsSection({
 
         <Separator />
 
-        {/* Remote Toggle */}
+        {/* 3. Remote Only */}
         <div className="flex items-center justify-between">
           <div>
             <Label htmlFor="portal-remote-toggle" className="text-xs font-bold cursor-pointer select-none">Remote Only</Label>
-            <p className="text-[10px] text-muted-foreground mt-0.5">Show work-from-home roles</p>
+            <p className="text-[10px] text-muted-foreground mt-0.5">Show only work-from-home roles</p>
           </div>
           <Checkbox
             id="portal-remote-toggle"
@@ -644,38 +634,89 @@ export default function JobPortalsSection({
 
         <Separator />
 
-        {/* Salary range slider */}
+        {/* 4. Date Posted */}
         <div className="space-y-3">
-          <div className="flex items-center justify-between">
-            <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Min Salary (INR)</h4>
-            <span className="text-xs font-bold text-primary">{salaryRange > 0 ? `₹${salaryRange}L+` : 'Any'}</span>
-          </div>
-          <input
-            type="range"
-            min="0"
-            max="50"
-            value={salaryRange}
-            onChange={(e) => {
-              const val = parseInt(e.target.value, 10);
-              setSalaryRange(val);
-            }}
-            onMouseUp={(e) => {
-              const val = parseInt((e.target as HTMLInputElement).value, 10);
-              trackGAEvent('job_filter', { filter_type: 'salary_range', filter_value: String(val) });
-            }}
-            onTouchEnd={(e) => {
-              const val = parseInt((e.target as HTMLInputElement).value, 10);
-              trackGAEvent('job_filter', { filter_type: 'salary_range', filter_value: String(val) });
-            }}
-            className="w-full h-1.5 bg-muted rounded-lg appearance-none cursor-pointer accent-primary"
-          />
-          <div className="flex justify-between text-[9px] text-muted-foreground font-bold">
-            <span>₹0L</span>
-            <span>₹25L</span>
-            <span>₹50L</span>
+          <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Date Posted</h4>
+          <div className="space-y-2.5">
+            {DATE_POSTED.map(item => (
+              <div key={item.value} className="flex items-center gap-2.5">
+                <input
+                  type="radio"
+                  id={`portal-date-${item.value}`}
+                  name="portalDatePosted"
+                  checked={datePosted === item.value}
+                  onChange={() => {
+                    setDatePosted(item.value);
+                    trackGAEvent('job_filter', { filter_type: 'date_posted', filter_value: item.value });
+                  }}
+                  className="w-3.5 h-3.5 text-primary border-border focus:ring-primary cursor-pointer accent-primary"
+                />
+                <Label htmlFor={`portal-date-${item.value}`} className="text-xs font-semibold cursor-pointer select-none">
+                  {item.label}
+                </Label>
+              </div>
+            ))}
+            <div className="flex items-center gap-2.5">
+              <input
+                type="radio"
+                id="portal-date-all"
+                name="portalDatePosted"
+                checked={datePosted === ''}
+                onChange={() => {
+                  setDatePosted('');
+                  trackGAEvent('job_filter', { filter_type: 'date_posted', filter_value: 'any_time' });
+                }}
+                className="w-3.5 h-3.5 text-primary border-border focus:ring-primary cursor-pointer accent-primary"
+              />
+              <Label htmlFor="portal-date-all" className="text-xs font-semibold cursor-pointer select-none">
+                Any Time
+              </Label>
+            </div>
           </div>
         </div>
 
+        <Separator />
+
+        {/* 5. Filter by Skills */}
+        <div className="space-y-3">
+          <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Filter by Skills</h4>
+          {selectedSkills.length > 0 && (
+            <div className="flex gap-1.5 flex-wrap mb-2">
+              {selectedSkills.map(skill => (
+                <span key={skill} className="inline-flex items-center gap-1 text-xs bg-secondary text-secondary-foreground rounded-full px-2.5 py-0.5 capitalize">
+                  {skill}
+                  <button
+                    onClick={() => setSelectedSkills(prev => prev.filter(s => s !== skill))}
+                    className="hover:text-foreground text-muted-foreground ml-0.5"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
+          <Input
+            value={skillInput}
+            onChange={(e) => setSkillInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && skillInput.trim()) {
+                e.preventDefault();
+                const newSkill = skillInput.trim().toLowerCase();
+                if (!selectedSkills.includes(newSkill)) {
+                  setSelectedSkills(prev => [...prev, newSkill]);
+                }
+                setSkillInput('');
+              }
+            }}
+            placeholder="Type skill (e.g. React)..."
+            className="h-10 text-xs rounded-xl border-border bg-background"
+          />
+        </div>
+
+        {/* 6. Reset All Filters */}
+        <Button onClick={clearAllFilters} variant="outline" className="w-full rounded-xl text-xs h-9 font-medium">
+          Reset All Filters
+        </Button>
       </aside>
 
       {/* ─── 2. Right Content feed ─────────────────────────────────────────── */}
@@ -704,7 +745,11 @@ export default function JobPortalsSection({
           </Button>
 
           <p className="text-xs text-muted-foreground font-semibold">
-            <strong className="text-foreground text-sm">{effectiveTotalCount.toLocaleString()}</strong> jobs
+            {canShowPortalJobs ? (
+              <><strong className="text-foreground text-sm">{effectiveTotalCount.toLocaleString()}</strong> jobs{isLoggedOut ? ' (Public Preview)' : ''}</>
+            ) : (
+              <span>Upload your resume to see matched jobs</span>
+            )}
           </p>
 
           <div className="flex items-center gap-3.5">
@@ -860,7 +905,7 @@ export default function JobPortalsSection({
               <div className="space-y-4">
                 <AnimatePresence mode="wait">
                   <motion.div
-                    key={`${activePortal}-${currentPage}-${viewMode}-${JSON.stringify(selectedJobTypes)}-${JSON.stringify(selectedExpLevels)}-${remoteOnly}-${salaryRange}`}
+                    key={`${activePortal}-${currentPage}-${viewMode}-${selectedJobType}-${selectedExpLevel}-${remoteOnly}-${datePosted}-${selectedSkills.join(',')}`}
                     initial={{ opacity: 0, y: 8 }}
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, y: -8 }}
@@ -926,24 +971,27 @@ export default function JobPortalsSection({
                   </Button>
                 )}
               </motion.div>
-            ) : (profileSkills.length === 0 && !keyword) ? (
+            ) : !canShowPortalJobs ? (
               <motion.div
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
-                className="flex flex-col items-center justify-center py-16 text-center bg-card/10 border border-dashed border-red-500/30 rounded-3xl p-8 space-y-4"
+                className="flex flex-col items-center justify-center py-16 text-center bg-card/40 border border-dashed border-red-500/30 rounded-3xl p-8 space-y-4"
               >
-                <div className="w-16 h-16 rounded-2xl bg-red-500/5 border border-red-500/15 flex items-center justify-center text-red-500 mb-2">
-                  <AlertTriangle className="w-8 h-8 animate-pulse" />
+                <div className="w-16 h-16 rounded-2xl bg-red-500/10 border border-red-500/20 flex items-center justify-center text-red-500 mb-2">
+                  <AlertTriangle className="w-8 h-8 text-red-500 animate-pulse" />
                 </div>
-                <div className="space-y-1">
-                  <h3 className="font-bold text-lg" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>No Skills Added</h3>
-                  <p className="text-muted-foreground text-xs max-w-sm mx-auto">
-                    To find relevant jobs, please upload your resume or add skills in the resume section.
+                <div className="space-y-1.5 max-w-md mx-auto">
+                  <h3 className="font-bold text-lg text-foreground" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
+                    Upload your resume to discover jobs matched to your skills
+                  </h3>
+                  <p className="text-muted-foreground text-xs leading-relaxed">
+                    JobFusion requires a resume or explicit skills to match relevant roles. Upload your resume to unlock personalized AI job recommendations.
                   </p>
                 </div>
                 <Link href="/resume">
-                  <Button className="rounded-xl gradient-brand text-white border-0 shadow-md btn-press">
-                    Go to Resume Section
+                  <Button className="rounded-xl gradient-brand text-white border-0 font-semibold shadow-md btn-press text-xs px-5 h-10">
+                    <Upload className="w-4 h-4 mr-2" />
+                    Upload Resume
                   </Button>
                 </Link>
               </motion.div>

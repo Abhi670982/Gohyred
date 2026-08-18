@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { motion } from 'framer-motion';
 import { useRouter } from 'next/navigation';
 import {
@@ -16,6 +16,7 @@ import { openJob } from '@/lib/open-job';
 
 import { trackMonetizationEvent, trackGAEvent } from '@/lib/analytics';
 import { useAuthGuard } from '@/hooks/use-auth-guard';
+import { AuthRequiredModal } from '@/components/auth-required-modal';
 import SaveJobButton from '@/components/job-card-actions/SaveJobButton';
 import ShareJobButton from '@/components/job-card-actions/ShareJobButton';
 
@@ -41,7 +42,9 @@ export default function JobCard({
   initialIsSaved = false, initialIsApplied = false, onSavedToggle, onLimitReached
 }: JobCardProps) {
   const router = useRouter();
-  const { requireAuth } = useAuthGuard();
+  const { isSignedIn, isLoaded } = useAuthGuard();
+  const [showAuthModal, setShowAuthModal] = useState(false);
+  const isUserAuthenticated = isLoaded ? isSignedIn : !!userId;
 
 
 
@@ -200,10 +203,22 @@ export default function JobCard({
   const handleCardClick = (e: React.MouseEvent) => {
     const target = e.target as HTMLElement;
     if (target.closest('button') || target.closest('a') || target.closest('input')) return;
+    if (!isUserAuthenticated) {
+      e.preventDefault();
+      e.stopPropagation();
+      setShowAuthModal(true);
+      return;
+    }
     processJobApply(e);
   };
 
   const handleApplyClick = (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!isUserAuthenticated) {
+      setShowAuthModal(true);
+      return;
+    }
     processJobApply(e);
   };
 
@@ -380,6 +395,12 @@ export default function JobCard({
           </div>
         </div>
       </div>
+
+      <AuthRequiredModal
+        open={showAuthModal}
+        onOpenChange={setShowAuthModal}
+        redirectUrl={job.applyUrl || `/jobs/${job._id}`}
+      />
     </motion.div>
   );
 }
