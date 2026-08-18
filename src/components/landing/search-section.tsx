@@ -4,13 +4,11 @@ import { useState } from 'react';
 import { motion } from 'framer-motion';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useAuth } from '@clerk/nextjs';
 import { Search as SearchIcon, MapPin } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { AutocompleteInput } from '@/components/ui/autocomplete';
 
 export default function SearchSection() {
-  const { isSignedIn } = useAuth();
   const router = useRouter();
   const [searchQuery, setSearchQuery] = useState('');
   const [location, setLocation] = useState('');
@@ -52,12 +50,11 @@ export default function SearchSection() {
             </div>
             <Button
               onClick={() => {
-                if (isSignedIn) {
-                  router.push(`/jobs${searchQuery ? `?q=${encodeURIComponent(searchQuery)}` : ''}${location ? `${searchQuery ? '&' : '?'}location=${encodeURIComponent(location)}` : ''}`);
-                } else {
-                  sessionStorage.setItem('guestSearch', JSON.stringify({ role: searchQuery, location }));
-                  router.push('/sign-in');
-                }
+                const params = new URLSearchParams();
+                if (searchQuery.trim()) params.set('q', searchQuery.trim());
+                if (location.trim()) params.set('location', location.trim());
+                const queryString = params.toString();
+                router.push(queryString ? `/jobs?${queryString}` : '/jobs');
               }}
               className="gradient-brand text-white border-0 rounded-xl h-9 md:h-10 px-5 md:px-6 text-sm font-semibold hover:opacity-90 shadow-md glow-sm whitespace-nowrap w-full sm:w-auto mt-0.5 sm:mt-0"
             >
@@ -77,7 +74,7 @@ export default function SearchSection() {
         {['Remote Engineer', 'Product Designer', 'Data Scientist', 'Full Stack Dev', 'AI/ML Engineer'].map((term) => (
           <Link
             key={term}
-            href={isSignedIn ? "/jobs" : "/sign-in"}
+            href={`/jobs?q=${encodeURIComponent(term)}`}
             prefetch={false}
             className="text-[10px] md:text-xs px-2.5 md:px-3 py-1 md:py-1.5 min-h-[24px] md:min-h-[32px] inline-flex items-center justify-center rounded-full border border-border hover:border-primary/40 hover:text-primary hover:bg-primary/5 transition-all duration-200 font-medium m-0.5"
           >
