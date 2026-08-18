@@ -1,0 +1,22 @@
+{
+  "search_configurations": [
+    {
+      "keywords": "Software Engineering Intern",
+      "location": "India",
+      "results_wanted": 10,
+      "sites": "indeed"
+    },
+    {
+      "keywords": "Graduate Trainee Finance",
+      "location": "United States",
+      "results_wanted": 10,
+      "sites": "indeed"
+    },
+    {
+      "keywords": "Marketing Apprentice",
+      "location": "United Kingdom",
+      "results_wanted": 10,
+      "sites": "indeed"
+    }
+  ]
+}

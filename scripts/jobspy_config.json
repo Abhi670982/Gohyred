@@ -1,0 +1,34 @@
+{
+  "search_configurations": [
+    {
+      "keywords": "Software Engineer OR Developer",
+      "location": "India",
+      "results_wanted": 20,
+      "sites": "indeed,linkedin"
+    },
+    {
+      "keywords": "Financial Analyst OR Accountant",
+      "location": "United States",
+      "results_wanted": 15,
+      "sites": "indeed,zip_recruiter"
+    },
+    {
+      "keywords": "Marketing Manager OR Sales Representative",
+      "location": "United Kingdom",
+      "results_wanted": 15,
+      "sites": "indeed,glassdoor"
+    },
+    {
+      "keywords": "Product Manager OR UX UI Designer",
+      "location": "Canada",
+      "results_wanted": 15,
+      "sites": "indeed,linkedin"
+    },
+    {
+      "keywords": "HR Coordinator OR Operations Associate",
+      "location": "India",
+      "results_wanted": 15,
+      "sites": "indeed"
+    }
+  ]
+}
