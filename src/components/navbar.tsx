@@ -78,11 +78,17 @@ export default function Navbar({ hideLogoOnDesktop = false }: { hideLogoOnDeskto
 
   useEffect(() => {
     if (isLoggedIn) {
+      // Retrieve cached isPro state to avoid visual delay
+      const cachedIsPro = sessionStorage.getItem('gohyred_is_pro') === 'true';
+      if (cachedIsPro) setIsPro(true);
+
       fetch('/api/user-plan/status')
         .then(res => res.json())
         .then(data => {
           if (data?.status) {
-            setIsPro(data.status.isPro);
+            const statusPro = data.status.isPro;
+            setIsPro(statusPro);
+            sessionStorage.setItem('gohyred_is_pro', String(statusPro));
           }
         })
         .catch(() => {});
@@ -90,6 +96,9 @@ export default function Navbar({ hideLogoOnDesktop = false }: { hideLogoOnDeskto
   }, [isLoggedIn]);
 
   const handleSignOut = async () => {
+    if (typeof window !== 'undefined') {
+      sessionStorage.clear();
+    }
     await signOut();
     router.push('/');
   };

@@ -67,12 +67,26 @@ export default function PricingPage() {
 
   useEffect(() => {
     trackGAEvent('pricing_view');
+    
+    // Safely retrieve cached plan ID to avoid visual loading lag/flash
+    if (typeof window !== 'undefined') {
+      const cachedPlan = sessionStorage.getItem('gohyred_user_plan_id');
+      if (cachedPlan) {
+        setCurrentPlanId(cachedPlan);
+      }
+    }
+
     async function loadStatus() {
       try {
         const res = await fetch('/api/user-plan/status');
         const data = await safeJsonResponse(res, 'Could not fetch subscription status');
         if (data && data.status) {
-          setCurrentPlanId(data.status.planId);
+          const newPlanId = data.status.planId;
+          setCurrentPlanId(newPlanId);
+          if (typeof window !== 'undefined') {
+            sessionStorage.setItem('gohyred_user_plan_id', newPlanId);
+            sessionStorage.setItem('gohyred_is_pro', String(data.status.isPro));
+          }
         }
       } catch (err) {
         console.warn('Could not fetch subscription status.', err);

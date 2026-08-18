@@ -122,6 +122,10 @@ export default function Sidebar() {
     const cachedCount = sessionStorage.getItem('gohyred_saved_count');
     if (cachedCount) setSavedCount(parseInt(cachedCount, 10));
 
+    // Retrieve cached isPro state to avoid visual delay
+    const cachedIsPro = sessionStorage.getItem('gohyred_is_pro') === 'true';
+    if (cachedIsPro) setIsPro(true);
+
     const loadUserAndPlan = () => {
       fetchCurrentUser().then(u => {
         if (u) { setUser(u); sessionStorage.setItem('gohyred_user', JSON.stringify(u)); }
@@ -131,7 +135,9 @@ export default function Sidebar() {
         .then(res => res.json())
         .then(data => {
           if (data && data.status) {
-            setIsPro(data.status.isPro);
+            const statusPro = data.status.isPro;
+            setIsPro(statusPro);
+            sessionStorage.setItem('gohyred_is_pro', String(statusPro));
           }
         })
         .catch(() => {});
