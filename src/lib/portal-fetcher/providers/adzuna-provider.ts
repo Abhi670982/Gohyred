@@ -43,24 +43,37 @@ export class AdzunaProvider implements JobProvider {
       countryCode = "gb";
     }
 
+    const fetchWithTimeout = async (url: string, timeoutMs = 30000): Promise<Response> => {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const res = await fetch(url, { signal: controller.signal });
+        clearTimeout(timeoutId);
+        return res;
+      } catch (err) {
+        clearTimeout(timeoutId);
+        throw err;
+      }
+    };
+
     const getUrl = (cc: string) => `https://api.adzuna.com/v1/api/jobs/${cc}/search/${page}?app_id=${appId}&app_key=${appKey}&results_per_page=50&what=${encodeURIComponent(keywordStr)}`;
 
     try {
       let activeCountry = countryCode;
       console.log(`[AdzunaProvider Request] Querying Adzuna for: "${keywordStr}" in ${activeCountry} (Page: ${page}, Limit: 50)...`);
-      let res = await fetch(getUrl(activeCountry));
+      let res = await fetchWithTimeout(getUrl(activeCountry));
       let data = await res.json().catch(() => ({}));
 
       if (data && data.exception === "AUTH_FAIL" && activeCountry === "in") {
         console.warn(`[AdzunaProvider Warning] Auth failed for country "in". Falling back to default "gb" key authorization...`);
         activeCountry = "gb";
-        res = await fetch(getUrl(activeCountry));
+        res = await fetchWithTimeout(getUrl(activeCountry));
         data = await res.json().catch(() => ({}));
       }
       if (data && data.exception === "AUTH_FAIL" && activeCountry === "gb") {
         console.warn(`[AdzunaProvider Warning] Auth failed for country "gb". Falling back to "us" key authorization...`);
         activeCountry = "us";
-        res = await fetch(getUrl(activeCountry));
+        res = await fetchWithTimeout(getUrl(activeCountry));
         data = await res.json().catch(() => ({}));
       }
 

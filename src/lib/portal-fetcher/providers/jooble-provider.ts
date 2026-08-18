@@ -39,6 +39,9 @@ export class JoobleProvider implements JobProvider {
     try {
       console.log(`[JoobleProvider Request] Querying Jooble for: "${keywordStr}" in ${location || "India"} (Page: ${page}, Limit: 100)...`);
       
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 30000);
+
       const res = await fetch(url, {
         method: "POST",
         headers: {
@@ -50,7 +53,9 @@ export class JoobleProvider implements JobProvider {
           page: String(page),
           ResultOnPage: "100",
         }),
+        signal: controller.signal,
       });
+      clearTimeout(timeoutId);
 
       if (!res.ok) {
         throw { status: res.status, message: `Jooble API responded with HTTP ${res.status}` };

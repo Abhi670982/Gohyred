@@ -63,7 +63,11 @@ export class ScraperApiProvider implements JobProvider {
 
     try {
       console.log(`[ScraperApiProvider] Fetching ${source} via ScraperAPI (Premium: ${isPremiumNeeded}): ${targetUrl}`);
-      const res = await fetch(proxyUrl);
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 45000);
+
+      const res = await fetch(proxyUrl, { signal: controller.signal });
+      clearTimeout(timeoutId);
 
       if (!res.ok) {
         throw { status: res.status, message: `ScraperAPI HTTP ${res.status} error` };
