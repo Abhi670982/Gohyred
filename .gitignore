@@ -62,3 +62,7 @@ public/uploads/
 /src/generated/prisma
 # temporary prompt files
 temp/
+
+# python venv
+.venv-jobspy/
+.venv/
