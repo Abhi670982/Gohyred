@@ -78,11 +78,17 @@ export default function Navbar({ hideLogoOnDesktop = false }: { hideLogoOnDeskto
 
   useEffect(() => {
     if (isLoggedIn) {
+      // Retrieve cached isPro state to avoid visual delay
+      const cachedIsPro = sessionStorage.getItem('gohyred_is_pro') === 'true';
+      if (cachedIsPro) setIsPro(true);
+
       fetch('/api/user-plan/status')
         .then(res => res.json())
         .then(data => {
           if (data?.status) {
-            setIsPro(data.status.isPro);
+            const statusPro = data.status.isPro;
+            setIsPro(statusPro);
+            sessionStorage.setItem('gohyred_is_pro', String(statusPro));
           }
         })
         .catch(() => {});
@@ -90,6 +96,9 @@ export default function Navbar({ hideLogoOnDesktop = false }: { hideLogoOnDeskto
   }, [isLoggedIn]);
 
   const handleSignOut = async () => {
+    if (typeof window !== 'undefined') {
+      sessionStorage.clear();
+    }
     await signOut();
     router.push('/');
   };
@@ -156,7 +165,7 @@ export default function Navbar({ hideLogoOnDesktop = false }: { hideLogoOnDeskto
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="center" className="w-48 rounded-2xl p-1.5 shadow-xl border-border bg-popover/95 backdrop-blur-md">
                       {link.children?.map(child => {
-                        const destination = (!isLoggedIn && child.href.startsWith('/jobs')) ? '/sign-up' : child.href;
+                        const destination = child.href;
                         return (
                           <DropdownMenuItem key={child.href} asChild className="rounded-xl px-3 py-2 text-sm cursor-pointer transition-colors">
                             <Link href={destination}>
@@ -170,7 +179,7 @@ export default function Navbar({ hideLogoOnDesktop = false }: { hideLogoOnDeskto
                 );
               }
 
-              const destination = (!isLoggedIn && link.href?.startsWith('/jobs')) ? '/sign-up' : link.href || '';
+              const destination = link.href || '';
               return (
                 <Link
                   key={link.href}
@@ -365,7 +374,7 @@ export default function Navbar({ hideLogoOnDesktop = false }: { hideLogoOnDeskto
 
                 {/* 2. Browse Jobs Link */}
                 <Link
-                  href={!isLoggedIn ? '/sign-up' : '/jobs'}
+                  href="/jobs"
                   onClick={() => setMobileMenuOpen(false)}
                   className={cn(
                     'px-4 py-3 rounded-xl text-base font-medium transition-all duration-200',

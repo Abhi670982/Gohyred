@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import { motion } from 'framer-motion';
 import { MapPin, Clock, Building2, Wifi, Zap } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
@@ -9,6 +10,7 @@ import { PortalUnifiedJob as PortalJobDTOV1 } from '@/lib/portal-fetcher/adapter
 import { openJob } from '@/lib/open-job';
 import { trackMonetizationEvent, trackGAEvent } from '@/lib/analytics';
 import { useAuthGuard } from '@/hooks/use-auth-guard';
+import { AuthRequiredModal } from '@/components/auth-required-modal';
 import SaveJobButton from '@/components/job-card-actions/SaveJobButton';
 import ShareJobButton from '@/components/job-card-actions/ShareJobButton';
 
@@ -59,6 +61,10 @@ export default function PortalJobCard({
   onLimitReached,
   onSavedToggle 
 }: PortalJobCardProps) {
+  const { isSignedIn, isLoaded } = useAuthGuard();
+  const [showAuthModal, setShowAuthModal] = useState(false);
+  const isUserAuthenticated = isLoaded ? isSignedIn : !!userId;
+
   const portalKey = (job.source || job.sourcePortal || 'linkedin').toLowerCase();
   const srcConfig = portalSourceConfig[portalKey] ?? {
     label: job.sourcePortal || job.source || 'LinkedIn',
@@ -74,7 +80,15 @@ export default function PortalJobCard({
   const displaySkills = job.matchedSkills?.slice(0, 4) ?? [];
 
   const handleApply = async (e?: React.MouseEvent) => {
-    if (e) e.stopPropagation();
+    if (e) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+
+    if (!isUserAuthenticated) {
+      setShowAuthModal(true);
+      return;
+    }
 
     // Use database ID if available, otherwise use sourceId, otherwise generate temp ID
     const jobIdentifier = job.id || job.sourceId || `temp-${Date.now()}`;
@@ -414,6 +428,12 @@ export default function PortalJobCard({
           </div>
         </div>
       </div>
+
+      <AuthRequiredModal
+        open={showAuthModal}
+        onOpenChange={setShowAuthModal}
+        redirectUrl={job.applyUrl || undefined}
+      />
     </motion.div>
   );
 }

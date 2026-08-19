@@ -25,6 +25,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import JobCard from '@/components/job-card';
 import JobPortalsSection from '@/components/job-portals-section';
+import { CompanyCareersPagination } from '@/components/company-careers-pagination';
 import { JobsErrorBoundary } from '@/components/error-boundary';
 import { UpgradeModal } from '@/components/pricing/UpgradeModal';
 import { ProLimitReachedCard } from '@/components/plans/ProLimitReachedCard';
@@ -370,7 +371,6 @@ const jobsInFlight = new Map<string, Promise<void>>();
 
 export default function JobsPage() {
   const router = useRouter();
-  const [loadMoreRef, setLoadMoreRef] = useState<HTMLDivElement | null>(null);
   const [loading, setLoading] = useState(true); // true on mount — resolved instantly from cache or after fetch
   const [isSearching, setIsSearching] = useState(false);
   const [isManualSearching, setIsManualSearching] = useState(false); // Only for user-initiated searches
@@ -482,13 +482,21 @@ export default function JobsPage() {
   };
 
   useEffect(() => {
+    // Retrieve cached isPro state to avoid visual delay
+    const cachedIsPro = sessionStorage.getItem('gohyred_is_pro') === 'true';
+    if (cachedIsPro) setIsPro(true);
+
     fetch('/api/user-plan/status')
       .then((r) => {
         if (!r.ok) return null;
         return r.json();
       })
       .then((data) => {
-        if (data && (data.status?.isPro || data.isPro)) setIsPro(true);
+        if (data && (data.status?.isPro || data.isPro)) {
+          const statusPro = data.status?.isPro || data.isPro;
+          setIsPro(statusPro);
+          sessionStorage.setItem('gohyred_is_pro', String(statusPro));
+        }
       })
       .catch(() => {});
   }, []);
@@ -524,21 +532,6 @@ export default function JobsPage() {
   useEffect(() => {
     fetchTotalJobsCount();
   }, []);
-
-  // Infinite Scroll IntersectionObserver effect
-  useEffect(() => {
-    if (!loadMoreRef) return;
-    const observer = new IntersectionObserver((entries) => {
-      if (entries[0].isIntersecting && !loading && !isSearching && currentPage < totalPages) {
-        const nextPage = currentPage + 1;
-        setCurrentPage(nextPage);
-        handleFilterChange(nextPage);
-      }
-    }, { threshold: 0.1 });
-
-    observer.observe(loadMoreRef);
-    return () => observer.disconnect();
-  }, [loadMoreRef, loading, isSearching, currentPage, totalPages]);
  
   // 2. Fetch jobs — serve from the in-memory cache when possible.
   //    The cache survives client-side navigation (component remount) but is
@@ -551,20 +544,13 @@ export default function JobsPage() {
     }
     const parsedParams = new URLSearchParams(searchParamsString);
     const requestedPage = parseInt(parsedParams.get('page') || '1', 10);
+    setCurrentPage(requestedPage);
     const cacheKey = JOBS_CACHE_PREFIX + searchParamsString;
 
     // 1) Cache hit → restore the previous results instantly, no API call.
     const cached = jobsMemoryCache.get(cacheKey);
     if (cached) {
-      if (requestedPage === 1) {
-        setJobs(cached.jobs || []);
-      } else {
-        setJobs(prev => {
-          const existingIds = new Set(prev.map((j: any) => j._id));
-          const newJobs = (cached.jobs || []).filter((j: any) => !existingIds.has(j._id));
-          return [...prev, ...newJobs];
-        });
-      }
+      setJobs(cached.jobs || []);
       setTotalJobsCount(cached.total || 0);
       setTotalPages(cached.totalPages || 1);
       setLoading(false);
@@ -594,15 +580,7 @@ export default function JobsPage() {
       await pending;
       const settled = jobsMemoryCache.get(cacheKey);
       if (settled) {
-        if (requestedPage === 1) {
-          setJobs(settled.jobs || []);
-        } else {
-          setJobs(prev => {
-            const existingIds = new Set(prev.map((j: any) => j._id));
-            const newJobs = (settled.jobs || []).filter((j: any) => !existingIds.has(j._id));
-            return [...prev, ...newJobs];
-          });
-        }
+        setJobs(settled.jobs || []);
         setTotalJobsCount(settled.total || 0);
         setTotalPages(settled.totalPages || 1);
       }
@@ -618,15 +596,7 @@ export default function JobsPage() {
         const res = await fetch(`/api/jobs?${searchParamsString}`);
         const data = await safeJsonResponse(res, "We couldn't load jobs right now. Please try again.");
         if (data.success) {
-          if (requestedPage === 1) {
-            setJobs(data.data || []);
-          } else {
-            setJobs(prev => {
-              const existingIds = new Set(prev.map((j: any) => j._id));
-              const newJobs = (data.data || []).filter((j: any) => !existingIds.has(j._id));
-              return [...prev, ...newJobs];
-            });
-          }
+          setJobs(data.data || []);
           setTotalJobsCount(data.total || 0);
           setTotalPages(data.totalPages || 1);
 
@@ -706,12 +676,15 @@ export default function JobsPage() {
         // Start fetching jobs immediately with URL params (or empty query = all jobs).
         // This runs in parallel with auth+profile fetches, eliminating the waterfall.
         // If the profile later resolves different filters, a second fetch will replace these results.
-        const hasExplicitFilters = params.get('q') || params.get('location') || params.get('remote') ||
+        const hasExplicitFilters = Boolean(
+          params.get('q') || params.get('location') || params.get('remote') ||
           params.get('source') || params.get('jobType') || params.get('experienceLevel') ||
-          params.get('skills');
+          params.get('skills')
+        );
         
-        const optimisticQuery = hasExplicitFilters ? params.toString() : 'source=careers&sourceCategory=COMPANY_CAREER&sortBy=postedAt&order=desc';
-        const optimisticFetchPromise = fetchFilteredJobs(optimisticQuery, false);
+        const optimisticFetchPromise = hasExplicitFilters 
+          ? fetchFilteredJobs(params.toString(), false)
+          : Promise.resolve();
 
         // ── PARALLEL AUTH + DATA FETCH ─────────────────────────────────────────
         let profVal: DbProfile | null = null;
@@ -767,18 +740,19 @@ export default function JobsPage() {
         // Wait for the optimistic fetch to finish before proceeding
         await optimisticFetchPromise;
 
-        if (!hasExplicitFilters && profVal) {
-          // Default load: fetch all fresh Company Careers inventory without restrictive AND gate
+        const hasResumeData = Boolean(
+          profVal?.resumeUrl || profVal?.resumeText || (profVal?.skills && profVal.skills.length > 0)
+        );
+        const isUserLoggedOut = !(userRes.status === 'fulfilled' && userRes.value);
 
-          // Default load: fetch all fresh Company Careers inventory with strict category enforcement
+        if (!hasExplicitFilters && (hasResumeData || isUserLoggedOut)) {
           setSkillWarning(false);
           await fetchFilteredJobs('source=careers&sourceCategory=COMPANY_CAREER&sortBy=postedAt&order=desc', false);
-
-        } else if (!hasExplicitFilters && !profVal) {
-          // No profile at all — optimistic fetch already covers this
+        } else if (!hasExplicitFilters && !hasResumeData && !isUserLoggedOut) {
           setSkillWarning(false);
-        } else {
-          // Explicit filters present (URL/sessionStorage) — optimistic fetch already used URL params
+          setJobs([]);
+          setTotalJobsCount(0);
+          setTotalPages(1);
         }
         initialDataLoaded.current = true;
 
@@ -798,6 +772,7 @@ export default function JobsPage() {
   // 3. Build search params, update browser URL, and trigger fetch
   // currentRelevanceMode is passed explicitly so callers can override the state
   function handleFilterChange(page = currentPage, currentRelevanceMode = relevanceMode, qOverride?: string, locOverride?: string, isManual = false) {
+    if (isLoggedOut && page > 2) return;
     const params = new URLSearchParams();
 
     const qToUse = qOverride !== undefined ? qOverride : activeQuery;
@@ -842,6 +817,7 @@ export default function JobsPage() {
     }
 
     params.set('page', String(page));
+    params.set('limit', '20');
 
     setSkillWarning(false);
 
@@ -895,20 +871,19 @@ export default function JobsPage() {
   }, [selectedSources, selectedJobTypes, selectedExpLevels, selectedSkills, datePosted, remoteOnly, sortBy, order]);
 
   const handlePageChange = (newPage: number) => {
+    if (isLoggedOut && newPage > 2) return;
     setCurrentPage(newPage);
     handleFilterChange(newPage);
   };
 
   // Scroll to top on any page change
   useEffect(() => {
-    if (currentPage === 1) {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-      document.documentElement.scrollTo({ top: 0, behavior: 'smooth' });
-      document.body.scrollTo({ top: 0, behavior: 'smooth' });
-      const mainEl = document.querySelector('main');
-      if (mainEl) {
-        mainEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    document.documentElement.scrollTo({ top: 0, behavior: 'smooth' });
+    document.body.scrollTo({ top: 0, behavior: 'smooth' });
+    const mainEl = document.querySelector('main');
+    if (mainEl) {
+      mainEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
   }, [currentPage]);
 
@@ -1192,9 +1167,22 @@ export default function JobsPage() {
   // client renders exactly what the API returns.
   const jobsList = Array.isArray(jobs) ? jobs : [];
 
-  // Derive authoritative resume skill status
+  // Derive authoritative resume and explicit filter status
   const profileSkills = profile?.skills?.map((s: any) => typeof s === 'string' ? s : s.name) || [];
-  const hasResumeSkills = (Array.isArray(profileSkills) && profileSkills.length > 0) || (Array.isArray(selectedSkills) && selectedSkills.length > 0);
+  const isLoggedOut = !profileLoading && !user;
+  const hasResume = Boolean(profile?.resumeUrl || profile?.resumeText || profileSkills.length > 0);
+  const hasExplicitInput = Boolean(
+    queryInput.trim() ||
+    locationInput.trim() ||
+    activeQuery.trim() ||
+    activeLocation.trim() ||
+    selectedSkills.length > 0 ||
+    selectedJobTypes.length > 0 ||
+    selectedExpLevels.length > 0 ||
+    remoteOnly ||
+    datePosted
+  );
+  const canShowJobs = isLoggedOut || hasResume || hasExplicitInput;
 
   return (
     <>
@@ -1221,7 +1209,11 @@ export default function JobsPage() {
             <p className="text-muted-foreground text-sm">
               {profileLoading || loading
                 ? 'Searching opportunities...'
-                : `${combinedJobsCount.toLocaleString()} jobs`
+                : !canShowJobs
+                  ? 'Upload your resume to see matched jobs'
+                  : isLoggedOut
+                    ? `${Math.min(combinedJobsCount, 40).toLocaleString()} jobs (Public Preview)`
+                    : `${combinedJobsCount.toLocaleString()} jobs`
               }
             </p>
           </div>
@@ -1317,24 +1309,24 @@ export default function JobsPage() {
           </div>
         </div>
 
-        {/* Compact Resume Upload Blocking Card */}
-        {!profileLoading && !Boolean(profile?.resumeUrl || profile?.resumeText) && (
-          <div className="card-premium p-4 sm:p-5 flex flex-col sm:flex-row items-center justify-between gap-4 border-primary/20 bg-primary/5 rounded-2xl">
+        {/* Compact Red Warning Resume Upload Card (Only for authenticated users without resume) */}
+        {!profileLoading && Boolean(user) && !hasResume && (
+          <div className="card-premium p-4 sm:p-5 flex flex-col sm:flex-row items-center justify-between gap-4 border-red-500/30 bg-red-500/10 dark:bg-red-950/20 rounded-2xl shadow-sm">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center flex-shrink-0">
-                <FileText className="w-5 h-5 text-primary" />
+              <div className="w-10 h-10 rounded-xl bg-red-500/20 border border-red-500/30 flex items-center justify-center flex-shrink-0 text-red-600 dark:text-red-400">
+                <AlertTriangle className="w-5 h-5 text-red-600 dark:text-red-400" />
               </div>
               <div>
                 <h4 className="text-sm font-bold text-foreground">
-                  Upload your resume to unlock personalized job matching.
+                  Please upload your resume to get personalized job recommendations.
                 </h4>
                 <p className="text-xs text-muted-foreground mt-0.5">
-                  Get AI-powered skill matching, candidate relevance scoring, and accurate recommendations.
+                  Upload your resume to unlock AI-powered skill matching and accurate recommendations.
                 </p>
               </div>
             </div>
             <Link href="/resume">
-              <Button size="sm" className="rounded-xl gradient-brand text-white border-0 font-semibold text-xs shadow-md whitespace-nowrap">
+              <Button size="sm" className="rounded-xl gradient-brand text-white border-0 font-semibold text-xs shadow-md whitespace-nowrap btn-press">
                 <Upload className="w-3.5 h-3.5 mr-1.5" />
                 Upload Resume
               </Button>
@@ -1694,20 +1686,23 @@ export default function JobsPage() {
                       </div>
                     </div>
                   ))
-                ) : (!hasResumeSkills && activeTab === 'careers') || skillWarning ? (
-                  <div className="col-span-full flex flex-col items-center justify-center py-20 text-center bg-card/10 border border-dashed border-red-500/30 rounded-3xl p-8 space-y-4">
-                    <div className="w-16 h-16 rounded-2xl bg-red-500/5 border border-red-500/15 flex items-center justify-center text-red-500 mb-2">
-                      <AlertTriangle className="w-8 h-8 animate-pulse" />
+                ) : (!canShowJobs && activeTab === 'careers') || skillWarning ? (
+                  <div className="col-span-full flex flex-col items-center justify-center py-16 text-center bg-card/40 border border-dashed border-red-500/30 rounded-3xl p-8 space-y-4">
+                    <div className="w-16 h-16 rounded-2xl bg-red-500/10 border border-red-500/20 flex items-center justify-center text-red-500 mb-2">
+                      <AlertTriangle className="w-8 h-8 text-red-500 animate-pulse" />
                     </div>
-                    <div className="space-y-1">
-                      <h3 className="font-bold text-lg" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>No Skills Added</h3>
-                      <p className="text-muted-foreground text-xs max-w-sm mx-auto">
-                        To find relevant jobs, please upload your resume or add skills in the resume section.
+                    <div className="space-y-1.5 max-w-md mx-auto">
+                      <h3 className="font-bold text-lg text-foreground" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
+                        Upload your resume to discover jobs matched to your skills
+                      </h3>
+                      <p className="text-muted-foreground text-xs leading-relaxed">
+                        JobFusion requires a resume or explicit skills to match relevant roles. Upload your resume to unlock personalized AI job recommendations.
                       </p>
                     </div>
                     <Link href="/resume">
-                      <Button className="rounded-xl gradient-brand text-white border-0 shadow-md btn-press">
-                        Go to Resume Section
+                      <Button className="rounded-xl gradient-brand text-white border-0 font-semibold shadow-md btn-press text-xs px-5 h-10">
+                        <Upload className="w-4 h-4 mr-2" />
+                        Upload Resume
                       </Button>
                     </Link>
                   </div>
@@ -1739,23 +1734,16 @@ export default function JobsPage() {
               </div>
             </JobsErrorBoundary>
 
-            {/* Infinite Scroll Trigger */}
-            {activeTab === 'careers' && !loading && !skillWarning && currentPage < totalPages && (
-              <div
-                ref={setLoadMoreRef}
-                className="w-full py-8 flex items-center justify-center border-t border-border/40 mt-6"
-              >
-                {isSearching ? (
-                  <div className="flex items-center gap-2 text-xs text-muted-foreground font-medium">
-                    <Loader2 className="w-4 h-4 animate-spin text-primary" />
-                    Loading more jobs...
-                  </div>
-                ) : (
-                  <span className="text-xs text-muted-foreground/60 font-medium">
-                    Scroll down to load more
-                  </span>
-                )}
-              </div>
+            {/* Pagination Controls */}
+            {activeTab === 'careers' && !loading && !skillWarning && canShowJobs && jobsList.length > 0 && (
+              <CompanyCareersPagination
+                currentPage={currentPage}
+                totalPages={isLoggedOut ? Math.min(totalPages, 2) : totalPages}
+                totalJobs={isLoggedOut ? Math.min(totalJobsCount, 40) : totalJobsCount}
+                limit={20}
+                isLoading={isSearching}
+                onPageChange={handlePageChange}
+              />
             )}
           </div>
 
@@ -1774,44 +1762,27 @@ export default function JobsPage() {
               exit={{ opacity: 0, y: -12 }}
               transition={{ duration: 0.25, ease: 'easeOut' }}
             >
-              {!hasResumeSkills && !profileLoading ? (
-                <div className="flex flex-col items-center justify-center py-20 text-center bg-card/10 border border-dashed border-red-500/30 rounded-3xl p-8 space-y-4 my-6">
-                  <div className="w-16 h-16 rounded-2xl bg-red-500/5 border border-red-500/15 flex items-center justify-center text-red-500 mb-2">
-                    <AlertTriangle className="w-8 h-8 animate-pulse" />
-                  </div>
-                  <div className="space-y-1">
-                    <h3 className="font-bold text-lg" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>No Skills Added</h3>
-                    <p className="text-muted-foreground text-xs max-w-sm mx-auto">
-                      To find relevant jobs, please upload your resume or add skills in the resume section.
-                    </p>
-                  </div>
-                  <Link href="/resume">
-                    <Button className="rounded-xl gradient-brand text-white border-0 shadow-md btn-press">
-                      Go to Resume Section
-                    </Button>
-                  </Link>
-                </div>
-              ) : (
-                <JobPortalsSection
-                  keyword={queryInput}
-                  locationInput={locationInput}
-                  profileSkills={profile?.skills.map((s) => s.name) || []}
-                  mobileFilters={mobileFilters}
-                  setMobileFilters={setMobileFilters}
-                  filtersCollapsed={filtersCollapsed}
-                  setFiltersCollapsed={setFiltersCollapsed}
-                  viewMode={viewMode}
-                  setViewMode={setViewMode}
-                  combinedJobsCount={combinedJobsCount}
-                  matchedJobs={portalMatchedJobs}
-                  isMatching={matching}
-                  onClearMatched={() => { setPortalMatchedJobs(null); setPortalMatchedMeta(null); }}
-                  matchedPage={portalMatchedMeta?.page ?? 1}
-                  matchedTotalPages={portalMatchedMeta?.totalPages ?? 1}
-                  onMatchedPageChange={handlePortalMatchedPage}
-                  onLimitReached={handleLimitReached}
-                />
-              )}
+              <JobPortalsSection
+                keyword={queryInput}
+                locationInput={locationInput}
+                profileSkills={profile?.skills?.map((s) => typeof s === 'string' ? s : s.name) || []}
+                hasResume={hasResume}
+                isLoggedOut={isLoggedOut}
+                mobileFilters={mobileFilters}
+                setMobileFilters={setMobileFilters}
+                filtersCollapsed={filtersCollapsed}
+                setFiltersCollapsed={setFiltersCollapsed}
+                viewMode={viewMode}
+                setViewMode={setViewMode}
+                combinedJobsCount={combinedJobsCount}
+                matchedJobs={portalMatchedJobs}
+                isMatching={matching}
+                onClearMatched={() => { setPortalMatchedJobs(null); setPortalMatchedMeta(null); }}
+                matchedPage={portalMatchedMeta?.page ?? 1}
+                matchedTotalPages={portalMatchedMeta?.totalPages ?? 1}
+                onMatchedPageChange={handlePortalMatchedPage}
+                onLimitReached={handleLimitReached}
+              />
             </motion.div>
           </AnimatePresence>
         )}

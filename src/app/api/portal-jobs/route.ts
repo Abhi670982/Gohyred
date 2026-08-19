@@ -16,6 +16,7 @@ export async function GET(req: NextRequest) {
   const jobTypeParam = searchParams.get("jobType") || searchParams.get("employmentType") || "";
   const expParam = searchParams.get("experienceLevel") || searchParams.get("experience") || "";
   const remoteParam = searchParams.get("remote") || "";
+  const datePostedParam = searchParams.get("datePosted") || searchParams.get("postedAfter") || "";
   const skillsParam = searchParams.get("skills") || "";
 
   const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10));
@@ -23,19 +24,19 @@ export async function GET(req: NextRequest) {
 
   try {
     const user = await getOrCreateMongoUser();
-    if (!user) {
-      return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
+    let allowedSources: string[] | null = null;
+    if (user) {
+      const userId = user._id;
+      const { getPermittedJobSources } = await import("@/lib/subscription");
+      const permRes = await getPermittedJobSources(userId);
+      allowedSources = permRes.allowedSources;
     }
-
-    const userId = user._id;
-    const { getPermittedJobSources } = await import("@/lib/subscription");
-    const { allowedSources } = await getPermittedJobSources(userId);
 
     // 1. Portal Source Filter — STRICTLY live job portals. Company Career jobs
     // (source='careers' / sourceCategory='COMPANY_CAREER') are NEVER allowed in
     // this section, even though the subscription gate lists careers sources as
     // permitted for other endpoints.
-    const PORTAL_SOURCES = ["linkedin", "wellfound", "indeed", "internshala", "naukri", "foundit", "aggregator", "glassdoor", "ziprecruiter"];
+    const PORTAL_SOURCES = ["linkedin", "wellfound", "indeed", "internshala", "naukri", "foundit", "aggregator", "glassdoor", "ziprecruiter", "adzuna", "jooble", "himalayas"];
     let portalCondition: Prisma.JobWhereInput = {};
     if (allowedSources) {
       // Intersect the user's permitted sources with the known portal list so
@@ -119,6 +120,17 @@ export async function GET(req: NextRequest) {
           { locationType: "remote" },
           { location: { contains: "remote", mode: "insensitive" } },
         ],
+      });
+    }
+
+    // 7. Date Posted Filter
+    if (datePostedParam) {
+      const d = new Date();
+      if (datePostedParam === "24h") d.setHours(d.getHours() - 24);
+      else if (datePostedParam === "3d") d.setDate(d.getDate() - 3);
+      else if (datePostedParam === "7d") d.setDate(d.getDate() - 7);
+      andConditions.push({
+        postedAtDate: { gte: d },
       });
     }
 

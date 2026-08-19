@@ -1,7 +1,8 @@
+import { cache } from 'react';
 import { currentUser, auth } from "@clerk/nextjs/server";
 import { prisma } from "./prisma";
 
-export async function getOrCreateMongoUser() {
+export const getOrCreateMongoUser = cache(async () => {
   let clerkId: string | null = null;
   try {
     const authData = await auth();
@@ -122,4 +123,4 @@ export async function getOrCreateMongoUser() {
     console.error("[Auth Sync] Database error:", dbError);
     return null;
   }
-}
+});
