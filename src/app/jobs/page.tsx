@@ -29,6 +29,7 @@ import { CompanyCareersPagination } from '@/components/company-careers-paginatio
 import { JobsErrorBoundary } from '@/components/error-boundary';
 import { UpgradeModal } from '@/components/pricing/UpgradeModal';
 import { ProLimitReachedCard } from '@/components/plans/ProLimitReachedCard';
+import { MatchMySkillsRequirementModal, MatchMySkillsRequirementReason } from '@/components/match-my-skills-requirement-modal';
 import { cn } from '@/lib/utils';
 import { trackGAEvent } from '@/lib/analytics';
 import {
@@ -47,29 +48,40 @@ import { PortalUnifiedJob } from '@/lib/portal-fetcher/adapters/base-adapter';
 
 // Convert a /api/jobs DbJob into the PortalUnifiedJob shape used by the
 // portals section, so "Match My Skills" results can render in the portals tab.
-function toPortalJob(j: DbJob): PortalUnifiedJob {
+// Convert a job object (from /api/jobs or /api/portal-jobs) into the PortalUnifiedJob shape
+function toPortalJob(j: any): PortalUnifiedJob {
+  const jobId = j.id || j._id || j.sourceId || String(Math.random());
   return {
-    sourceId: j._id,
-    id: j._id,
+    sourceId: j.sourceId || jobId,
+    id: jobId,
     source: (j.source as PortalUnifiedJob['source']) || 'linkedin',
-    sourceUrl: j.applyUrl || '',
-    applyUrl: j.applyUrl || null,
-    title: j.title,
-    company: j.company,
-    logo: j.companyLogo || null,
-    location: j.location,
-    isRemote: j.locationType === 'remote',
-    employmentType: (j.type as PortalUnifiedJob['employmentType']) ?? null,
-    experience: (j.experienceLevel as PortalUnifiedJob['experience']) ?? null,
-    salary: j.salary,
+    sourceUrl: j.sourceUrl || j.applyUrl || '',
+    applyUrl: j.applyUrl || j.sourceUrl || null,
+    title: j.title || '',
+    company: j.company || '',
+    logo: j.logo || j.companyLogo || null,
+    location: j.location || '',
+    isRemote: Boolean(j.isRemote || j.locationType === 'remote' || (j.location && j.location.toLowerCase().includes('remote'))),
+    employmentType: (j.employmentType || j.type) ?? null,
+    experience: (j.experience || j.experienceLevel) ?? null,
+    salary: j.salary || '',
     salaryMin: j.salaryMin ?? null,
     salaryMax: j.salaryMax ?? null,
     description: j.description || '',
-    postedDate: j.postedAtDate ? new Date(j.postedAtDate).toISOString() : null,
-    postedAtISO: j.postedAtDate ? new Date(j.postedAtDate).toISOString() : null,
+    postedDate: j.postedDate || (j.postedAtDate ? new Date(j.postedAtDate).toISOString() : null),
+    postedAtISO: j.postedAtISO || j.postedDate || (j.postedAtDate ? new Date(j.postedAtDate).toISOString() : null),
     skills: j.skills || [],
-    matchedSkills: [],
+    matchedSkills: j.matchedSkills || [],
   };
+}
+
+function matchesSkillToken(sk: string, jobText: string): boolean {
+  const cleanSk = sk.toLowerCase().trim();
+  if (!cleanSk) return true;
+  if (jobText.includes(cleanSk)) return true;
+  const baseTerm = cleanSk.replace(/\.(js|ts)$/i, '').replace(/\s*\([^)]*\)/g, '').replace(/s$/i, '').trim();
+  if (baseTerm.length >= 2 && jobText.includes(baseTerm)) return true;
+  return false;
 }
 
 const EXPERIENCE_LEVELS = [
@@ -393,6 +405,10 @@ export default function JobsPage() {
   const [activeQuery, setActiveQuery] = useState('');
   const [locationInput, setLocationInput] = useState('');
   const [activeLocation, setActiveLocation] = useState('');
+  const [isQuerySelected, setIsQuerySelected] = useState(true);
+  const [isLocationSelected, setIsLocationSelected] = useState(true);
+  const [roleError, setRoleError] = useState(false);
+  const [locationError, setLocationError] = useState(false);
   const [skillSearch, setSkillSearch] = useState('');
 
   // Layout states
@@ -418,6 +434,8 @@ export default function JobsPage() {
   const [portalMatchedMeta, setPortalMatchedMeta] = useState<{ total: number; totalPages: number; page: number } | null>(null);
   // Query string used for the current portal match, reused when paginating.
   const portalMatchQueryRef = useRef('');
+  const activeMatchSkillsRef = useRef('');
+  const isMatchSkillsActiveRef = useRef(false);
   const [showSuccessToast, setShowSuccessToast] = useState(false);
   const [toastMessage, setToastMessage] = useState('');
   const toastTimeoutRef = useRef<NodeJS.Timeout | null>(null);
@@ -459,6 +477,8 @@ export default function JobsPage() {
   const [upgradeInfo, setUpgradeInfo] = useState<{ title?: string; subtitle?: string; featureName?: string } | null>(null);
   const [showProLimitCard, setShowProLimitCard] = useState(false);
   const [proLimitInfo, setProLimitInfo] = useState<{ title?: string; description?: string; resetLabel?: string } | null>(null);
+  const [matchRequirementReason, setMatchRequirementReason] = useState<MatchMySkillsRequirementReason | null>(null);
+  const [showMatchRequirementModal, setShowMatchRequirementModal] = useState(false);
 
   /**
    * Unified limit handler used by job cards, portal cards and match/search
@@ -736,15 +756,11 @@ export default function JobsPage() {
           profVal?.resumeUrl || profVal?.resumeText || (profVal?.skills && profVal.skills.length > 0)
         );
         const isUserLoggedOut = !(userRes.status === 'fulfilled' && userRes.value);
+        const isUserNoResume = !isUserLoggedOut && !Boolean(profVal?.resumeUrl || profVal?.resumeText);
 
-        if (!hasExplicitFilters && (hasResumeData || isUserLoggedOut)) {
+        if (!hasExplicitFilters) {
           setSkillWarning(false);
-          await fetchFilteredJobs('source=careers&sourceCategory=COMPANY_CAREER&sortBy=postedAt&order=desc', false);
-        } else if (!hasExplicitFilters && !hasResumeData && !isUserLoggedOut) {
-          setSkillWarning(false);
-          setJobs([]);
-          setTotalJobsCount(0);
-          setTotalPages(1);
+          await fetchFilteredJobs('source=careers&sourceCategory=COMPANY_CAREER&sortBy=postedAt&order=desc&page=1', false);
         }
         initialDataLoaded.current = true;
 
@@ -764,7 +780,10 @@ export default function JobsPage() {
   // 3. Build search params, update browser URL, and trigger fetch
   // currentRelevanceMode is passed explicitly so callers can override the state
   function handleFilterChange(page = currentPage, currentRelevanceMode = relevanceMode, qOverride?: string, locOverride?: string, isManual = false) {
-    if (isLoggedOut && page > 2) return;
+    const isUserNoResume = !profileLoading && Boolean(user) && !(profile?.resumeUrl || profile?.resumeText);
+    const isPreviewRestricted = isLoggedOut || isUserNoResume;
+    if (isPreviewRestricted && page > 2) return;
+    const pageToUse = isPreviewRestricted ? Math.min(page, 2) : page;
     const params = new URLSearchParams();
 
     const qToUse = qOverride !== undefined ? qOverride : activeQuery;
@@ -773,18 +792,23 @@ export default function JobsPage() {
     if (qToUse) params.set('q', qToUse);
     if (locToUse) params.set('location', locToUse);
     if (remoteOnly) params.set('remote', 'true');
+    if (isManual) params.set('manualSearch', '1');
 
     // Forward the authenticated user's id so the server resolves their specific
     // profile skills instead of falling back to a random profile.
     if (user?._id) params.set('userId', user._id);
 
     // Compute the effective sort mode.
-    // relevanceMode overrides whatever sortBy is set to — the server receives
-    // sortBy=relevance so it uses tier→score→date ordering.
-    const effectiveSortBy = sortBy === 'oldest' ? 'oldest' : 'latest';
-    const effectiveOrder = sortBy === 'oldest' ? 'asc' : 'desc';
-    params.set('sortBy', effectiveSortBy);
-    params.set('order', effectiveOrder);
+    if (isMatchSkillsActiveRef.current && activeMatchSkillsRef.current) {
+      params.set('sortBy', 'relevance');
+      params.set('order', 'desc');
+      params.set('skills', activeMatchSkillsRef.current);
+    } else {
+      const effectiveSortBy = sortBy === 'oldest' ? 'oldest' : 'latest';
+      const effectiveOrder = sortBy === 'oldest' ? 'asc' : 'desc';
+      params.set('sortBy', effectiveSortBy);
+      params.set('order', effectiveOrder);
+    }
     
     // STRICT source separation — the careers tab always queries ONLY careers
     // jobs (the backend also enforces sourceCategory=COMPANY_CAREER). The live
@@ -797,7 +821,7 @@ export default function JobsPage() {
     }
     if (selectedJobTypes.length > 0) params.set('jobType', selectedJobTypes.join(','));
     if (selectedExpLevels.length > 0) params.set('experienceLevel', selectedExpLevels.join(','));
-    if (selectedSkills.length > 0) params.set('skills', selectedSkills.join(','));
+    if (selectedSkills.length > 0 && !isMatchSkillsActiveRef.current) params.set('skills', selectedSkills.join(','));
 
     if (datePosted) {
       const date = new Date();
@@ -808,7 +832,7 @@ export default function JobsPage() {
       params.set('datePosted', datePosted); // Keep tag in URL
     }
 
-    params.set('page', String(page));
+    params.set('page', String(pageToUse));
     params.set('limit', '20');
 
     setSkillWarning(false);
@@ -829,6 +853,27 @@ export default function JobsPage() {
   };
 
   const handleManualSearch = () => {
+    const hasInvalidQuery = Boolean(queryInput.trim() && !isQuerySelected);
+    const hasInvalidLocation = Boolean(locationInput.trim() && !isLocationSelected);
+
+    setRoleError(hasInvalidQuery);
+    setLocationError(hasInvalidLocation);
+
+    if (hasInvalidQuery || hasInvalidLocation) {
+      return;
+    }
+
+    // Skip the upcoming filter useEffect fired by updating filter state
+    skipNextFilterEffect.current = true;
+    isMatchSkillsActiveRef.current = false;
+    activeMatchSkillsRef.current = '';
+    setSelectedSkills([]);
+    setSkillSearch('');
+    setSelectedJobTypes([]);
+    setSelectedExpLevels([]);
+    setRemoteOnly(false);
+    setDatePosted('');
+
     setActiveQuery(queryInput);
     setActiveLocation(locationInput);
     setCurrentPage(1);
@@ -863,7 +908,9 @@ export default function JobsPage() {
   }, [selectedSources, selectedJobTypes, selectedExpLevels, selectedSkills, datePosted, remoteOnly, sortBy, order]);
 
   const handlePageChange = (newPage: number) => {
-    if (isLoggedOut && newPage > 2) return;
+    const isUserNoResume = !profileLoading && Boolean(user) && !(profile?.resumeUrl || profile?.resumeText);
+    const isPreviewRestricted = isLoggedOut || isUserNoResume;
+    if (isPreviewRestricted && newPage > 2) return;
     setCurrentPage(newPage);
     handleFilterChange(newPage);
   };
@@ -882,21 +929,23 @@ export default function JobsPage() {
   // AI Matching with Skills in Profile — Decoupled from global crawling.
   // Queries current PostgreSQL inventory directly, computes user relevance, and applies tier ranking.
   const handleAISearch = async () => {
-    if (!user || !profile) {
-      setSkillWarning(true);
-      return;
-    }
-    
-    const hasResume = Boolean(profile?.resumeUrl || profile?.resumeText);
-    if (!hasResume) {
-      setToastMessage('Upload your resume to unlock personalized job matching.');
-      setShowSuccessToast(true);
+    if (!user) {
+      setMatchRequirementReason('logged-out');
+      setShowMatchRequirementModal(true);
       return;
     }
 
-    const userSkills = profile.skills?.map(s => s.name.toLowerCase()) || [];
+    const hasResume = Boolean(profile?.resumeUrl || profile?.resumeText);
+    if (!hasResume) {
+      setMatchRequirementReason('no-resume');
+      setShowMatchRequirementModal(true);
+      return;
+    }
+
+    const userSkills = profile?.skills?.map((s: any) => s.name.toLowerCase()) || [];
     if (userSkills.length === 0) {
-      setSkillWarning(true);
+      setMatchRequirementReason('no-extracted-skills');
+      setShowMatchRequirementModal(true);
       return;
     }
     
@@ -904,142 +953,107 @@ export default function JobsPage() {
     setMatching(true);
 
     try {
-      // Build the relevance-mode query directly — do NOT rely on the effect chain
-      // because React state updates (setRelevanceMode, setSelectedSkills, setSortBy)
-      // are batched asynchronously and won't be visible until the next render.
-      // We construct the URL params here with the known desired values.
-      const params = new URLSearchParams();
-      if (queryInput) params.set('q', queryInput);
-      if (locationInput) params.set('location', locationInput);
-      if (remoteOnly) params.set('remote', 'true');
-      // Always forward the authenticated user's id for reliable skill resolution.
-      params.set('userId', user._id);
-      // Request relevance ordering: suitability DESC → score DESC → date DESC.
-      params.set('sortBy', 'relevance');
-      params.set('order', 'desc');
-      // STRICT source separation based on the active tab — a job from one
-      // section can never appear in the other. The backend enforces this too.
-      const portalSources = ['linkedin', 'wellfound', 'indeed', 'internshala', 'foundit', 'naukri'];
-      if (activeTab === 'careers') {
-        params.set('source', 'careers');
-        params.set('sourceCategory', 'COMPANY_CAREER');
-      } else {
-        const sources = selectedSources.length > 0
-          ? selectedSources.filter((s) => s !== 'careers')
-          : portalSources;
-        params.set('source', sources.join(','));
-        params.set('sourceCategory', 'JOB_PORTAL');
-      }
-      // Also send skill names as a query-param fallback (belt-and-suspenders).
-      params.set('skills', userSkills.join(','));
-      if (datePosted) params.set('datePosted', datePosted);
-      params.set('page', '1');
+      // 1. Build Company Careers query (sourceCategory=COMPANY_CAREER)
+      const careersParams = new URLSearchParams();
+      if (activeQuery) careersParams.set('q', activeQuery);
+      if (activeLocation) careersParams.set('location', activeLocation);
+      if (remoteOnly) careersParams.set('remote', 'true');
+      careersParams.set('userId', user._id);
+      careersParams.set('sortBy', 'relevance');
+      careersParams.set('order', 'desc');
+      careersParams.set('source', 'careers');
+      careersParams.set('sourceCategory', 'COMPANY_CAREER');
+      careersParams.set('skills', userSkills.join(','));
+      if (datePosted) careersParams.set('datePosted', datePosted);
+      careersParams.set('page', '1');
 
-      const queryString = params.toString();
+      // 2. Build Job Portals query (via /api/portal-jobs architecture)
+      const portalParams = new URLSearchParams();
+      portalParams.set('portal', 'all');
+      portalParams.set('skills', userSkills.join(','));
+      if (activeQuery) portalParams.set('keyword', activeQuery);
+      if (activeLocation) portalParams.set('location', activeLocation);
+      if (remoteOnly) portalParams.set('remote', 'true');
+      if (datePosted) portalParams.set('datePosted', datePosted);
+      portalParams.set('page', '1');
+      portalParams.set('limit', '40');
 
-      // The matchSkills=1 marker flags this as a user-initiated match so the
-      // backend can enforce the daily entitlement (free: 2/day, pro: 10/day).
-      // It is added ONLY to the fetch URL — NOT to queryString — so the marker
-      // never leaks into the in-memory cache key, the persisted URL /
-      // sessionStorage query, or the portal pagination ref. Reusing or
-      // paginating the same results must not consume another daily use.
-      const matchFetchQuery = queryString ? `${queryString}&matchSkills=1` : 'matchSkills=1';
+      const careersQueryStr = careersParams.toString();
+      const matchFetchQuery = careersQueryStr ? `${careersQueryStr}&matchSkills=1` : 'matchSkills=1';
+      const portalFetchQuery = portalParams.toString();
 
-      // Perform the fetch and WAIT for the response before updating any UI state.
-      const res = await fetch(`/api/jobs?${matchFetchQuery}`);
-      const data = await safeJsonResponse(res, "We couldn't match your skills right now. Please try again.");
+      // Perform BOTH fetches in parallel: 1 Match My Skills credit consumed on Careers request
+      const [resCareers, resPortals] = await Promise.all([
+        fetch(`/api/jobs?${matchFetchQuery}`),
+        fetch(`/api/portal-jobs?${portalFetchQuery}`)
+      ]);
 
-      if (!data.success) {
-        // Free user over the daily limit → Upgrade to Pro experience, do NOT execute.
-        if (data.code === 'UPGRADE_TO_PRO') {
+      const dataCareers = await safeJsonResponse(resCareers, "We couldn't match Company Careers jobs right now. Please try again.");
+      const dataPortals = await safeJsonResponse(resPortals, "We couldn't match Job Portals jobs right now.");
+
+      if (!dataCareers.success) {
+        if (dataCareers.code === 'UPGRADE_TO_PRO') {
           setUpgradeInfo({
             title: "You've used today's free Match My Skills searches",
-            subtitle: data.message || data.error || "Upgrade to Pro for unlimited skill-based job matching.",
+            subtitle: dataCareers.message || dataCareers.error || "Upgrade to Pro for unlimited skill-based job matching.",
           });
           setShowUpgradeModal(true);
           return;
         }
-        // Pro user over the limit (unexpected — Match My Skills is unlimited on
-        // Pro, but stay safe) → professional reset message.
-        if (data.code && String(data.code).startsWith('PRO_')) {
-          setToastMessage(data.message || "You've reached today's Match My Skills limit. Try again later.");
+        if (dataCareers.code && String(dataCareers.code).startsWith('PRO_')) {
+          setToastMessage(dataCareers.message || "You've reached today's Match My Skills limit. Try again later.");
           setShowSuccessToast(true);
           return;
         }
-        console.warn('[Match My Skills] API returned error:', data.error);
-        setToastMessage('Matching failed. Please try again.');
-        setShowSuccessToast(true);
-        return;
       }
 
-      const returnedJobs: DbJob[] = data.data || [];
+      const returnedCareerJobs: DbJob[] = dataCareers.success ? (dataCareers.data || []) : [];
+      const returnedPortalJobs: any[] = dataPortals.success ? (dataPortals.jobs || dataPortals.data || []) : [];
 
-      if (process.env.NODE_ENV === 'development') {
-        console.group('[Match My Skills] Verification');
-        console.log('User skills used:', userSkills);
-        console.log('Jobs returned:', returnedJobs.length);
-        const scores = returnedJobs.map(j => j.matchScore ?? 0);
-        console.log('matchScore range:', scores.length > 0 ? `${Math.min(...scores)} – ${Math.max(...scores)}` : 'N/A');
-        console.log('Top 10 job titles + scores:',
-          returnedJobs.slice(0, 10).map(j => ({ title: j.title, company: j.company, score: j.matchScore }))
-        );
-        console.groupEnd();
-      }
-
-      if (returnedJobs.length === 0) {
-        if (activeTab === 'portals') {
-          // Show the dedicated "no matching portal jobs" empty state.
-          setPortalMatchedJobs([]);
-          setPortalMatchedMeta(null);
-        }
+      if (returnedCareerJobs.length === 0 && returnedPortalJobs.length === 0) {
         setToastMessage('No matching jobs found for your skills. Try broadening your skills.');
         setShowSuccessToast(true);
         return;
       }
 
-      // Now that we have a successful non-empty response, commit all state updates.
-      // Activate relevance mode: the sort dropdown will display "Sort: Relevance".
-      // Set skipNextFilterEffect BEFORE the state setters so the dep-array effect
-      // that fires due to setSortBy/setSelectedSkills does NOT cause a second fetch.
+      // Commit state updates for both sections
       skipNextFilterEffect.current = true;
-      setRelevanceMode(false);
-      setSortBy(sortBy === 'oldest' ? 'oldest' : 'latest');
-      setSelectedSkills(userSkills);
+      activeMatchSkillsRef.current = userSkills.join(',');
+      isMatchSkillsActiveRef.current = true;
+      setRelevanceMode(true);
       setCurrentPage(1);
-      if (activeTab === 'portals') {
-        // Ranked live-portal matches render in the portals tab, paginated over
-        // the complete ranked set returned by the API.
-        portalMatchQueryRef.current = queryString;
-        setPortalMatchedJobs(returnedJobs.map(toPortalJob));
+
+      if (returnedCareerJobs.length > 0) {
+        setJobs(returnedCareerJobs);
+        setTotalJobsCount(dataCareers.total || returnedCareerJobs.length);
+        setTotalPages(dataCareers.totalPages || 1);
+      }
+
+      if (returnedPortalJobs.length > 0) {
+        portalMatchQueryRef.current = portalFetchQuery;
+        setPortalMatchedJobs(returnedPortalJobs.map(toPortalJob));
         setPortalMatchedMeta({
-          total: data.total || returnedJobs.length,
-          totalPages: data.totalPages || 1,
+          total: dataPortals.totalJobs || dataPortals.total || returnedPortalJobs.length,
+          totalPages: dataPortals.totalPages || 1,
           page: 1,
         });
-      } else {
-        setJobs(returnedJobs);
-        setTotalJobsCount(data.total || returnedJobs.length);
-        setTotalPages(data.totalPages || 1);
       }
 
-      // Cache the relevance-mode response in the in-memory cache.
-      jobsMemoryCache.set('gohyred_jobs_cache_' + queryString, {
-        jobs: returnedJobs,
-        total: data.total || returnedJobs.length,
-        totalPages: data.totalPages || 1,
+      jobsMemoryCache.set('gohyred_jobs_cache_' + careersQueryStr, {
+        jobs: returnedCareerJobs,
+        total: dataCareers.total || returnedCareerJobs.length,
+        totalPages: dataCareers.totalPages || 1,
       });
+
       if (activeTab === 'careers') {
-        // Only persist careers-tab matches to the URL / filter query. Persisting
-        // a portals query here would restore portal jobs into the careers grid
-        // on remount (the careers tab is the default on load).
-        sessionStorage.setItem('gohyred_filter_query', queryString);
-        window.history.pushState(null, '', `?${queryString}`);
+        sessionStorage.setItem('gohyred_filter_query', careersQueryStr);
+        window.history.pushState(null, '', `?${careersQueryStr}`);
       }
 
-      setToastMessage('Jobs matched to your profile successfully.');
+      setToastMessage('Jobs matched to your profile skills successfully across Careers & Portals.');
       setShowSuccessToast(true);
 
-      // Refresh the usage meter so today's match count is reflected immediately.
+      // Refresh usage stats
       try {
         const usageRes = await fetch('/api/user/usage');
         if (usageRes.ok) {
@@ -1130,17 +1144,18 @@ export default function JobsPage() {
     setSortBy('latest');
     setOrder('desc');
     setRelevanceMode(false);
+    activeMatchSkillsRef.current = '';
+    isMatchSkillsActiveRef.current = false;
     
     sessionStorage.removeItem('gohyred_filter_query');
     // Drop cached job results so the reset state refetches fresh data.
     jobsMemoryCache.clear();
     window.history.pushState(null, '', window.location.pathname);
 
-    if (profile && profile.skills && profile.skills.length > 0) {
-      setSelectedSkills(profile.skills.map((s: any) => s.name.toLowerCase()));
-    } else {
-      setSelectedSkills([]);
-    }
+    setSelectedSkills([]);
+    setSkillSearch('');
+    setPortalMatchedJobs([]);
+    setPortalMatchedMeta(null);
   };
 
   const handleSavedToggle = (jobId: string, nowSaved: boolean) => {
@@ -1159,13 +1174,21 @@ export default function JobsPage() {
   // client renders exactly what the API returns.
   const jobsList = Array.isArray(jobs) ? jobs : [];
 
-  // Derive authoritative resume and explicit filter status
-  const profileSkills = profile?.skills?.map((s: any) => typeof s === 'string' ? s : s.name) || [];
+  // Derive authoritative resume, extracted skills, and explicit filter status
+  const profileSkills = (profile?.skills || [])
+    .map((s: any) => (typeof s === 'string' ? s : s?.name))
+    .filter((name: any) => Boolean(name && String(name).trim()));
   const isLoggedOut = !profileLoading && !user;
-  const hasResume = Boolean(profile?.resumeUrl || profile?.resumeText || profileSkills.length > 0);
+  const hasUploadedResume = Boolean(profile?.resumeUrl || profile?.resumeText);
+  const hasExtractedSkills = profileSkills.length > 0;
+  const isUserWithoutResume = !profileLoading && Boolean(user) && !hasUploadedResume;
+  const isPreviewUser = isLoggedOut || isUserWithoutResume;
+  const hasResume = hasUploadedResume || profileSkills.length > 0;
+
+  // Top Search is disabled ONLY for logged-out users. Once logged in, Top Search is fully enabled.
+  const isTopSearchDisabled = !user;
+
   const hasExplicitInput = Boolean(
-    queryInput.trim() ||
-    locationInput.trim() ||
     activeQuery.trim() ||
     activeLocation.trim() ||
     selectedSkills.length > 0 ||
@@ -1174,7 +1197,51 @@ export default function JobsPage() {
     remoteOnly ||
     datePosted
   );
-  const canShowJobs = isLoggedOut || hasResume || hasExplicitInput;
+  const canShowJobs = isPreviewUser || hasResume || hasExplicitInput;
+
+  const hasSidebarFilters = selectedJobTypes.length > 0 || selectedExpLevels.length > 0 || remoteOnly || Boolean(datePosted) || selectedSkills.length > 0 || Boolean(skillSearch.trim());
+
+  // Filter company jobs based on active sidebar filters (and query/location)
+  const filteredCompanyJobs = Array.isArray(jobsList) ? jobsList.filter((j) => {
+    if (selectedJobTypes.length > 0) {
+      const typeStr = (j.type || '').toLowerCase();
+      const matchesType = selectedJobTypes.some((t) => typeStr.includes(t.toLowerCase()));
+      if (!matchesType) return false;
+    }
+    if (selectedExpLevels.length > 0) {
+      const expStr = (j.experienceLevel || '').toLowerCase();
+      const matchesExp = selectedExpLevels.some((l) => expStr.includes(l.toLowerCase()));
+      if (!matchesExp) return false;
+    }
+    if (remoteOnly) {
+      const isRem = j.locationType === 'remote' || (j.location && j.location.toLowerCase().includes('remote'));
+      if (!isRem) return false;
+    }
+    if (datePosted && j.postedAtDate) {
+      const d = new Date(j.postedAtDate);
+      if (!isNaN(d.getTime())) {
+        const now = Date.now();
+        const diffMs = now - d.getTime();
+        if (datePosted === '24h' && diffMs > 24 * 3600 * 1000) return false;
+        if (datePosted === '3d' && diffMs > 3 * 24 * 3600 * 1000) return false;
+        if (datePosted === '7d' && diffMs > 7 * 24 * 3600 * 1000) return false;
+      }
+    }
+    if (selectedSkills.length > 0) {
+      const jobText = ((j.skills || []).join(' ') + ' ' + (j.title || '') + ' ' + (j.description || '')).toLowerCase();
+      const matchesAny = selectedSkills.some((sk) => matchesSkillToken(sk, jobText));
+      if (!matchesAny) return false;
+    } else if (skillSearch.trim()) {
+      const jobText = ((j.skills || []).join(' ') + ' ' + (j.title || '') + ' ' + (j.description || '')).toLowerCase();
+      if (!matchesSkillToken(skillSearch.trim(), jobText)) return false;
+    }
+    return true;
+  }) : [];
+
+  const displayedCompanyJobs = (isPreviewUser || hasSidebarFilters) ? filteredCompanyJobs : jobsList;
+  const effectiveCompanyCount = isPreviewUser
+    ? Math.min(hasSidebarFilters ? filteredCompanyJobs.length : totalJobsCount, 40)
+    : (hasSidebarFilters ? displayedCompanyJobs.length : totalJobsCount);
 
   return (
     <>
@@ -1203,8 +1270,8 @@ export default function JobsPage() {
                 ? 'Searching opportunities...'
                 : !canShowJobs
                   ? 'Upload your resume to see matched jobs'
-                  : isLoggedOut
-                    ? `${Math.min(combinedJobsCount, 40).toLocaleString()} jobs (Public Preview)`
+                  : isPreviewUser
+                    ? `${effectiveCompanyCount.toLocaleString()} jobs`
                     : `${combinedJobsCount.toLocaleString()} jobs`
               }
             </p>
@@ -1254,48 +1321,96 @@ export default function JobsPage() {
         </div>
 
         {/* Search Bar */}
-        <div className="glass bg-white/90 dark:bg-black/60 backdrop-blur-3xl rounded-2xl p-2.5 border border-white/20 dark:border-white/8 shadow-sm relative z-30">
+        <div className={cn(
+          "glass bg-white/90 dark:bg-black/60 backdrop-blur-3xl rounded-2xl p-2.5 border border-white/20 dark:border-white/8 shadow-sm relative z-30 transition-opacity",
+          isTopSearchDisabled && "opacity-60"
+        )}>
           <div className="flex flex-col sm:flex-row gap-2">
-            <div className="flex items-center gap-2.5 flex-1 px-3">
-              <Search className="w-4 h-4 text-muted-foreground flex-shrink-0" />
-              <Input 
-                value={queryInput} 
-                onChange={(e) => setQueryInput(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && handleManualSearch()}
-                placeholder="Role, title, or company..." 
-                className="border-0 bg-transparent shadow-none focus-visible:ring-0 focus-visible:ring-offset-0 focus:outline-none focus-visible:outline-none h-9 px-0 text-sm" 
-              />
+            <div className="flex flex-col flex-1 min-w-0">
+              <div className="flex items-center gap-2.5 px-3">
+                <Search className="w-4 h-4 text-muted-foreground flex-shrink-0" />
+                <AutocompleteInput 
+                  dataSource="roles"
+                  value={queryInput} 
+                  disabled={isTopSearchDisabled}
+                  onChange={(e) => {
+                    setQueryInput(e.target.value.slice(0, 100));
+                    setIsQuerySelected(false);
+                    setRoleError(false);
+                  }}
+                  onSelect={(val) => {
+                    setQueryInput(val.slice(0, 100));
+                    setIsQuerySelected(true);
+                    setRoleError(false);
+                  }}
+                  onKeyDown={(e) => e.key === 'Enter' && handleManualSearch()}
+                  maxLength={100}
+                  placeholder="Role, title, or company..." 
+                  className="border-0 bg-transparent shadow-none focus-visible:ring-0 focus-visible:ring-offset-0 focus:outline-none focus-visible:outline-none h-9 px-0 text-sm w-full min-w-0" 
+                  wrapperClassName="w-full flex-1"
+                />
+              </div>
+              {roleError && (
+                <p className="text-red-500 text-xs font-semibold px-3 pt-1">
+                  Please select from the suggestions.
+                </p>
+              )}
             </div>
             <div className="hidden sm:block w-px bg-border/60 my-2" />
-            <div className="flex items-center gap-2.5 flex-1 px-3">
-              <MapPin className="w-4 h-4 text-muted-foreground flex-shrink-0" />
-              <Input 
-                value={locationInput} 
-                onChange={(e) => setLocationInput(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && handleManualSearch()}
-                placeholder="City, country or remote..." 
-                className="border-0 bg-transparent shadow-none focus-visible:ring-0 focus-visible:ring-offset-0 focus:outline-none focus-visible:outline-none h-9 px-0 text-sm" 
-              />
-              <Button onClick={handleManualSearch} size="sm" disabled={isManualSearching} className="rounded-xl ml-2 gradient-brand text-white font-semibold">
-                {isManualSearching ? <Loader2 className="w-4 h-4 mr-1.5 animate-spin" /> : null}
-                {isManualSearching ? 'Searching...' : 'Search'}
-              </Button>
-              {(queryInput || locationInput || activeQuery || activeLocation) && (
-                <Button 
-                  onClick={() => {
-                    setQueryInput('');
-                    setLocationInput('');
-                    setActiveQuery('');
-                    setActiveLocation('');
-                    setCurrentPage(1);
-                    handleFilterChange(1, undefined, '', '');
-                  }} 
-                  size="icon" 
-                  variant="ghost" 
-                  className="rounded-full h-8 w-8 ml-1 shrink-0 bg-muted/50 hover:bg-muted/80 hover:text-foreground transition-colors"
-                >
-                  <X className="w-4 h-4" />
+            <div className="flex flex-col flex-1 min-w-0">
+              <div className="flex items-center gap-2.5 px-3">
+                <MapPin className="w-4 h-4 text-muted-foreground flex-shrink-0" />
+                <AutocompleteInput 
+                  dataSource="locations"
+                  value={locationInput} 
+                  disabled={isTopSearchDisabled}
+                  onChange={(e) => {
+                    setLocationInput(e.target.value.slice(0, 100));
+                    setIsLocationSelected(false);
+                    setLocationError(false);
+                  }}
+                  onSelect={(val) => {
+                    setLocationInput(val.slice(0, 100));
+                    setIsLocationSelected(true);
+                    setLocationError(false);
+                  }}
+                  onKeyDown={(e) => e.key === 'Enter' && handleManualSearch()}
+                  maxLength={100}
+                  placeholder="City, country or remote..." 
+                  className="border-0 bg-transparent shadow-none focus-visible:ring-0 focus-visible:ring-offset-0 focus:outline-none focus-visible:outline-none h-9 px-0 text-sm w-full min-w-0" 
+                  wrapperClassName="w-full flex-1"
+                />
+                <Button onClick={handleManualSearch} size="sm" disabled={isTopSearchDisabled || isManualSearching} className="rounded-xl ml-2 gradient-brand text-white font-semibold">
+                  {isManualSearching ? <Loader2 className="w-4 h-4 mr-1.5 animate-spin" /> : null}
+                  {isManualSearching ? 'Searching...' : 'Search'}
                 </Button>
+                {(queryInput || locationInput || activeQuery || activeLocation) && (
+                  <Button 
+                    disabled={isTopSearchDisabled}
+                    onClick={() => {
+                      setQueryInput('');
+                      setLocationInput('');
+                      setActiveQuery('');
+                      setActiveLocation('');
+                      setIsQuerySelected(true);
+                      setIsLocationSelected(true);
+                      setRoleError(false);
+                      setLocationError(false);
+                      setCurrentPage(1);
+                      handleFilterChange(1, undefined, '', '');
+                    }} 
+                    size="icon" 
+                    variant="ghost" 
+                    className="rounded-full h-8 w-8 ml-1 shrink-0 bg-muted/50 hover:bg-muted/80 hover:text-foreground transition-colors"
+                  >
+                    <X className="w-4 h-4" />
+                  </Button>
+                )}
+              </div>
+              {locationError && (
+                <p className="text-red-500 text-xs font-semibold px-3 pt-1">
+                  Please select from the suggestions.
+                </p>
               )}
             </div>
           </div>
@@ -1413,7 +1528,30 @@ export default function JobsPage() {
               </Button>
             </div>
 
+            {/* Skills Search */}
+            <div className="relative space-y-3">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Filter by Skills</h4>
+              <div className="flex gap-1.5 flex-wrap">
+                {selectedSkills.map(skill => (
+                  <Badge key={skill} variant="secondary" className="rounded-full pl-2 pr-1.5 py-0.5 gap-1 capitalize text-xs">
+                    {skill}
+                    <button onClick={() => removeSkill(skill)} className="touch-auto">
+                      <X className="w-3 h-3 text-muted-foreground hover:text-foreground" />
+                    </button>
+                  </Badge>
+                ))}
+              </div>
+              <AutocompleteInput
+                value={skillSearch}
+                onChange={(e) => setSkillSearch(e.target.value)}
+                dataSource="skills"
+                onSelect={(skill) => addSkill(skill)}
+                placeholder="Type skill (e.g. React)..."
+                className="rounded-xl bg-muted/40 text-xs border-border/80"
+              />
+            </div>
 
+            <Separator />
 
             {/* Job Type Checklist */}
             <div className="space-y-3">
@@ -1522,29 +1660,6 @@ export default function JobsPage() {
 
             <Separator />
 
-            {/* Skills Search */}
-            <div className="relative space-y-3">
-              <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Filter by Skills</h4>
-              <div className="flex gap-1.5 flex-wrap">
-                {selectedSkills.map(skill => (
-                  <Badge key={skill} variant="secondary" className="rounded-full pl-2 pr-1.5 py-0.5 gap-1 capitalize text-xs">
-                    {skill}
-                    <button onClick={() => removeSkill(skill)} className="touch-auto">
-                      <X className="w-3 h-3 text-muted-foreground hover:text-foreground" />
-                    </button>
-                  </Badge>
-                ))}
-              </div>
-              <AutocompleteInput
-                value={skillSearch}
-                onChange={(e) => setSkillSearch(e.target.value)}
-                dataSource="skills"
-                onSelect={(skill) => addSkill(skill)}
-                placeholder="Type skill (e.g. React)..."
-                className="rounded-xl bg-muted/40 text-xs border-border/80"
-              />
-            </div>
-
             {/* Reset All */}
             <Button onClick={clearAll} variant="outline" className="w-full rounded-xl text-xs h-9">
               Reset All Filters
@@ -1585,7 +1700,7 @@ export default function JobsPage() {
                     'Searching opportunities...'
                   ) : (
                     <>
-                      <strong className="text-foreground text-xs sm:text-sm">{totalJobsCount.toLocaleString()}</strong> jobs
+                      <strong className="text-foreground text-xs sm:text-sm">{effectiveCompanyCount.toLocaleString()}</strong> jobs
                     </>
                   )}
                 </p>
@@ -1698,7 +1813,7 @@ export default function JobsPage() {
                       </Button>
                     </Link>
                   </div>
-                ) : jobsList.length === 0 ? (
+                ) : displayedCompanyJobs.length === 0 ? (
                   <div className="col-span-full flex flex-col items-center justify-center py-20 text-center bg-card/10 border border-dashed border-border/80 rounded-3xl p-8 space-y-4">
                     <div className="w-16 h-16 rounded-2xl bg-muted flex items-center justify-center mb-2">
                       <Activity className="w-8 h-8 text-muted-foreground" />
@@ -1710,7 +1825,7 @@ export default function JobsPage() {
                     <Button onClick={clearAll} variant="outline" className="rounded-xl">Clear All Filters</Button>
                   </div>
                 ) : (
-                  jobsList.map((job, i) => (
+                  displayedCompanyJobs.map((job, i) => (
                     <JobCard
                       key={job._id}
                       job={job}
@@ -1718,6 +1833,7 @@ export default function JobsPage() {
                       userId={user?._id}
                       initialIsSaved={savedJobIds.has(job._id)}
                       initialIsApplied={appliedJobIds.has(job._id)}
+                      hasUploadedResume={hasUploadedResume}
                       onSavedToggle={handleSavedToggle}
                       onLimitReached={handleLimitReached}
                     />
@@ -1727,11 +1843,11 @@ export default function JobsPage() {
             </JobsErrorBoundary>
 
             {/* Pagination Controls */}
-            {activeTab === 'careers' && !loading && !skillWarning && canShowJobs && jobsList.length > 0 && (
+            {activeTab === 'careers' && !loading && !skillWarning && canShowJobs && displayedCompanyJobs.length > 0 && (
               <CompanyCareersPagination
                 currentPage={currentPage}
-                totalPages={isLoggedOut ? Math.min(totalPages, 2) : totalPages}
-                totalJobs={isLoggedOut ? Math.min(totalJobsCount, 40) : totalJobsCount}
+                totalPages={isPreviewUser ? Math.min(totalPages, 2) : totalPages}
+                totalJobs={isPreviewUser ? effectiveCompanyCount : totalJobsCount}
                 limit={20}
                 isLoading={isSearching}
                 onPageChange={handlePageChange}
@@ -1755,10 +1871,11 @@ export default function JobsPage() {
               transition={{ duration: 0.25, ease: 'easeOut' }}
             >
               <JobPortalsSection
-                keyword={queryInput}
-                locationInput={locationInput}
+                keyword={activeQuery}
+                locationInput={activeLocation}
                 profileSkills={profile?.skills?.map((s) => typeof s === 'string' ? s : s.name) || []}
                 hasResume={hasResume}
+                hasUploadedResume={hasUploadedResume}
                 isLoggedOut={isLoggedOut}
                 mobileFilters={mobileFilters}
                 setMobileFilters={setMobileFilters}
@@ -1993,6 +2110,13 @@ export default function JobsPage() {
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* Match My Skills Resume Requirement Modal */}
+      <MatchMySkillsRequirementModal
+        isOpen={showMatchRequirementModal}
+        onClose={() => setShowMatchRequirementModal(false)}
+        reason={matchRequirementReason}
+      />
 
     </>
   );
