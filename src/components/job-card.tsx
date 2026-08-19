@@ -267,7 +267,7 @@ export default function JobCard({
   // Relative time
   const getTimeAgo = () => {
     const d = job.postedAtDate ? new Date(job.postedAtDate) : null;
-    if (!d || isNaN(d.getTime())) return typeof job.postedAt === 'string' ? job.postedAt : 'Just now';
+    if (!d || isNaN(d.getTime())) return (typeof job.postedAt === 'string' && job.postedAt) ? job.postedAt : 'Recently listed';
     const mins = Math.floor((Date.now() - d.getTime()) / 60000);
     if (mins < 1) return 'Just now';
     if (mins < 60) return `${mins}m ago`;
