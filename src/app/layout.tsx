@@ -1,5 +1,5 @@
-import {ClerkProvider} from '@clerk/nextjs';
-import ConditionalGoogleAnalytics from '@/components/google-analytics';
+import { ClerkProvider } from '@clerk/nextjs';
+import { GoogleAnalytics } from '@next/third-parties/google'
 import type { Metadata, Viewport } from 'next';
 import { Inter, Plus_Jakarta_Sans } from 'next/font/google';
 import './globals.css';
@@ -65,22 +65,22 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
 
         <ClerkProvider>
           <ThemeProvider
-          attribute="class"
-          defaultTheme="dark"
-          enableSystem={false}
-          disableTransitionOnChange
+            attribute="class"
+            defaultTheme="dark"
+            enableSystem={false}
+            disableTransitionOnChange
           >
-          <TooltipProvider delayDuration={0}>
-          <LayoutWrapper>
-            {children}
-          </LayoutWrapper>
-          </TooltipProvider>
+            <TooltipProvider delayDuration={0}>
+              <LayoutWrapper>
+                {children}
+              </LayoutWrapper>
+            </TooltipProvider>
           </ThemeProvider>
           <Toaster position="bottom-right" richColors className="max-lg:mb-20" />
           <AnnouncementBanner />
         </ClerkProvider>
       </body>
-      <ConditionalGoogleAnalytics />
+      <GoogleAnalytics gaId="G-06453CV8BB" />
     </html>
   );
 }

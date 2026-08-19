@@ -29,6 +29,15 @@ import { JobsErrorBoundary } from '@/components/error-boundary';
 import { UpgradeModal } from '@/components/pricing/UpgradeModal';
 import { fetchCurrentUser, fetchSavedJobs } from '@/lib/api-helper';
 
+function matchesSkillToken(sk: string, jobText: string): boolean {
+  const cleanSk = sk.toLowerCase().trim();
+  if (!cleanSk) return true;
+  if (jobText.includes(cleanSk)) return true;
+  const baseTerm = cleanSk.replace(/\.(js|ts)$/i, '').replace(/\s*\([^)]*\)/g, '').replace(/s$/i, '').trim();
+  if (baseTerm.length >= 2 && jobText.includes(baseTerm)) return true;
+  return false;
+}
+
 // ─── Types & Config ───────────────────────────────────────────────────────────
 
 interface PortalTab {
@@ -179,6 +188,8 @@ interface JobPortalsSectionProps {
   onMatchedPageChange?: (page: number) => void;
   /** Plan-aware limit handler (FREE → upgrade, PRO → reset card). */
   onLimitReached?: (code?: string, message?: string) => void;
+  hasUploadedResume?: boolean;
+  isFilterDisabled?: boolean;
 }
 
 export default function JobPortalsSection({
@@ -200,6 +211,8 @@ export default function JobPortalsSection({
   matchedTotalPages = 1,
   onMatchedPageChange,
   onLimitReached,
+  hasUploadedResume = hasResume,
+  isFilterDisabled = false,
 }: JobPortalsSectionProps) {
   const [activePortal, setActivePortal] = useState('all');
   
@@ -289,6 +302,9 @@ export default function JobPortalsSection({
     loadUserData();
   }, []);
 
+  const isUserWithoutResume = useMemo(() => !isLoggedOut && !hasUploadedResume, [isLoggedOut, hasUploadedResume]);
+  const isPreviewUser = useMemo(() => isLoggedOut || isUserWithoutResume, [isLoggedOut, isUserWithoutResume]);
+
   const hasExplicitInput = useMemo(() => Boolean(
     (keyword && keyword.trim()) ||
     (locationInput && locationInput.trim()) ||
@@ -301,21 +317,44 @@ export default function JobPortalsSection({
   ), [keyword, locationInput, selectedSkills, skillInput, selectedJobType, selectedExpLevel, remoteOnly, datePosted]);
 
   const canShowPortalJobs = useMemo(() => Boolean(
-    isLoggedOut || hasResume || (profileSkills && profileSkills.length > 0) || hasExplicitInput
-  ), [isLoggedOut, hasResume, profileSkills, hasExplicitInput]);
+    isPreviewUser || hasResume || (profileSkills && profileSkills.length > 0) || hasExplicitInput
+  ), [isPreviewUser, hasResume, profileSkills, hasExplicitInput]);
 
-  // Accurate server-reported totals. The 'all' tab uses the portal=all response
-  // directly (already globally deduplicated), NOT a sum of per-portal counts.
-  const totalPagesCount = useMemo(() => {
-    const actualPages = portalTotalPages[activePortal] ?? 1;
-    return isLoggedOut ? Math.min(actualPages, 2) : actualPages;
-  }, [activePortal, portalTotalPages, isLoggedOut]);
+  // ─── Preview/Restricted Dataset & Derived Category Subsets ────────────────
+  const [previewAccessibleJobs, setPreviewAccessibleJobs] = useState<PortalJobDTOV1[]>([]);
 
-  const effectiveTotalCount = useMemo(() => {
-    if (!canShowPortalJobs) return 0;
-    const count = portalTotalCounts[activePortal] ?? totalJobsCount ?? 0;
-    return isLoggedOut ? Math.min(count, 40) : count;
-  }, [canShowPortalJobs, activePortal, portalTotalCounts, totalJobsCount, isLoggedOut]);
+  // Derived subsets for preview users from the 40-job accessible dataset
+  const previewSubsets = useMemo(() => {
+    if (!isPreviewUser) return null;
+    const allJobs = previewAccessibleJobs;
+    const getSubset = (src: string) => allJobs.filter(j => (j.source || '').toLowerCase() === src.toLowerCase());
+
+    const linkedin = getSubset('linkedin');
+    const indeed = getSubset('indeed');
+    const naukri = getSubset('naukri');
+    const internshala = getSubset('internshala');
+    const foundit = getSubset('foundit');
+    const wellfound = getSubset('wellfound');
+
+    return {
+      all: allJobs,
+      linkedin,
+      indeed,
+      naukri,
+      internshala,
+      foundit,
+      wellfound,
+      counts: {
+        all: allJobs.length,
+        linkedin: linkedin.length,
+        indeed: indeed.length,
+        naukri: naukri.length,
+        internshala: internshala.length,
+        foundit: foundit.length,
+        wellfound: wellfound.length,
+      } as Record<string, number>
+    };
+  }, [isPreviewUser, previewAccessibleJobs]);
 
   const clearAllFilters = () => {
     trackGAEvent('job_filter', { filter_type: 'clear_all_portals', filter_value: 'true' });
@@ -336,18 +375,130 @@ export default function JobPortalsSection({
   };
 
   const rawJobs = useMemo(() => {
-    const jobs = portalJobs[activePortal] || [];
+    let jobs: PortalJobDTOV1[] = [];
+    if (isPreviewUser && previewSubsets) {
+      const subset = previewSubsets[activePortal as keyof typeof previewSubsets] as PortalJobDTOV1[];
+      jobs = Array.isArray(subset) ? subset : [];
+    } else {
+      jobs = portalJobs[activePortal] || [];
+    }
     return [...jobs].sort((a, b) => resolveTs(b) - resolveTs(a));
-  }, [portalJobs, activePortal]);
+  }, [isPreviewUser, previewSubsets, portalJobs, activePortal]);
 
-  const pagedJobs = rawJobs;
+  // Accurate pagination count per category
+  const totalPagesCount = useMemo(() => {
+    if (isPreviewUser && previewSubsets) {
+      const subset = previewSubsets[activePortal as keyof typeof previewSubsets] as PortalJobDTOV1[];
+      const totalItems = Array.isArray(subset) ? subset.length : 0;
+      return Math.min(Math.ceil(totalItems / 20), 2) || 1;
+    }
+    const actualPages = portalTotalPages[activePortal] ?? 1;
+    return actualPages;
+  }, [isPreviewUser, previewSubsets, activePortal, portalTotalPages]);
 
-  // When "Match My Skills" results are present, show those (ranked by the
-  // backend suitability engine) instead of the plain portal listings.
+  // Paged jobs for active portal & page
+  const pagedJobs = useMemo(() => {
+    if (isPreviewUser) {
+      const start = (currentPage - 1) * 20;
+      return rawJobs.slice(start, start + 20);
+    }
+    return rawJobs;
+  }, [isPreviewUser, currentPage, rawJobs]);
+
+  const hasPortalSidebarFilters = Boolean(selectedJobType || selectedExpLevel || remoteOnly || datePosted || selectedSkills.length > 0 || skillInput.trim());
+
+  // Derived filtered jobs for local filtering when preview user or sidebar filters active
+  const filteredPortalJobs = useMemo(() => {
+    const listToFilter = isPreviewUser ? previewSubsets?.all || [] : pagedJobs;
+    return listToFilter.filter((j) => {
+      if (selectedJobType) {
+        const typeStr = ((j as any).employmentType || (j as any).type || '').toLowerCase();
+        if (!typeStr.includes(selectedJobType.toLowerCase())) return false;
+      }
+      if (selectedExpLevel) {
+        const expStr = ((j as any).experience || (j as any).experienceLevel || '').toLowerCase();
+        if (!expStr.includes(selectedExpLevel.toLowerCase())) return false;
+      }
+      if (remoteOnly) {
+        const isRem = (j as any).isRemote || (j.location && j.location.toLowerCase().includes('remote'));
+        if (!isRem) return false;
+      }
+      if (datePosted && j.postedAtISO) {
+        const parsed = parsePostedDate(String(j.postedAtISO));
+        if (parsed) {
+          const diffMs = Date.now() - parsed.timestamp.getTime();
+          if (datePosted === '24h' && diffMs > 24 * 3600 * 1000) return false;
+          if (datePosted === '3d' && diffMs > 3 * 24 * 3600 * 1000) return false;
+          if (datePosted === '7d' && diffMs > 7 * 24 * 3600 * 1000) return false;
+        }
+      }
+      if (selectedSkills.length > 0) {
+        const jobText = ((j.skills || []).join(' ') + ' ' + (j.title || '') + ' ' + (j.description || '')).toLowerCase();
+        const matchesAny = selectedSkills.some((sk) => matchesSkillToken(sk, jobText));
+        if (!matchesAny) return false;
+      } else if (skillInput.trim()) {
+        const jobText = ((j.skills || []).join(' ') + ' ' + (j.title || '') + ' ' + (j.description || '')).toLowerCase();
+        if (!matchesSkillToken(skillInput.trim(), jobText)) return false;
+      }
+      return true;
+    });
+  }, [isPreviewUser, previewSubsets, pagedJobs, selectedJobType, selectedExpLevel, remoteOnly, datePosted, selectedSkills, skillInput]);
+
+  // When "Match My Skills" results are present, show those (filtered by activePortal & sidebar filters).
+  // Otherwise, if preview user OR sidebar filters active, show locally filtered page jobs; else show standard paged jobs.
   const displayJobs = useMemo(() => {
     if (!canShowPortalJobs) return [];
-    return matchedJobs && matchedJobs.length > 0 ? matchedJobs : pagedJobs;
-  }, [canShowPortalJobs, matchedJobs, pagedJobs]);
+    if (matchedJobs && matchedJobs.length > 0) {
+      let filtered = activePortal === 'all'
+        ? matchedJobs
+        : matchedJobs.filter((j) => (j.source || '').toLowerCase().includes(activePortal.toLowerCase()));
+
+      if (hasPortalSidebarFilters) {
+        filtered = filtered.filter((j) => {
+          if (selectedJobType) {
+            const typeStr = ((j as any).employmentType || (j as any).type || '').toLowerCase();
+            if (!typeStr.includes(selectedJobType.toLowerCase())) return false;
+          }
+          if (selectedExpLevel) {
+            const expStr = ((j as any).experience || (j as any).experienceLevel || '').toLowerCase();
+            if (!expStr.includes(selectedExpLevel.toLowerCase())) return false;
+          }
+          if (remoteOnly) {
+            const isRem = (j as any).isRemote || (j.location && j.location.toLowerCase().includes('remote'));
+            if (!isRem) return false;
+          }
+          if (datePosted && j.postedAtISO) {
+            const parsed = parsePostedDate(String(j.postedAtISO));
+            if (parsed) {
+              const diffMs = Date.now() - parsed.timestamp.getTime();
+              if (datePosted === '24h' && diffMs > 24 * 3600 * 1000) return false;
+              if (datePosted === '3d' && diffMs > 3 * 24 * 3600 * 1000) return false;
+              if (datePosted === '7d' && diffMs > 7 * 24 * 3600 * 1000) return false;
+            }
+          }
+          if (selectedSkills.length > 0) {
+            const jobText = ((j.skills || []).join(' ') + ' ' + (j.title || '') + ' ' + (j.description || '')).toLowerCase();
+            const matchesAny = selectedSkills.some((sk) => matchesSkillToken(sk, jobText));
+            if (!matchesAny) return false;
+          } else if (skillInput.trim()) {
+            const jobText = ((j.skills || []).join(' ') + ' ' + (j.title || '') + ' ' + (j.description || '')).toLowerCase();
+            if (!matchesSkillToken(skillInput.trim(), jobText)) return false;
+          }
+          return true;
+        });
+      }
+      return filtered;
+    }
+    return (isPreviewUser || hasPortalSidebarFilters) ? filteredPortalJobs : pagedJobs;
+  }, [canShowPortalJobs, matchedJobs, activePortal, isPreviewUser, hasPortalSidebarFilters, filteredPortalJobs, pagedJobs, selectedJobType, selectedExpLevel, remoteOnly, datePosted, selectedSkills, skillInput]);
+
+  const effectiveTotalCount = useMemo(() => {
+    if (!canShowPortalJobs) return 0;
+    if (matchedJobs && matchedJobs.length > 0) return displayJobs.length;
+    if (isPreviewUser || hasPortalSidebarFilters) return displayJobs.length;
+    const count = portalTotalCounts[activePortal] ?? totalJobsCount ?? 0;
+    return isLoggedOut ? Math.min(count, 40) : count;
+  }, [canShowPortalJobs, matchedJobs, displayJobs.length, isPreviewUser, hasPortalSidebarFilters, portalTotalCounts, activePortal, totalJobsCount, isLoggedOut]);
 
   const fetchSinglePortal = useCallback(async (
     portal: string,
@@ -357,16 +508,45 @@ export default function JobPortalsSection({
     pageNum = 1,
     forceRefresh = false
   ) => {
-    if (isLoggedOut && pageNum > 2) return;
+    if (isPreviewUser && pageNum > 2) return;
+    const effectivePageNum = isPreviewUser ? Math.min(pageNum, 2) : pageNum;
     const skillsQuery = selectedSkills.length > 0
       ? selectedSkills.join(",")
       : skillInput.trim();
     const jobTypeStr = selectedJobType;
     const expStr = selectedExpLevel;
     const datePostedStr = datePosted;
-    const queryKey = `${kw}::${loc}::${skillsQuery}::${pageNum}::${jobTypeStr}::${expStr}::${remoteOnly}::${datePostedStr}`;
+    const queryKey = `${kw}::${loc}::${skillsQuery}::${effectivePageNum}::${jobTypeStr}::${expStr}::${remoteOnly}::${datePostedStr}`;
     const PORTAL_CACHE_PREFIX = 'gohyred_portal_cache_';
-    const cacheKey = `${PORTAL_CACHE_PREFIX}${portal}_${kw}_${loc}_${skillsQuery}_p${pageNum}_${jobTypeStr}_${expStr}_${remoteOnly}_${datePostedStr}`;
+    const cacheKey = `${PORTAL_CACHE_PREFIX}${portal}_${kw}_${loc}_${skillsQuery}_p${effectivePageNum}_${jobTypeStr}_${expStr}_${remoteOnly}_${datePostedStr}`;
+
+    if (isPreviewUser) {
+      // For preview users, populate the shared 40-job preview dataset from Page 1 + Page 2
+      const paramsP1 = new URLSearchParams({ portal: 'all', location: loc.trim() || 'India', page: '1', limit: '20' });
+      const paramsP2 = new URLSearchParams({ portal: 'all', location: loc.trim() || 'India', page: '2', limit: '20' });
+      if (kw.trim()) { paramsP1.append('keyword', kw.trim()); paramsP2.append('keyword', kw.trim()); }
+      if (skillsQuery) { paramsP1.append('skills', skillsQuery); paramsP2.append('skills', skillsQuery); }
+
+      try {
+        setPortalLoading(prev => ({ ...prev, all: true }));
+        const [res1, res2] = await Promise.all([
+          fetch(`/api/portal-jobs?${paramsP1}`),
+          fetch(`/api/portal-jobs?${paramsP2}`)
+        ]);
+        const data1 = await res1.json();
+        const data2 = await res2.json();
+        const jobs1: PortalJobDTOV1[] = data1.success ? (data1.jobs || data1.data || []) : [];
+        const jobs2: PortalJobDTOV1[] = data2.success ? (data2.jobs || data2.data || []) : [];
+        const combined = [...jobs1, ...jobs2];
+        setPreviewAccessibleJobs(combined);
+        setPortalJobs(prev => ({ ...prev, all: combined }));
+      } catch (err: any) {
+        if (err.name === 'AbortError') return;
+      } finally {
+        setPortalLoading(prev => ({ ...prev, all: false }));
+      }
+      return;
+    }
     
     if (!forceRefresh) {
       const cached = sessionStorage.getItem(cacheKey);
@@ -416,7 +596,7 @@ export default function JobPortalsSection({
     const params = new URLSearchParams({
       portal,
       location: loc.trim() || 'India',
-      page: pageNum.toString(),
+      page: effectivePageNum.toString(),
       limit: '20',
     });
 
@@ -434,13 +614,14 @@ export default function JobPortalsSection({
       const data = await res.json();
 
       if (data.success) {
+        if (lastFetchedKeys.current[portal] !== queryKey) return;
         const jobsList: PortalJobDTOV1[] = data.jobs || data.data || [];
         const count = typeof data.totalJobs === 'number' ? data.totalJobs : jobsList.length;
         setPortalJobs(prev => ({ ...prev, [portal]: jobsList }));
-        setPortalTotalCounts(prev => ({ ...prev, [portal]: count }));
+        setPortalTotalCounts(prev => ({ ...prev, [portal]: count, ...(data.portalCounts || {}) }));
         setPortalTotalPages(prev => ({ ...prev, [portal]: data.totalPages || 1 }));
-        if (portal === activePortal || activePortal === 'all') {
-          setTotalJobsCount(prev => (portal === activePortal ? count : prev));
+        if (portal === activePortal) {
+          setTotalJobsCount(count);
         }
         
         if (jobsList.length > 0) {
@@ -464,7 +645,7 @@ export default function JobPortalsSection({
     } finally {
       setPortalLoading(prev => ({ ...prev, [portal]: false }));
     }
-  }, [activePortal, selectedJobType, selectedExpLevel, remoteOnly, datePosted, selectedSkills, skillInput, isLoggedOut]);
+  }, [activePortal, selectedJobType, selectedExpLevel, remoteOnly, datePosted, selectedSkills, skillInput, isPreviewUser, isUserWithoutResume]);
 
   const triggerFetch = useCallback((
     targetPortal: string,
@@ -475,7 +656,7 @@ export default function JobPortalsSection({
     forceRefresh = false
   ) => {
     if (!canShowPortalJobs) return;
-    if (isLoggedOut && pageNum > 2) return;
+    if (isPreviewUser && pageNum > 2) return;
     // 'all' is served by ONE globally-deduplicated portal=all query.
     const portalsToCrawl = targetPortal === 'all' ? ['all'] : [targetPortal];
 
@@ -489,7 +670,7 @@ export default function JobPortalsSection({
     portalsToCrawl.forEach(p => {
       fetchSinglePortal(p, kw, loc, optSkills, pageNum, forceRefresh);
     });
-  }, [canShowPortalJobs, isLoggedOut, fetchSinglePortal]);
+  }, [canShowPortalJobs, isPreviewUser, fetchSinglePortal]);
 
   const effectiveLocation = locationInput;
 
@@ -522,7 +703,8 @@ export default function JobPortalsSection({
       delete lastFetchedKeys.current[p];
       
       const skillsQuery = selectedSkills.length > 0 ? selectedSkills.join(",") : skillInput.trim();
-      const cacheKey = `${PORTAL_CACHE_PREFIX}${p}_${keyword}_${effectiveLocation}_${skillsQuery}`;
+      const effectivePageNum = isPreviewUser ? Math.min(currentPage, 2) : currentPage;
+      const cacheKey = `${PORTAL_CACHE_PREFIX}${p}_${keyword}_${effectiveLocation}_${skillsQuery}_p${effectivePageNum}_${selectedJobType}_${selectedExpLevel}_${remoteOnly}_${datePosted}`;
       sessionStorage.removeItem(cacheKey);
 
       if (abortControllersRef.current[p]) {
@@ -558,7 +740,45 @@ export default function JobPortalsSection({
           </Button>
         </div>
 
-        {/* 1. Job Type */}
+        {/* 1. Filter by Skills */}
+        <div className="space-y-3">
+          <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Filter by Skills</h4>
+          {selectedSkills.length > 0 && (
+            <div className="flex gap-1.5 flex-wrap mb-2">
+              {selectedSkills.map(skill => (
+                <span key={skill} className="inline-flex items-center gap-1 text-xs bg-secondary text-secondary-foreground rounded-full px-2.5 py-0.5 capitalize">
+                  {skill}
+                  <button
+                    onClick={() => setSelectedSkills(prev => prev.filter(s => s !== skill))}
+                    className="hover:text-foreground text-muted-foreground ml-0.5"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
+          <Input
+            value={skillInput}
+            onChange={(e) => setSkillInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && skillInput.trim()) {
+                e.preventDefault();
+                const newSkill = skillInput.trim().toLowerCase();
+                if (!selectedSkills.includes(newSkill)) {
+                  setSelectedSkills(prev => [...prev, newSkill]);
+                }
+                setSkillInput('');
+              }
+            }}
+            placeholder="Type skill (e.g. React)..."
+            className="h-10 text-xs rounded-xl border-border bg-background"
+          />
+        </div>
+
+        <Separator />
+
+        {/* 2. Job Type */}
         <div className="space-y-3">
           <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Job Type</h4>
           <div className="space-y-2.5">
@@ -586,7 +806,7 @@ export default function JobPortalsSection({
 
         <Separator />
 
-        {/* 2. Experience Level */}
+        {/* 3. Experience Level */}
         <div className="space-y-3">
           <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Experience Level</h4>
           <div className="space-y-2.5">
@@ -614,7 +834,7 @@ export default function JobPortalsSection({
 
         <Separator />
 
-        {/* 3. Remote Only */}
+        {/* 4. Remote Only */}
         <div className="flex items-center justify-between">
           <div>
             <Label htmlFor="portal-remote-toggle" className="text-xs font-bold cursor-pointer select-none">Remote Only</Label>
@@ -634,7 +854,7 @@ export default function JobPortalsSection({
 
         <Separator />
 
-        {/* 4. Date Posted */}
+        {/* 5. Date Posted */}
         <div className="space-y-3">
           <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Date Posted</h4>
           <div className="space-y-2.5">
@@ -676,42 +896,6 @@ export default function JobPortalsSection({
         </div>
 
         <Separator />
-
-        {/* 5. Filter by Skills */}
-        <div className="space-y-3">
-          <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Filter by Skills</h4>
-          {selectedSkills.length > 0 && (
-            <div className="flex gap-1.5 flex-wrap mb-2">
-              {selectedSkills.map(skill => (
-                <span key={skill} className="inline-flex items-center gap-1 text-xs bg-secondary text-secondary-foreground rounded-full px-2.5 py-0.5 capitalize">
-                  {skill}
-                  <button
-                    onClick={() => setSelectedSkills(prev => prev.filter(s => s !== skill))}
-                    className="hover:text-foreground text-muted-foreground ml-0.5"
-                  >
-                    <X className="w-3 h-3" />
-                  </button>
-                </span>
-              ))}
-            </div>
-          )}
-          <Input
-            value={skillInput}
-            onChange={(e) => setSkillInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && skillInput.trim()) {
-                e.preventDefault();
-                const newSkill = skillInput.trim().toLowerCase();
-                if (!selectedSkills.includes(newSkill)) {
-                  setSelectedSkills(prev => [...prev, newSkill]);
-                }
-                setSkillInput('');
-              }
-            }}
-            placeholder="Type skill (e.g. React)..."
-            className="h-10 text-xs rounded-xl border-border bg-background"
-          />
-        </div>
 
         {/* 6. Reset All Filters */}
         <Button onClick={clearAllFilters} variant="outline" className="w-full rounded-xl text-xs h-9 font-medium">
@@ -805,7 +989,7 @@ export default function JobPortalsSection({
           <div className="flex overflow-x-auto gap-2 pb-2 flex-1 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
             {PORTAL_TABS.map((tab) => {
               const isActive = tab.id === activePortal;
-              const tabCount = portalTotalCounts[tab.id];
+              const tabCount = isPreviewUser ? (previewSubsets?.counts[tab.id] ?? 0) : portalTotalCounts[tab.id];
 
               return (
                 <button
@@ -919,6 +1103,7 @@ export default function JobPortalsSection({
                         index={i}
                         userId={currentUser?._id}
                         initialIsSaved={job.id ? savedJobIds.has(job.id) : false}
+                        hasUploadedResume={hasUploadedResume}
                         onLimitReached={onLimitReached ?? (() => setShowUpgradeModal(true))}
                         onSavedToggle={(jobId, nowSaved) => {
                           if (nowSaved) {

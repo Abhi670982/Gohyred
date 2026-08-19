@@ -92,10 +92,10 @@ export function PremiumPortalModal({ open, onClose, portalName }: PremiumPortalM
             aria-modal="true"
           >
             <motion.div
-              initial={{ opacity: 0, scale: 0.94, y: 20 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.94, y: 20 }}
-              transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+              initial={{ opacity: 0, scale: 0.96 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.96 }}
+              transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
               className="relative w-full max-w-lg bg-card rounded-3xl border border-primary/30 shadow-2xl overflow-hidden my-auto"
               onClick={(e) => e.stopPropagation()}
             >

@@ -36,7 +36,10 @@ export function AuthRequiredModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[420px] rounded-3xl border border-border/80 bg-card p-6 sm:p-8 shadow-2xl">
+      <DialogContent
+        onClick={(e) => e.stopPropagation()}
+        className="sm:max-w-[420px] rounded-3xl border border-border/80 bg-card p-6 sm:p-8 shadow-2xl"
+      >
         <DialogHeader className="text-center sm:text-center flex flex-col items-center">
           <div className="w-14 h-14 rounded-2xl bg-primary/10 border border-primary/20 flex items-center justify-center text-primary mb-3 shadow-inner">
             <Lock className="w-7 h-7" />
@@ -52,7 +55,8 @@ export function AuthRequiredModal({
         <div className="flex flex-col sm:flex-row items-center gap-3 pt-4 w-full">
           <Button
             variant="outline"
-            onClick={() => {
+            onClick={(e) => {
+              e.stopPropagation();
               onOpenChange(false);
               router.push(signInHref);
             }}
@@ -62,7 +66,8 @@ export function AuthRequiredModal({
           </Button>
 
           <Button
-            onClick={() => {
+            onClick={(e) => {
+              e.stopPropagation();
               onOpenChange(false);
               router.push(signUpHref);
             }}

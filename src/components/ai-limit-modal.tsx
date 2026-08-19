@@ -44,8 +44,8 @@ export function AiLimitModal({
         <div className="space-y-4 py-4">
           {/* Upgrade Option */}
           <motion.div
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
+            initial={{ opacity: 0, scale: 0.96 }}
+            animate={{ opacity: 1, scale: 1 }}
             transition={{ delay: 0.1 }}
             className="p-4 rounded-xl border-2 border-primary/20 bg-primary/5 hover:border-primary/40 hover:bg-primary/10 transition-all cursor-pointer group"
             onClick={onUpgrade}
@@ -65,8 +65,8 @@ export function AiLimitModal({
 
           {/* Use Own Key Option */}
           <motion.div
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
+            initial={{ opacity: 0, scale: 0.96 }}
+            animate={{ opacity: 1, scale: 1 }}
             transition={{ delay: 0.2 }}
             className="p-4 rounded-xl border-2 border-blue-500/20 bg-blue-500/5 hover:border-blue-500/40 hover:bg-blue-500/10 transition-all cursor-pointer group"
             onClick={onUseOwnKey}
