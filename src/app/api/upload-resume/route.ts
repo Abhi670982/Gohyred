@@ -114,25 +114,9 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, step: "parser", error: "Unable to read resume content. Please upload a text-based PDF or DOCX resume containing readable text." }, { status: 400 });
     }
 
-    // MULTI-LAYER AI & HEURISTIC RESUME VALIDATION
-    const { validateAndExtractResume } = await import("@/lib/resume-validator");
-    const validation = await validateAndExtractResume(extractedText);
-
-    if (!validation.isValid) {
-      console.warn(`[Resume Upload Rejected] User: ${userId} | DocType: ${validation.documentType} | Confidence: ${validation.confidence.toFixed(2)} | Reason: ${validation.reason}`);
-      return NextResponse.json({
-        success: false,
-        step: "resume_validation",
-        error: validation.reason,
-        isResume: false,
-        confidence: validation.confidence,
-        documentType: validation.documentType
-      }, { status: 400 });
-    }
-
     // ATOMIC DAILY USAGE CHECK & INCREMENT (Free 2/day · Pro Monthly 5/day · Pro Yearly 7/day)
-    // Runs AFTER validation so invalid uploads never consume quota. If the
-    // upload later fails, the quota is refunded via decrementUsage.
+    // We check and increment quota before running heavy asynchronous operations.
+    // If validation or upload fails, the quota is refunded.
     const { checkResumeUploadEntitlement, RESUME_UPLOAD_FEATURE } = await import("@/lib/entitlements");
     const { usageService } = await import("@/lib/usageService");
     const usageCheck = await checkResumeUploadEntitlement(userId, mongoUser.clerkId || undefined);
@@ -150,35 +134,7 @@ export async function POST(req: NextRequest) {
       }, { status: 403 });
     }
 
-    // ── Refund helper ────────────────────────────────────────────────────────
-    // A failed upload must NOT consume the user's daily quota.
-    const refundQuota = () => {
-      usageService.decrementUsage(userId, RESUME_UPLOAD_FEATURE).catch((e: any) => {
-        console.error("[Resume Upload] Failed to refund quota after failure:", e);
-      });
-    };
-
-    // Generate safe, non-traversable storage filename
-    const crypto = await import("crypto");
-    const safeRandomKey = crypto.randomBytes(16).toString("hex");
-    const safeStoragePublicId = `${userId}_${safeRandomKey}.${extension}`;
-
-    let cloudinaryResult: any;
-    try {
-      cloudinaryResult = await new Promise<any>((resolve, reject) => {
-        cloudinary.uploader
-          .upload_stream(
-            { resource_type: "raw", folder: "gohyred-resumes", public_id: safeStoragePublicId },
-            (error, result) => { if (error) reject(error); else resolve(result); }
-          )
-          .end(buffer);
-      });
-    } catch (cloudErr: any) {
-      console.error("[Resume Upload] Cloudinary error:", cloudErr);
-      refundQuota();
-      return NextResponse.json({ success: false, step: "cloudinary_upload", error: "Cloudinary upload failed" }, { status: 500 });
-    }
-    const resumeUrl = cloudinaryResult.secure_url;
+    // Resolve AI Config before starting parallel extractions
     const { getAIConfig } = await import("@/lib/ai-provider");
     const rawConfig = await getAIConfig(
       userId,
@@ -188,13 +144,97 @@ export async function POST(req: NextRequest) {
       true
     );
 
+    // Generate safe, non-traversable storage filename
+    const crypto = await import("crypto");
+    const safeRandomKey = crypto.randomBytes(16).toString("hex");
+    const safeStoragePublicId = `${userId}_${safeRandomKey}.${extension}`;
+
+    // RUN ALL HEAVY OPERATIONS IN PARALLEL: AI validation, AI skills extraction, AI profile details, and Cloudinary upload.
+    const { validateAndExtractResume } = await import("@/lib/resume-validator");
+
+    let validation: any;
     let newSkills: { name: string; level: number }[] = [];
+    let details: any;
+    let cloudinaryResult: any;
+
     try {
-      newSkills = await extractSkillsWithAI(extractedText, rawConfig);
-    } catch (skillsErr: any) {
-      console.error("[Resume Upload] Skills error:", skillsErr);
-      newSkills = [];
+      const [validationRes, newSkillsRes, detailsRes, cloudinaryRes] = await Promise.all([
+        validateAndExtractResume(extractedText),
+        extractSkillsWithAI(extractedText, rawConfig).catch(err => {
+          console.error("[Resume Upload] Skills extraction error:", err);
+          return [];
+        }),
+        extractProfileDetails(extractedText, rawConfig).catch(err => {
+          console.error("[Resume Upload] Profile details extraction error:", err);
+          return {
+            bio: "",
+            phone: "",
+            location: "",
+            portfolioUrl: "",
+            linkedinUrl: "",
+            githubUrl: "",
+            resumeCategory: "",
+            resumeSummary: "",
+            suggestedRoles: [],
+            resumeInsights: { found: [], missing: [], tips: [] },
+            experiences: [],
+            education: [],
+            projects: []
+          };
+        }),
+        new Promise<any>((resolve, reject) => {
+          cloudinary.uploader
+            .upload_stream(
+              { resource_type: "raw", folder: "gohyred-resumes", public_id: safeStoragePublicId },
+              (error, result) => { if (error) reject(error); else resolve(result); }
+            )
+            .end(buffer);
+        }).catch(err => {
+          console.error("[Resume Upload] Cloudinary error:", err);
+          return null;
+        })
+      ]);
+
+      validation = validationRes;
+      newSkills = newSkillsRes;
+      details = detailsRes;
+      cloudinaryResult = cloudinaryRes;
+    } catch (parallelErr) {
+      console.error("[Resume Upload] Parallel processing failed:", parallelErr);
+      // Refund the quota on fatal processing error
+      usageService.decrementUsage(userId, RESUME_UPLOAD_FEATURE).catch(() => {});
+      return NextResponse.json({ success: false, step: "processing", error: "Failed to process resume files." }, { status: 500 });
     }
+
+    // Check resume validation result
+    if (!validation || !validation.isValid) {
+      console.warn(`[Resume Upload Rejected] User: ${userId} | DocType: ${validation?.documentType} | Confidence: ${validation?.confidence?.toFixed(2)} | Reason: ${validation?.reason}`);
+      
+      // Refund the quota since it's an invalid upload
+      usageService.decrementUsage(userId, RESUME_UPLOAD_FEATURE).catch((e: any) => {
+        console.error("[Resume Upload] Failed to refund quota after validation failure:", e);
+      });
+
+      return NextResponse.json({
+        success: false,
+        step: "resume_validation",
+        error: validation?.reason || "This file does not appear to be a valid resume.",
+        isResume: false,
+        confidence: validation?.confidence ?? 0,
+        documentType: validation?.documentType ?? "OTHER"
+      }, { status: 400 });
+    }
+
+    // Check Cloudinary result
+    if (!cloudinaryResult) {
+      // Refund the quota
+      usageService.decrementUsage(userId, RESUME_UPLOAD_FEATURE).catch((e: any) => {
+        console.error("[Resume Upload] Failed to refund quota after Cloudinary failure:", e);
+      });
+      return NextResponse.json({ success: false, step: "cloudinary_upload", error: "Cloudinary upload failed" }, { status: 500 });
+    }
+
+    const resumeUrl = cloudinaryResult.secure_url;
 
     let intelligence;
     try {
@@ -252,7 +292,6 @@ export async function POST(req: NextRequest) {
     };
 
     try {
-      const details = await extractProfileDetails(extractedText, rawConfig);
       if (details.bio) profileUpdate.bio = details.bio;
       if (details.phone && (!pgProfile.phone || pgProfile.phone === "+91 98765 43210")) {
         profileUpdate.phone = details.phone;
@@ -325,7 +364,9 @@ export async function POST(req: NextRequest) {
         });
       } catch (profileErr: any) {
         console.error("[Resume Upload] Fatal: Profile update failed:", profileErr);
-        refundQuota();
+        usageService.decrementUsage(userId, RESUME_UPLOAD_FEATURE).catch((e: any) => {
+          console.error("[Resume Upload] Failed to refund quota after profile save failure:", e);
+        });
         return NextResponse.json({ success: false, step: "profile_save", error: "Failed to save your resume. Please try again." }, { status: 500 });
       }
     }

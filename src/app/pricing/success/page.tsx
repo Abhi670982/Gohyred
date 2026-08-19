@@ -1,11 +1,21 @@
 'use client';
 
+import { useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { CheckCircle2, Home, LayoutDashboard } from 'lucide-react';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 
 export default function PricingSuccessPage() {
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      sessionStorage.removeItem('gohyred_user_plan_id');
+      sessionStorage.removeItem('gohyred_is_pro');
+      // Trigger sidebar/navbar profile refresh immediately
+      window.dispatchEvent(new Event('profile_updated'));
+    }
+  }, []);
+
   return (
     <main className="min-h-screen bg-background relative flex items-center justify-center p-4">
       {/* Background decoration */}

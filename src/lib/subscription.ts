@@ -2,6 +2,7 @@
 // lib/subscription.ts — Subscription Utility Functions
 // ============================================================
 
+import { cache } from 'react';
 import type { PlanId, SubscriptionInfo, FeatureGateResult, AIUsageInfo } from '@/types/subscription';
 import { prisma } from './prisma';
 import { getOrCreateMongoUser } from './auth-sync';
@@ -21,7 +22,7 @@ const DEFAULT_FREE_SUBSCRIPTION: SubscriptionInfo = {
 /**
  * Get the current user's active subscription and plan.
  */
-export async function getCurrentPlan(userId?: string): Promise<SubscriptionInfo> {
+export const getCurrentPlan = cache(async (userId?: string): Promise<SubscriptionInfo> => {
   let targetUserId = userId;
   if (!targetUserId) {
     const user = await getOrCreateMongoUser();
@@ -53,7 +54,7 @@ export async function getCurrentPlan(userId?: string): Promise<SubscriptionInfo>
     console.error("[getCurrentPlan] Error fetching plan from database:", error);
     return DEFAULT_FREE_SUBSCRIPTION;
   }
-}
+});
 
 /**
  * Get current subscription info

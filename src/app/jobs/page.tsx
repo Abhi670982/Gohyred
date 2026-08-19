@@ -482,13 +482,21 @@ export default function JobsPage() {
   };
 
   useEffect(() => {
+    // Retrieve cached isPro state to avoid visual delay
+    const cachedIsPro = sessionStorage.getItem('gohyred_is_pro') === 'true';
+    if (cachedIsPro) setIsPro(true);
+
     fetch('/api/user-plan/status')
       .then((r) => {
         if (!r.ok) return null;
         return r.json();
       })
       .then((data) => {
-        if (data && (data.status?.isPro || data.isPro)) setIsPro(true);
+        if (data && (data.status?.isPro || data.isPro)) {
+          const statusPro = data.status?.isPro || data.isPro;
+          setIsPro(statusPro);
+          sessionStorage.setItem('gohyred_is_pro', String(statusPro));
+        }
       })
       .catch(() => {});
   }, []);
