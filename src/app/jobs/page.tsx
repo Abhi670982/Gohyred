@@ -132,6 +132,7 @@ export default function JobsPage() {
   const [toastMessage, setToastMessage] = useState('');
   const [matchPage, setMatchPage] = useState(1); // Client-side pagination for matched results
   const [matchedAllJobs, setMatchedAllJobs] = useState<any[]>([]); // ALL matched jobs from server-side /api/jobs/match
+  const [totalMatchDbCount, setTotalMatchDbCount] = useState(0); // Total active jobs in DB (returned by /api/jobs/match)
 
 
 
@@ -581,6 +582,11 @@ export default function JobsPage() {
     setMatching(true);
     setMatchPage(1);
 
+    // Pre-fetch total active job count so animation shows real number
+    fetch('/api/jobs?limit=1').then(r => r.json()).then(d => {
+      if (d?.totalCount) setTotalMatchDbCount(d.totalCount);
+    }).catch(() => {});
+
     try {
       // Call the server-side matching endpoint that scans ALL jobs in DB
       const res = await fetch('/api/jobs/match', {
@@ -595,6 +601,7 @@ export default function JobsPage() {
         setSkillMatchActive(true);
         const matchedCount = data.matchedCount || data.data.length;
         const totalCount = data.totalCount || 0;
+        setTotalMatchDbCount(totalCount);
         setToastMessage(`Found ${matchedCount} jobs matching your skills from ${totalCount.toLocaleString()} total jobs.`);
       } else {
         // No matches found — still activate to show empty state
@@ -647,6 +654,14 @@ export default function JobsPage() {
     ? displayedJobs.slice((matchPage - 1) * MATCH_PAGE_SIZE, matchPage * MATCH_PAGE_SIZE)
     : displayedJobs;
 
+  // Memoize matched portal jobs to avoid creating a new array every render
+  const matchedPortalJobs = useMemo(() => {
+    if (!skillMatchActive || matchedAllJobs.length === 0) return undefined;
+    return matchedAllJobs.filter((j: any) =>
+      j.source !== 'careers' && j.sourceCategory !== 'COMPANY_CAREER'
+    );
+  }, [skillMatchActive, matchedAllJobs]);
+
   const toggleJobType = (type: string) => {
     const isAdding = !selectedJobTypes.includes(type);
     setSelectedJobTypes(prev =>
@@ -697,6 +712,7 @@ export default function JobsPage() {
     setMatching(false);
     setMatchPage(1);
     setMatchedAllJobs([]);
+    setTotalMatchDbCount(0);
     
     sessionStorage.removeItem('gohyred_filter_query');
     // Drop cached job results so the reset state refetches fresh data.
@@ -1257,7 +1273,7 @@ export default function JobsPage() {
                         Analyzing your skills...
                       </h3>
                       <p className="text-muted-foreground text-xs">
-                        Finding the best matches from {jobsList.length.toLocaleString()} jobs
+                        Finding the best matches from {totalMatchDbCount > 0 ? totalMatchDbCount.toLocaleString() : 'all'} jobs in database
                       </p>
                     </div>
                   </div>
@@ -1366,7 +1382,7 @@ export default function JobsPage() {
                 combinedJobsCount={combinedJobsCount}
                 skillMatchActive={skillMatchActive}
                 userSkills={profile?.skills?.map((s: any) => (typeof s === 'string' ? s : s.name).toLowerCase()) || []}
-                matchedPortalJobs={skillMatchActive ? matchedAllJobs.filter((j: any) => j.source !== 'careers' && j.sourceCategory !== 'COMPANY_CAREER') : undefined}
+                matchedPortalJobs={matchedPortalJobs}
                 onClearSkillMatch={() => setSkillMatchActive(false)}
                 onLimitReached={handleLimitReached}
               />

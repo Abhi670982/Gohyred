@@ -500,8 +500,10 @@ export default function JobPortalsSection({
   const effectiveLocation = locationInput;
 
   useEffect(() => {
+    // Skip portal API fetch when skill matching is active and pre-scored results exist
+    if (skillMatchActive && matchedPortalJobs !== undefined) return;
     triggerFetch(activePortal, keyword, effectiveLocation, false, currentPage);
-  }, [activePortal, keyword, effectiveLocation, currentPage, triggerFetch]);
+  }, [activePortal, keyword, effectiveLocation, currentPage, triggerFetch, skillMatchActive, matchedPortalJobs]);
 
   useEffect(() => {
     setCurrentPage(1);
