@@ -533,7 +533,35 @@ export function matchAllJobs(
 ): JobMatchResult[] {
   const minScore = options?.minScore ?? 0;
 
-  const results = jobs
+  // Phase 1: Fast pre-filter using normalized skill names to reduce the
+  // candidate set before running the expensive calculateJobMatch on each.
+  const userSkillsNorm = new Set(
+    userProfile.skills.map(s => normalizeSkillName(s).toLowerCase())
+  );
+
+  const candidates = jobs.filter(job => {
+    // Always include jobs whose title/role matches user's suggested roles
+    if (userProfile.suggestedRoles?.length) {
+      const titleLower = job.title.toLowerCase();
+      const companyLower = (job.company || '').toLowerCase();
+      for (const role of userProfile.suggestedRoles) {
+        if (titleLower.includes(role.toLowerCase())) return true;
+      }
+    }
+    // Check skills overlap
+    const jobSkills = (job.skills || []).map(s => normalizeSkillName(s).toLowerCase());
+    if (jobSkills.some(s => userSkillsNorm.has(s))) return true;
+    // Check text fields for skill mentions
+    const text = `${job.title} ${job.description || ''} ${(job.requirements || []).join(' ')}`.toLowerCase();
+    for (const skill of userSkillsNorm) {
+      // Check both the normalized form and the original short form
+      if (text.includes(skill) || text.includes(skill.replace(/\./g, ''))) return true;
+    }
+    return false;
+  });
+
+  // Phase 2: Run full scoring only on candidates
+  const results = candidates
     .map(job => calculateJobMatch(job, userProfile))
     .filter(r => r.overallScore > minScore);
 

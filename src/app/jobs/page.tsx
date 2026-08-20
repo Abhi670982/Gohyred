@@ -132,9 +132,6 @@ export default function JobsPage() {
   const [toastMessage, setToastMessage] = useState('');
   const [matchPage, setMatchPage] = useState(1); // Client-side pagination for matched results
   const [matchedAllJobs, setMatchedAllJobs] = useState<any[]>([]); // ALL matched jobs from server-side /api/jobs/match
-  const [totalMatchDbCount, setTotalMatchDbCount] = useState(0); // Total active jobs in DB (returned by /api/jobs/match)
-
-
 
   const [filtersCollapsed, setFiltersCollapsed] = useState(false);
 
@@ -582,11 +579,6 @@ export default function JobsPage() {
     setMatching(true);
     setMatchPage(1);
 
-    // Pre-fetch total active job count so animation shows real number
-    fetch('/api/jobs?limit=1').then(r => r.json()).then(d => {
-      if (d?.totalCount) setTotalMatchDbCount(d.totalCount);
-    }).catch(() => {});
-
     try {
       // Call the server-side matching endpoint that scans ALL jobs in DB
       const res = await fetch('/api/jobs/match', {
@@ -601,7 +593,6 @@ export default function JobsPage() {
         setSkillMatchActive(true);
         const matchedCount = data.matchedCount || data.data.length;
         const totalCount = data.totalCount || 0;
-        setTotalMatchDbCount(totalCount);
         setToastMessage(`Found ${matchedCount} jobs matching your skills from ${totalCount.toLocaleString()} total jobs.`);
       } else {
         // No matches found — still activate to show empty state
@@ -712,7 +703,6 @@ export default function JobsPage() {
     setMatching(false);
     setMatchPage(1);
     setMatchedAllJobs([]);
-    setTotalMatchDbCount(0);
     
     sessionStorage.removeItem('gohyred_filter_query');
     // Drop cached job results so the reset state refetches fresh data.
@@ -1260,6 +1250,11 @@ export default function JobsPage() {
                       </div>
                     </div>
                   ))
+                ) : isSearching && !matching ? (
+                  <div className="col-span-full flex flex-col items-center justify-center py-20 text-center space-y-4">
+                    <Loader2 className="w-10 h-10 text-primary animate-spin" />
+                    <p className="text-muted-foreground text-xs font-medium">Loading jobs...</p>
+                  </div>
                 ) : matching ? (
                   <div className="col-span-full flex flex-col items-center justify-center py-20 text-center space-y-4">
                     <div className="relative">
@@ -1272,9 +1267,6 @@ export default function JobsPage() {
                       <h3 className="font-bold text-lg text-foreground" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
                         Analyzing your skills...
                       </h3>
-                      <p className="text-muted-foreground text-xs">
-                        Finding the best matches from {totalMatchDbCount > 0 ? totalMatchDbCount.toLocaleString() : 'all'} jobs in database
-                      </p>
                     </div>
                   </div>
                 ) : (!canShowJobs && activeTab === 'careers') || skillWarning ? (
@@ -1309,7 +1301,7 @@ export default function JobsPage() {
                     <Button onClick={clearAll} variant="outline" className="rounded-xl">Clear All Filters</Button>
                   </div>
                 ) : (
-                  displayedJobsSlice.map((job, i) => (
+                  displayedJobsSlice.map((job: any, i: number) => (
                     <JobCard
                       key={job._id}
                       job={job}
