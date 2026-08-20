@@ -36,7 +36,7 @@ export async function GET(req: NextRequest) {
     // (source='careers' / sourceCategory='COMPANY_CAREER') are NEVER allowed in
     // this section, even though the subscription gate lists careers sources as
     // permitted for other endpoints.
-    const PORTAL_SOURCES = ["linkedin", "wellfound", "indeed", "internshala", "naukri", "foundit", "aggregator", "glassdoor", "ziprecruiter", "adzuna", "jooble", "himalayas"];
+    const PORTAL_SOURCES = ["linkedin", "indeed", "naukri", "internshala", "foundit", "wellfound"];
     let portalCondition: Prisma.JobWhereInput = {};
     if (allowedSources) {
       // Intersect the user's permitted sources with the known portal list so
@@ -53,14 +53,9 @@ export async function GET(req: NextRequest) {
       portalCondition = { source: { in: PORTAL_SOURCES } };
     }
 
-    // STRICT: only JOB_PORTAL category jobs belong in this section. Legacy rows
-    // with NULL sourceCategory are included only if their source is a known
-    // portal source.
+    // STRICT: only the 6 live job portal sources belong in this endpoint.
     const categoryCondition: Prisma.JobWhereInput = {
-      OR: [
-        { sourceCategory: JobSourceCategory.JOB_PORTAL },
-        { AND: [{ source: { in: PORTAL_SOURCES } }, { sourceCategory: null }] },
-      ],
+      source: portal !== "all" && PORTAL_SOURCES.includes(portal) ? portal : { in: PORTAL_SOURCES },
     };
 
     const { getActiveJobWhereClause } = await import("@/lib/job-freshness");
@@ -198,6 +193,36 @@ export async function GET(req: NextRequest) {
       skills: j.skills,
     }));
 
+    // Calculate per-portal dataset counts for accurate tab badges
+    const baseWhereNoPortal = getActiveJobWhereClause({ source: { in: PORTAL_SOURCES } });
+    const countsBySource = await prisma.job.groupBy({
+      by: ['source'],
+      where: {
+        AND: [baseWhereNoPortal, { source: { in: PORTAL_SOURCES } }],
+      },
+      _count: { id: true },
+    });
+
+    const portalCounts: Record<string, number> = {
+      all: 0,
+      linkedin: 0,
+      indeed: 0,
+      naukri: 0,
+      internshala: 0,
+      foundit: 0,
+      wellfound: 0,
+    };
+
+    countsBySource.forEach((item) => {
+      if (item.source && item.source.toLowerCase() in portalCounts) {
+        portalCounts[item.source.toLowerCase()] = item._count.id;
+      }
+    });
+
+    portalCounts.all = Object.keys(portalCounts)
+      .filter((k) => k !== 'all')
+      .reduce((sum, key) => sum + portalCounts[key], 0);
+
     return NextResponse.json({
       success: true,
       portal,
@@ -207,6 +232,7 @@ export async function GET(req: NextRequest) {
       limit,
       totalJobs: totalCount,
       totalPages: Math.ceil(totalCount / limit) || 1,
+      portalCounts,
       data: formattedJobs,
       jobs: formattedJobs,
     });

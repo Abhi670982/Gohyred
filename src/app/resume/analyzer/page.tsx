@@ -37,14 +37,26 @@ interface StatusData {
 function DashboardSkeleton() {
   return (
     <div className="space-y-6 animate-pulse">
-      <div className="h-10 bg-muted rounded-xl w-48" />
-      <div className="h-64 bg-muted rounded-2xl" />
+      <div className="h-8 bg-muted/50 rounded-xl w-48" />
+      <div className="card-premium p-6 h-64 bg-card/60 border-border/80 rounded-2xl flex flex-col justify-between">
+        <div className="space-y-2">
+          <div className="h-5 w-40 bg-muted/60 rounded-lg" />
+          <div className="h-3 w-64 bg-muted/40 rounded-lg" />
+        </div>
+        <div className="h-32 bg-muted/30 rounded-xl" />
+      </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-        {Array.from({ length: 9 }).map((_, i) => (
-          <div key={i} className="h-36 bg-muted rounded-2xl" />
+        {Array.from({ length: 6 }).map((_, i) => (
+          <div key={i} className="card-premium p-5 h-36 bg-card/60 border-border/80 rounded-2xl flex flex-col justify-between space-y-3">
+            <div className="h-4 w-28 bg-muted/60 rounded-lg" />
+            <div className="h-10 bg-muted/30 rounded-xl" />
+          </div>
         ))}
       </div>
-      <div className="h-48 bg-muted rounded-2xl" />
+      <div className="card-premium p-6 h-48 bg-card/60 border-border/80 rounded-2xl space-y-4">
+        <div className="h-4 w-32 bg-muted/60 rounded-lg" />
+        <div className="h-24 bg-muted/30 rounded-xl" />
+      </div>
     </div>
   );
 }

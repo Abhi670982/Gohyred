@@ -340,12 +340,69 @@ export default function ResumePage() {
       </AnimatePresence>
 
       {loading ? (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 animate-pulse skeleton-shimmer">
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start animate-pulse">
+          {/* Left Column Skeletons */}
           <div className="lg:col-span-2 space-y-6">
-            <div className="h-44 bg-muted rounded-2xl" />
-            <div className="h-64 bg-muted rounded-2xl" />
+            {/* AI Resume Analyzer Banner Skeleton */}
+            <div className="card-premium p-5 border-primary/20 bg-primary/5 space-y-3">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-primary/20" />
+                  <div className="space-y-2">
+                    <div className="h-4 w-36 bg-muted/60 rounded-lg" />
+                    <div className="h-3 w-48 bg-muted/40 rounded-lg" />
+                  </div>
+                </div>
+                <div className="h-9 w-32 bg-primary/20 rounded-xl hidden sm:block" />
+              </div>
+            </div>
+
+            {/* Upload Dropzone Skeleton */}
+            <div className="card-premium border-2 border-dashed border-border/80 rounded-2xl p-8 text-center flex flex-col items-center justify-center min-h-[210px] space-y-3">
+              <div className="w-12 h-12 rounded-2xl bg-muted/50" />
+              <div className="h-4 w-44 bg-muted/60 rounded-lg" />
+              <div className="h-3 w-64 bg-muted/40 rounded-lg" />
+              <div className="h-8 w-32 bg-muted/50 rounded-xl mt-1" />
+            </div>
+
+            {/* Skills Card Skeleton */}
+            <div className="card-premium p-6 space-y-4">
+              <div className="flex justify-between items-center mb-2">
+                <div className="space-y-1.5">
+                  <div className="h-4 w-24 bg-muted/60 rounded-lg" />
+                  <div className="h-3 w-56 bg-muted/40 rounded-lg" />
+                </div>
+                <div className="h-8 w-24 bg-muted/50 rounded-xl" />
+              </div>
+              <div className="flex flex-wrap gap-2.5 pt-2">
+                <div className="h-7 w-20 bg-muted/40 rounded-xl" />
+                <div className="h-7 w-24 bg-muted/40 rounded-xl" />
+                <div className="h-7 w-16 bg-muted/40 rounded-xl" />
+                <div className="h-7 w-28 bg-muted/40 rounded-xl" />
+                <div className="h-7 w-20 bg-muted/40 rounded-xl" />
+                <div className="h-7 w-22 bg-muted/40 rounded-xl" />
+              </div>
+            </div>
           </div>
-          <div className="h-96 bg-muted rounded-2xl" />
+
+          {/* Right Column Skeletons */}
+          <div className="space-y-6">
+            <div className="card-premium p-5 space-y-4">
+              <div className="h-4 w-36 bg-muted/60 rounded-lg" />
+              <div className="h-20 bg-muted/30 rounded-xl" />
+              <div className="space-y-2 pt-2">
+                <div className="h-3 w-full bg-muted/40 rounded-lg" />
+                <div className="h-3 w-4/5 bg-muted/40 rounded-lg" />
+                <div className="h-3 w-2/3 bg-muted/40 rounded-lg" />
+              </div>
+            </div>
+
+            <div className="card-premium p-5 space-y-4">
+              <div className="h-4 w-28 bg-muted/60 rounded-lg" />
+              <div className="h-10 bg-muted/30 rounded-xl" />
+              <div className="h-10 bg-muted/30 rounded-xl" />
+            </div>
+          </div>
         </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">

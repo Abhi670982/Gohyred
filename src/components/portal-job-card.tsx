@@ -13,12 +13,14 @@ import { useAuthGuard } from '@/hooks/use-auth-guard';
 import { AuthRequiredModal } from '@/components/auth-required-modal';
 import SaveJobButton from '@/components/job-card-actions/SaveJobButton';
 import ShareJobButton from '@/components/job-card-actions/ShareJobButton';
+import { ApplyResumeWarningModal } from '@/components/apply-resume-warning-modal';
 
 interface PortalJobCardProps {
   job: PortalJobDTOV1;
   index?: number;
   userId?: string;
   initialIsSaved?: boolean;
+  hasUploadedResume?: boolean;
   onLimitReached?: (code?: string, message?: string) => void;
   onSavedToggle?: (jobId: string, nowSaved: boolean) => void;
 }
@@ -58,11 +60,13 @@ export default function PortalJobCard({
   index = 0, 
   userId,
   initialIsSaved = false,
+  hasUploadedResume,
   onLimitReached,
   onSavedToggle 
 }: PortalJobCardProps) {
   const { isSignedIn, isLoaded } = useAuthGuard();
   const [showAuthModal, setShowAuthModal] = useState(false);
+  const [showResumeWarningModal, setShowResumeWarningModal] = useState(false);
   const isUserAuthenticated = isLoaded ? isSignedIn : !!userId;
 
   const portalKey = (job.source || job.sourcePortal || 'linkedin').toLowerCase();
@@ -74,22 +78,10 @@ export default function PortalJobCard({
     dot: 'bg-muted-foreground',
   };
 
-
-
   const postedStr = formatRelativeTime(job.postedAtISO);
   const displaySkills = job.matchedSkills?.slice(0, 4) ?? [];
 
-  const handleApply = async (e?: React.MouseEvent) => {
-    if (e) {
-      e.preventDefault();
-      e.stopPropagation();
-    }
-
-    if (!isUserAuthenticated) {
-      setShowAuthModal(true);
-      return;
-    }
-
+  const executeApplyFlow = async () => {
     // Use database ID if available, otherwise use sourceId, otherwise generate temp ID
     const jobIdentifier = job.id || job.sourceId || `temp-${Date.now()}`;
     
@@ -120,91 +112,35 @@ export default function PortalJobCard({
       return;
     }
 
-    // Open loading tab immediately to bypass popup blocker and improve user responsiveness
-    const newTab = window.open('about:blank', '_blank');
-    if (newTab) {
-      newTab.document.write(`
-        <html>
-          <head>
-            <title>Loading Application...</title>
-            <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-            <style>
-              html, body {
-                height: 100%;
-                margin: 0;
-                padding: 0;
-                background-color: #0b0f19;
-              }
-              body {
-                color: #f3f4f6;
-                font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-                display: flex;
-                flex-direction: column;
-                justify-content: center;
-                align-items: center;
-                box-sizing: border-box;
-                text-align: center;
-                padding: 24px;
-              }
-              .content-wrapper {
-                display: flex;
-                flex-direction: column;
-                justify-content: center;
-                align-items: center;
-                max-width: 480px;
-                width: 100%;
-              }
-              .loader {
-                width: 48px;
-                height: 48px;
-                border: 4px solid rgba(255, 255, 255, 0.1);
-                border-left-color: #3b82f6;
-                border-radius: 50%;
-                animation: spin 0.8s linear infinite;
-                margin-bottom: 24px;
-              }
-              @keyframes spin {
-                to { transform: rotate(360deg); }
-              }
-              h2 {
-                margin: 0 0 12px;
-                font-size: 1.35rem;
-                font-weight: 600;
-                line-height: 1.4;
-                letter-spacing: -0.01em;
-              }
-              p {
-                margin: 0;
-                font-size: 0.9rem;
-                color: #9ca3af;
-                line-height: 1.5;
-              }
-              @media (max-width: 640px) {
-                h2 {
-                  font-size: 1.2rem;
-                }
-                p {
-                  font-size: 0.85rem;
-                }
-                .loader {
-                  width: 42px;
-                  height: 42px;
-                  border-width: 3.5px;
-                  margin-bottom: 20px;
-                }
-              }
-            </style>
-          </head>
-          <body>
-            <div class="content-wrapper">
-              <div class="loader"></div>
-              <h2>Redirecting to Sourced Portal</h2>
-              <p>Please wait while we verify your application link...</p>
-            </div>
-          </body>
-        </html>
-      `);
-      newTab.document.close();
+    // Standard portal apply gate flow
+    let newTab: Window | null = null;
+    if (typeof window !== 'undefined') {
+      newTab = window.open('about:blank', '_blank');
+      if (newTab) {
+        newTab.document.write(`
+          <!DOCTYPE html>
+          <html>
+            <head>
+              <title>Redirecting to Job...</title>
+              <style>
+                body { font-family: system-ui, -apple-system, sans-serif; display: flex; align-items: center; justify-center; height: 100vh; margin: 0; background: #09090b; color: #f4f4f5; text-align: center; }
+                .loader { border: 3px solid #27272a; border-top: 3px solid #6366f1; border-radius: 50%; width: 36px; height: 36px; animation: spin 1s linear infinite; margin: 0 auto 16px; }
+                @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+                h2 { font-size: 18px; margin: 0 0 8px; }
+                p { font-size: 13px; color: #a1a1aa; margin: 0; }
+              </style>
+            </head>
+            <body>
+              <div class="content-wrapper">
+                <div class="loader"></div>
+                <h2>Redirecting to Sourced Portal</h2>
+                <p>Please wait while we verify your application link...</p>
+              </div>
+            </body>
+          </html>
+        `);
+        newTab.document.close();
+      }
     }
 
     try {
@@ -225,7 +161,7 @@ export default function PortalJobCard({
       console.log("[Portal Apply Debug] Response:", { status: res.status, data });
 
       if (!res.ok || !data.allowed) {
-        if (newTab) newTab.close(); // Close immediately on denial
+        if (newTab) newTab.close();
         try {
           trackMonetizationEvent('Portal Click Attempt', { portal: portalKey, allowed: false });
         } catch (analyticsError) {
@@ -276,6 +212,25 @@ export default function PortalJobCard({
         openJob(job.applyUrl);
       }
     }
+  };
+
+  const handleApply = async (e?: React.MouseEvent) => {
+    if (e) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+
+    if (!isUserAuthenticated) {
+      setShowAuthModal(true);
+      return;
+    }
+
+    if (hasUploadedResume === false) {
+      setShowResumeWarningModal(true);
+      return;
+    }
+
+    executeApplyFlow();
   };
 
   return (
@@ -444,6 +399,19 @@ export default function PortalJobCard({
         open={showAuthModal}
         onOpenChange={setShowAuthModal}
         redirectUrl={job.applyUrl || undefined}
+      />
+
+      <ApplyResumeWarningModal
+        open={showResumeWarningModal}
+        onClose={() => setShowResumeWarningModal(false)}
+        onConfirmApply={() => {
+          executeApplyFlow();
+        }}
+        onUploadResume={() => {
+          if (typeof window !== 'undefined') {
+            window.location.href = '/resume';
+          }
+        }}
       />
     </motion.div>
   );

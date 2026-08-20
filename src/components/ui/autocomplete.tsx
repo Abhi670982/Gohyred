@@ -341,8 +341,8 @@ export const AutocompleteInput = React.forwardRef<HTMLInputElement, Autocomplete
             className={cn(
               "absolute left-0 right-0 z-[9999] rounded-xl border border-border bg-popover text-popover-foreground shadow-2xl p-1 max-h-56 overflow-y-auto animate-in fade-in duration-150",
               dropdownDirection === "up"
-                ? "bottom-full mb-1.5 top-auto mt-0 slide-in-from-bottom-1"
-                : "top-full mt-1.5 bottom-auto mb-0 slide-in-from-top-1",
+                ? "bottom-full mb-1.5 top-auto mt-0"
+                : "top-full mt-1.5 bottom-auto mb-0",
               dropdownClassName
             )}
           >

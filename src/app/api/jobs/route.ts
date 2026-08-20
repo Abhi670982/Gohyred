@@ -247,26 +247,18 @@ export async function GET(req: NextRequest) {
     }
 
     if (authUser) {
-      // Intent hash excludes pagination/sorting
-      const intentHashParams = new URLSearchParams();
-      if (q) intentHashParams.set("q", q);
-      if (source) intentHashParams.set("source", source);
-      if (location) intentHashParams.set("location", location);
-      if (jobType) intentHashParams.set("jobType", jobType);
-      if (experienceLevel) intentHashParams.set("experienceLevel", experienceLevel);
-      if (remote) intentHashParams.set("remote", remote);
-      if (skills) intentHashParams.set("skills", skills);
-      if (postedAfter) intentHashParams.set("postedAfter", postedAfter);
-      if (category) intentHashParams.set("category", category);
-      
-      const isDefaultSearch = intentHashParams.size === 0 || (intentHashParams.size === 1 && intentHashParams.has("source"));
-      
-      const searchHash = require("crypto").createHash("sha256").update(intentHashParams.toString()).digest("hex");
+      const isManualSearch = searchParams.get("manualSearch") === "1";
 
-      // Match My Skills is gated by its own dedicated daily entitlement above;
-      // it must NOT also consume (or be blocked by) the free distinct-search
-      // limit, so the search-entitlement check is skipped for match requests.
-      if (!isMatchSkillsRequest) {
+      // Search entitlement check applies ONLY to explicit user top-search submissions (manualSearch=1).
+      // Sidebar filter updates, default browsing, and Match My Skills requests NEVER consume search credit.
+      if (isManualSearch && !isMatchSkillsRequest) {
+        const topSearchHashParams = new URLSearchParams();
+        if (q) topSearchHashParams.set("q", q);
+        if (location) topSearchHashParams.set("location", location);
+
+        const isDefaultSearch = topSearchHashParams.size === 0;
+        const searchHash = require("crypto").createHash("sha256").update(topSearchHashParams.toString()).digest("hex");
+
         const { checkSearchEntitlement } = await import("@/lib/entitlements");
         const searchEntitlement = await checkSearchEntitlement(authUser.id, searchHash, isDefaultSearch);
         if (!searchEntitlement.allowed) {

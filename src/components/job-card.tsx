@@ -19,6 +19,7 @@ import { useAuthGuard } from '@/hooks/use-auth-guard';
 import { AuthRequiredModal } from '@/components/auth-required-modal';
 import SaveJobButton from '@/components/job-card-actions/SaveJobButton';
 import ShareJobButton from '@/components/job-card-actions/ShareJobButton';
+import { ApplyResumeWarningModal } from '@/components/apply-resume-warning-modal';
 
 interface JobCardProps {
   job: DbJob;
@@ -27,6 +28,7 @@ interface JobCardProps {
   userId?: string;
   initialIsSaved?: boolean;
   initialIsApplied?: boolean;
+  hasUploadedResume?: boolean;
   onSavedToggle?: (jobId: string, nowSaved: boolean) => void;
   onLimitReached?: (code?: string, message?: string) => void;
 }
@@ -39,11 +41,13 @@ const locationTypeConfig = {
 
 export default function JobCard({
   job, index = 0, userId,
-  initialIsSaved = false, initialIsApplied = false, onSavedToggle, onLimitReached
+  initialIsSaved = false, initialIsApplied = false, hasUploadedResume, onSavedToggle, onLimitReached
 }: JobCardProps) {
   const router = useRouter();
   const { isSignedIn, isLoaded } = useAuthGuard();
   const [showAuthModal, setShowAuthModal] = useState(false);
+  const [showResumeWarningModal, setShowResumeWarningModal] = useState(false);
+  const [pendingApplyEvent, setPendingApplyEvent] = useState<React.MouseEvent | null>(null);
   const isUserAuthenticated = isLoaded ? isSignedIn : !!userId;
 
 
@@ -239,6 +243,13 @@ export default function JobCard({
       setShowAuthModal(true);
       return;
     }
+    if (hasUploadedResume === false) {
+      e.preventDefault();
+      e.stopPropagation();
+      setPendingApplyEvent(e);
+      setShowResumeWarningModal(true);
+      return;
+    }
     processJobApply(e);
   };
 
@@ -247,6 +258,11 @@ export default function JobCard({
     e.stopPropagation();
     if (!isUserAuthenticated) {
       setShowAuthModal(true);
+      return;
+    }
+    if (hasUploadedResume === false) {
+      setPendingApplyEvent(e);
+      setShowResumeWarningModal(true);
       return;
     }
     processJobApply(e);
@@ -432,6 +448,21 @@ export default function JobCard({
         open={showAuthModal}
         onOpenChange={setShowAuthModal}
         redirectUrl={job.applyUrl || `/jobs/${job._id}`}
+      />
+
+      <ApplyResumeWarningModal
+        open={showResumeWarningModal}
+        onClose={() => setShowResumeWarningModal(false)}
+        onConfirmApply={() => {
+          if (pendingApplyEvent) {
+            processJobApply(pendingApplyEvent);
+          } else {
+            router.push(job.applyUrl || `/jobs/${job._id}`);
+          }
+        }}
+        onUploadResume={() => {
+          router.push('/resume');
+        }}
       />
     </motion.div>
   );
