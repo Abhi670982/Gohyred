@@ -4,7 +4,7 @@ import { validateJobsQuery } from "@/lib/api-validators";
 import { calculateRelevanceScore } from "@/lib/relevance";
 import { calculateCandidateSuitability } from "@/lib/candidate-suitability";
 import { KNOWN_JOB_PORTAL_PROVIDERS } from "@/lib/source-category";
-import { queryCareersJobs, JOB_LIST_SELECT, techRoleFallbackScore } from "@/lib/pipeline";
+import { queryCareersJobs, JOB_LIST_SELECT, LIGHT_JOB_LIST_SELECT, techRoleFallbackScore } from "@/lib/pipeline";
 import { dedupeDbJobs } from "@/lib/job-identity";
 import { Prisma, Job, JobType, ExperienceLevel, JobSourceCategory } from "@prisma/client";
 
@@ -581,7 +581,7 @@ export async function GET(req: NextRequest) {
 
       const dbJobs = await prisma.job.findMany({
         where: queryConditions,
-        select: JOB_LIST_SELECT,
+        select: LIGHT_JOB_LIST_SELECT,
         orderBy: (sortBy as string) === 'oldest' || searchParams.get('order') === 'asc'
           ? [{ postedAtDate: "asc" }, { id: "asc" }]
           : [{ postedAtDate: "desc" }, { id: "desc" }],

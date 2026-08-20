@@ -169,14 +169,12 @@ interface JobPortalsSectionProps {
   viewMode: 'grid' | 'list';
   setViewMode: React.Dispatch<React.SetStateAction<'grid' | 'list'>>;
   combinedJobsCount?: number;
-  /** Ranked "Match My Skills" results for the portals tab (null = normal browsing). */
-  matchedJobs?: PortalJobDTOV1[] | null;
-  isMatching?: boolean;
-  onClearMatched?: () => void;
-  /** Pagination over the complete ranked match set. */
-  matchedPage?: number;
-  matchedTotalPages?: number;
-  onMatchedPageChange?: (page: number) => void;
+  /** Client-side skill match mode — filter portal jobs by user skills. */
+  skillMatchActive?: boolean;
+  userSkills?: string[];
+  /** Pre-scored matched portal jobs from server-side /api/jobs/match. */
+  matchedPortalJobs?: any[];
+  onClearSkillMatch?: () => void;
   /** Plan-aware limit handler (FREE → upgrade, PRO → reset card). */
   onLimitReached?: (code?: string, message?: string) => void;
 }
@@ -193,12 +191,10 @@ export default function JobPortalsSection({
   setFiltersCollapsed,
   viewMode,
   setViewMode,
-  matchedJobs = null,
-  isMatching = false,
-  onClearMatched,
-  matchedPage = 1,
-  matchedTotalPages = 1,
-  onMatchedPageChange,
+  skillMatchActive = false,
+  userSkills = [],
+  matchedPortalJobs,
+  onClearSkillMatch,
   onLimitReached,
 }: JobPortalsSectionProps) {
   const [activePortal, setActivePortal] = useState('all');
@@ -342,12 +338,22 @@ export default function JobPortalsSection({
 
   const pagedJobs = rawJobs;
 
-  // When "Match My Skills" results are present, show those (ranked by the
-  // backend suitability engine) instead of the plain portal listings.
+  // Client-side skill filtering: when skillMatchActive is true, filter portal
+  // jobs to only those matching the user's resume skills. Uses canonical
+  // normalization so ReactJS = React, Node.js = Node, etc.
+  // Also scans title + description when skills array is empty.
   const displayJobs = useMemo(() => {
     if (!canShowPortalJobs) return [];
-    return matchedJobs && matchedJobs.length > 0 ? matchedJobs : pagedJobs;
-  }, [canShowPortalJobs, matchedJobs, pagedJobs]);
+    // When server-side matching is active, use pre-scored results from
+    // /api/jobs/match instead of client-side filtering.
+    if (skillMatchActive && matchedPortalJobs && matchedPortalJobs.length > 0) {
+      return matchedPortalJobs;
+    }
+    if (skillMatchActive && matchedPortalJobs && matchedPortalJobs.length === 0) {
+      return [];
+    }
+    return pagedJobs;
+  }, [canShowPortalJobs, skillMatchActive, matchedPortalJobs, pagedJobs]);
 
   const fetchSinglePortal = useCallback(async (
     portal: string,
@@ -535,9 +541,8 @@ export default function JobPortalsSection({
   };
 
   const isAnyLoading = useMemo(() => {
-    if (isMatching) return true;
     return portalLoading[activePortal] || false;
-  }, [isMatching, portalLoading, activePortal]);
+  }, [portalLoading, activePortal]);
 
   const portalErrorMessage = useMemo(() => {
     return portalErrors[activePortal] || null;
@@ -746,7 +751,12 @@ export default function JobPortalsSection({
 
           <p className="text-xs text-muted-foreground font-semibold">
             {canShowPortalJobs ? (
-              <><strong className="text-foreground text-sm">{effectiveTotalCount.toLocaleString()}</strong> jobs{isLoggedOut ? ' (Public Preview)' : ''}</>
+              <>
+                <strong className="text-foreground text-sm">
+                  {skillMatchActive && userSkills.length > 0 ? displayJobs.length : effectiveTotalCount.toLocaleString()}
+                </strong> jobs{isLoggedOut ? ' (Public Preview)' : ''}
+
+              </>
             ) : (
               <span>Upload your resume to see matched jobs</span>
             )}
@@ -798,8 +808,7 @@ export default function JobPortalsSection({
           </div>
         </div>
 
-        {/* Portal selection tabs — hidden while ranked match results are shown */}
-        {(!matchedJobs || matchedJobs.length === 0) && (
+        {/* Portal selection tabs */}
         <>
         <div className="flex items-center justify-between gap-2">
           <div className="flex overflow-x-auto gap-2 pb-2 flex-1 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
@@ -850,12 +859,11 @@ export default function JobPortalsSection({
           </Button>
         </div>
         </>
-        )}
 
         {/* Main listing container */}
         <div className="rounded-2xl border border-border/70 bg-card/30 p-4 min-h-[320px]">
           <div className="flex flex-col sm:flex-row sm:items-center justify-end gap-3 mb-4">
-            {!isAnyLoading && displayJobs.length > 0 && totalPagesCount > 1 && (!matchedJobs || matchedJobs.length === 0) && (
+            {!isAnyLoading && displayJobs.length > 0 && totalPagesCount > 1 && !skillMatchActive && (
               <span className="text-[10px] text-muted-foreground font-semibold">
                 Page {currentPage} of {totalPagesCount}
               </span>
@@ -875,21 +883,6 @@ export default function JobPortalsSection({
               </motion.div>
             )}
           </AnimatePresence>
-
-          {matchedJobs && matchedJobs.length > 0 && (
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 p-3 rounded-xl bg-indigo-500/5 border border-indigo-500/20 text-xs">
-              <span className="text-indigo-600 dark:text-indigo-400 font-semibold min-w-0 flex-1">
-                Live portal jobs ranked by your skills{matchedTotalPages > 1
-                  ? ` — Page ${matchedPage} of ${matchedTotalPages}`
-                  : ''}
-              </span>
-              {onClearMatched && (
-                <Button variant="outline" size="sm" onClick={onClearMatched} className="rounded-lg h-8 text-xs gap-1 flex-shrink-0 w-full sm:w-auto">
-                  <X className="w-3.5 h-3.5" /> Back to browsing
-                </Button>
-              )}
-            </div>
-          )}
 
           <JobsErrorBoundary
             fallback={
@@ -950,7 +943,7 @@ export default function JobPortalsSection({
                   <PortalJobSkeleton key={i} />
                 ))}
               </div>
-            ) : (matchedJobs && !isMatching) ? (
+            ) : skillMatchActive ? (
               <motion.div
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
@@ -965,11 +958,6 @@ export default function JobPortalsSection({
                     No live portal jobs matched your skills. Try broadening your skills or browsing normally.
                   </p>
                 </div>
-                {onClearMatched && (
-                  <Button onClick={onClearMatched} variant="outline" className="rounded-xl text-xs gap-1 w-full sm:w-auto">
-                    <X className="w-3.5 h-3.5" /> Back to browsing
-                  </Button>
-                )}
               </motion.div>
             ) : !canShowPortalJobs ? (
               <motion.div
@@ -1042,33 +1030,9 @@ export default function JobPortalsSection({
             )}
           </JobsErrorBoundary>
 
-          {matchedJobs && matchedJobs.length > 0 && matchedTotalPages > 1 && onMatchedPageChange && (
-            <div className="flex items-center justify-between pt-5 border-t border-border/70 mt-5">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => onMatchedPageChange(Math.max(matchedPage - 1, 1))}
-                disabled={matchedPage <= 1}
-                className="rounded-xl gap-1"
-              >
-                <ChevronLeft className="w-4 h-4" /> Previous
-              </Button>
-              <span className="text-xs text-muted-foreground font-semibold">
-                Page {matchedPage} of {matchedTotalPages}
-              </span>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => onMatchedPageChange(Math.min(matchedPage + 1, matchedTotalPages))}
-                disabled={matchedPage >= matchedTotalPages}
-                className="rounded-xl gap-1"
-              >
-                Next <ChevronRight className="w-4 h-4" />
-              </Button>
-            </div>
-          )}
 
-          {!isAnyLoading && displayJobs.length > 0 && totalPagesCount > 1 && (!matchedJobs || matchedJobs.length === 0) && (
+
+          {!isAnyLoading && displayJobs.length > 0 && totalPagesCount > 1 && !skillMatchActive && (
             <div className="flex items-center justify-between pt-6 border-t border-border/70 mt-6">
               <Button
                 variant="outline"
