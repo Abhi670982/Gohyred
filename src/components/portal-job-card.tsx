@@ -288,6 +288,17 @@ export default function PortalJobCard({
                   <span className={cn('w-1.5 h-1.5 rounded-full', srcConfig.dot)} />
                   {srcConfig.label}
                 </span>
+                {/* Match Score Badge */}
+                {(job as any).matchScore != null && (job as any).matchScore > 0 && (
+                  <span className={cn(
+                    'inline-flex items-center text-[9px] h-4 font-bold px-1.5 rounded-full flex-shrink-0',
+                    (job as any).matchScore >= 80 ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20'
+                    : (job as any).matchScore >= 60 ? 'bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/20'
+                    : 'bg-orange-500/15 text-orange-600 dark:text-orange-400 border border-orange-500/20'
+                  )}>
+                    {(job as any).matchScore}% Match
+                  </span>
+                )}
               </div>
               <div className="flex items-center gap-1 mt-0.5">
                 <Building2 className="w-3 h-3 text-muted-foreground" />

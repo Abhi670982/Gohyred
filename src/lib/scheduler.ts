@@ -8,7 +8,7 @@ import { getCrawlQueue, enqueueCrawlJob } from "./queue";
  * An interval of 8 hours (28,800,000 ms) executes reliably 3 times per 24-hour cycle UTC.
  */
 export const CAREERS_SCHEDULER_ID = "careers-scheduled-crawl-scheduler";
-export const CAREERS_SCHEDULE_EVERY_MS = 24 * 60 * 60 * 1000; // 24 hours in ms
+export const CAREERS_SCHEDULE_EVERY_MS = 8 * 60 * 60 * 1000; // 8 hours in ms
 
 export interface SchedulerRegisterResult {
   registered: boolean;
@@ -32,8 +32,8 @@ export async function registerCareersScheduler(): Promise<SchedulerRegisterResul
       registered: false,
       schedulerId: CAREERS_SCHEDULER_ID,
       cadenceMs: CAREERS_SCHEDULE_EVERY_MS,
-      cadenceHours: 24,
-      runsPerDay: 1,
+      cadenceHours: 8,
+      runsPerDay: 3,
     };
   }
 
@@ -64,15 +64,15 @@ export async function registerCareersScheduler(): Promise<SchedulerRegisterResul
     );
 
     console.log(
-      `[Scheduler] Idempotently registered recurring Company Careers acquisition scheduler: "${CAREERS_SCHEDULER_ID}" (Cadence: Every 24h / 1x daily UTC).`
+      `[Scheduler] Idempotently registered recurring Company Careers acquisition scheduler: "${CAREERS_SCHEDULER_ID}" (Cadence: Every 8h / 3x daily UTC).`
     );
 
     return {
       registered: true,
       schedulerId: CAREERS_SCHEDULER_ID,
       cadenceMs: CAREERS_SCHEDULE_EVERY_MS,
-      cadenceHours: 24,
-      runsPerDay: 1,
+      cadenceHours: 8,
+      runsPerDay: 3,
     };
   } catch (err: any) {
     console.error(`[Scheduler Error] Failed to register careers scheduler: ${err.message}`);

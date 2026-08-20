@@ -423,9 +423,11 @@ export default function JobCard({
             {typeof job.matchScore === 'number' && job.matchScore > 0 ? (
               <div className={cn(
                 'text-xs font-bold px-2 py-0.5 rounded-full',
-                job.matchScore >= 85
+                job.matchScore >= 80
                   ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
-                  : 'bg-blue-500/10 text-blue-600 dark:text-blue-400'
+                  : job.matchScore >= 60
+                    ? 'bg-blue-500/10 text-blue-600 dark:text-blue-400'
+                    : 'bg-orange-500/10 text-orange-600 dark:text-orange-400'
               )}>
                 {job.matchScore}% match
               </div>

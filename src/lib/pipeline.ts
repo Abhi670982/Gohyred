@@ -80,16 +80,33 @@ export function techRoleFallbackScore(
 // Columns needed to render/map a job in the UI. Deliberately excludes the large
 // descriptionHtml blob — it is never consumed by the frontend, and fetching it
 // for thousands of jobs (Match My Skills ranks EVERY job) dominates latency.
+// Optimized to exclude responsibilities and benefits which are never consumed in lists or scoring.
 export const JOB_LIST_SELECT = {
   id: true, title: true, company: true, companyLogo: true, companyColor: true,
   location: true, locationType: true, salary: true, salaryMin: true, salaryMax: true,
   experience: true, experienceLevel: true, type: true, skills: true, matchScore: true,
   matchedSkill: true, postedAt: true, postedAtDate: true, description: true,
-  requirements: true, responsibilities: true, benefits: true, applicants: true,
+  requirements: true, applicants: true, featured: true, category: true, source: true,
+  sourceCategory: true, applyUrl: true, sourceId: true, sourceUrl: true, city: true,
+  country: true, isRemote: true, jobType: true, salaryCurrency: true,
+  salaryPeriod: true, expiresAt: true, fetchedAt: true, dedupeHash: true,
+  isActive: true, createdAt: true, updatedAt: true,
+} as const;
+
+// Lightweight projection for lists — excludes large blob fields
+// (responsibilities, benefits, descriptionHtml) that are never consumed by
+// the frontend or scoring. Retains description + requirements for server-side
+// suitability scoring.
+export const LIGHT_JOB_LIST_SELECT = {
+  id: true, title: true, company: true, companyLogo: true, companyColor: true,
+  location: true, locationType: true, salary: true, salaryMin: true, salaryMax: true,
+  experience: true, experienceLevel: true, type: true, skills: true, matchScore: true,
+  matchedSkill: true, postedAt: true, postedAtDate: true, applicants: true,
   featured: true, category: true, source: true, sourceCategory: true, applyUrl: true,
   sourceId: true, sourceUrl: true, city: true, country: true, isRemote: true,
   jobType: true, salaryCurrency: true, salaryPeriod: true, expiresAt: true,
   fetchedAt: true, dedupeHash: true, isActive: true, createdAt: true, updatedAt: true,
+  description: true, requirements: true,
 } as const;
 
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
@@ -188,7 +205,7 @@ export async function queryCareersJobs(params: {
     // 2. Fetch paginated records directly with skip & take
     const dbJobs = await prisma.job.findMany({
       where: baseWhere,
-      select: JOB_LIST_SELECT,
+      select: LIGHT_JOB_LIST_SELECT,
       orderBy: sortMode === 'latest' 
         ? [{ postedAtDate: "desc" }, { id: "desc" }]
         : [{ postedAtDate: "asc" }, { id: "asc" }],

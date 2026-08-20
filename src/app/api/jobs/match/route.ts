@@ -3,6 +3,13 @@ import { prisma } from "@/lib/prisma";
 import { requireAuthUser, safeErrorResponse } from "@/lib/security";
 import { dedupeDbJobs } from "@/lib/job-identity";
 import { JOB_LIST_SELECT } from "@/lib/pipeline";
+import {
+  buildUserProfile,
+  matchAllJobs,
+  MatchingInput,
+  clearMatchCache,
+  cacheMatchResult,
+} from "@/lib/skill-matching";
 
 export const dynamic = "force-dynamic";
 
@@ -30,11 +37,14 @@ function mapJob(j: any) {
     featured: j.featured,
     category: j.category,
     source: j.source,
+    sourceCategory: j.sourceCategory,
+    description: j.description,
+    requirements: j.requirements,
     applyUrl: j.applyUrl,
     dedupeHash: j.dedupeHash,
     isActive: j.isActive,
     createdAt: j.createdAt,
-    updatedAt: j.updatedAt
+    updatedAt: j.updatedAt,
   };
 }
 
@@ -49,10 +59,18 @@ export async function POST(req: NextRequest) {
     const rateLimitError = checkRateLimit(req, { limit: 20, windowMs: 15 * 60 * 1000, identifier: mongoUser.id });
     if (rateLimitError) return rateLimitError;
 
-    // Check if user has uploaded a resume (Section 1 requirement)
+    // Fetch full profile with skills, experience, projects, education
     const profile = await prisma.profile.findUnique({
       where: { userId: mongoUser.id },
-      select: { resumeUrl: true, resumeText: true, skills: true }
+      select: {
+        resumeUrl: true,
+        resumeText: true,
+        skills: true,
+        experience: true,
+        resumeCategory: true,
+        resumeSummary: true,
+        suggestedRoles: true,
+      },
     });
 
     const hasResume = Boolean(profile?.resumeUrl || profile?.resumeText);
@@ -61,7 +79,7 @@ export async function POST(req: NextRequest) {
         {
           success: false,
           code: "RESUME_REQUIRED",
-          error: "Upload your resume to unlock personalized job matching."
+          error: "Upload your resume to unlock personalized job matching.",
         },
         { status: 400 }
       );
@@ -74,52 +92,100 @@ export async function POST(req: NextRequest) {
       .map((s: string) => s.trim().slice(0, 100))
       .slice(0, 50);
 
+    // Fetch projects for richer user profile
+    const projects = await prisma.project.findMany({
+      where: { profileId: (profile as any)?.id },
+      select: { name: true, tech: true },
+    });
+
     const userSkills: string[] = sanitizedSkills.length > 0
       ? sanitizedSkills
       : (profile?.skills?.map((s: any) => s.name) || []);
+
+    // Build comprehensive user profile
+    const userProfile = buildUserProfile({
+      skills: (profile?.skills || []).map((s: any) => ({ name: s.name, level: s.level })),
+      experience: profile?.experience ?? undefined,
+      projects: projects.map(p => ({ name: p.name, tech: p.tech })),
+      suggestedRoles: (profile?.suggestedRoles as string[] | null) || [],
+      resumeCategory: profile?.resumeCategory || "",
+      resumeSummary: profile?.resumeSummary || "",
+    });
 
     const { getActiveJobWhereClause } = await import("@/lib/job-freshness");
     const activeJobs = await prisma.job.findMany({
       where: getActiveJobWhereClause(),
       select: JOB_LIST_SELECT,
-      orderBy: { postedAtDate: "desc" }
+      orderBy: { postedAtDate: "desc" },
     });
 
     // Server-side global dedup: one card per job regardless of source/URL.
     const { unique: dedupedActiveJobs } = dedupeDbJobs(activeJobs);
 
-    const { calculateDetailedRelevance } = await import("@/lib/relevance");
-    const matched = dedupedActiveJobs.map(j => {
-      const result = calculateDetailedRelevance(
-        {
-          title: j.title,
-          company: j.company,
-          skills: j.skills,
-          description: j.description,
-          requirements: j.requirements
-        },
-        userSkills
-      );
-      return {
-        job: j,
-        matchScore: result.score,
-        matchedSkills: result.matchedSkills
-      };
-    }).filter(m => m.matchScore > 0);
-
-    matched.sort((a, b) => b.matchScore - a.matchScore);
-    const matchedJobsList = matched.map(m => ({
-      ...mapJob(m.job),
-      matchScore: m.matchScore
+    // Convert jobs to MatchingInput format
+    const matchingInputs: MatchingInput[] = dedupedActiveJobs.map((j: any) => ({
+      jobId: j.id,
+      title: j.title,
+      company: j.company,
+      skills: j.skills || [],
+      description: j.description || "",
+      requirements: j.requirements || [],
+      experience: j.experience || "",
+      category: j.category || "",
     }));
+
+    // Use the comprehensive matching engine
+    const results = matchAllJobs(matchingInputs, userProfile, { minScore: 5 });
+
+    // Cache individual results for later retrieval
+    for (const result of results) {
+      cacheMatchResult(mongoUser.id, userSkills, result);
+    }
+
+    // Build response — attach match scores to job objects
+    const matchedJobsList = results.map(r => {
+      const job = dedupedActiveJobs.find((j: any) => j.id === r.jobId);
+      if (!job) return null;
+      return {
+        ...mapJob(job),
+        matchScore: r.overallScore,
+        _matchMeta: {
+          skillScore: r.skillScore,
+          semanticScore: r.semanticScore,
+          roleScore: r.roleScore,
+          experienceScore: r.experienceScore,
+          preferredScore: r.preferredScore,
+          matchedSkills: r.matchedSkills,
+          relatedSkills: r.relatedSkills,
+          missingRequiredSkills: r.missingRequiredSkills,
+          missingPreferredSkills: r.missingPreferredSkills,
+          reason: r.reason,
+        },
+      };
+    }).filter(Boolean);
 
     return NextResponse.json({
       success: true,
       data: matchedJobsList,
-      matchedCount: matchedJobsList.length
+      matchedCount: matchedJobsList.length,
+      totalCount: dedupedActiveJobs.length,
     });
 
   } catch (error: unknown) {
     return safeErrorResponse(error, "Failed to match jobs");
+  }
+}
+
+// DELETE clears the match cache for the current user
+export async function DELETE(req: NextRequest) {
+  try {
+    const { user: mongoUser, errorResponse } = await requireAuthUser();
+    if (errorResponse) return errorResponse;
+
+    clearMatchCache(mongoUser.id);
+
+    return NextResponse.json({ success: true, message: "Match cache cleared" });
+  } catch (error: unknown) {
+    return safeErrorResponse(error, "Failed to clear match cache");
   }
 }
