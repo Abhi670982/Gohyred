@@ -172,6 +172,7 @@ model Job {
   @@index([postedAtDate(sort: Desc), isActive, source])
   @@index([matchedSkill, postedAtDate(sort: Desc)])
   @@index([fingerprint])
+  @@index([sourceId])
   @@index([source, sourceJobKey])
   @@index([canonicalUrlKey])
   @@map("jobs")
