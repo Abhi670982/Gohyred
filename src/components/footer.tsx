@@ -40,6 +40,17 @@ const LinkedinIcon = ({ className }: { className?: string }) => (
   </svg>
 );
 
+const XIcon = ({ className }: { className?: string }) => (
+  <svg
+    className={className}
+    viewBox="0 0 24 24"
+    fill="currentColor"
+    aria-hidden="true"
+  >
+    <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
+  </svg>
+);
+
 const footerLinks = {
   Product: [
     { label: 'Find Jobs', href: '/jobs' },
@@ -80,6 +91,15 @@ export default function Footer() {
               </p>
               <div className="flex items-center gap-3">
                 <a
+                  href="https://x.com/Gohyred"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="Gohyred on X"
+                  className="w-9 h-9 rounded-xl bg-accent/50 hover:bg-accent text-muted-foreground hover:text-foreground border border-border/50 flex items-center justify-center transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary touch-auto"
+                >
+                  <XIcon className="w-4 h-4" />
+                </a>
+                <a
                   href="https://www.instagram.com/gohyred/"
                   target="_blank"
                   rel="noopener noreferrer"
@@ -109,7 +129,7 @@ export default function Footer() {
                 {links.map((link) => (
                   <li key={link.label}>
                     <Link
-                      href={link.href === '/jobs' ? (isSignedIn ? '/jobs' : '/sign-in') : link.href}
+                      href={(link.href === '/jobs' || link.href === '/resume') ? (isSignedIn ? link.href : '/sign-in') : link.href}
                       className="text-sm text-muted-foreground hover:text-foreground transition-colors"
                     >
                       {link.label}
