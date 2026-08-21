@@ -11,10 +11,20 @@ interface SharedJobPageProps {
 export default async function SharedJobPage({ params }: SharedJobPageProps) {
   const { shareId } = await params;
 
-  // Try to find the job by ID (shareId is the job ID)
-  const job = await prisma.job.findUnique({
+  // Try to find the job by Prisma database ID first
+  let job = await prisma.job.findUnique({
     where: { id: shareId },
   });
+
+  // Fallback: portal jobs shared via sourceId (e.g. LinkedIn/Jooble external IDs)
+  // When portal-job-card.tsx generates a share URL using sourceId instead of the
+  // database id, the initial lookup above returns null. Try sourceId as fallback.
+  if (!job) {
+    job = await prisma.job.findFirst({
+      where: { sourceId: shareId },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
 
   if (!job || !job.isActive) {
     notFound();
@@ -26,13 +36,25 @@ export default async function SharedJobPage({ params }: SharedJobPageProps) {
 export async function generateMetadata({ params }: SharedJobPageProps) {
   const { shareId } = await params;
   
-  const job = await prisma.job.findUnique({
+  let job = await prisma.job.findUnique({
     where: { id: shareId },
     select: {
       title: true,
       company: true,
     },
   });
+
+  // Fallback to sourceId lookup (same as the page component)
+  if (!job) {
+    job = await prisma.job.findFirst({
+      where: { sourceId: shareId },
+      select: {
+        title: true,
+        company: true,
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
 
   if (!job) {
     return {
