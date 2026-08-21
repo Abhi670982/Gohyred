@@ -1,6 +1,7 @@
 import { cache } from 'react';
 import { currentUser, auth } from "@clerk/nextjs/server";
 import { prisma } from "./prisma";
+import { sendWelcomeEmail } from "./notifications/email-sender";
 
 export const getOrCreateMongoUser = cache(async () => {
   let clerkId: string | null = null;
@@ -113,6 +114,13 @@ export const getOrCreateMongoUser = cache(async () => {
       });
 
       console.log(`[Auth Sync] Created new PostgreSQL User and Profile for Clerk user: ${clerkId}`);
+
+      // Send welcome email (fire-and-forget — don't block auth flow)
+      if (email) {
+        sendWelcomeEmail(user.id, fullName, email).catch((err) =>
+          console.error(`[Auth Sync] Welcome email failed for ${email}:`, err)
+        );
+      }
     }
 
     return {
