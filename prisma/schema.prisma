@@ -8,31 +8,37 @@ datasource db {
 }
 
 model User {
-  id             String             @id @default(uuid())
-  clerkId        String?            @unique
-  fullName       String
-  email          String             @unique
-  profileImage   String?
-  role           String             @default("jobseeker")
-  status         UserStatus         @default(active)
-  createdAt      DateTime           @default(now())
-  updatedAt      DateTime           @updatedAt
-  activities     Activity[]
-  applications   Application[]
-  proWaitlist    ProWaitlist?
-  profile        Profile?
-  reports        Report[]
-  resumeAnalyses ResumeAnalysis[]
-  parsingLogs    ResumeParsingLog[]
-  savedJobs      SavedJob[]
-  subscription   Subscription?
-  crawlState     UserCrawlState?
-  userJobs       UserJob[]
-  usages         UserUsage[]
+  id                   String             @id @default(uuid())
+  clerkId              String?            @unique
+  fullName             String
+  email                String             @unique
+  profileImage         String?
+  role                 String             @default("jobseeker")
+  status               UserStatus         @default(active)
+  welcomeEmailSent     Boolean            @default(false)
+  welcomeEmailSentAt   DateTime?
+  lastJobEmailSentAt   DateTime?
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
+  activities           Activity[]
+  applications         Application[]
+  emailLogs            EmailLog[]
+  proWaitlist          ProWaitlist?
+  profile              Profile?
+  reports              Report[]
+  resumeAnalyses       ResumeAnalysis[]
+  parsingLogs          ResumeParsingLog[]
+  savedJobs            SavedJob[]
+  subscription         Subscription?
+  crawlState           UserCrawlState?
+  userJobs             UserJob[]
+  usages               UserUsage[]
 
   @@index([createdAt(sort: Desc)])
   @@index([role])
   @@index([status])
+  @@index([welcomeEmailSent])
+  @@index([lastJobEmailSentAt])
   @@map("users")
 }
 
@@ -762,6 +768,25 @@ model UserJobVisitLog {
   @@unique([userId, usageDate, jobId])
   @@index([userId, usageDate])
   @@map("user_job_visit_logs")
+}
+
+model EmailLog {
+  id                String   @id @default(uuid())
+  userId            String
+  type              String
+  jobIds            String[] @default([])
+  status            String   @default("sent")
+  providerMessageId String?
+  errorMsg          String?
+  sentAt            DateTime @default(now())
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, type, status, sentAt(sort: Desc)])
+  @@index([userId, sentAt(sort: Desc)])
+  @@index([sentAt(sort: Desc)])
+  @@map("email_logs")
 }
 
 enum UserStatus {
