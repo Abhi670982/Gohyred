@@ -36,26 +36,31 @@ export async function GET(req: NextRequest) {
     // (source='careers' / sourceCategory='COMPANY_CAREER') are NEVER allowed in
     // this section, even though the subscription gate lists careers sources as
     // permitted for other endpoints.
-    const PORTAL_SOURCES = ["linkedin", "indeed", "naukri", "internshala", "foundit", "wellfound"];
+    const PORTAL_SOURCES = ["linkedin", "indeed", "naukri", "internshala", "foundit", "wellfound", "jooble", "adzuna", "himalayas"];
+    const OTHER_PORTAL_SOURCES = ["jooble", "adzuna", "himalayas"];
     let portalCondition: Prisma.JobWhereInput = {};
     if (allowedSources) {
       // Intersect the user's permitted sources with the known portal list so
       // careers sources ('careers', 'company_career', 'company_website') drop out.
       const permittedPortals = allowedSources.filter((s) => PORTAL_SOURCES.includes(s));
-      if (portal !== "all" && PORTAL_SOURCES.includes(portal) && (permittedPortals.length === 0 || permittedPortals.includes(portal))) {
+      if (portal === "other") {
+        portalCondition = { source: { in: OTHER_PORTAL_SOURCES } };
+      } else if (portal !== "all" && PORTAL_SOURCES.includes(portal) && (permittedPortals.length === 0 || permittedPortals.includes(portal))) {
         portalCondition = { source: portal };
       } else {
         portalCondition = { source: { in: permittedPortals.length > 0 ? permittedPortals : PORTAL_SOURCES } };
       }
+    } else if (portal === "other") {
+      portalCondition = { source: { in: OTHER_PORTAL_SOURCES } };
     } else if (portal !== "all") {
       portalCondition = { source: portal };
     } else {
       portalCondition = { source: { in: PORTAL_SOURCES } };
     }
 
-    // STRICT: only the 6 live job portal sources belong in this endpoint.
+    // STRICT: only the live job portal sources belong in this endpoint.
     const categoryCondition: Prisma.JobWhereInput = {
-      source: portal !== "all" && PORTAL_SOURCES.includes(portal) ? portal : { in: PORTAL_SOURCES },
+      source: portal === "other" ? { in: OTHER_PORTAL_SOURCES } : (portal !== "all" && PORTAL_SOURCES.includes(portal) ? portal : { in: PORTAL_SOURCES }),
     };
 
     const { getActiveJobWhereClause } = await import("@/lib/job-freshness");
@@ -211,11 +216,15 @@ export async function GET(req: NextRequest) {
       internshala: 0,
       foundit: 0,
       wellfound: 0,
+      other: 0,
     };
 
     countsBySource.forEach((item) => {
-      if (item.source && item.source.toLowerCase() in portalCounts) {
-        portalCounts[item.source.toLowerCase()] = item._count.id;
+      const src = (item.source || '').toLowerCase();
+      if (src in portalCounts) {
+        portalCounts[src] = item._count.id;
+      } else if (OTHER_PORTAL_SOURCES.includes(src)) {
+        portalCounts.other += item._count.id;
       }
     });
 
