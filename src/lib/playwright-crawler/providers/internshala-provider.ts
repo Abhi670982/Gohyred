@@ -105,6 +105,14 @@ export class InternshalaProvider extends BasePlaywrightProvider {
           )
           .catch(() => "");
 
+        // Posted date — from detail-row-2 or status-success
+        const postedDate = await card
+          .$eval(
+            "div.detail-row-2-container, div.status-success",
+            (el: any) => el.textContent?.trim() || null
+          )
+          .catch(() => null);
+
         // External ID — extract from URL pattern /job/detail/...-at-...-XXXXXXXXXX
         let externalId: string | null = null;
         if (jobUrl) {
@@ -129,7 +137,7 @@ export class InternshalaProvider extends BasePlaywrightProvider {
           jobUrl: fullUrl,
           source: "internshala",
           externalJobId: externalId,
-          postedDate: null,
+          postedDate: postedDate,
           employmentType: isInternship ? "internship" : "full-time",
           salary,
           remoteType: this.isRemote(location, title),

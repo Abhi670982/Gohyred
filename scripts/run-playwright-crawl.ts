@@ -1,12 +1,13 @@
 #!/usr/bin/env ts-node
+import "dotenv/config";
 /**
  * Playwright Crawler Runner
  *
  * Standalone script to run the Playwright-based job fetcher.
  * Usage:
- *   npx ts-node scripts/run-playwright-crawl.ts --query "react developer" --location "Bangalore"
- *   npx ts-node scripts/run-playwright-crawl.ts --sources naukri,foundit
- *   npx ts-node scripts/run-playwright-crawl.ts --all
+ *   npx tsx scripts/run-playwright-crawl.ts --query "react developer" --location "Bangalore"
+ *   npx tsx scripts/run-playwright-crawl.ts --sources naukri,foundit
+ *   npx tsx scripts/run-playwright-crawl.ts --all
  */
 
 import { crawlPlaywrightJobs } from "../src/lib/playwright-crawler";
@@ -39,6 +40,26 @@ async function main() {
     `=== Mode: ${isDryRun ? "DRY-RUN (no DB writes)" : "PRODUCTION (DB write)"} ===`
   );
   console.log("============================================================");
+
+  // Validate DB connection before expensive crawl
+  if (!isDryRun) {
+    const dbUrl = process.env.DATABASE_URL;
+    if (!dbUrl) {
+      console.error("[DB] ERROR: DATABASE_URL is not configured.");
+      console.error("[DB] Crawler stopped before fetching jobs.");
+      process.exit(1);
+    }
+    console.log("[DB] Database configuration detected.");
+    try {
+      const { prisma } = await import("../src/lib/prisma");
+      await prisma.$queryRaw`SELECT 1`;
+      console.log("[DB] Database connection successful.");
+    } catch (err: any) {
+      console.error(`[DB] ERROR: Database connection failed: ${err.message}`);
+      console.error("[DB] Crawler stopped before fetching jobs.");
+      process.exit(1);
+    }
+  }
 
   let sources: PlaywrightSource[] | undefined;
   if (runAll) {

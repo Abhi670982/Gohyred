@@ -19,6 +19,7 @@
 import type { NormalizedJob, PlaywrightSource } from "./core/types";
 import { persistPortalJobs } from "@/lib/portal-jobs-persist";
 import type { PersistMetrics } from "@/lib/portal-jobs-persist";
+import { parsePostedDateStrict } from "@/lib/parse-posted-date";
 
 /**
  * Map Playwright source names to the source string used in the Job table.
@@ -34,6 +35,18 @@ function mapSource(rawSource: PlaywrightSource): string {
  * The persist function expects jobs matching the PortalUnifiedJob shape (mostly).
  */
 function toPersistFormat(job: NormalizedJob): any {
+  // Parse relative dates ("2 days ago", "just now") into real timestamps
+  // using the existing parsePostedDateStrict() from the application.
+  // This is the SAME parser used by all portal-fetcher adapters.
+  let parsedDate: Date | null = null;
+  let postedAtISO: string | null = null;
+  if (job.postedDate) {
+    parsedDate = parsePostedDateStrict(job.postedDate);
+    if (parsedDate) {
+      postedAtISO = parsedDate.toISOString();
+    }
+  }
+
   return {
     sourceId: job.externalJobId,
     source: mapSource(job.source),
@@ -51,9 +64,9 @@ function toPersistFormat(job: NormalizedJob): any {
     salaryMax: null,
     description: job.description,
     skills: job.skills || [],
-    postedDate: job.postedDate,
-    postedAtISO: job.postedDate,
-    isDateless: !job.postedDate,
+    postedDate: postedAtISO,
+    postedAtISO: postedAtISO,
+    isDateless: !parsedDate,
     dedupeHash: "", // Will be computed by persistPortalJobs
   };
 }
