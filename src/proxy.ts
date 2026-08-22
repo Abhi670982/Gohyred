@@ -47,7 +47,7 @@ const isProtectedRoute = createRouteMatcher([
   "/admin(.*)",
   "/test-upload(.*)",
   "/jobs/saved(.*)",
-  "/resume/analyzer(.*)",
+  "/resume(.*)",
 ]);
 
 const allowedOrigins = [

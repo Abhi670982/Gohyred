@@ -27,9 +27,73 @@ import { parsePostedDate } from '@/lib/parse-posted-date';
 import Link from 'next/link';
 import { JobsErrorBoundary } from '@/components/error-boundary';
 import { UpgradeModal } from '@/components/pricing/UpgradeModal';
+import { AuthRequiredModal } from '@/components/auth-required-modal';
 import { fetchCurrentUser, fetchSavedJobs } from '@/lib/api-helper';
 
 // ─── Types & Config ───────────────────────────────────────────────────────────
+
+function matchesSidebarFilters(
+  job: any,
+  selectedJobTypes: string[],
+  selectedExpLevels: string[],
+  remoteOnly: boolean,
+  datePosted: string,
+  selectedSkills: string[]
+): boolean {
+  if (!job) return false;
+
+  if (selectedJobTypes.length > 0) {
+    const jobType = (job.jobType || job.type || '').toLowerCase();
+    const matchesType = selectedJobTypes.some(t => {
+      const target = t.toLowerCase();
+      if (target === 'full-time') return jobType.includes('full');
+      if (target === 'part-time') return jobType.includes('part');
+      return jobType.includes(target);
+    });
+    if (!matchesType) return false;
+  }
+
+  if (selectedExpLevels.length > 0) {
+    const exp = (job.experienceLevel || job.experience || '').toLowerCase();
+    const matchesExp = selectedExpLevels.some(l => exp.includes(l.toLowerCase()));
+    if (!matchesExp) return false;
+  }
+
+  if (remoteOnly) {
+    const loc = (job.location || '').toLowerCase();
+    const workMode = (job.workMode || '').toLowerCase();
+    const isRemote = job.isRemote === true || workMode === 'remote' || loc.includes('remote') || loc.includes('anywhere') || loc.includes('wfh');
+    if (!isRemote) return false;
+  }
+
+  if (datePosted) {
+    const rawDate = job.postedAtISO || job.postedAt || job.createdAt;
+    if (rawDate) {
+      const jobTime = new Date(rawDate).getTime();
+      if (!isNaN(jobTime)) {
+        const now = Date.now();
+        const diffHours = (now - jobTime) / (1000 * 60 * 60);
+        if (datePosted === '24h' && diffHours > 24) return false;
+        if (datePosted === '3d' && diffHours > 72) return false;
+        if (datePosted === '7d' && diffHours > 168) return false;
+      }
+    }
+  }
+
+  if (selectedSkills.length > 0) {
+    const jobSkills = Array.isArray(job.skills)
+      ? job.skills.map((s: any) => (typeof s === 'string' ? s : s?.name || '').toLowerCase())
+      : [];
+    const jobText = `${job.title || ''} ${job.description || ''} ${job.company || ''}`.toLowerCase();
+    const matchesSkills = selectedSkills.every(skill => {
+      const target = skill.toLowerCase();
+      return jobSkills.some((s: string) => s.includes(target)) || jobText.includes(target);
+    });
+    if (!matchesSkills) return false;
+  }
+
+  return true;
+}
 
 interface PortalTab {
   id: string;
@@ -198,7 +262,8 @@ export default function JobPortalsSection({
   onLimitReached,
 }: JobPortalsSectionProps) {
   const [activePortal, setActivePortal] = useState('all');
-  
+  const [showAuthModal, setShowAuthModal] = useState(false);
+
   // Per-portal state. When the "All Portals" tab is active the API is queried
   // ONCE with portal=all (server-side global dedup + accurate totals) and the
   // result is stored under the 'all' key, so the same job from LinkedIn and
@@ -242,7 +307,7 @@ export default function JobPortalsSection({
       .then((data) => {
         // Subscription data loaded successfully
       })
-      .catch(() => {});
+      .catch(() => { });
   }, []);
 
   useEffect(() => {
@@ -261,7 +326,7 @@ export default function JobPortalsSection({
   const [datePosted, setDatePosted] = useState<string>('');
   const [selectedSkills, setSelectedSkills] = useState<string[]>([]);
   const [skillInput, setSkillInput] = useState<string>('');
-  const [sortBy, setSortBy] = useState<'postedAt' | 'salaryMin'>('postedAt');
+  const [sortBy, setSortBy] = useState<'postedAt' | 'oldest'>('postedAt');
 
   const lastFetchedKeys = useRef<Record<string, string>>({});
   const abortControllersRef = useRef<Record<string, AbortController | null>>({});
@@ -300,28 +365,7 @@ export default function JobPortalsSection({
     isLoggedOut || hasResume || (profileSkills && profileSkills.length > 0) || hasExplicitInput
   ), [isLoggedOut, hasResume, profileSkills, hasExplicitInput]);
 
-  // Accurate server-reported totals. The 'all' tab uses the portal=all response
-  // directly (already globally deduplicated), NOT a sum of per-portal counts.
-  const totalPagesCount = useMemo(() => {
-    const actualPages = portalTotalPages[activePortal] ?? 1;
-    return isLoggedOut ? Math.min(actualPages, 2) : actualPages;
-  }, [activePortal, portalTotalPages, isLoggedOut]);
-
-  const effectiveTotalCount = useMemo(() => {
-    if (!canShowPortalJobs) return 0;
-    const count = portalTotalCounts[activePortal] ?? totalJobsCount ?? 0;
-    return isLoggedOut ? Math.min(count, 40) : count;
-  }, [canShowPortalJobs, activePortal, portalTotalCounts, totalJobsCount, isLoggedOut]);
-
-  const clearAllFilters = () => {
-    trackGAEvent('job_filter', { filter_type: 'clear_all_portals', filter_value: 'true' });
-    setSelectedJobType('');
-    setSelectedExpLevel('');
-    setRemoteOnly(false);
-    setDatePosted('');
-    setSelectedSkills([]);
-    setSkillInput('');
-  };
+  const isRestricted = isLoggedOut || !hasResume;
 
   const resolveTs = (job: PortalJobDTOV1): number => {
     if (!job.postedAtISO) return 0;
@@ -333,8 +377,15 @@ export default function JobPortalsSection({
 
   const rawJobs = useMemo(() => {
     const jobs = portalJobs[activePortal] || [];
-    return [...jobs].sort((a, b) => resolveTs(b) - resolveTs(a));
-  }, [portalJobs, activePortal]);
+    return [...jobs].sort((a, b) => {
+      const tsA = resolveTs(a);
+      const tsB = resolveTs(b);
+      if (sortBy === 'oldest') {
+        return tsA - tsB;
+      }
+      return tsB - tsA;
+    });
+  }, [portalJobs, activePortal, sortBy]);
 
   const pagedJobs = rawJobs;
 
@@ -344,8 +395,19 @@ export default function JobPortalsSection({
   // Also scans title + description when skills array is empty.
   const displayJobs = useMemo(() => {
     if (!canShowPortalJobs) return [];
-    // When server-side matching is active, use pre-scored results from
-    // /api/jobs/match instead of client-side filtering.
+    if (isLoggedOut) {
+      const base = (portalJobs['all'] || []).slice(0, 40);
+      return base.filter((job) =>
+        matchesSidebarFilters(
+          job,
+          selectedJobType ? [selectedJobType] : [],
+          selectedExpLevel ? [selectedExpLevel] : [],
+          remoteOnly,
+          datePosted,
+          selectedSkills
+        )
+      );
+    }
     if (skillMatchActive && matchedPortalJobs && matchedPortalJobs.length > 0) {
       return matchedPortalJobs;
     }
@@ -353,7 +415,39 @@ export default function JobPortalsSection({
       return [];
     }
     return pagedJobs;
-  }, [canShowPortalJobs, skillMatchActive, matchedPortalJobs, pagedJobs]);
+  }, [canShowPortalJobs, isLoggedOut, portalJobs, selectedJobType, selectedExpLevel, remoteOnly, datePosted, selectedSkills, skillMatchActive, matchedPortalJobs, pagedJobs]);
+
+  // Accurate server-reported totals. The 'all' tab uses the portal=all response
+  // directly (already globally deduplicated), NOT a sum of per-portal counts.
+  const totalPagesCount = useMemo(() => {
+    if (isLoggedOut) return Math.max(1, Math.ceil(displayJobs.length / 20));
+    const actualPages = portalTotalPages[activePortal] ?? 1;
+    return isRestricted ? Math.min(actualPages, 2) : actualPages;
+  }, [isLoggedOut, displayJobs.length, activePortal, portalTotalPages, isRestricted]);
+
+  const renderableJobs = useMemo(() => {
+    if (isLoggedOut) {
+      return displayJobs.slice((currentPage - 1) * 20, currentPage * 20);
+    }
+    return displayJobs;
+  }, [isLoggedOut, displayJobs, currentPage]);
+
+  const effectiveTotalCount = useMemo(() => {
+    if (!canShowPortalJobs) return 0;
+    if (isLoggedOut) return Math.min(displayJobs.length, 40);
+    const count = portalTotalCounts[activePortal] ?? totalJobsCount ?? 0;
+    return isRestricted ? Math.min(count, 40) : count;
+  }, [canShowPortalJobs, isLoggedOut, displayJobs.length, activePortal, portalTotalCounts, totalJobsCount, isRestricted]);
+
+  const clearAllFilters = () => {
+    trackGAEvent('job_filter', { filter_type: 'clear_all_portals', filter_value: 'true' });
+    setSelectedJobType('');
+    setSelectedExpLevel('');
+    setRemoteOnly(false);
+    setDatePosted('');
+    setSelectedSkills([]);
+    setSkillInput('');
+  };
 
   const fetchSinglePortal = useCallback(async (
     portal: string,
@@ -363,7 +457,7 @@ export default function JobPortalsSection({
     pageNum = 1,
     forceRefresh = false
   ) => {
-    if (isLoggedOut && pageNum > 2) return;
+    if (isRestricted && pageNum > 2) return;
     const skillsQuery = selectedSkills.length > 0
       ? selectedSkills.join(",")
       : skillInput.trim();
@@ -373,14 +467,14 @@ export default function JobPortalsSection({
     const queryKey = `${kw}::${loc}::${skillsQuery}::${pageNum}::${jobTypeStr}::${expStr}::${remoteOnly}::${datePostedStr}`;
     const PORTAL_CACHE_PREFIX = 'gohyred_portal_cache_';
     const cacheKey = `${PORTAL_CACHE_PREFIX}${portal}_${kw}_${loc}_${skillsQuery}_p${pageNum}_${jobTypeStr}_${expStr}_${remoteOnly}_${datePostedStr}`;
-    
+
     if (!forceRefresh) {
       const cached = sessionStorage.getItem(cacheKey);
       if (cached) {
         try {
           const { jobs, totalJobs, totalPages, timestamp } = JSON.parse(cached);
           const isFresh = (Date.now() - timestamp) < 5 * 60 * 1000;
-          
+
           if (isFresh && Array.isArray(jobs) && jobs.length > 0) {
             const cachedCount = typeof totalJobs === 'number' ? totalJobs : jobs.length;
             setPortalJobs(prev => ({ ...prev, [portal]: jobs }));
@@ -406,7 +500,7 @@ export default function JobPortalsSection({
       sessionStorage.removeItem(cacheKey);
       delete lastFetchedKeys.current[portal];
     }
-    
+
     lastFetchedKeys.current[portal] = queryKey;
 
     if (abortControllersRef.current[portal]) {
@@ -423,7 +517,7 @@ export default function JobPortalsSection({
       portal,
       location: loc.trim() || 'India',
       page: pageNum.toString(),
-      limit: '20',
+      limit: isLoggedOut ? '40' : '20',
     });
 
     if (kw.trim()) params.append('keyword', kw.trim());
@@ -448,7 +542,7 @@ export default function JobPortalsSection({
         if (portal === activePortal || activePortal === 'all') {
           setTotalJobsCount(prev => (portal === activePortal ? count : prev));
         }
-        
+
         if (jobsList.length > 0) {
           sessionStorage.setItem(cacheKey, JSON.stringify({
             jobs: jobsList,
@@ -481,7 +575,8 @@ export default function JobPortalsSection({
     forceRefresh = false
   ) => {
     if (!canShowPortalJobs) return;
-    if (isLoggedOut && pageNum > 2) return;
+    if (isRestricted && pageNum > 2) return;
+    if (isLoggedOut && (portalJobs['all']?.length || 0) > 0 && !forceRefresh) return;
     // 'all' is served by ONE globally-deduplicated portal=all query.
     const portalsToCrawl = targetPortal === 'all' ? ['all'] : [targetPortal];
 
@@ -517,6 +612,10 @@ export default function JobPortalsSection({
   }, []);
 
   const handleTabChange = (portalId: string) => {
+    if (isLoggedOut && portalId !== 'all') {
+      setShowAuthModal(true);
+      return;
+    }
     if (portalId === activePortal) return;
     setActivePortal(portalId);
     setCurrentPage(1);
@@ -528,7 +627,7 @@ export default function JobPortalsSection({
 
     portalsToFetch.forEach(p => {
       delete lastFetchedKeys.current[p];
-      
+
       const skillsQuery = selectedSkills.length > 0 ? selectedSkills.join(",") : skillInput.trim();
       const cacheKey = `${PORTAL_CACHE_PREFIX}${p}_${keyword}_${effectiveLocation}_${skillsQuery}`;
       sessionStorage.removeItem(cacheKey);
@@ -552,7 +651,7 @@ export default function JobPortalsSection({
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-4 gap-6 items-start">
-      
+
       {/* ─── 1. Left Filtering Sidebar ──────────────────────────────────────── */}
       <aside className={cn(
         "lg:col-span-1 space-y-6 card-premium p-5",
@@ -728,12 +827,12 @@ export default function JobPortalsSection({
 
       {/* ─── 2. Right Content feed ─────────────────────────────────────────── */}
       <div className={cn("space-y-4", filtersCollapsed ? "lg:col-span-4" : "lg:col-span-3")}>
-        
+
         {/* Toolbar row matching Careers */}
         <div className="flex items-center justify-between bg-card/60 backdrop-blur-md p-3 rounded-2xl border border-border/85 shadow-sm">
-          <Button 
-            variant="outline" 
-            size="sm" 
+          <Button
+            variant="outline"
+            size="sm"
             onClick={() => setMobileFilters(true)}
             className="lg:hidden rounded-xl gap-1.5 h-9 text-xs"
           >
@@ -741,9 +840,9 @@ export default function JobPortalsSection({
             Filters
           </Button>
 
-          <Button 
-            variant="outline" 
-            size="sm" 
+          <Button
+            variant="outline"
+            size="sm"
             onClick={() => setFiltersCollapsed(!filtersCollapsed)}
             className="hidden lg:flex rounded-xl gap-1.5 h-9 text-xs"
           >
@@ -755,9 +854,10 @@ export default function JobPortalsSection({
             {canShowPortalJobs ? (
               <>
                 <strong className="text-foreground text-sm">
-                  {skillMatchActive && userSkills.length > 0 ? displayJobs.length : effectiveTotalCount.toLocaleString()}
-                </strong> jobs{isLoggedOut ? ' (Public Preview)' : ''}
-
+                  {skillMatchActive && userSkills.length > 0
+                    ? (isRestricted ? Math.min(displayJobs.length, 40) : displayJobs.length).toLocaleString()
+                    : effectiveTotalCount.toLocaleString()}
+                </strong> jobs
               </>
             ) : (
               <span>Upload your resume to see matched jobs</span>
@@ -768,7 +868,7 @@ export default function JobPortalsSection({
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button variant="outline" size="sm" className="rounded-xl border-border h-9 font-medium gap-1 text-xs select-none hover:bg-accent touch-auto">
-                  Sort: {sortBy === 'postedAt' ? 'Latest' : 'Salary (Min)'}
+                  Sort: {sortBy === 'oldest' ? 'Oldest Posted' : 'Latest Posted'}
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-44 p-1.5 rounded-xl">
@@ -780,28 +880,28 @@ export default function JobPortalsSection({
                   Latest Posted
                 </DropdownMenuCheckboxItem>
                 <DropdownMenuCheckboxItem
-                  checked={sortBy === 'salaryMin'}
-                  onCheckedChange={() => setSortBy('salaryMin')}
+                  checked={sortBy === 'oldest'}
+                  onCheckedChange={() => setSortBy('oldest')}
                   className="rounded-lg text-xs cursor-pointer"
                 >
-                  Salary Range (Min)
+                  Oldest Posted
                 </DropdownMenuCheckboxItem>
               </DropdownMenuContent>
             </DropdownMenu>
 
             <div className="hidden sm:flex items-center gap-1">
-              <Button 
-                variant="ghost" 
-                size="icon" 
-                className={cn('rounded-xl w-8 h-8', viewMode === 'grid' && 'bg-accent')} 
+              <Button
+                variant="ghost"
+                size="icon"
+                className={cn('rounded-xl w-8 h-8', viewMode === 'grid' && 'bg-accent')}
                 onClick={() => setViewMode('grid')}
               >
                 <LayoutGrid className="w-4 h-4" />
               </Button>
-              <Button 
-                variant="ghost" 
-                size="icon" 
-                className={cn('rounded-xl w-8 h-8', viewMode === 'list' && 'bg-accent')} 
+              <Button
+                variant="ghost"
+                size="icon"
+                className={cn('rounded-xl w-8 h-8', viewMode === 'list' && 'bg-accent')}
                 onClick={() => setViewMode('list')}
               >
                 <List className="w-4 h-4" />
@@ -812,54 +912,68 @@ export default function JobPortalsSection({
 
         {/* Portal selection tabs */}
         <>
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex overflow-x-auto gap-2 pb-2 flex-1 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
-            {PORTAL_TABS.map((tab) => {
-              const isActive = tab.id === activePortal;
-              const tabCount = portalTotalCounts[tab.id];
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex overflow-x-auto gap-2 pb-2 flex-1 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
+              {PORTAL_TABS.map((tab) => {
+                const isActive = tab.id === activePortal;
+                let rawCount: number | undefined;
+                if (skillMatchActive && matchedPortalJobs !== undefined) {
+                  if (tab.id === 'all') {
+                    rawCount = matchedPortalJobs.length;
+                  } else {
+                    rawCount = matchedPortalJobs.filter((j: any) =>
+                      (j.portal || j.source || '').toLowerCase() === tab.id.toLowerCase()
+                    ).length;
+                  }
+                } else {
+                  rawCount = portalTotalCounts[tab.id];
+                }
+                const tabCount = rawCount !== undefined
+                  ? (isRestricted ? Math.min(rawCount, 40) : rawCount)
+                  : undefined;
 
-              return (
-                <button
-                  key={tab.id}
-                  onClick={() => handleTabChange(tab.id)}
-                  aria-pressed={isActive}
-                  className={cn(
-                    'flex flex-shrink-0 whitespace-nowrap items-center gap-2 px-3.5 py-2 rounded-xl border text-xs font-semibold transition-all duration-200',
-                    'focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50',
-                    isActive
-                      ? `${tab.activeBg} ${tab.activeBorder} ${tab.activeText} shadow-sm`
-                      : 'border-border/60 bg-card/50 text-muted-foreground hover:border-border hover:bg-card hover:text-foreground'
-                  )}
-                >
-                  <span className={cn(
-                    'flex-shrink-0',
-                    tab.id === 'all'
-                      ? `w-2 h-2 rounded-full bg-gradient-to-r ${tab.gradient} ${isActive ? '' : 'opacity-50'}`
-                      : `w-2 h-2 rounded-full ${tab.dotColor} ${isActive ? 'animate-pulse' : 'opacity-40'}`
-                  )} />
-                  {tab.label}
-                  {!isAnyLoading && tabCount !== undefined && tabCount > 0 && (
+                return (
+                  <button
+                    key={tab.id}
+                    onClick={() => handleTabChange(tab.id)}
+                    aria-pressed={isActive}
+                    className={cn(
+                      'flex flex-shrink-0 whitespace-nowrap items-center gap-2 px-3.5 py-2 rounded-xl border text-xs font-semibold transition-all duration-200',
+                      'focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50',
+                      isActive
+                        ? `${tab.activeBg} ${tab.activeBorder} ${tab.activeText} shadow-sm`
+                        : 'border-border/60 bg-card/50 text-muted-foreground hover:border-border hover:bg-card hover:text-foreground'
+                    )}
+                  >
                     <span className={cn(
-                      'px-1.5 py-0 rounded-full text-[10px] font-bold ml-1',
-                      isActive ? `${tab.activeBg} ${tab.activeText}` : 'bg-muted text-muted-foreground'
-                    )}>
-                      {tabCount.toLocaleString()}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
+                      'flex-shrink-0',
+                      tab.id === 'all'
+                        ? `w-2 h-2 rounded-full bg-gradient-to-r ${tab.gradient} ${isActive ? '' : 'opacity-50'}`
+                        : `w-2 h-2 rounded-full ${tab.dotColor} ${isActive ? 'animate-pulse' : 'opacity-40'}`
+                    )} />
+                    {tab.label}
+                    {!isAnyLoading && tabCount !== undefined && tabCount > 0 && (
+                      <span className={cn(
+                        'px-1.5 py-0 rounded-full text-[10px] font-bold ml-1',
+                        isActive ? `${tab.activeBg} ${tab.activeText}` : 'bg-muted text-muted-foreground'
+                      )}>
+                        {tabCount.toLocaleString()}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
 
-          <Button
-            variant="ghost" size="sm"
-            onClick={doRefresh}
-            disabled={isAnyLoading}
-            className="h-8 px-2.5 mb-2 rounded-xl text-xs gap-1.5 text-muted-foreground hover:text-foreground flex-shrink-0"
-          >
-            <RefreshCw className={cn('w-3.5 h-3.5', isAnyLoading && 'animate-spin')} />
-          </Button>
-        </div>
+            <Button
+              variant="ghost" size="sm"
+              onClick={doRefresh}
+              disabled={isAnyLoading}
+              className="h-8 px-2.5 mb-2 rounded-xl text-xs gap-1.5 text-muted-foreground hover:text-foreground flex-shrink-0"
+            >
+              <RefreshCw className={cn('w-3.5 h-3.5', isAnyLoading && 'animate-spin')} />
+            </Button>
+          </div>
         </>
 
         {/* Main listing container */}
@@ -907,7 +1021,7 @@ export default function JobPortalsSection({
                     transition={{ duration: 0.2 }}
                     className={cn('grid gap-4', viewMode === 'grid' ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1')}
                   >
-                    {displayJobs.map((job, i) => (
+                    {renderableJobs.map((job, i) => (
                       <PortalJobCard
                         key={`${job.id || `${job.title}-${i}`}`}
                         job={job}
@@ -930,7 +1044,7 @@ export default function JobPortalsSection({
                     ))}
                   </motion.div>
                 </AnimatePresence>
-                
+
                 {isAnyLoading && (
                   <div className={cn('grid gap-4 mt-4', viewMode === 'grid' ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1')}>
                     {Array.from({ length: 2 }).map((_, i) => (
@@ -1063,6 +1177,7 @@ export default function JobPortalsSection({
       </div>
 
       <UpgradeModal open={showUpgradeModal} onClose={() => setShowUpgradeModal(false)} />
+      <AuthRequiredModal open={showAuthModal} onOpenChange={setShowAuthModal} />
     </div>
   );
 }

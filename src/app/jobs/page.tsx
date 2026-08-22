@@ -82,6 +82,69 @@ const jobsMemoryCache = new Map<string, CachedJobsData>();
 // share one network request instead of firing duplicates.
 const jobsInFlight = new Map<string, Promise<void>>();
 
+function matchesSidebarFilters(
+  job: any,
+  selectedJobTypes: string[],
+  selectedExpLevels: string[],
+  remoteOnly: boolean,
+  datePosted: string,
+  selectedSkills: string[]
+): boolean {
+  if (!job) return false;
+
+  if (selectedJobTypes.length > 0) {
+    const jobType = (job.jobType || job.type || '').toLowerCase();
+    const matchesType = selectedJobTypes.some(t => {
+      const target = t.toLowerCase();
+      if (target === 'full-time') return jobType.includes('full');
+      if (target === 'part-time') return jobType.includes('part');
+      return jobType.includes(target);
+    });
+    if (!matchesType) return false;
+  }
+
+  if (selectedExpLevels.length > 0) {
+    const exp = (job.experienceLevel || job.experience || '').toLowerCase();
+    const matchesExp = selectedExpLevels.some(l => exp.includes(l.toLowerCase()));
+    if (!matchesExp) return false;
+  }
+
+  if (remoteOnly) {
+    const loc = (job.location || '').toLowerCase();
+    const workMode = (job.workMode || '').toLowerCase();
+    const isRemote = job.isRemote === true || workMode === 'remote' || loc.includes('remote') || loc.includes('anywhere') || loc.includes('wfh');
+    if (!isRemote) return false;
+  }
+
+  if (datePosted) {
+    const rawDate = job.postedAtISO || job.postedAt || job.createdAt;
+    if (rawDate) {
+      const jobTime = new Date(rawDate).getTime();
+      if (!isNaN(jobTime)) {
+        const now = Date.now();
+        const diffHours = (now - jobTime) / (1000 * 60 * 60);
+        if (datePosted === '24h' && diffHours > 24) return false;
+        if (datePosted === '3d' && diffHours > 72) return false;
+        if (datePosted === '7d' && diffHours > 168) return false;
+      }
+    }
+  }
+
+  if (selectedSkills.length > 0) {
+    const jobSkills = Array.isArray(job.skills)
+      ? job.skills.map((s: any) => (typeof s === 'string' ? s : s?.name || '').toLowerCase())
+      : [];
+    const jobText = `${job.title || ''} ${job.description || ''} ${job.company || ''}`.toLowerCase();
+    const matchesSkills = selectedSkills.every(skill => {
+      const target = skill.toLowerCase();
+      return jobSkills.some((s: string) => s.includes(target)) || jobText.includes(target);
+    });
+    if (!matchesSkills) return false;
+  }
+
+  return true;
+}
+
 export default function JobsPage() {
   const router = useRouter();
   const [loading, setLoading] = useState(true); // true on mount — resolved instantly from cache or after fetch
@@ -91,6 +154,7 @@ export default function JobsPage() {
   const [user, setUser] = useState<DbUser | null>(null);
   const [profile, setProfile] = useState<DbProfile | null>(null);
   const [jobs, setJobs] = useState<DbJob[]>([]);
+  const [basePreviewJobs, setBasePreviewJobs] = useState<DbJob[]>([]);
   const [totalJobsCount, setTotalJobsCount] = useState(0);
   const [totalPortalJobsCount, setTotalPortalJobsCount] = useState(0);
   const [combinedJobsCount, setCombinedJobsCount] = useState(0);
@@ -182,7 +246,7 @@ export default function JobsPage() {
           sessionStorage.setItem('gohyred_is_pro', String(statusPro));
         }
       })
-      .catch(() => {});
+      .catch(() => { });
   }, []);
 
   // Fetch total jobs count from unified API endpoint (single source of truth)
@@ -190,7 +254,7 @@ export default function JobsPage() {
     try {
       const res = await fetch('/api/jobs/total-count');
       const data = await res.json();
-      
+
       if (data.success) {
         setCombinedJobsCount(data.totalCount || 0);
         setTotalPortalJobsCount(data.portalCount || 0);
@@ -205,12 +269,12 @@ export default function JobsPage() {
   };
   const debounceTimerRef = useRef<NodeJS.Timeout | null>(null);
   const initialDataLoaded = useRef(false);
-  
+
   // Fetch total jobs count on component mount
   useEffect(() => {
     fetchTotalJobsCount();
   }, []);
- 
+
   // 2. Fetch jobs — serve from the in-memory cache when possible.
   //    The cache survives client-side navigation (component remount) but is
   //    cleared on browser refresh / tab close, so returning to this page does
@@ -271,12 +335,19 @@ export default function JobsPage() {
     // 3) No cache and no in-flight request → fetch from the API.
     const fetchPromise = (async () => {
       try {
-        const res = await fetch(`/api/jobs?${searchParamsString}`);
+        const queryParams = new URLSearchParams(searchParamsString);
+        if (!queryParams.has('limit') && isLoggedOut) {
+          queryParams.set('limit', '40');
+        }
+        const effectiveQueryString = queryParams.toString();
+        const res = await fetch(`/api/jobs?${effectiveQueryString}`);
         const data = await safeJsonResponse(res, "We couldn't load jobs right now. Please try again.");
         if (data.success) {
-          setJobs(data.data || []);
+          const fetchedJobs = data.data || [];
+          setJobs(fetchedJobs);
           setTotalJobsCount(data.total || 0);
           setTotalPages(data.totalPages || 1);
+          setBasePreviewJobs(fetchedJobs);
 
           if (isManual) {
             trackGAEvent('job_search', {
@@ -335,7 +406,7 @@ export default function JobsPage() {
   useEffect(() => {
     // Clear guest search if it was used to route here
     sessionStorage.removeItem('guestSearch');
-    
+
     async function loadData() {
       try {
         // Parse search params from URL immediately (no async needed)
@@ -359,8 +430,8 @@ export default function JobsPage() {
           params.get('source') || params.get('jobType') || params.get('experienceLevel') ||
           params.get('skills')
         );
-        
-        const optimisticFetchPromise = hasExplicitFilters 
+
+        const optimisticFetchPromise = hasExplicitFilters
           ? fetchFilteredJobs(params.toString(), false)
           : Promise.resolve();
 
@@ -425,7 +496,8 @@ export default function JobsPage() {
 
         if (!hasExplicitFilters && (hasResumeData || isUserLoggedOut)) {
           setSkillWarning(false);
-          await fetchFilteredJobs('source=careers&sourceCategory=COMPANY_CAREER&sortBy=postedAt&order=desc', false);
+          const defaultQuery = `source=careers&sourceCategory=COMPANY_CAREER&sortBy=postedAt&order=desc${isUserLoggedOut ? '&limit=40' : ''}`;
+          await fetchFilteredJobs(defaultQuery, false);
         } else if (!hasExplicitFilters && !hasResumeData && !isUserLoggedOut) {
           setSkillWarning(false);
           setJobs([]);
@@ -449,7 +521,7 @@ export default function JobsPage() {
 
   // 3. Build search params, update browser URL, and trigger fetch
   function handleFilterChange(page = currentPage, qOverride?: string, locOverride?: string, isManual = false) {
-    if (isLoggedOut && page > 2) return;
+    if (isRestricted && page > 2) return;
     const params = new URLSearchParams();
 
     const qToUse = qOverride !== undefined ? qOverride : activeQuery;
@@ -468,7 +540,7 @@ export default function JobsPage() {
     const effectiveOrder = sortBy === 'oldest' ? 'asc' : 'desc';
     params.set('sortBy', effectiveSortBy);
     params.set('order', effectiveOrder);
-    
+
     // STRICT source separation — the careers tab always queries ONLY careers
     // jobs (the backend also enforces sourceCategory=COMPANY_CAREER). The live
     // portals tab is served by JobPortalsSection via /api/portal-jobs, which
@@ -492,7 +564,7 @@ export default function JobsPage() {
     }
 
     params.set('page', String(page));
-    params.set('limit', '20');
+    params.set('limit', isLoggedOut ? '40' : '20');
 
     setSkillWarning(false);
 
@@ -507,11 +579,16 @@ export default function JobsPage() {
 
     // Fetch jobs — careers tab only. The portals tab owns its own fetching.
     if (activeTab === 'careers') {
+      if (isLoggedOut) {
+        // Logged-out user: sidebar filters operate strictly client-side within the 40-job preview.
+        return;
+      }
       fetchFilteredJobs(newQueryString, isManual);
     }
   };
 
   const handleManualSearch = () => {
+    if (isLoggedOut) return;
     setActiveQuery(queryInput);
     setActiveLocation(locationInput);
     setCurrentPage(1);
@@ -541,7 +618,7 @@ export default function JobsPage() {
   }, [selectedSources, selectedJobTypes, selectedExpLevels, selectedSkills, datePosted, remoteOnly, sortBy, order]);
 
   const handlePageChange = (newPage: number) => {
-    if (isLoggedOut && newPage > 2) return;
+    if (isRestricted && newPage > 2) return;
     setCurrentPage(newPage);
     handleFilterChange(newPage);
   };
@@ -613,6 +690,24 @@ export default function JobsPage() {
     }
   };
 
+  // Derive authoritative resume and explicit filter status
+  const profileSkills = profile?.skills?.map((s: any) => typeof s === 'string' ? s : s.name) || [];
+  const isLoggedOut = !profileLoading && !user;
+  const hasResume = Boolean(profile?.resumeUrl || profile?.resumeText || profileSkills.length > 0);
+  const isRestricted = isLoggedOut || !hasResume;
+  const hasExplicitInput = Boolean(
+    queryInput.trim() ||
+    locationInput.trim() ||
+    activeQuery.trim() ||
+    activeLocation.trim() ||
+    selectedSkills.length > 0 ||
+    selectedJobTypes.length > 0 ||
+    selectedExpLevels.length > 0 ||
+    remoteOnly ||
+    datePosted
+  );
+  const canShowJobs = isLoggedOut || hasResume || hasExplicitInput;
+
   // Stable array derivation — must come before displayedJobs useMemo
   const jobsList = Array.isArray(jobs) ? jobs : [];
 
@@ -620,29 +715,30 @@ export default function JobsPage() {
   // from /api/jobs/match (which scans ALL jobs in DB). Otherwise show
   // the normal paginated jobsList.
   const displayedJobs = useMemo(() => {
+    if (isLoggedOut) {
+      const base = (basePreviewJobs.length > 0 ? basePreviewJobs : jobsList).slice(0, 40);
+      return base.filter(job =>
+        matchesSidebarFilters(job, selectedJobTypes, selectedExpLevels, remoteOnly, datePosted, selectedSkills)
+      );
+    }
     if (!skillMatchActive) return jobsList;
-    // matchedAllJobs comes from the server-side /api/jobs/match endpoint
-    // which already scanned ALL jobs, scored them, and returned only matches
-    // sorted by overallScore descending.
     if (matchedAllJobs.length === 0) return [];
-    // Filter by current tab: careers vs portals
     if (activeTab === 'careers') {
       return matchedAllJobs.filter((j: any) =>
         j.source === 'careers' || j.sourceCategory === 'COMPANY_CAREER'
       );
     }
-    // Portals tab: show only non-careers jobs
     return matchedAllJobs.filter((j: any) =>
       j.source !== 'careers' && j.sourceCategory !== 'COMPANY_CAREER'
     );
-  }, [jobsList, skillMatchActive, matchedAllJobs, activeTab]);
+  }, [isLoggedOut, basePreviewJobs, jobsList, selectedJobTypes, selectedExpLevels, remoteOnly, datePosted, selectedSkills, skillMatchActive, matchedAllJobs, activeTab]);
 
   // Client-side pagination for matched results (20 per page)
   const MATCH_PAGE_SIZE = 20;
   const matchedTotalPages = skillMatchActive ? Math.max(1, Math.ceil(displayedJobs.length / MATCH_PAGE_SIZE)) : totalPages;
   const matchedTotalCount = skillMatchActive ? displayedJobs.length : totalJobsCount;
-  const displayedJobsSlice = skillMatchActive
-    ? displayedJobs.slice((matchPage - 1) * MATCH_PAGE_SIZE, matchPage * MATCH_PAGE_SIZE)
+  const displayedJobsSlice = (skillMatchActive || isLoggedOut)
+    ? displayedJobs.slice(((skillMatchActive ? matchPage : currentPage) - 1) * MATCH_PAGE_SIZE, (skillMatchActive ? matchPage : currentPage) * MATCH_PAGE_SIZE)
     : displayedJobs;
 
   // Memoize matched portal jobs to avoid creating a new array every render
@@ -703,7 +799,7 @@ export default function JobsPage() {
     setMatching(false);
     setMatchPage(1);
     setMatchedAllJobs([]);
-    
+
     sessionStorage.removeItem('gohyred_filter_query');
     // Drop cached job results so the reset state refetches fresh data.
     jobsMemoryCache.clear();
@@ -725,28 +821,15 @@ export default function JobsPage() {
     });
   };
 
-  // RULE 1 (removed): There used to be a client-side 10-day cutoff for careers
-  // jobs here that silently hid valid 11–30 day old jobs (the canonical
-  // server-side eligibility rule is MAX_JOB_AGE_DAYS = 30). Expired/stale jobs
-  // are already excluded server-side via getActiveJobWhereClause(), so the
-  // client renders exactly what the API returns.
+  const effectiveCareersCount = useMemo(() => {
+    if (isLoggedOut) return Math.min(displayedJobs.length, 40);
+    const count = skillMatchActive ? displayedJobs.length : totalJobsCount;
+    return isRestricted ? Math.min(count, 40) : count;
+  }, [isLoggedOut, displayedJobs.length, skillMatchActive, totalJobsCount, isRestricted]);
 
-  // Derive authoritative resume and explicit filter status
-  const profileSkills = profile?.skills?.map((s: any) => typeof s === 'string' ? s : s.name) || [];
-  const isLoggedOut = !profileLoading && !user;
-  const hasResume = Boolean(profile?.resumeUrl || profile?.resumeText || profileSkills.length > 0);
-  const hasExplicitInput = Boolean(
-    queryInput.trim() ||
-    locationInput.trim() ||
-    activeQuery.trim() ||
-    activeLocation.trim() ||
-    selectedSkills.length > 0 ||
-    selectedJobTypes.length > 0 ||
-    selectedExpLevels.length > 0 ||
-    remoteOnly ||
-    datePosted
-  );
-  const canShowJobs = isLoggedOut || hasResume || hasExplicitInput;
+  const activeSectionCount = activeTab === 'careers'
+    ? effectiveCareersCount
+    : (isRestricted ? Math.min(totalPortalJobsCount, 40) : totalPortalJobsCount);
 
   return (
     <>
@@ -775,13 +858,11 @@ export default function JobsPage() {
                 ? 'Searching opportunities...'
                 : !canShowJobs
                   ? 'Upload your resume to see matched jobs'
-                  : isLoggedOut
-                    ? `${Math.min(combinedJobsCount, 40).toLocaleString()} jobs (Public Preview)`
-                    : `${combinedJobsCount.toLocaleString()} jobs`
+                  : `${activeSectionCount.toLocaleString()} jobs`
               }
             </p>
           </div>
-          
+
           <div className="flex flex-col items-end gap-1.5">
             {usageStats && !usageStats.isPro && (
               <div className="flex items-center gap-2 mb-1">
@@ -791,16 +872,16 @@ export default function JobsPage() {
                   </span>
                   <div className="flex items-center gap-2">
                     <div className="w-20 h-1.5 bg-muted rounded-full overflow-hidden">
-                      <div 
-                        className={cn("h-full rounded-full transition-all duration-500", 
-                          (usageStats.featureUsage?.['match-my-skills'] || 0) >= (usageStats.matchSkillsLimit ?? usageStats.limit) 
-                            ? "bg-red-500" 
+                      <div
+                        className={cn("h-full rounded-full transition-all duration-500",
+                          (usageStats.featureUsage?.['match-my-skills'] || 0) >= (usageStats.matchSkillsLimit ?? usageStats.limit)
+                            ? "bg-red-500"
                             : "bg-primary"
                         )}
                         style={{ width: `${Math.min(100, ((usageStats.featureUsage?.['match-my-skills'] || 0) / (usageStats.matchSkillsLimit ?? usageStats.limit)) * 100)}%` }}
                       />
                     </div>
-                    <span className={cn("text-[11px] font-bold", 
+                    <span className={cn("text-[11px] font-bold",
                       (usageStats.featureUsage?.['match-my-skills'] || 0) >= (usageStats.matchSkillsLimit ?? usageStats.limit) ? "text-red-500" : "text-foreground"
                     )}>
                       {(usageStats.featureUsage?.['match-my-skills'] || 0)} / {(usageStats.matchSkillsLimit ?? usageStats.limit)} Used
@@ -809,7 +890,7 @@ export default function JobsPage() {
                 </div>
               </div>
             )}
-            <Button 
+            <Button
               onClick={handleAISearch}
               disabled={loading || !user || matching}
               className="gradient-brand text-white border-0 rounded-xl h-10 px-5 font-semibold hover:opacity-90 shadow-md glow-sm flex items-center btn-press"
@@ -834,30 +915,32 @@ export default function JobsPage() {
           <div className="flex flex-col sm:flex-row gap-2">
             <div className="flex items-center gap-2.5 flex-1 px-3">
               <Search className="w-4 h-4 text-muted-foreground flex-shrink-0" />
-              <Input 
-                value={queryInput} 
-                onChange={(e) => setQueryInput(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && handleManualSearch()}
-                placeholder="Role, title, or company..." 
-                className="border-0 bg-transparent shadow-none focus-visible:ring-0 focus-visible:ring-offset-0 focus:outline-none focus-visible:outline-none h-9 px-0 text-sm" 
+              <Input
+                value={queryInput}
+                onChange={(e) => !isLoggedOut && setQueryInput(e.target.value)}
+                onKeyDown={(e) => !isLoggedOut && e.key === 'Enter' && handleManualSearch()}
+                disabled={isLoggedOut}
+                placeholder={isLoggedOut ? "Sign in to search roles or companies..." : "Role, title, or company..."}
+                className="border-0 bg-transparent shadow-none focus-visible:ring-0 focus-visible:ring-offset-0 focus:outline-none focus-visible:outline-none h-9 px-0 text-sm disabled:cursor-not-allowed disabled:opacity-60"
               />
             </div>
             <div className="hidden sm:block w-px bg-border/60 my-2" />
             <div className="flex items-center gap-2.5 flex-1 px-3">
               <MapPin className="w-4 h-4 text-muted-foreground flex-shrink-0" />
-              <Input 
-                value={locationInput} 
-                onChange={(e) => setLocationInput(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && handleManualSearch()}
-                placeholder="City, country or remote..." 
-                className="border-0 bg-transparent shadow-none focus-visible:ring-0 focus-visible:ring-offset-0 focus:outline-none focus-visible:outline-none h-9 px-0 text-sm" 
+              <Input
+                value={locationInput}
+                onChange={(e) => !isLoggedOut && setLocationInput(e.target.value)}
+                onKeyDown={(e) => !isLoggedOut && e.key === 'Enter' && handleManualSearch()}
+                disabled={isLoggedOut}
+                placeholder={isLoggedOut ? "Sign in to search locations..." : "City, country or remote..."}
+                className="border-0 bg-transparent shadow-none focus-visible:ring-0 focus-visible:ring-offset-0 focus:outline-none focus-visible:outline-none h-9 px-0 text-sm disabled:cursor-not-allowed disabled:opacity-60"
               />
-              <Button onClick={handleManualSearch} size="sm" disabled={isManualSearching} className="rounded-xl ml-2 gradient-brand text-white font-semibold">
+              <Button onClick={() => !isLoggedOut && handleManualSearch()} size="sm" disabled={isLoggedOut || isManualSearching} className="rounded-xl ml-2 gradient-brand text-white font-semibold disabled:opacity-50 disabled:cursor-not-allowed">
                 {isManualSearching ? <Loader2 className="w-4 h-4 mr-1.5 animate-spin" /> : null}
                 {isManualSearching ? 'Searching...' : 'Search'}
               </Button>
               {(queryInput || locationInput || activeQuery || activeLocation) && (
-                <Button 
+                <Button
                   onClick={() => {
                     setQueryInput('');
                     setLocationInput('');
@@ -865,9 +948,9 @@ export default function JobsPage() {
                     setActiveLocation('');
                     setCurrentPage(1);
                     handleFilterChange(1, '', '');
-                  }} 
-                  size="icon" 
-                  variant="ghost" 
+                  }}
+                  size="icon"
+                  variant="ghost"
                   className="rounded-full h-8 w-8 ml-1 shrink-0 bg-muted/50 hover:bg-muted/80 hover:text-foreground transition-colors"
                 >
                   <X className="w-4 h-4" />
@@ -975,376 +1058,376 @@ export default function JobsPage() {
               exit={{ opacity: 0, y: -12 }}
               transition={{ duration: 0.25, ease: 'easeOut' }}
             >
-        <div className="grid grid-cols-1 lg:grid-cols-4 gap-6 items-start">
-          
-          {/* 1. Left Filtering Sidebar */}
-          <aside className={cn(
-            "lg:col-span-1 space-y-6 card-premium p-5",
-            mobileFilters ? "fixed inset-0 z-40 bg-background/95 backdrop-blur-md p-6 overflow-y-auto block space-y-6" : (filtersCollapsed ? "hidden" : "hidden lg:block")
-          )}>
-            <div className="flex items-center justify-between lg:hidden mb-2">
-              <h3 className="font-bold">Filters</h3>
-              <Button size="icon" variant="ghost" onClick={() => setMobileFilters(false)}>
-                <X className="w-5 h-5" />
-              </Button>
-            </div>
+              <div className="grid grid-cols-1 lg:grid-cols-4 gap-6 items-start">
 
-
-
-            {/* Job Type Checklist */}
-            <div className="space-y-3">
-              <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Job Type</h4>
-              <div className="space-y-2.5">
-                {JOB_TYPES.map(type => (
-                  <div key={type.value} className="flex items-center gap-2.5">
-                    <Checkbox
-                      id={`type-${type.value}`}
-                      checked={selectedJobTypes.includes(type.value)}
-                      onCheckedChange={() => toggleJobType(type.value)}
-                      className="rounded-lg border-border"
-                    />
-                    <Label htmlFor={`type-${type.value}`} className="text-xs font-semibold cursor-pointer">
-                      {type.label}
-                    </Label>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            <Separator />
-
-            {/* Experience Level Checklist */}
-            <div className="space-y-3">
-              <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Experience Level</h4>
-              <div className="space-y-2.5">
-                {EXPERIENCE_LEVELS.map(lvl => (
-                  <div key={lvl.value} className="flex items-center gap-2.5">
-                    <Checkbox
-                      id={`lvl-${lvl.value}`}
-                      checked={selectedExpLevels.includes(lvl.value)}
-                      onCheckedChange={() => toggleExpLevel(lvl.value)}
-                      className="rounded-lg border-border"
-                    />
-                    <Label htmlFor={`lvl-${lvl.value}`} className="text-xs font-semibold cursor-pointer">
-                      {lvl.label}
-                    </Label>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            <Separator />
-
-            {/* Remote Toggle */}
-            <div className="flex items-center justify-between">
-              <div>
-                <Label htmlFor="remote-toggle" className="text-xs font-bold cursor-pointer">Remote Only</Label>
-                <p className="text-[10px] text-muted-foreground mt-0.5">Show only work-from-home roles</p>
-              </div>
-              <Checkbox
-                id="remote-toggle"
-                checked={remoteOnly}
-                onCheckedChange={() => {
-                  const nextVal = !remoteOnly;
-                  setRemoteOnly(nextVal);
-                  trackGAEvent('job_filter', { filter_type: 'remote', filter_value: nextVal ? 'true' : 'false' });
-                }}
-                className="rounded-lg border-border"
-              />
-            </div>
-
-            <Separator />
-
-            {/* Date Posted */}
-            <div className="space-y-3">
-              <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Date Posted</h4>
-              <div className="space-y-2.5">
-                {DATE_POSTED.map(item => (
-                  <div key={item.value} className="flex items-center gap-2.5">
-                    <input
-                      type="radio"
-                      id={`date-${item.value}`}
-                      name="datePosted"
-                      checked={datePosted === item.value}
-                      onChange={() => {
-                        setDatePosted(item.value);
-                        trackGAEvent('job_filter', { filter_type: 'date_posted', filter_value: item.value });
-                      }}
-                      className="w-3.5 h-3.5 text-primary border-border focus:ring-primary cursor-pointer accent-primary"
-                    />
-                    <Label htmlFor={`date-${item.value}`} className="text-xs font-semibold cursor-pointer">
-                      {item.label}
-                    </Label>
-                  </div>
-                ))}
-                <div className="flex items-center gap-2.5">
-                  <input
-                    type="radio"
-                    id="date-all"
-                    name="datePosted"
-                    checked={datePosted === ''}
-                    onChange={() => {
-                      setDatePosted('');
-                      trackGAEvent('job_filter', { filter_type: 'date_posted', filter_value: 'any_time' });
-                    }}
-                    className="w-3.5 h-3.5 text-primary border-border focus:ring-primary cursor-pointer accent-primary"
-                  />
-                  <Label htmlFor="date-all" className="text-xs font-semibold cursor-pointer">
-                    Any Time
-                  </Label>
-                </div>
-              </div>
-            </div>
-
-            <Separator />
-
-            {/* Skills Search */}
-            <div className="relative space-y-3">
-              <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Filter by Skills</h4>
-              <div className="flex gap-1.5 flex-wrap">
-                {selectedSkills.map(skill => (
-                  <Badge key={skill} variant="secondary" className="rounded-full pl-2 pr-1.5 py-0.5 gap-1 capitalize text-xs">
-                    {skill}
-                    <button onClick={() => removeSkill(skill)} className="touch-auto">
-                      <X className="w-3 h-3 text-muted-foreground hover:text-foreground" />
-                    </button>
-                  </Badge>
-                ))}
-              </div>
-              <AutocompleteInput
-                value={skillSearch}
-                onChange={(e) => setSkillSearch(e.target.value)}
-                dataSource="skills"
-                onSelect={(skill) => addSkill(skill)}
-                placeholder="Type skill (e.g. React)..."
-                className="rounded-xl bg-muted/40 text-xs border-border/80"
-              />
-            </div>
-
-            {/* Reset All */}
-            <Button onClick={clearAll} variant="outline" className="w-full rounded-xl text-xs h-9">
-              Reset All Filters
-            </Button>
-          </aside>
-
-          {/* 2. Right Job Cards feed */}
-          <div className={cn("space-y-4", filtersCollapsed ? "lg:col-span-4" : "lg:col-span-3")}>
-            
-            {/* Header and Toolbar */}
-            <div className="flex items-center justify-between bg-card/60 backdrop-blur-md p-3 rounded-2xl border border-border/85 shadow-sm">
-              
-              {/* Mobile Filter toggle button */}
-              <Button 
-                variant="outline" 
-                size="sm" 
-                onClick={() => setMobileFilters(true)}
-                className="lg:hidden rounded-xl gap-1.5 h-9 text-xs"
-              >
-                <SlidersHorizontal className="w-4 h-4" />
-                Filters
-              </Button>
-
-              {/* Desktop Filter toggle button */}
-              <Button 
-                variant="outline" 
-                size="sm" 
-                onClick={() => setFiltersCollapsed(!filtersCollapsed)}
-                className="hidden lg:flex rounded-xl gap-1.5 h-9 text-xs"
-              >
-                <SlidersHorizontal className="w-4 h-4" />
-                {filtersCollapsed ? 'Show Filters' : 'Hide Filters'}
-              </Button>
-
-              <div className="flex-1 flex justify-center px-2 sm:px-6 overflow-hidden">
-                <p className="text-[11px] sm:text-xs text-muted-foreground font-semibold text-center truncate">
-                  {profileLoading || loading ? (
-                    'Searching opportunities...'
-                  ) : (
-                    <>
-                      <strong className="text-foreground text-xs sm:text-sm">{matchedTotalCount.toLocaleString()}</strong> jobs
-                    </>
-                  )}
-                </p>
-              </div>
-
-              <div className="flex items-center gap-3.5">
-                {/* Sorting dropdown */}
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button variant="outline" size="sm" className="rounded-xl border-border h-9 font-medium gap-1 text-xs select-none hover:bg-accent touch-auto">
-                      Sort: {sortBy === 'oldest' ? 'Oldest Posted' : 'Latest Posted'}
+                {/* 1. Left Filtering Sidebar */}
+                <aside className={cn(
+                  "lg:col-span-1 space-y-6 card-premium p-5",
+                  mobileFilters ? "fixed inset-0 z-40 bg-background/95 backdrop-blur-md p-6 overflow-y-auto block space-y-6" : (filtersCollapsed ? "hidden" : "hidden lg:block")
+                )}>
+                  <div className="flex items-center justify-between lg:hidden mb-2">
+                    <h3 className="font-bold">Filters</h3>
+                    <Button size="icon" variant="ghost" onClick={() => setMobileFilters(false)}>
+                      <X className="w-5 h-5" />
                     </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" className="w-48 p-1.5 rounded-xl">
-                    <DropdownMenuCheckboxItem
-                      checked={sortBy === 'latest'}
-                      onCheckedChange={() => {
-                        setSortBy('latest');
-                        setOrder('desc');
-                      }}
-                      className="rounded-lg text-xs cursor-pointer"
-                    >
-                      Latest Posted
-                    </DropdownMenuCheckboxItem>
-                    <DropdownMenuCheckboxItem
-                      checked={sortBy === 'oldest'}
-                      onCheckedChange={() => {
-                        setSortBy('oldest');
-                        setOrder('asc');
-                      }}
-                      className="rounded-lg text-xs cursor-pointer"
-                    >
-                      Oldest Posted
-                    </DropdownMenuCheckboxItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
+                  </div>
 
-                {/* Grid/List View switcher */}
-                <div className="hidden sm:flex items-center gap-1">
-                  <Button 
-                    variant="ghost" 
-                    size="icon" 
-                    className={cn('rounded-xl w-8 h-8', viewMode === 'grid' && 'bg-accent')} 
-                    onClick={() => setViewMode('grid')}
-                  >
-                    <LayoutGrid className="w-4 h-4" />
-                  </Button>
-                  <Button 
-                    variant="ghost" 
-                    size="icon" 
-                    className={cn('rounded-xl w-8 h-8', viewMode === 'list' && 'bg-accent')} 
-                    onClick={() => setViewMode('list')}
-                  >
-                    <List className="w-4 h-4" />
-                  </Button>
-                </div>
-              </div>
-            </div>
 
-            {/* Main Jobs Listing with Error Boundary */}
-            <JobsErrorBoundary
-              fallback={
-                <div className="col-span-full flex flex-col items-center justify-center py-10 bg-destructive/10 text-destructive rounded-2xl border border-destructive/20 p-8 space-y-4">
-                  <p className="font-semibold text-sm">Something went wrong loading jobs.</p>
-                  <Button size="sm" variant="outline" onClick={() => window.location.reload()} className="rounded-xl text-xs h-9">
-                    Retry
-                  </Button>
-                </div>
-              }
-            >
-              <div className={cn('grid gap-4', viewMode === 'grid' ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1')}>
-                {(profileLoading || loading) ? (
-                  Array.from({ length: 6 }).map((_, i) => (
-                    <div key={i} className="card-premium p-6 rounded-2xl space-y-4 animate-pulse border border-border/40">
-                      <div className="flex items-center gap-3">
-                        <div className="w-12 h-12 rounded-xl bg-muted/60" />
-                        <div className="space-y-2 flex-1">
-                          <div className="h-4 w-3/4 rounded bg-muted/60" />
-                          <div className="h-3 w-1/2 rounded bg-muted/60" />
+
+                  {/* Job Type Checklist */}
+                  <div className="space-y-3">
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Job Type</h4>
+                    <div className="space-y-2.5">
+                      {JOB_TYPES.map(type => (
+                        <div key={type.value} className="flex items-center gap-2.5">
+                          <Checkbox
+                            id={`type-${type.value}`}
+                            checked={selectedJobTypes.includes(type.value)}
+                            onCheckedChange={() => toggleJobType(type.value)}
+                            className="rounded-lg border-border"
+                          />
+                          <Label htmlFor={`type-${type.value}`} className="text-xs font-semibold cursor-pointer">
+                            {type.label}
+                          </Label>
                         </div>
-                      </div>
-                      <div className="h-12 w-full rounded-xl bg-muted/40" />
-                      <div className="flex gap-2 pt-2">
-                        <div className="h-6 w-16 rounded-lg bg-muted/60" />
-                        <div className="h-6 w-16 rounded-lg bg-muted/60" />
-                      </div>
-                    </div>
-                  ))
-                ) : isSearching && !matching ? (
-                  <div className="col-span-full flex flex-col items-center justify-center py-20 text-center space-y-4">
-                    <Loader2 className="w-10 h-10 text-primary animate-spin" />
-                    <p className="text-muted-foreground text-xs font-medium">Loading jobs...</p>
-                  </div>
-                ) : matching ? (
-                  <div className="col-span-full flex flex-col items-center justify-center py-20 text-center space-y-4">
-                    <div className="relative">
-                      <div className="w-20 h-20 rounded-3xl bg-gradient-to-br from-primary/20 to-primary/5 border border-primary/20 flex items-center justify-center">
-                        <Loader2 className="w-10 h-10 text-primary animate-spin" />
-                      </div>
-                      <div className="absolute -inset-4 rounded-full border-2 border-primary/20 animate-ping" style={{ animationDuration: '1.5s' }} />
-                    </div>
-                    <div className="space-y-1">
-                      <h3 className="font-bold text-lg text-foreground" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
-                        Analyzing your skills...
-                      </h3>
+                      ))}
                     </div>
                   </div>
-                ) : (!canShowJobs && activeTab === 'careers') || skillWarning ? (
-                  <div className="col-span-full flex flex-col items-center justify-center py-16 text-center bg-card/40 border border-dashed border-red-500/30 rounded-3xl p-8 space-y-4">
-                    <div className="w-16 h-16 rounded-2xl bg-red-500/10 border border-red-500/20 flex items-center justify-center text-red-500 mb-2">
-                      <AlertTriangle className="w-8 h-8 text-red-500 animate-pulse" />
+
+                  <Separator />
+
+                  {/* Experience Level Checklist */}
+                  <div className="space-y-3">
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Experience Level</h4>
+                    <div className="space-y-2.5">
+                      {EXPERIENCE_LEVELS.map(lvl => (
+                        <div key={lvl.value} className="flex items-center gap-2.5">
+                          <Checkbox
+                            id={`lvl-${lvl.value}`}
+                            checked={selectedExpLevels.includes(lvl.value)}
+                            onCheckedChange={() => toggleExpLevel(lvl.value)}
+                            className="rounded-lg border-border"
+                          />
+                          <Label htmlFor={`lvl-${lvl.value}`} className="text-xs font-semibold cursor-pointer">
+                            {lvl.label}
+                          </Label>
+                        </div>
+                      ))}
                     </div>
-                    <div className="space-y-1.5 max-w-md mx-auto">
-                      <h3 className="font-bold text-lg text-foreground" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
-                        Upload your resume to discover jobs matched to your skills
-                      </h3>
-                      <p className="text-muted-foreground text-xs leading-relaxed">
-                        JobFusion requires a resume or explicit skills to match relevant roles. Upload your resume to unlock personalized AI job recommendations.
+                  </div>
+
+                  <Separator />
+
+                  {/* Remote Toggle */}
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <Label htmlFor="remote-toggle" className="text-xs font-bold cursor-pointer">Remote Only</Label>
+                      <p className="text-[10px] text-muted-foreground mt-0.5">Show only work-from-home roles</p>
+                    </div>
+                    <Checkbox
+                      id="remote-toggle"
+                      checked={remoteOnly}
+                      onCheckedChange={() => {
+                        const nextVal = !remoteOnly;
+                        setRemoteOnly(nextVal);
+                        trackGAEvent('job_filter', { filter_type: 'remote', filter_value: nextVal ? 'true' : 'false' });
+                      }}
+                      className="rounded-lg border-border"
+                    />
+                  </div>
+
+                  <Separator />
+
+                  {/* Date Posted */}
+                  <div className="space-y-3">
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Date Posted</h4>
+                    <div className="space-y-2.5">
+                      {DATE_POSTED.map(item => (
+                        <div key={item.value} className="flex items-center gap-2.5">
+                          <input
+                            type="radio"
+                            id={`date-${item.value}`}
+                            name="datePosted"
+                            checked={datePosted === item.value}
+                            onChange={() => {
+                              setDatePosted(item.value);
+                              trackGAEvent('job_filter', { filter_type: 'date_posted', filter_value: item.value });
+                            }}
+                            className="w-3.5 h-3.5 text-primary border-border focus:ring-primary cursor-pointer accent-primary"
+                          />
+                          <Label htmlFor={`date-${item.value}`} className="text-xs font-semibold cursor-pointer">
+                            {item.label}
+                          </Label>
+                        </div>
+                      ))}
+                      <div className="flex items-center gap-2.5">
+                        <input
+                          type="radio"
+                          id="date-all"
+                          name="datePosted"
+                          checked={datePosted === ''}
+                          onChange={() => {
+                            setDatePosted('');
+                            trackGAEvent('job_filter', { filter_type: 'date_posted', filter_value: 'any_time' });
+                          }}
+                          className="w-3.5 h-3.5 text-primary border-border focus:ring-primary cursor-pointer accent-primary"
+                        />
+                        <Label htmlFor="date-all" className="text-xs font-semibold cursor-pointer">
+                          Any Time
+                        </Label>
+                      </div>
+                    </div>
+                  </div>
+
+                  <Separator />
+
+                  {/* Skills Search */}
+                  <div className="relative space-y-3">
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Filter by Skills</h4>
+                    <div className="flex gap-1.5 flex-wrap">
+                      {selectedSkills.map(skill => (
+                        <Badge key={skill} variant="secondary" className="rounded-full pl-2 pr-1.5 py-0.5 gap-1 capitalize text-xs">
+                          {skill}
+                          <button onClick={() => removeSkill(skill)} className="touch-auto">
+                            <X className="w-3 h-3 text-muted-foreground hover:text-foreground" />
+                          </button>
+                        </Badge>
+                      ))}
+                    </div>
+                    <AutocompleteInput
+                      value={skillSearch}
+                      onChange={(e) => setSkillSearch(e.target.value)}
+                      dataSource="skills"
+                      onSelect={(skill) => addSkill(skill)}
+                      placeholder="Type skill (e.g. React)..."
+                      className="rounded-xl bg-muted/40 text-xs border-border/80"
+                    />
+                  </div>
+
+                  {/* Reset All */}
+                  <Button onClick={clearAll} variant="outline" className="w-full rounded-xl text-xs h-9">
+                    Reset All Filters
+                  </Button>
+                </aside>
+
+                {/* 2. Right Job Cards feed */}
+                <div className={cn("space-y-4", filtersCollapsed ? "lg:col-span-4" : "lg:col-span-3")}>
+
+                  {/* Header and Toolbar */}
+                  <div className="flex items-center justify-between bg-card/60 backdrop-blur-md p-3 rounded-2xl border border-border/85 shadow-sm">
+
+                    {/* Mobile Filter toggle button */}
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setMobileFilters(true)}
+                      className="lg:hidden rounded-xl gap-1.5 h-9 text-xs"
+                    >
+                      <SlidersHorizontal className="w-4 h-4" />
+                      Filters
+                    </Button>
+
+                    {/* Desktop Filter toggle button */}
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setFiltersCollapsed(!filtersCollapsed)}
+                      className="hidden lg:flex rounded-xl gap-1.5 h-9 text-xs"
+                    >
+                      <SlidersHorizontal className="w-4 h-4" />
+                      {filtersCollapsed ? 'Show Filters' : 'Hide Filters'}
+                    </Button>
+
+                    <div className="flex-1 flex justify-center px-2 sm:px-6 overflow-hidden">
+                      <p className="text-[11px] sm:text-xs text-muted-foreground font-semibold text-center truncate">
+                        {profileLoading || loading ? (
+                          'Searching opportunities...'
+                        ) : (
+                          <>
+                            <strong className="text-foreground text-xs sm:text-sm">{effectiveCareersCount.toLocaleString()}</strong> jobs
+                          </>
+                        )}
                       </p>
                     </div>
-                    <Link href="/resume">
-                      <Button className="rounded-xl gradient-brand text-white border-0 font-semibold shadow-md btn-press text-xs px-5 h-10">
-                        <Upload className="w-4 h-4 mr-2" />
-                        Upload Resume
-                      </Button>
-                    </Link>
-                  </div>
-                ) : displayedJobs.length === 0 ? (
-                  <div className="col-span-full flex flex-col items-center justify-center py-20 text-center bg-card/10 border border-dashed border-border/80 rounded-3xl p-8 space-y-4">
-                    <div className="w-16 h-16 rounded-2xl bg-muted flex items-center justify-center mb-2">
-                      <Activity className="w-8 h-8 text-muted-foreground" />
+
+                    <div className="flex items-center gap-3.5">
+                      {/* Sorting dropdown */}
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button variant="outline" size="sm" className="rounded-xl border-border h-9 font-medium gap-1 text-xs select-none hover:bg-accent touch-auto">
+                            Sort: {sortBy === 'oldest' ? 'Oldest Posted' : 'Latest Posted'}
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="w-48 p-1.5 rounded-xl">
+                          <DropdownMenuCheckboxItem
+                            checked={sortBy === 'latest'}
+                            onCheckedChange={() => {
+                              setSortBy('latest');
+                              setOrder('desc');
+                            }}
+                            className="rounded-lg text-xs cursor-pointer"
+                          >
+                            Latest Posted
+                          </DropdownMenuCheckboxItem>
+                          <DropdownMenuCheckboxItem
+                            checked={sortBy === 'oldest'}
+                            onCheckedChange={() => {
+                              setSortBy('oldest');
+                              setOrder('asc');
+                            }}
+                            className="rounded-lg text-xs cursor-pointer"
+                          >
+                            Oldest Posted
+                          </DropdownMenuCheckboxItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+
+                      {/* Grid/List View switcher */}
+                      <div className="hidden sm:flex items-center gap-1">
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className={cn('rounded-xl w-8 h-8', viewMode === 'grid' && 'bg-accent')}
+                          onClick={() => setViewMode('grid')}
+                        >
+                          <LayoutGrid className="w-4 h-4" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className={cn('rounded-xl w-8 h-8', viewMode === 'list' && 'bg-accent')}
+                          onClick={() => setViewMode('list')}
+                        >
+                          <List className="w-4 h-4" />
+                        </Button>
+                      </div>
                     </div>
-                    <div className="space-y-1">
-                      <h3 className="font-semibold text-base">No jobs found</h3>
-                      <p className="text-muted-foreground text-xs max-w-xs mx-auto">No aggregate jobs match your criteria. Try adjusting filters or clearing them.</p>
-                    </div>
-                    <Button onClick={clearAll} variant="outline" className="rounded-xl">Clear All Filters</Button>
                   </div>
-                ) : (
-                  displayedJobsSlice.map((job: any, i: number) => (
-                    <JobCard
-                      key={job._id}
-                      job={job}
-                      index={i}
-                      userId={user?._id}
-                      initialIsSaved={savedJobIds.has(job._id)}
-                      initialIsApplied={appliedJobIds.has(job._id)}
-                      onSavedToggle={handleSavedToggle}
-                      onLimitReached={handleLimitReached}
-                    />
-                  ))
-                )}
+
+                  {/* Main Jobs Listing with Error Boundary */}
+                  <JobsErrorBoundary
+                    fallback={
+                      <div className="col-span-full flex flex-col items-center justify-center py-10 bg-destructive/10 text-destructive rounded-2xl border border-destructive/20 p-8 space-y-4">
+                        <p className="font-semibold text-sm">Something went wrong loading jobs.</p>
+                        <Button size="sm" variant="outline" onClick={() => window.location.reload()} className="rounded-xl text-xs h-9">
+                          Retry
+                        </Button>
+                      </div>
+                    }
+                  >
+                    <div className={cn('grid gap-4', viewMode === 'grid' ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1')}>
+                      {(profileLoading || loading) ? (
+                        Array.from({ length: 6 }).map((_, i) => (
+                          <div key={i} className="card-premium p-6 rounded-2xl space-y-4 animate-pulse border border-border/40">
+                            <div className="flex items-center gap-3">
+                              <div className="w-12 h-12 rounded-xl bg-muted/60" />
+                              <div className="space-y-2 flex-1">
+                                <div className="h-4 w-3/4 rounded bg-muted/60" />
+                                <div className="h-3 w-1/2 rounded bg-muted/60" />
+                              </div>
+                            </div>
+                            <div className="h-12 w-full rounded-xl bg-muted/40" />
+                            <div className="flex gap-2 pt-2">
+                              <div className="h-6 w-16 rounded-lg bg-muted/60" />
+                              <div className="h-6 w-16 rounded-lg bg-muted/60" />
+                            </div>
+                          </div>
+                        ))
+                      ) : isSearching && !matching ? (
+                        <div className="col-span-full flex flex-col items-center justify-center py-20 text-center space-y-4">
+                          <Loader2 className="w-10 h-10 text-primary animate-spin" />
+                          <p className="text-muted-foreground text-xs font-medium">Loading jobs...</p>
+                        </div>
+                      ) : matching ? (
+                        <div className="col-span-full flex flex-col items-center justify-center py-20 text-center space-y-4">
+                          <div className="relative">
+                            <div className="w-20 h-20 rounded-3xl bg-gradient-to-br from-primary/20 to-primary/5 border border-primary/20 flex items-center justify-center">
+                              <Loader2 className="w-10 h-10 text-primary animate-spin" />
+                            </div>
+                            <div className="absolute -inset-4 rounded-full border-2 border-primary/20 animate-ping" style={{ animationDuration: '1.5s' }} />
+                          </div>
+                          <div className="space-y-1">
+                            <h3 className="font-bold text-lg text-foreground" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
+                              Analyzing your skills...
+                            </h3>
+                          </div>
+                        </div>
+                      ) : (!canShowJobs && activeTab === 'careers') || skillWarning ? (
+                        <div className="col-span-full flex flex-col items-center justify-center py-16 text-center bg-card/40 border border-dashed border-red-500/30 rounded-3xl p-8 space-y-4">
+                          <div className="w-16 h-16 rounded-2xl bg-red-500/10 border border-red-500/20 flex items-center justify-center text-red-500 mb-2">
+                            <AlertTriangle className="w-8 h-8 text-red-500 animate-pulse" />
+                          </div>
+                          <div className="space-y-1.5 max-w-md mx-auto">
+                            <h3 className="font-bold text-lg text-foreground" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
+                              Upload your resume to discover jobs matched to your skills
+                            </h3>
+                            <p className="text-muted-foreground text-xs leading-relaxed">
+                              JobFusion requires a resume or explicit skills to match relevant roles. Upload your resume to unlock personalized AI job recommendations.
+                            </p>
+                          </div>
+                          <Link href="/resume">
+                            <Button className="rounded-xl gradient-brand text-white border-0 font-semibold shadow-md btn-press text-xs px-5 h-10">
+                              <Upload className="w-4 h-4 mr-2" />
+                              Upload Resume
+                            </Button>
+                          </Link>
+                        </div>
+                      ) : displayedJobs.length === 0 ? (
+                        <div className="col-span-full flex flex-col items-center justify-center py-20 text-center bg-card/10 border border-dashed border-border/80 rounded-3xl p-8 space-y-4">
+                          <div className="w-16 h-16 rounded-2xl bg-muted flex items-center justify-center mb-2">
+                            <Activity className="w-8 h-8 text-muted-foreground" />
+                          </div>
+                          <div className="space-y-1">
+                            <h3 className="font-semibold text-base">No jobs found</h3>
+                            <p className="text-muted-foreground text-xs max-w-xs mx-auto">No aggregate jobs match your criteria. Try adjusting filters or clearing them.</p>
+                          </div>
+                          <Button onClick={clearAll} variant="outline" className="rounded-xl">Clear All Filters</Button>
+                        </div>
+                      ) : (
+                        displayedJobsSlice.map((job: any, i: number) => (
+                          <JobCard
+                            key={job._id}
+                            job={job}
+                            index={i}
+                            userId={user?._id}
+                            initialIsSaved={savedJobIds.has(job._id)}
+                            initialIsApplied={appliedJobIds.has(job._id)}
+                            onSavedToggle={handleSavedToggle}
+                            onLimitReached={handleLimitReached}
+                          />
+                        ))
+                      )}
+                    </div>
+                  </JobsErrorBoundary>
+
+                  {/* Pagination — client-side when matching, server-side otherwise */}
+                  {activeTab === 'careers' && !loading && !skillWarning && canShowJobs && displayedJobs.length > 0 && (
+                    skillMatchActive ? (
+                      matchedTotalPages > 1 && (
+                        <div className="flex items-center justify-center gap-2 pt-4">
+                          <Button variant="outline" size="sm" className="rounded-xl text-xs" disabled={matchPage <= 1} onClick={() => { setMatchPage(p => Math.max(1, p - 1)); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>
+                            Prev
+                          </Button>
+                          <span className="text-xs text-muted-foreground font-semibold">Page {matchPage} of {matchedTotalPages}</span>
+                          <Button variant="outline" size="sm" className="rounded-xl text-xs" disabled={matchPage >= matchedTotalPages} onClick={() => { setMatchPage(p => Math.min(matchedTotalPages, p + 1)); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>
+                            Next
+                          </Button>
+                        </div>
+                      )
+                    ) : (
+                      <CompanyCareersPagination
+                        currentPage={currentPage}
+                        totalPages={isLoggedOut ? Math.max(1, Math.ceil(displayedJobs.length / 20)) : (isRestricted ? Math.min(totalPages, 2) : totalPages)}
+                        totalJobs={effectiveCareersCount}
+                        limit={20}
+                        isLoading={isSearching}
+                        onPageChange={handlePageChange}
+                      />
+                    )
+                  )}
+                </div>
+
               </div>
-            </JobsErrorBoundary>
-
-            {/* Pagination — client-side when matching, server-side otherwise */}
-            {activeTab === 'careers' && !loading && !skillWarning && canShowJobs && displayedJobs.length > 0 && (
-              skillMatchActive ? (
-                matchedTotalPages > 1 && (
-                  <div className="flex items-center justify-center gap-2 pt-4">
-                    <Button variant="outline" size="sm" className="rounded-xl text-xs" disabled={matchPage <= 1} onClick={() => { setMatchPage(p => Math.max(1, p - 1)); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>
-                      Prev
-                    </Button>
-                    <span className="text-xs text-muted-foreground font-semibold">Page {matchPage} of {matchedTotalPages}</span>
-                    <Button variant="outline" size="sm" className="rounded-xl text-xs" disabled={matchPage >= matchedTotalPages} onClick={() => { setMatchPage(p => Math.min(matchedTotalPages, p + 1)); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>
-                      Next
-                    </Button>
-                  </div>
-                )
-              ) : (
-                <CompanyCareersPagination
-                  currentPage={currentPage}
-                  totalPages={isLoggedOut ? Math.min(totalPages, 2) : totalPages}
-                  totalJobs={isLoggedOut ? Math.min(totalJobsCount, 40) : totalJobsCount}
-                  limit={20}
-                  isLoading={isSearching}
-                  onPageChange={handlePageChange}
-                />
-              )
-            )}
-          </div>
-
-        </div>
             </motion.div>
           </AnimatePresence>
         )} {/* end careers tab */}
@@ -1446,8 +1529,8 @@ export default function JobsPage() {
       </AnimatePresence>
 
       {/* Modals */}
-      <UpgradeModal 
-        open={showUpgradeModal} 
+      <UpgradeModal
+        open={showUpgradeModal}
         onClose={() => setShowUpgradeModal(false)}
         title={upgradeInfo?.title || "Unlock more with Pro"}
         subtitle={upgradeInfo?.subtitle || "This is a Pro feature. Upgrade to access it."}
