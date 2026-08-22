@@ -1,7 +1,6 @@
 import { cache } from 'react';
 import { currentUser, auth } from "@clerk/nextjs/server";
 import { prisma } from "./prisma";
-import { sendWelcomeEmail } from "./notifications/email-sender";
 
 export const getOrCreateMongoUser = cache(async () => {
   let clerkId: string | null = null;
@@ -24,6 +23,8 @@ export const getOrCreateMongoUser = cache(async () => {
     let user = await prisma.user.findUnique({
       where: { clerkId }
     });
+
+    let isNewUser = false;
 
     if (!user) {
       // Fetch Clerk user details
@@ -82,12 +83,14 @@ export const getOrCreateMongoUser = cache(async () => {
 
           return {
             ...user,
-            _id: user.id
+            _id: user.id,
+            _isNewUser: false,
           };
         }
       }
 
       // Create User in PostgreSQL
+      isNewUser = true;
       const crypto = await import("crypto");
       const generatedId = crypto.randomBytes(12).toString("hex"); // Generate 24-char hex string
 
@@ -114,18 +117,12 @@ export const getOrCreateMongoUser = cache(async () => {
       });
 
       console.log(`[Auth Sync] Created new PostgreSQL User and Profile for Clerk user: ${clerkId}`);
-
-      // Send welcome email (fire-and-forget — don't block auth flow)
-      if (email) {
-        sendWelcomeEmail(user.id, fullName, email).catch((err) =>
-          console.error(`[Auth Sync] Welcome email failed for ${email}:`, err)
-        );
-      }
     }
 
     return {
       ...user,
-      _id: user.id
+      _id: user.id,
+      _isNewUser: isNewUser,
     };
   } catch (dbError) {
     console.error("[Auth Sync] Database error:", dbError);
