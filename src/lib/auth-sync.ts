@@ -3,6 +3,7 @@ import { currentUser, auth } from "@clerk/nextjs/server";
 import { prisma } from "./prisma";
 
 export const getOrCreateMongoUser = cache(async () => {
+  console.log("[WELCOME DEBUG] getOrCreateMongoUser() called");
   let clerkId: string | null = null;
   try {
     const authData = await auth();
@@ -18,6 +19,8 @@ export const getOrCreateMongoUser = cache(async () => {
     return null;
   }
 
+  console.log(`[WELCOME DEBUG] Clerk userId: ${clerkId.substring(0, 8)}...`);
+
   try {
     // Find user in PostgreSQL by clerkId
     let user = await prisma.user.findUnique({
@@ -25,6 +28,7 @@ export const getOrCreateMongoUser = cache(async () => {
     });
 
     let isNewUser = false;
+    console.log(`[WELCOME DEBUG] DB lookup by clerkId: ${user ? "FOUND (existing user)" : "NOT FOUND (new user)"}`);
 
     if (!user) {
       // Fetch Clerk user details
@@ -117,8 +121,10 @@ export const getOrCreateMongoUser = cache(async () => {
       });
 
       console.log(`[Auth Sync] Created new PostgreSQL User and Profile for Clerk user: ${clerkId}`);
+      console.log(`[WELCOME DEBUG] New user created: id=${user.id}, email=${user.email}, welcomeEmailSent=${user.welcomeEmailSent}`);
     }
 
+    console.log(`[WELCOME DEBUG] getOrCreateMongoUser() returning: _isNewUser=${isNewUser}, userId=${user.id}, welcomeEmailSent=${user.welcomeEmailSent}`);
     return {
       ...user,
       _id: user.id,

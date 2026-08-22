@@ -13,12 +13,15 @@ async function sendEmail(
   subject: string,
   html: string
 ): Promise<{ success: boolean; messageId?: string; error?: string }> {
+  console.log(`[WELCOME DEBUG] sendEmail() → getResendClient()...`);
   const client = getResendClient();
   if (!client) {
+    console.error("[WELCOME ERROR] Resend client is null — RESEND_API_KEY not configured.");
     return { success: false, error: "Resend client not configured" };
   }
 
   try {
+    console.log(`[WELCOME DEBUG] Calling client.emails.send() to ${to} from ${RESEND_FROM_EMAIL}`);
     const result = await client.emails.send({
       from: RESEND_FROM_EMAIL,
       to: [to],
@@ -27,13 +30,14 @@ async function sendEmail(
     });
 
     if (result.error) {
-      console.error("[Resend] Email send error:", result.error);
+      console.error("[WELCOME ERROR] Resend API returned error:", JSON.stringify(result.error));
       return { success: false, error: JSON.stringify(result.error) };
     }
 
+    console.log(`[WELCOME DEBUG] Resend API success. Message ID: ${result.data?.id}`);
     return { success: true, messageId: result.data?.id };
   } catch (err: any) {
-    console.error("[Resend] Unexpected error:", err.message);
+    console.error("[WELCOME ERROR] Resend API threw exception:", err.message);
     return { success: false, error: err.message };
   }
 }
@@ -95,21 +99,41 @@ export async function sendWelcomeEmail(
   userName: string,
   userEmail: string
 ): Promise<boolean> {
+  console.log(`[WELCOME DEBUG] sendWelcomeEmail() called for userId=${userId}, email=${userEmail}`);
+
   // Idempotency: check if already sent
   const user = await prisma.user.findUnique({
     where: { id: userId },
     select: { welcomeEmailSent: true },
   });
 
+  console.log(`[WELCOME DEBUG] welcomeEmailSent flag: ${user?.welcomeEmailSent ?? "USER_NOT_FOUND"}`);
+
   if (user?.welcomeEmailSent) {
-    console.log(`[Email] Welcome email already sent to user ${userId}. Skipping.`);
+    console.log(`[WELCOME DEBUG] Skipping — welcome email already sent to user ${userId}.`);
     return false;
   }
 
+  if (!user) {
+    console.error(`[WELCOME ERROR] User ${userId} not found in database. Cannot send welcome email.`);
+    return false;
+  }
+
+  if (!userEmail || userEmail.trim() === "") {
+    console.error(`[WELCOME ERROR] User ${userId} has empty email. Cannot send welcome email.`);
+    return false;
+  }
+
+  console.log(`[WELCOME DEBUG] Building welcome email template...`);
   const { subject, html } = buildWelcomeEmail(userName);
+  console.log(`[WELCOME DEBUG] Template built. Subject: "${subject}"`);
+
+  console.log(`[WELCOME DEBUG] Calling sendEmail() → Resend API...`);
   const result = await sendEmail(userEmail, subject, html);
+  console.log(`[WELCOME DEBUG] sendEmail() returned: success=${result.success}, messageId=${result.messageId || "none"}, error=${result.error || "none"}`);
 
   if (result.success) {
+    console.log(`[WELCOME DEBUG] Updating welcomeEmailSent=true for user ${userId}...`);
     await prisma.user.update({
       where: { id: userId },
       data: {
@@ -125,7 +149,7 @@ export async function sendWelcomeEmail(
       providerMessageId: result.messageId,
     });
 
-    console.log(`[Email] Welcome email sent to ${userEmail} (userId: ${userId})`);
+    console.log(`[WELCOME DEBUG] Welcome email SENT successfully to ${userEmail} (userId: ${userId}, messageId: ${result.messageId})`);
     return true;
   } else {
     await logEmail({
@@ -135,7 +159,7 @@ export async function sendWelcomeEmail(
       errorMsg: result.error,
     });
 
-    console.error(`[Email] Failed to send welcome email to ${userEmail}: ${result.error}`);
+    console.error(`[WELCOME ERROR] Failed to send welcome email to ${userEmail}: ${result.error}`);
     return false;
   }
 }
