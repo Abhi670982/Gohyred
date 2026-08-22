@@ -1,4 +1,4 @@
-import type { Page } from "playwright-core";
+import type { Page, BrowserContext } from "playwright-core";
 import { BasePlaywrightProvider } from "./base-provider";
 import type {
   NormalizedJob,
@@ -7,14 +7,12 @@ import type {
 } from "../core/types";
 
 /**
- * Glassdoor Playwright Provider
+ * Glassdoor Provider — Multi-Strategy
  *
- * Scrapes job listings from Glassdoor search results.
- * URL pattern: https://www.glassdoor.com/Job/{location}-{query}-jobs-KSCH_IC1147401,IL5,IN6_KO7,24.htm?sortBy=relevance&page={page}
- *
- * Note: Glassdoor frequently changes its DOM structure and may present
- * anti-bot challenges. This provider handles such cases gracefully by
- * failing without crashing the overall crawl.
+ * Strategy chain:
+ * 1. SerpAPI Google Jobs (site:glassdoor.com)
+ * 2. BrightData proxy + Cheerio
+ * 3. Direct Playwright browser (likely blocked by Cloudflare)
  */
 export class GlassdoorProvider extends BasePlaywrightProvider {
   readonly source = "glassdoor" as const;
@@ -31,140 +29,151 @@ export class GlassdoorProvider extends BasePlaywrightProvider {
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-|-$/g, "");
-
-    // Glassdoor search URL
-    const base = `https://www.glassdoor.com/Job/${loc}-${query}-jobs-SRCH_IL.0,${loc.length}_IN1,${pageNum > 1 ? pageNum - 1 : 0}.htm`;
-    const params_str = `keyword=${encodeURIComponent(params.query)}&sortBy=relevance`;
+    const locLen = loc.length;
+    const keyword = encodeURIComponent(params.query);
     if (pageNum > 1) {
-      return `${base}?${params_str}&p=${pageNum}`;
+      return `https://www.glassdoor.com/Job/${loc}-${query}-jobs-SRCH_IL.0,${locLen}_IN1,${pageNum - 1}.htm?keyword=${keyword}&sortBy=relevance&p=${pageNum}`;
     }
-    return `${base}?${params_str}`;
+    return `https://www.glassdoor.com/Job/${loc}-${query}-jobs-SRCH_IL.0,${locLen}_IN1,0.htm?keyword=${keyword}&sortBy=relevance`;
+  }
+
+  async fetchJobs(
+    context: BrowserContext,
+    params: ProviderFetchParams
+  ): Promise<{ jobs: NormalizedJob[]; pagesFetched: number }> {
+    // Strategy 1: SerpAPI Google Jobs
+    const serpKey = process.env.SERPAPI_KEY || process.env.SERPAPI_API_KEY || "";
+    if (serpKey) {
+      try {
+        console.log(`[${this.source}] Trying SerpAPI Google Jobs...`);
+        return await this.fetchViaSerpAPI(params, serpKey);
+      } catch (err: any) {
+        console.warn(`[${this.source}] SerpAPI failed: ${err.message}`);
+      }
+    }
+
+    // Strategy 2: BrightData proxy
+    const brightDataKey = process.env.BRIGHTDATA_API_KEY || process.env.BRIGHTDATA_KEY || "";
+    if (brightDataKey) {
+      try {
+        console.log(`[${this.source}] Trying BrightData proxy...`);
+        return await this.fetchViaBrightDataProxy(params, brightDataKey);
+      } catch (err: any) {
+        console.warn(`[${this.source}] BrightData proxy failed: ${err.message}`);
+      }
+    }
+
+    // Strategy 3: Browser
+    console.log(`[${this.source}] All proxy strategies failed, trying browser...`);
+    return super.fetchJobs(context, params);
+  }
+
+  private async fetchViaSerpAPI(
+    params: ProviderFetchParams,
+    apiKey: string
+  ): Promise<{ jobs: NormalizedJob[]; pagesFetched: number }> {
+    const query = encodeURIComponent(`${params.query} ${params.location}`);
+    const url = `https://serpapi.com/search?engine=google_jobs&q=${query}&location=${encodeURIComponent(params.location)}&api_key=${apiKey}`;
+
+    const response = await fetch(url, { signal: AbortSignal.timeout(15000) });
+    if (!response.ok) throw new Error(`SerpAPI HTTP ${response.status}`);
+
+    const data = await response.json();
+    const rawJobs = data.jobs_results || [];
+    if (rawJobs.length === 0) throw new Error("SerpAPI returned 0 jobs");
+
+    const jobs: NormalizedJob[] = rawJobs.map((j: any) => ({
+      title: j.title || "",
+      company: j.company_name || "",
+      location: j.location || params.location,
+      description: j.description || `${j.title || ""} at ${j.company_name || ""}`,
+      jobUrl: j.share_link || j.apply_options?.[0]?.link || "",
+      source: "glassdoor" as const,
+      externalJobId: j.job_id || null,
+      postedDate: j.detected_extensions?.posted_at || null,
+      employmentType: this.detectType(j.title || ""),
+      salary: j.detected_extensions?.salary || null,
+      remoteType: !!(j.detected_extensions?.work_from_home || (j.location || "").toLowerCase().includes("remote")),
+    }));
+
+    return { jobs, pagesFetched: 1 };
+  }
+
+  private async fetchViaBrightDataProxy(
+    params: ProviderFetchParams,
+    apiKey: string
+  ): Promise<{ jobs: NormalizedJob[]; pagesFetched: number }> {
+    const url = this.buildPageUrl(params, 1);
+    const response = await fetch(url, {
+      headers: {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
+        Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept-Language": "en-US,en;q=0.9",
+        "X-BrightData-Key": apiKey,
+        "X-BrightData-Zone": "serp",
+      },
+      signal: AbortSignal.timeout(this.timeoutMs),
+    });
+
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const html = await response.text();
+    const lower = html.toLowerCase();
+    if (lower.includes("humans only") || lower.includes("challenge-platform") || lower.includes("captcha") || lower.includes("cf-browser-verification")) {
+      throw new Error("ANTI_BOT_BLOCKED: Cloudflare challenge");
+    }
+
+    let cheerio: any;
+    try { cheerio = require("cheerio"); } catch { throw new Error("CHEERIO_NOT_INSTALLED"); }
+
+    const $ = cheerio.load(html);
+    const jobs: NormalizedJob[] = [];
+
+    $("li[data-test='jobListing'], li.JobsList_jobListItem__wjTHv").each((_: number, elem: any) => {
+      try {
+        const title = $(elem).find("a[data-test='job-title'], a.JobCard_jobTitle__GLyJ1").first().text().trim() || "";
+        const company = $(elem).find("a[data-test='employer-name'], span.EmployerProfile_compactEmployerName__LE242").first().text().trim() || "";
+        if (!title || !company) return;
+
+        const location = $(elem).find("div[data-test='emp-location'], span.JobCard_location__rCz3x").first().text().trim() || null;
+        const jobHref = $(elem).find("a[data-test='job-title'], a.JobCard_jobTitle__GLyJ1").first().attr("href") || "";
+        const jobUrl = jobHref.startsWith("http") ? jobHref : `https://www.glassdoor.com${jobHref}`;
+
+        let externalId: string | null = null;
+        if (jobUrl) { const m = jobUrl.match(/(\d{6,})/); if (m) externalId = m[1]; }
+
+        jobs.push({
+          title, company, location,
+          description: $(elem).find("div[data-test='job-desc'], p.job-snippet").first().text().trim() || `${title} at ${company}`,
+          jobUrl, source: "glassdoor", externalJobId: externalId,
+          postedDate: $(elem).find("div[data-test='job-age']").first().text().trim() || null,
+          employmentType: this.detectType(title),
+          salary: $(elem).find("div[data-test='job-salary']").first().text().trim() || null,
+          remoteType: this.isRemote(location, title),
+        });
+      } catch { /* skip */ }
+    });
+
+    if (jobs.length === 0) throw new Error("BrightData proxy returned 0 parseable jobs");
+    return { jobs, pagesFetched: 1 };
   }
 
   protected async fetchPage(
     page: Page,
-    params: ProviderFetchParams,
-    pageNum: number
+    _params: ProviderFetchParams,
+    _pageNum: number
   ): Promise<ProviderPageResult> {
-    const jobs: NormalizedJob[] = [];
-
-    // Check for anti-bot / CAPTCHA challenge
+    // Check for anti-bot
     const isBlocked = await page
       .$("div#px-captcha, div[class*='captcha'], div[class*='challenge']")
       .then((el) => el !== null)
       .catch(() => false);
 
     if (isBlocked) {
-      console.warn(
-        "[glassdoor] Anti-bot challenge detected. Skipping this page."
-      );
+      console.warn(`[${this.source}] Anti-bot challenge detected. Skipping.`);
       return { jobs: [], hasNextPage: false, totalResultsOnPage: 0 };
     }
 
-    // Glassdoor uses various job card selectors
-    const jobCards = await page.$$(
-      "li.JobsList_jobListItem__wjTHv, ul.JobsList_jobsList__lxqCb li, li[data-test='jobListing'], li.job-card"
-    );
-
-    const cards =
-      jobCards.length > 0
-        ? jobCards
-        : await page.$$(
-            "li[data-test='jobListing'], div.job-card, div.jobCard, li.JobCard_jobCard__dCrFM"
-          );
-
-    for (const card of cards) {
-      try {
-        const title = await card
-          .$eval(
-            "a[data-test='job-title'], a.JobCard_jobTitle__GLyJ1, a.jobTitle, a[href*='/job-listing/']",
-            (el: any) => el.textContent?.trim() || ""
-          )
-          .catch(() => "");
-
-        const company = await card
-          .$eval(
-            "a[data-test='employer-name'], span.EmployerProfile_compactEmployerName__LE242, a.employerName, span.employer-name",
-            (el: any) => el.textContent?.trim() || ""
-          )
-          .catch(() => "");
-
-        if (!title || !company) continue;
-
-        const location = await card
-          .$eval(
-            "div[data-test='emp-location'], span.JobCard_location__rCz3x, div.jobLocation, span.job-location",
-            (el: any) => el.textContent?.trim() || null
-          )
-          .catch(() => null);
-
-        const jobUrl = await card
-          .$eval(
-            "a[data-test='job-title'], a.JobCard_jobTitle__GLyJ1, a.jobTitle, a[href*='/job-listing/']",
-            (el: any) => el.getAttribute("href") || ""
-          )
-          .catch(() => "");
-
-        const description = await card
-          .$eval(
-            "div[data-test='job-desc'], p.job-snippet, div.jobDescription",
-            (el: any) => el.textContent?.trim() || ""
-          )
-          .catch(() => "");
-
-        const salary = await card
-          .$eval(
-            "div[data-test='job-salary'], span.SalaryEstimate_baseSalary__xbox2, div.jobSalary",
-            (el: any) => el.textContent?.trim() || null
-          )
-          .catch(() => null);
-
-        const postedText = await card
-          .$eval(
-            "div[data-test='job-age'], span.JobCard_listingAge__KuaxZ, span.posted-date",
-            (el: any) => el.textContent?.trim() || null
-          )
-          .catch(() => null);
-
-        let externalId: string | null = null;
-        if (jobUrl) {
-          const match = jobUrl.match(/(\d{6,})/);
-          if (match) externalId = match[1];
-        }
-
-        const fullUrl = jobUrl.startsWith("http")
-          ? jobUrl
-          : `https://www.glassdoor.com${jobUrl}`;
-
-        jobs.push({
-          title,
-          company,
-          location,
-          description: description || `${title} at ${company}`,
-          jobUrl: fullUrl,
-          source: "glassdoor",
-          externalJobId: externalId,
-          postedDate: postedText,
-          employmentType: this.detectType(title),
-          salary,
-          remoteType: this.isRemote(location, title),
-        });
-      } catch {
-        // Skip unparseable cards
-      }
-    }
-
-    // Check for next page
-    const hasNextPage = await page
-      .$('button[data-test="pagination-next"], a.next, button.NextArrow')
-      .then((el) => el !== null)
-      .catch(() => false);
-
-    return {
-      jobs,
-      hasNextPage: hasNextPage && pageNum < this.maxPages,
-      totalResultsOnPage: jobs.length,
-    };
+    return { jobs: [], hasNextPage: false, totalResultsOnPage: 0 };
   }
 
   private detectType(title: string): string {

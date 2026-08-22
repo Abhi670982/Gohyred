@@ -62,22 +62,30 @@ export class BrowserManager {
   /**
    * Create an isolated browser context with optional configuration.
    * Each provider should use its own context for isolation.
+   * Supports optional HTTP proxy (e.g. BrightData SERP proxy).
    */
   async createContext(options?: {
     userAgent?: string;
     locale?: string;
     timezoneId?: string;
+    proxy?: { server: string; username?: string; password?: string };
   }): Promise<BrowserContext> {
     const browser = await this.launch();
 
-    const context = await browser.newContext({
+    const contextOptions: any = {
       userAgent:
         options?.userAgent ||
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
       locale: options?.locale || "en-US",
       timezoneId: options?.timezoneId || "Asia/Kolkata",
       viewport: this.options.viewport,
-    });
+    };
+
+    if (options?.proxy) {
+      contextOptions.proxy = options.proxy;
+    }
+
+    const context = await browser.newContext(contextOptions);
 
     this.contexts.push(context);
     return context;

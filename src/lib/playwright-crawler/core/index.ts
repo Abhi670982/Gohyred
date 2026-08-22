@@ -27,3 +27,5 @@ export type {
   ProviderHealthStatus,
 } from "./types";
 export { DEFAULT_PROVIDER_CONFIG, DEFAULT_CRAWLER_CONFIG } from "./types";
+export { getBrightDataProxyConfig, isProxyAvailable } from "./proxy-config";
+export type { ProxyConfig } from "./proxy-config";

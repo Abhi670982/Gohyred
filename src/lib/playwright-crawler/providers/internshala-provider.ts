@@ -11,6 +11,13 @@ import type {
  *
  * Scrapes job/internship listings from internshala.com.
  * URL pattern: https://internshala.com/jobs/search?keyword={query}&location={location}&page={page}
+ *
+ * Actual DOM structure (verified via live testing):
+ *   div.individual_internship.logged_out_jd_summary  — card container
+ *     a[href*="/job/detail/"]  — title + link
+ *     p.locations > span > a  — location
+ *     div.row-1-item > span.desktop  — salary
+ *     div.about_job > div.text  — description
  */
 export class InternshalaProvider extends BasePlaywrightProvider {
   readonly source = "internshala" as const;
@@ -24,7 +31,8 @@ export class InternshalaProvider extends BasePlaywrightProvider {
     if (pageNum === 1) {
       return `https://internshala.com/jobs/search?keyword=${query}&location=${loc}`;
     }
-    return `https://internshala.com/jobs/search?keyword=${query}&location=${loc}&page=${pageNum}`;
+    // Internshala uses path-based pagination: /jobs/page-N/
+    return `https://internshala.com/jobs/page-${pageNum}/?keyword=${query}&location=${loc}`;
   }
 
   protected async fetchPage(
@@ -34,80 +42,73 @@ export class InternshalaProvider extends BasePlaywrightProvider {
   ): Promise<ProviderPageResult> {
     const jobs: NormalizedJob[] = [];
 
-    // Internshala uses job listing cards
+    // Verified selector: actual Internshala job card containers
     const jobCards = await page.$$(
-      "div.job-card, div.internship-card, div.job_listing, div.card-body"
+      "div.individual_internship.logged_out_jd_summary"
     );
 
     if (jobCards.length === 0) {
-      // Try alternate selectors
-      const altCards = await page.$$("div.listing_heading, div.internshipMetaData");
-      if (altCards.length === 0) {
-        return { jobs: [], hasNextPage: false, totalResultsOnPage: 0 };
-      }
+      return { jobs: [], hasNextPage: false, totalResultsOnPage: 0 };
     }
 
-    const cards =
-      jobCards.length > 0
-        ? jobCards
-        : await page.$$("div.listing_heading, div.internshipMetaData");
-
-    for (const card of cards) {
+    for (const card of jobCards) {
       try {
-        const title = await card
+        // Title and job URL — both from the same anchor
+        const titleLink = await card
           .$eval(
-            "h4 a, a.job-title, h3 a, a.title, div.job-title a",
-            (el: any) => el.textContent?.trim() || ""
+            'a[href*="/job/detail/"]',
+            (el: any) => ({
+              text: el.textContent?.trim() || "",
+              href: el.getAttribute("href") || "",
+            })
           )
-          .catch(() => "");
+          .catch(() => ({ text: "", href: "" }));
 
-        const company = await card
-          .$eval(
-            "p.company-name, a.company_name, span.company, div.company-name a",
-            (el: any) => el.textContent?.trim() || ""
-          )
-          .catch(() => "");
+        const title = titleLink.text;
+        const jobUrl = titleLink.href;
 
-        if (!title || !company) continue;
+        if (!title) continue;
 
+        // Company name — extract from card's full text (2nd line after title)
+        const cardText = await card.innerText().catch(() => "");
+        const lines = cardText
+          .split("\n")
+          .map((l: string) => l.trim())
+          .filter(Boolean);
+        // Lines: [title, company, "Actively hiring", location, salary, experience, desc...]
+        const company =
+          lines.length > 1 ? lines[1].replace(/\s+/g, " ").trim() : "";
+
+        if (!company) continue;
+
+        // Location — from verified selector
         const location = await card
           .$eval(
-            "p.location span, span.location-name, div.location, span.itemTitle",
+            "p.locations span a",
             (el: any) => el.textContent?.trim() || null
           )
           .catch(() => null);
 
-        const jobUrl = await card
+        // Salary — from the desktop span
+        const salary = await card
           .$eval(
-            "h4 a, a.job-title, h3 a, a.title",
-            (el: any) => el.getAttribute("href") || ""
+            "div.row-1-item .desktop",
+            (el: any) => el.textContent?.trim() || null
           )
-          .catch(() => "");
+          .catch(() => null);
 
+        // Description — from about_job text
         const description = await card
           .$eval(
-            "p.job-desc, div.job_description, span.stipend",
+            "div.about_job .text",
             (el: any) => el.textContent?.trim() || ""
           )
           .catch(() => "");
 
-        const salary = await card
-          .$eval(
-            "span.stipend, span.salary, span.amount",
-            (el: any) => el.textContent?.trim() || null
-          )
-          .catch(() => null);
-
-        const postedText = await card
-          .$eval(
-            "span.date, span.posted-date, span.internship_date",
-            (el: any) => el.textContent?.trim() || null
-          )
-          .catch(() => null);
-
+        // External ID — extract from URL pattern /job/detail/...-at-...-XXXXXXXXXX
         let externalId: string | null = null;
         if (jobUrl) {
-          const match = jobUrl.match(/\/(\d+)(?:\/|$)/);
+          const match = jobUrl.match(/(\d{8,})$/);
           if (match) externalId = match[1];
         }
 
@@ -128,7 +129,7 @@ export class InternshalaProvider extends BasePlaywrightProvider {
           jobUrl: fullUrl,
           source: "internshala",
           externalJobId: externalId,
-          postedDate: postedText,
+          postedDate: null,
           employmentType: isInternship ? "internship" : "full-time",
           salary,
           remoteType: this.isRemote(location, title),
@@ -138,7 +139,11 @@ export class InternshalaProvider extends BasePlaywrightProvider {
       }
     }
 
-    const hasNextPage = jobs.length >= 10;
+    // Check for next page — Internshala uses a.next_page or pagination_block links
+    const hasNextPage = await page
+      .$("a.next_page, a[href*='page-']")
+      .then((el) => el !== null)
+      .catch(() => false);
 
     return {
       jobs,
