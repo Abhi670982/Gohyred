@@ -9,16 +9,24 @@ let resendInstance: Resend | null = null;
  * Server-side only — never exposes the API key to the client.
  */
 export function getResendClient(): Resend | null {
-  if (resendInstance) return resendInstance;
+  if (resendInstance) {
+    console.log("[WELCOME DEBUG] Resend client: already initialized (singleton)");
+    return resendInstance;
+  }
+
+  const keyPresent = !!RESEND_API_KEY;
+  const keyLength = RESEND_API_KEY ? RESEND_API_KEY.length : 0;
+  console.log(`[WELCOME DEBUG] Resend client init: keyPresent=${keyPresent}, keyLength=${keyLength}`);
 
   if (!RESEND_API_KEY) {
-    console.warn(
-      "[Resend] RESEND_API_KEY environment variable is not set. Email notifications will be skipped."
+    console.error(
+      "[WELCOME ERROR] RESEND_API_KEY environment variable is not set. Email notifications will be skipped."
     );
     return null;
   }
 
   resendInstance = new Resend(RESEND_API_KEY);
+  console.log("[WELCOME DEBUG] Resend client: initialized successfully");
   return resendInstance;
 }
 
