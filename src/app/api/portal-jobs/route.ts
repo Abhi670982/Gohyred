@@ -36,7 +36,7 @@ export async function GET(req: NextRequest) {
     // (source='careers' / sourceCategory='COMPANY_CAREER') are NEVER allowed in
     // this section, even though the subscription gate lists careers sources as
     // permitted for other endpoints.
-    const PORTAL_SOURCES = ["linkedin", "indeed", "naukri", "internshala", "foundit", "wellfound", "jooble", "adzuna", "himalayas"];
+    const PORTAL_SOURCES = ["linkedin", "indeed", "naukri", "internshala", "foundit", "wellfound", "jooble", "adzuna", "himalayas", "glassdoor"];
     const OTHER_PORTAL_SOURCES = ["jooble", "adzuna", "himalayas"];
     let portalCondition: Prisma.JobWhereInput = {};
     if (allowedSources) {

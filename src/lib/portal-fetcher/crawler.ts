@@ -161,7 +161,7 @@ export async function crawlPortalJobs(options: CrawlOptions = {}) {
   }
 
   const registeredPortals = portalRegistry.getRegisteredSources().filter(
-    (p) => p !== "jooble" && p !== "adzuna" && p !== "himalayas"
+    (p) => p !== "jooble" && p !== "adzuna" && p !== "himalayas" && p !== "glassdoor"
   ) as JobPortalSource[];
   let portalsToCrawl: JobPortalSource[] = [];
 

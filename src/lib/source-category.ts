@@ -104,6 +104,9 @@ export function classifySourceCategory(
   if (sourceStr.includes("himalayas")) {
     return { category: JobSourceCategory.JOB_PORTAL, provider: "HIMALAYAS", isVerified: true };
   }
+  if (sourceStr.includes("glassdoor")) {
+    return { category: JobSourceCategory.JOB_PORTAL, provider: "GLASSDOOR", isVerified: true };
+  }
   if (sourceStr.includes("greenhouse")) {
     return { category: JobSourceCategory.COMPANY_CAREER, provider: "GREENHOUSE", isVerified: true };
   }

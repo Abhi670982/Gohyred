@@ -1,0 +1,122 @@
+/**
+ * Playwright Crawler — Persistence Bridge
+ *
+ * Converts Playwright NormalizedJob objects to the format expected by the
+ * existing persistPortalJobs() pipeline, which handles:
+ *   - Normalization (title, company, location)
+ *   - Validation (required fields)
+ *   - Cross-provider deduplication (fingerprint + sourceJobKey + canonicalUrlKey)
+ *   - Expiry (markExpiredJobsInactive)
+ *   - Database insertion with conflict handling
+ *
+ * This ensures Playwright jobs flow through the EXACT same pipeline as
+ * JobSpy and portal-fetcher jobs, guaranteeing:
+ *   - No duplicates between JobSpy and Playwright
+ *   - Consistent job lifecycle (expiry, status)
+ *   - Proper identity resolution
+ */
+
+import type { NormalizedJob, PlaywrightSource } from "./core/types";
+import { persistPortalJobs } from "@/lib/portal-jobs-persist";
+import type { PersistMetrics } from "@/lib/portal-jobs-persist";
+import { parsePostedDateStrict } from "@/lib/parse-posted-date";
+
+/**
+ * Map Playwright source names to the source string used in the Job table.
+ * The Job table uses a plain string for `source`, so "naukri", "foundit", etc.
+ * map directly. For Glassdoor, we ensure lowercase consistency.
+ */
+function mapSource(rawSource: PlaywrightSource): string {
+  return rawSource.toLowerCase();
+}
+
+/**
+ * Convert a Playwright NormalizedJob to the format expected by persistPortalJobs().
+ * The persist function expects jobs matching the PortalUnifiedJob shape (mostly).
+ */
+function toPersistFormat(job: NormalizedJob): any {
+  // Parse relative dates ("2 days ago", "just now") into real timestamps
+  // using the existing parsePostedDateStrict() from the application.
+  // This is the SAME parser used by all portal-fetcher adapters.
+  let parsedDate: Date | null = null;
+  let postedAtISO: string | null = null;
+  if (job.postedDate) {
+    parsedDate = parsePostedDateStrict(job.postedDate);
+    if (parsedDate) {
+      postedAtISO = parsedDate.toISOString();
+    }
+  }
+
+  return {
+    sourceId: job.externalJobId,
+    source: mapSource(job.source),
+    sourcePortal: mapSource(job.source),
+    sourceUrl: job.jobUrl,
+    applyUrl: job.applyUrl || job.jobUrl,
+    title: job.title,
+    company: job.company,
+    location: job.location,
+    isRemote: job.remoteType,
+    employmentType: job.employmentType,
+    experienceLevel: null,
+    salaryText: job.salary,
+    salaryMin: null,
+    salaryMax: null,
+    description: job.description,
+    skills: job.skills || [],
+    postedDate: postedAtISO,
+    postedAtISO: postedAtISO,
+    isDateless: !parsedDate,
+    dedupeHash: "", // Will be computed by persistPortalJobs
+  };
+}
+
+/**
+ * Persist Playwright-fetched jobs through the existing normalization,
+ * deduplication, and database insertion pipeline.
+ *
+ * This is the key integration point: Playwright jobs go through the
+ * EXACT same pipeline as all other jobs, ensuring:
+ *   - Cross-system deduplication (JobSpy vs Playwright)
+ *   - Consistent job lifecycle
+ *   - No duplicate rows
+ *
+ * @param jobs - Normalized jobs from Playwright providers
+ * @param userSkills - Optional user skills for match scoring
+ * @param crawlerRunId - Optional CrawlerRun ID for monitoring
+ * @returns PersistMetrics with insertion statistics
+ */
+export async function persistPlaywrightJobs(
+  jobs: NormalizedJob[],
+  userSkills: string[] = [],
+  crawlerRunId?: string
+): Promise<PersistMetrics> {
+  if (jobs.length === 0) {
+    return {
+      jobsDiscovered: 0,
+      jobsInserted: 0,
+      jobsUpdated: 0,
+      jobsSkippedKnown: 0,
+      duplicatesSkipped: 0,
+      expiredJobsDeactivated: 0,
+      datelessJobs: 0,
+    };
+  }
+
+  console.log(
+    `[PlaywrightBridge] Persisting ${jobs.length} jobs through normalization pipeline...`
+  );
+
+  const persistJobs = jobs.map(toPersistFormat);
+
+  const metrics = await persistPortalJobs(persistJobs, undefined, userSkills, crawlerRunId);
+
+  console.log(
+    `[PlaywrightBridge] Persistence complete: ` +
+      `inserted=${metrics.jobsInserted}, updated=${metrics.jobsUpdated}, ` +
+      `duplicates=${metrics.duplicatesSkipped}, skippedKnown=${metrics.jobsSkippedKnown}, ` +
+      `expired=${metrics.expiredJobsDeactivated}, dateless=${metrics.datelessJobs}`
+  );
+
+  return metrics;
+}

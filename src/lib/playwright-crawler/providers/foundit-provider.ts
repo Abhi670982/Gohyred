@@ -1,0 +1,216 @@
+import type { Page, BrowserContext } from "playwright-core";
+import { BasePlaywrightProvider } from "./base-provider";
+import type {
+  NormalizedJob,
+  ProviderFetchParams,
+  ProviderPageResult,
+} from "../core/types";
+
+/**
+ * Foundit (Monster India) Provider — Multi-Strategy
+ *
+ * Strategy chain:
+ * 1. Apify Actor
+ * 2. SerpAPI Google Jobs (site:foundit.in)
+ * 3. BrightData proxy + Cheerio
+ * 4. Direct Playwright browser
+ */
+export class FounditProvider extends BasePlaywrightProvider {
+  readonly source = "foundit" as const;
+  readonly maxPages = 3;
+  readonly requestDelayMs = 2500;
+  readonly timeoutMs = 30000;
+
+  protected buildPageUrl(params: ProviderFetchParams, pageNum: number): string {
+    const query = encodeURIComponent(params.query);
+    const loc = encodeURIComponent(params.location);
+    const offset = (pageNum - 1) * 20;
+    return `https://www.foundit.in/search/${query}?location=${loc}&o=${offset}&searchId=1`;
+  }
+
+  async fetchJobs(
+    context: BrowserContext,
+    params: ProviderFetchParams
+  ): Promise<{ jobs: NormalizedJob[]; pagesFetched: number }> {
+    // Strategy 1: Apify Actor
+    if (process.env.APIFY_TOKEN || process.env.APIFY_API_TOKEN) {
+      try {
+        console.log(`[${this.source}] Trying Apify actor...`);
+        return await this.fetchViaApify(params);
+      } catch (err: any) {
+        console.warn(`[${this.source}] Apify failed: ${err.message}`);
+      }
+    }
+
+    // Strategy 2: SerpAPI
+    const serpKey = process.env.SERPAPI_KEY || process.env.SERPAPI_API_KEY || "";
+    if (serpKey) {
+      try {
+        console.log(`[${this.source}] Trying SerpAPI Google Jobs...`);
+        return await this.fetchViaSerpAPI(params, serpKey);
+      } catch (err: any) {
+        console.warn(`[${this.source}] SerpAPI failed: ${err.message}`);
+      }
+    }
+
+    // Strategy 3: BrightData proxy
+    const brightDataKey = process.env.BRIGHTDATA_API_KEY || process.env.BRIGHTDATA_KEY || "";
+    if (brightDataKey) {
+      try {
+        console.log(`[${this.source}] Trying BrightData proxy...`);
+        return await this.fetchViaBrightDataProxy(params, brightDataKey);
+      } catch (err: any) {
+        console.warn(`[${this.source}] BrightData proxy failed: ${err.message}`);
+      }
+    }
+
+    // Strategy 4: Browser
+    console.log(`[${this.source}] All proxy strategies failed, trying browser...`);
+    return super.fetchJobs(context, params);
+  }
+
+  private async fetchViaApify(
+    params: ProviderFetchParams
+  ): Promise<{ jobs: NormalizedJob[]; pagesFetched: number }> {
+    const { runApifyActorDirect } = await import("../core/apify-direct");
+
+    const result = await runApifyActorDirect("foundit", {
+      keyword: params.query,
+      location: params.location,
+      maxItems: 30,
+      timeoutMs: 60000,
+    });
+
+    if (!Array.isArray(result) || result.length === 0) {
+      throw new Error("Apify returned empty results");
+    }
+
+    const jobs: NormalizedJob[] = result.map((j: any) => ({
+      title: j.title || "",
+      company: j.company || j.companyName || "",
+      location: j.location || params.location,
+      description: j.description || `${j.title || ""} at ${j.company || ""}`,
+      jobUrl: j.jobUrl || j.url || "",
+      source: "foundit" as const,
+      externalJobId: j.sourceId || j.jobId || j.id || null,
+      postedDate: j.postedDate || j.postedText || null,
+      employmentType: j.jobType || this.detectType(j.title || ""),
+      salary: j.salary || j.salaryText || null,
+      remoteType: !!(j.isRemote || (j.location || "").toLowerCase().includes("remote")),
+    }));
+
+    return { jobs, pagesFetched: 1 };
+  }
+
+  private async fetchViaSerpAPI(
+    params: ProviderFetchParams,
+    apiKey: string
+  ): Promise<{ jobs: NormalizedJob[]; pagesFetched: number }> {
+    const query = encodeURIComponent(`${params.query} ${params.location}`);
+    const url = `https://serpapi.com/search?engine=google_jobs&q=${query}&location=${encodeURIComponent(params.location)}&api_key=${apiKey}`;
+
+    const response = await fetch(url, { signal: AbortSignal.timeout(15000) });
+    if (!response.ok) throw new Error(`SerpAPI HTTP ${response.status}`);
+
+    const data = await response.json();
+    const rawJobs = data.jobs_results || [];
+    if (rawJobs.length === 0) throw new Error("SerpAPI returned 0 jobs");
+
+    const jobs: NormalizedJob[] = rawJobs.map((j: any) => ({
+      title: j.title || "",
+      company: j.company_name || "",
+      location: j.location || params.location,
+      description: j.description || `${j.title || ""} at ${j.company_name || ""}`,
+      jobUrl: j.share_link || j.apply_options?.[0]?.link || "",
+      source: "foundit" as const,
+      externalJobId: j.job_id || null,
+      postedDate: j.detected_extensions?.posted_at || null,
+      employmentType: this.detectType(j.title || ""),
+      salary: j.detected_extensions?.salary || null,
+      remoteType: !!(j.detected_extensions?.work_from_home || (j.location || "").toLowerCase().includes("remote")),
+    }));
+
+    return { jobs, pagesFetched: 1 };
+  }
+
+  private async fetchViaBrightDataProxy(
+    params: ProviderFetchParams,
+    apiKey: string
+  ): Promise<{ jobs: NormalizedJob[]; pagesFetched: number }> {
+    const url = this.buildPageUrl(params, 1);
+    const response = await fetch(url, {
+      headers: {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
+        Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept-Language": "en-US,en;q=0.9",
+        "X-BrightData-Key": apiKey,
+        "X-BrightData-Zone": "serp",
+      },
+      signal: AbortSignal.timeout(this.timeoutMs),
+    });
+
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const html = await response.text();
+    const lower = html.toLowerCase();
+    if (lower.includes("access denied") || lower.includes("captcha")) {
+      throw new Error("ANTI_BOT_BLOCKED");
+    }
+
+    let cheerio: any;
+    try { cheerio = require("cheerio"); } catch { throw new Error("CHEERIO_NOT_INSTALLED"); }
+
+    const $ = cheerio.load(html);
+    const jobs: NormalizedJob[] = [];
+
+    $("div.job-card, div.cardContain, div[data-job-id]").each((_: number, elem: any) => {
+      try {
+        const title = $(elem).find("h2 a, a.title, span.title").first().text().trim() || "";
+        const company = $(elem).find("span.company-name, div.companyName").first().text().trim() || "";
+        if (!title || !company) return;
+
+        const location = $(elem).find("span.location, div.jobLocation").first().text().trim() || null;
+        const jobHref = $(elem).find("h2 a, a.title").first().attr("href") || "";
+        const jobUrl = jobHref.startsWith("http") ? jobHref : `https://www.foundit.in${jobHref}`;
+
+        let externalId: string | null = null;
+        const dataJobId = $(elem).attr("data-job-id");
+        if (dataJobId) externalId = dataJobId;
+        else if (jobUrl) { const m = jobUrl.match(/\/(\d+)(?:\/|$)/); if (m) externalId = m[1]; }
+
+        jobs.push({
+          title, company, location,
+          description: $(elem).find("span.job-desc").first().text().trim() || `${title} at ${company}`,
+          jobUrl, source: "foundit", externalJobId: externalId,
+          postedDate: $(elem).find("span.posted-date, span.date").first().text().trim() || null,
+          employmentType: this.detectType(title),
+          salary: $(elem).find("span.salary").first().text().trim() || null,
+          remoteType: this.isRemote(location, title),
+        });
+      } catch { /* skip */ }
+    });
+
+    if (jobs.length === 0) throw new Error("BrightData proxy returned 0 parseable jobs");
+    return { jobs, pagesFetched: 1 };
+  }
+
+  protected async fetchPage(
+    _page: Page,
+    _params: ProviderFetchParams,
+    _pageNum: number
+  ): Promise<ProviderPageResult> {
+    return { jobs: [], hasNextPage: false, totalResultsOnPage: 0 };
+  }
+
+  private detectType(title: string): string {
+    const lower = title.toLowerCase();
+    if (lower.includes("intern")) return "internship";
+    if (lower.includes("part")) return "part-time";
+    if (lower.includes("contract")) return "contract";
+    return "full-time";
+  }
+
+  private isRemote(location: string | null, title: string): boolean {
+    const text = `${location || ""} ${title}`.toLowerCase();
+    return text.includes("remote") || text.includes("wfh");
+  }
+}

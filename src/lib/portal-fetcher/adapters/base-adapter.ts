@@ -1,4 +1,4 @@
-export type JobPortalSource = "linkedin" | "indeed" | "internshala" | "wellfound" | "naukri" | "foundit" | "jooble" | "adzuna" | "himalayas";
+export type JobPortalSource = "linkedin" | "indeed" | "internshala" | "wellfound" | "naukri" | "foundit" | "jooble" | "adzuna" | "himalayas" | "glassdoor";
 
 export type Logger = any;
 export const defaultLogger: Logger = console;

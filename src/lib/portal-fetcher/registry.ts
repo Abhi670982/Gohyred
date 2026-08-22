@@ -8,6 +8,7 @@ import { FounditPortalAdapter } from "./adapters/foundit";
 import { JooblePortalAdapter } from "./adapters/jooble";
 import { AdzunaPortalAdapter } from "./adapters/adzuna";
 import { HimalayasPortalAdapter } from "./adapters/himalayas";
+import { GlassdoorPortalAdapter } from "./adapters/glassdoor";
 
 export type { JobPortalSource };
 export type AdapterHealthStatus = "Healthy" | "Degraded" | "Offline";
@@ -26,6 +27,7 @@ class PortalAdapterRegistry {
     this.register("jooble", () => new JooblePortalAdapter());
     this.register("adzuna", () => new AdzunaPortalAdapter());
     this.register("himalayas", () => new HimalayasPortalAdapter());
+    this.register("glassdoor", () => new GlassdoorPortalAdapter());
   }
 
   register(source: JobPortalSource, creator: () => BasePortalAdapter) {
