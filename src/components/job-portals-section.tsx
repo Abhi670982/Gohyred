@@ -169,6 +169,15 @@ const PORTAL_TABS: PortalTab[] = [
     activeText: 'text-rose-600 dark:text-rose-400',
     gradient: 'from-rose-500 to-pink-600',
   },
+  {
+    id: 'other',
+    label: 'Other',
+    dotColor: 'bg-slate-500',
+    activeBg: 'bg-slate-500/10',
+    activeBorder: 'border-slate-500/40',
+    activeText: 'text-slate-600 dark:text-slate-400',
+    gradient: 'from-slate-500 to-zinc-600',
+  },
 ];
 
 const JOB_TYPES = [
@@ -276,6 +285,7 @@ export default function JobPortalsSection({
     wellfound: [],
     naukri: [],
     foundit: [],
+    other: [],
   });
   const [portalLoading, setPortalLoading] = useState<Record<string, boolean>>({
     all: false,
@@ -285,6 +295,7 @@ export default function JobPortalsSection({
     wellfound: false,
     naukri: false,
     foundit: false,
+    other: false,
   });
   const [portalErrors, setPortalErrors] = useState<Record<string, string | null>>({
     all: null,
@@ -294,6 +305,7 @@ export default function JobPortalsSection({
     wellfound: null,
     naukri: null,
     foundit: null,
+    other: null,
   });
   const [currentPage, setCurrentPage] = useState(1);
   const [showUpgradeModal, setShowUpgradeModal] = useState(false);
