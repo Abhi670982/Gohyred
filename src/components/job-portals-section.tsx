@@ -170,6 +170,15 @@ const PORTAL_TABS: PortalTab[] = [
     gradient: 'from-rose-500 to-pink-600',
   },
   {
+    id: 'glassdoor',
+    label: 'Glassdoor',
+    dotColor: 'bg-green-600',
+    activeBg: 'bg-green-600/10',
+    activeBorder: 'border-green-600/40',
+    activeText: 'text-green-600 dark:text-green-400',
+    gradient: 'from-green-600 to-emerald-700',
+  },
+  {
     id: 'other',
     label: 'Other',
     dotColor: 'bg-slate-500',

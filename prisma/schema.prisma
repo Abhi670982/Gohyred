@@ -920,6 +920,7 @@ enum PortalSource {
   indeed
   internshala
   wellfound
+  glassdoor
 }
 
 enum PortalEmploymentType {

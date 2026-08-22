@@ -33,6 +33,7 @@ export const providerChains: Record<JobPortalSource, JobProvider[]> = {
   jooble: [joobleProvider],
   adzuna: [adzunaProvider],
   himalayas: [himalayasProvider],
+  glassdoor: [],
 };
 
 export function getProviderChainForSource(source: JobPortalSource): JobProvider[] {
