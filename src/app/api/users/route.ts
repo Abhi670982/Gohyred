@@ -1,6 +1,7 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAuthUser, safeErrorResponse } from "@/lib/security";
+import { sendWelcomeEmail } from "@/lib/notifications/email-sender";
 
 export const dynamic = "force-dynamic";
 
@@ -27,6 +28,19 @@ export async function GET() {
     const pgUser = await prisma.user.findUnique({
       where: { id: mongoUser.id }
     });
+
+    // Send welcome email for newly created users (after response, non-blocking)
+    // Uses after() to keep the serverless function alive past the response.
+    // sendWelcomeEmail() handles its own idempotency via the welcomeEmailSent flag.
+    if (mongoUser._isNewUser && pgUser?.email) {
+      after(async () => {
+        try {
+          await sendWelcomeEmail(pgUser.id, pgUser.fullName, pgUser.email!);
+        } catch (err: any) {
+          console.error(`[Users Route] Welcome email after() failed for ${pgUser.email}:`, err.message);
+        }
+      });
+    }
 
     return NextResponse.json({
       success: true,
