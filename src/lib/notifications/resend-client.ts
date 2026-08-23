@@ -30,5 +30,5 @@ export function getResendClient(): Resend | null {
   return resendInstance;
 }
 
-export const RESEND_FROM_EMAIL = "GoHyred <noreply@gohyred.com>";
+export const RESEND_FROM_EMAIL = "Gohyred <noreply@gohyred.com>";
 export const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || "https://gohyred.com";

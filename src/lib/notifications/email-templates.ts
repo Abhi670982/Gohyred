@@ -11,7 +11,7 @@ function escapeHtml(text: string): string {
 }
 
 /**
- * Base email wrapper with GoHyred branding.
+ * Base email wrapper with Gohyred branding.
  */
 function baseLayout(content: string): string {
   return `<!DOCTYPE html>
@@ -19,7 +19,7 @@ function baseLayout(content: string): string {
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>GoHyred</title>
+  <title>Gohyred</title>
 </head>
 <body style="margin:0;padding:0;background-color:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;">
   <table width="100%" cellpadding="0" cellspacing="0" style="background-color:#f4f4f5;padding:32px 16px;">
@@ -32,7 +32,7 @@ function baseLayout(content: string): string {
               <table cellpadding="0" cellspacing="0" width="100%">
                 <tr>
                   <td>
-                    <span style="font-size:24px;font-weight:800;color:#6366f1;letter-spacing:-0.5px;">Go</span><span style="font-size:24px;font-weight:800;color:#1e293b;letter-spacing:-0.5px;">Hyred</span>
+                    <span style="font-size:24px;font-weight:800;color:#000000;letter-spacing:-0.5px;">Gohyred</span>
                   </td>
                 </tr>
               </table>
@@ -48,10 +48,10 @@ function baseLayout(content: string): string {
           <tr>
             <td style="padding:20px 32px 28px;border-top:1px solid #e5e7eb;">
               <p style="margin:0 0 8px;font-size:12px;color:#9ca3af;text-align:center;">
-                You're receiving this because you signed up at <a href="${SITE_URL}" style="color:#6366f1;text-decoration:none;">gohyred.com</a>.
+                You're receiving this because you signed up at <a href="${SITE_URL}" style="color:#000000;text-decoration:none;">gohyred.com</a>.
               </p>
               <p style="margin:0;font-size:11px;color:#9ca3af;text-align:center;">
-                &copy; ${new Date().getFullYear()} GoHyred. All rights reserved.
+                &copy; ${new Date().getFullYear()} Gohyred. All rights reserved.
               </p>
             </td>
           </tr>
@@ -69,35 +69,65 @@ export function buildWelcomeEmail(userName: string): { subject: string; html: st
   const safeName = escapeHtml(userName || "there");
 
   const content = `
-    <h1 style="margin:0 0 16px;font-size:26px;font-weight:700;color:#1e293b;">Welcome to GoHyred 🚀</h1>
+    <h1 style="margin:0 0 16px;font-size:26px;font-weight:700;color:#1e293b;">Welcome to Gohyred 🚀</h1>
     <p style="margin:0 0 12px;font-size:16px;color:#475569;line-height:1.6;">
       Hey ${safeName},
     </p>
-    <p style="margin:0 0 20px;font-size:16px;color:#475569;line-height:1.6;">
-      We're excited to have you on board! GoHyred is your AI-powered career companion that helps you discover the best job opportunities tailored to your skills and preferences.
+    <p style="margin:0 0 28px;font-size:16px;color:#475569;line-height:1.6;">
+      Welcome aboard! Gohyred is your AI-powered career companion that helps you discover the best job opportunities tailored to your skills and preferences — all in one place.
     </p>
-    <p style="margin:0 0 28px;font-size:15px;color:#64748b;line-height:1.6;">
-      Here's what you can do next:
+    <p style="margin:0 0 16px;font-size:15px;color:#64748b;line-height:1.6;">
+      Here's what you can do with Gohyred:
     </p>
     <table cellpadding="0" cellspacing="0" width="100%" style="margin-bottom:28px;">
       <tr>
-        <td style="padding:10px 16px;background:#f8fafc;border-radius:10px;margin-bottom:8px;">
-          <p style="margin:0;font-size:14px;color:#475569;"><strong style="color:#6366f1;">✦</strong> Upload your resume for AI-powered skill matching</p>
+        <td style="padding:14px 16px;background:#f8fafc;border-radius:10px;">
+          <p style="margin:0 0 4px;font-size:14px;font-weight:700;color:#1e293b;">🔍 Find All Jobs Across Many Platforms</p>
+          <p style="margin:0;font-size:13px;color:#64748b;line-height:1.5;">Search and discover jobs from multiple top platforms — all in one unified job search.</p>
         </td>
       </tr>
       <tr><td style="height:8px;"></td></tr>
       <tr>
-        <td style="padding:10px 16px;background:#f8fafc;border-radius:10px;">
-          <p style="margin:0;font-size:14px;color:#475569;"><strong style="color:#6366f1;">✦</strong> Explore curated jobs from top platforms</p>
+        <td style="padding:14px 16px;background:#f8fafc;border-radius:10px;">
+          <p style="margin:0 0 4px;font-size:14px;font-weight:700;color:#1e293b;">🏢 Directly Apply to Company Careers</p>
+          <p style="margin:0;font-size:13px;color:#64748b;line-height:1.5;">Apply directly through company career pages and discover opportunities without repeatedly switching between different websites.</p>
         </td>
       </tr>
       <tr><td style="height:8px;"></td></tr>
       <tr>
-        <td style="padding:10px 16px;background:#f8fafc;border-radius:10px;">
-          <p style="margin:0;font-size:14px;color:#475569;"><strong style="color:#6366f1;">✦</strong> Get personalized job alerts in your inbox</p>
+        <td style="padding:14px 16px;background:#f8fafc;border-radius:10px;">
+          <p style="margin:0 0 4px;font-size:14px;font-weight:700;color:#1e293b;">🤖 AI Skill Matching</p>
+          <p style="margin:0;font-size:13px;color:#64748b;line-height:1.5;">Our AI analyzes your skills, experience and preferences to match you with the most relevant job opportunities.</p>
+        </td>
+      </tr>
+      <tr><td style="height:8px;"></td></tr>
+      <tr>
+        <td style="padding:14px 16px;background:#f8fafc;border-radius:10px;">
+          <p style="margin:0 0 4px;font-size:14px;font-weight:700;color:#1e293b;">🌍 Get Top Remote & International Jobs</p>
+          <p style="margin:0;font-size:13px;color:#64748b;line-height:1.5;">Explore top remote, international and global job opportunities from companies around the world.</p>
+        </td>
+      </tr>
+      <tr><td style="height:8px;"></td></tr>
+      <tr>
+        <td style="padding:14px 16px;background:#f8fafc;border-radius:10px;">
+          <p style="margin:0 0 4px;font-size:14px;font-weight:700;color:#1e293b;">🔔 Personalized Job Alerts</p>
+          <p style="margin:0;font-size:13px;color:#64748b;line-height:1.5;">Get personalized job alerts based on your skills, profile, location and preferences directly in your inbox.</p>
+        </td>
+      </tr>
+      <tr><td style="height:8px;"></td></tr>
+      <tr>
+        <td style="padding:14px 16px;background:#f8fafc;border-radius:10px;">
+          <p style="margin:0 0 4px;font-size:14px;font-weight:700;color:#1e293b;">📄 Smart Resume Insights</p>
+          <p style="margin:0;font-size:13px;color:#64748b;line-height:1.5;">Upload your resume and get AI-powered insights to better understand your skills and improve your chances of getting hired.</p>
         </td>
       </tr>
     </table>
+    <p style="margin:0 0 8px;font-size:15px;color:#475569;line-height:1.6;text-align:center;">
+      Your next opportunity could be just a few clicks away.
+    </p>
+    <p style="margin:0 0 24px;font-size:15px;color:#475569;line-height:1.6;text-align:center;">
+      Let's build your future together!
+    </p>
     <table cellpadding="0" cellspacing="0" width="100%">
       <tr>
         <td align="center">
@@ -110,7 +140,7 @@ export function buildWelcomeEmail(userName: string): { subject: string; html: st
   `;
 
   return {
-    subject: "Welcome to GoHyred 🚀",
+    subject: "Welcome to Gohyred 🚀",
     html: baseLayout(content),
   };
 }
@@ -201,7 +231,7 @@ export function buildJobAlertEmail(
         <td style="padding:20px;background:linear-gradient(135deg,#eff6ff,#f0fdf4);border:1px solid #e0e7ff;border-radius:12px;">
           <p style="margin:0 0 8px;font-size:16px;font-weight:700;color:#1e293b;">🌎 Looking Beyond Your Location?</p>
           <p style="margin:0 0 16px;font-size:14px;color:#64748b;line-height:1.5;">
-            Best international remote and onsite jobs are also being added on GoHyred. Explore more opportunities and find your next role.
+            Best international remote and onsite jobs are also being added on Gohyred. Explore more opportunities and find your next role.
           </p>
           <a href="${SITE_URL}/jobs" style="display:inline-block;padding:10px 24px;background:#6366f1;color:#ffffff;font-size:13px;font-weight:600;text-decoration:none;border-radius:8px;">
             Explore All Jobs →
