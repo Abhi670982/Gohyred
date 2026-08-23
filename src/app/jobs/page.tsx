@@ -665,6 +665,12 @@ export default function JobsPage() {
       });
       const data = await safeJsonResponse(res);
 
+      // Handle Match My Skills daily limit (403 from /api/jobs/match)
+      if (res.status === 403 && (data?.code === 'MATCH_LIMIT_REACHED' || data?.code === 'UPGRADE_TO_PRO')) {
+        handleLimitReached(data.code, data.error || data.message);
+        return;
+      }
+
       if (data?.success && data.data?.length > 0) {
         setMatchedAllJobs(data.data);
         setSkillMatchActive(true);
