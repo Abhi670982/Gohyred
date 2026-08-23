@@ -852,44 +852,20 @@ export default function JobsPage() {
           <div>
             <h1 className="text-xl sm:text-2xl font-bold mb-1" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
               Find Your Next Role
-            </h1>
-            <p className="text-muted-foreground text-sm">
+            </h1>              <p className="text-muted-foreground text-sm">
               {profileLoading || loading
                 ? 'Searching opportunities...'
                 : !canShowJobs
                   ? 'Upload your resume to see matched jobs'
-                  : `${activeSectionCount.toLocaleString()} jobs`
+                  : activeTab === 'portals'
+                    ? `${combinedJobsCount.toLocaleString()} jobs across all sources`
+                    : `${effectiveCareersCount.toLocaleString()} jobs`
               }
             </p>
           </div>
 
           <div className="flex flex-col items-end gap-1.5">
-            {usageStats && !usageStats.isPro && (
-              <div className="flex items-center gap-2 mb-1">
-                <div className="flex flex-col items-end bg-card px-3 py-1.5 rounded-xl border border-border shadow-sm">
-                  <span className="text-[10px] uppercase font-bold text-muted-foreground tracking-wider mb-1">
-                    AI Usage Today
-                  </span>
-                  <div className="flex items-center gap-2">
-                    <div className="w-20 h-1.5 bg-muted rounded-full overflow-hidden">
-                      <div
-                        className={cn("h-full rounded-full transition-all duration-500",
-                          (usageStats.featureUsage?.['match-my-skills'] || 0) >= (usageStats.matchSkillsLimit ?? usageStats.limit)
-                            ? "bg-red-500"
-                            : "bg-primary"
-                        )}
-                        style={{ width: `${Math.min(100, ((usageStats.featureUsage?.['match-my-skills'] || 0) / (usageStats.matchSkillsLimit ?? usageStats.limit)) * 100)}%` }}
-                      />
-                    </div>
-                    <span className={cn("text-[11px] font-bold",
-                      (usageStats.featureUsage?.['match-my-skills'] || 0) >= (usageStats.matchSkillsLimit ?? usageStats.limit) ? "text-red-500" : "text-foreground"
-                    )}>
-                      {(usageStats.featureUsage?.['match-my-skills'] || 0)} / {(usageStats.matchSkillsLimit ?? usageStats.limit)} Used
-                    </span>
-                  </div>
-                </div>
-              </div>
-            )}
+
             <Button
               onClick={handleAISearch}
               disabled={loading || !user || matching}
