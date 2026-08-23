@@ -7,7 +7,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { PortalUnifiedJob as PortalJobDTOV1 } from '@/lib/portal-fetcher/adapters/base-adapter';
-import { openJob } from '@/lib/open-job';
+import { openJob, resolvePortalUrl } from '@/lib/open-job';
 import { trackMonetizationEvent, trackGAEvent } from '@/lib/analytics';
 import { useAuthGuard } from '@/hooks/use-auth-guard';
 import { AuthRequiredModal } from '@/components/auth-required-modal';
@@ -108,7 +108,7 @@ export default function PortalJobCard({
         location: job.location || 'Unknown Location',
         application_source: portalKey
       });
-      openJob(job.applyUrl);
+      openJob(job.applyUrl, portalKey);
       return;
     }
 
@@ -124,6 +124,7 @@ export default function PortalJobCard({
               <title>Redirecting to Job...</title>
               <style>
                 body { font-family: system-ui, -apple-system, sans-serif; display: flex; align-items: center; justify-center; height: 100vh; margin: 0; background: #09090b; color: #f4f4f5; text-align: center; }
+                .content-wrapper { display: flex; flex-direction: column; align-items: center; justify-content: center; }
                 .loader { border: 3px solid #27272a; border-top: 3px solid #6366f1; border-radius: 50%; width: 36px; height: 36px; animation: spin 1s linear infinite; margin: 0 auto 16px; }
                 @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
                 h2 { font-size: 18px; margin: 0 0 8px; }
@@ -187,10 +188,12 @@ export default function PortalJobCard({
         application_source: portalKey
       });
       
+      const finalUrl = data.applyUrl || job.applyUrl || '';
+      const resolvedUrl = resolvePortalUrl(finalUrl, portalKey);
       if (newTab) {
-        newTab.location.href = data.applyUrl || job.applyUrl || '';
+        newTab.location.href = resolvedUrl;
       } else {
-        openJob(data.applyUrl || job.applyUrl);
+        openJob(finalUrl, portalKey);
       }
     } catch (error) {
       console.warn('[Apply Gate Error]:', error);
@@ -206,10 +209,11 @@ export default function PortalJobCard({
         location: job.location || 'Unknown Location',
         application_source: portalKey
       });
+      const resolvedApplyUrl = resolvePortalUrl(job.applyUrl || '', portalKey);
       if (newTab) {
-        newTab.location.href = job.applyUrl || '';
+        newTab.location.href = resolvedApplyUrl;
       } else {
-        openJob(job.applyUrl);
+        openJob(job.applyUrl, portalKey);
       }
     }
   };

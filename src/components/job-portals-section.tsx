@@ -1123,7 +1123,7 @@ export default function JobPortalsSection({
                   </Button>
                 </Link>
               </motion.div>
-            ) : (activePortal === 'foundit' || activePortal === 'naukri') ? (
+            ) : (activePortal !== 'all') ? (
               <motion.div
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}

@@ -49,6 +49,7 @@ function mapJob(j: any) {
 }
 
 import { checkRateLimit } from "@/lib/rate-limit";
+import { checkMatchSkillsEntitlement } from "@/lib/entitlements";
 
 export async function POST(req: NextRequest) {
   try {
@@ -58,6 +59,21 @@ export async function POST(req: NextRequest) {
     // Rate limit: max 20 match calls per 15 minutes per user
     const rateLimitError = checkRateLimit(req, { limit: 20, windowMs: 15 * 60 * 1000, identifier: mongoUser.id });
     if (rateLimitError) return rateLimitError;
+
+    // Free-user daily Match My Skills limit (2/day for free, unlimited for Pro)
+    const entitlement = await checkMatchSkillsEntitlement(mongoUser.id, mongoUser.clerkId || undefined);
+    if (!entitlement.allowed) {
+      return NextResponse.json(
+        {
+          success: false,
+          code: entitlement.code || 'MATCH_LIMIT_REACHED',
+          error: entitlement.message || 'Daily Match My Skills limit reached.',
+          limit: entitlement.limit,
+          used: entitlement.used,
+        },
+        { status: 403 }
+      );
+    }
 
     // Fetch full profile with skills, experience, projects, education
     const profile = await prisma.profile.findUnique({

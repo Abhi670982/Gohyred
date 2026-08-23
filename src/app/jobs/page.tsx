@@ -6,7 +6,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import Link from 'next/link';
 import {
   Search, SlidersHorizontal, X, MapPin,
-  LayoutGrid, List, Target, Sparkles,
+  LayoutGrid, List, Target,
   Building2, AlertTriangle, Check,
   Activity, ArrowRight, ArrowLeft, Globe, Upload, FileText, Loader2
 } from 'lucide-react';
@@ -150,6 +150,7 @@ export default function JobsPage() {
   const [loading, setLoading] = useState(true); // true on mount — resolved instantly from cache or after fetch
   const [isSearching, setIsSearching] = useState(false);
   const [isManualSearching, setIsManualSearching] = useState(false); // Only for user-initiated searches
+  const [filterLoading, setFilterLoading] = useState(false); // Loading state for filter/sort/tab changes
   const [profileLoading, setProfileLoading] = useState(true);
   const [user, setUser] = useState<DbUser | null>(null);
   const [profile, setProfile] = useState<DbProfile | null>(null);
@@ -298,6 +299,7 @@ export default function JobsPage() {
       setLoading(false);
       setIsSearching(false);
       setIsManualSearching(false);
+      setFilterLoading(false);
       if (isManual) {
         trackGAEvent('job_search', {
           search_term: activeQuery,
@@ -329,6 +331,7 @@ export default function JobsPage() {
       setLoading(false);
       setIsSearching(false);
       setIsManualSearching(false);
+      setFilterLoading(false);
       return;
     }
 
@@ -399,6 +402,7 @@ export default function JobsPage() {
       setLoading(false);
       setIsSearching(false);
       setIsManualSearching(false);
+      setFilterLoading(false);
     }
   };
 
@@ -592,6 +596,7 @@ export default function JobsPage() {
     setActiveQuery(queryInput);
     setActiveLocation(locationInput);
     setCurrentPage(1);
+    setFilterLoading(true);
     handleFilterChange(1, queryInput, locationInput, true); // Pass true to indicate manual search
 
     if (activeTab === 'portals') {
@@ -613,6 +618,7 @@ export default function JobsPage() {
   useEffect(() => {
     if (!initialDataLoaded.current) return;
     setCurrentPage(1);
+    setFilterLoading(true);
     handleFilterChange(1);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedSources, selectedJobTypes, selectedExpLevels, selectedSkills, datePosted, remoteOnly, sortBy, order]);
@@ -664,6 +670,12 @@ export default function JobsPage() {
         body: JSON.stringify({ skills: userSkills }),
       });
       const data = await safeJsonResponse(res);
+
+      // Handle Match My Skills daily limit (403 from /api/jobs/match)
+      if (res.status === 403 && (data?.code === 'MATCH_LIMIT_REACHED' || data?.code === 'UPGRADE_TO_PRO')) {
+        handleLimitReached(data.code, data.error || data.message);
+        return;
+      }
 
       if (data?.success && data.data?.length > 0) {
         setMatchedAllJobs(data.data);
@@ -852,44 +864,20 @@ export default function JobsPage() {
           <div>
             <h1 className="text-xl sm:text-2xl font-bold mb-1" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
               Find Your Next Role
-            </h1>
-            <p className="text-muted-foreground text-sm">
-              {profileLoading || loading
-                ? 'Searching opportunities...'
-                : !canShowJobs
-                  ? 'Upload your resume to see matched jobs'
-                  : `${activeSectionCount.toLocaleString()} jobs`
+            </h1>              <p className="text-muted-foreground text-sm">
+              {!canShowJobs && !profileLoading
+                ? 'Upload your resume to see matched jobs'
+                : combinedJobsCount > 0
+                  ? `${combinedJobsCount.toLocaleString()} jobs across all sources`
+                  : profileLoading || loading
+                    ? 'Searching opportunities...'
+                    : `${combinedJobsCount.toLocaleString()} jobs across all sources`
               }
             </p>
           </div>
 
           <div className="flex flex-col items-end gap-1.5">
-            {usageStats && !usageStats.isPro && (
-              <div className="flex items-center gap-2 mb-1">
-                <div className="flex flex-col items-end bg-card px-3 py-1.5 rounded-xl border border-border shadow-sm">
-                  <span className="text-[10px] uppercase font-bold text-muted-foreground tracking-wider mb-1">
-                    AI Usage Today
-                  </span>
-                  <div className="flex items-center gap-2">
-                    <div className="w-20 h-1.5 bg-muted rounded-full overflow-hidden">
-                      <div
-                        className={cn("h-full rounded-full transition-all duration-500",
-                          (usageStats.featureUsage?.['match-my-skills'] || 0) >= (usageStats.matchSkillsLimit ?? usageStats.limit)
-                            ? "bg-red-500"
-                            : "bg-primary"
-                        )}
-                        style={{ width: `${Math.min(100, ((usageStats.featureUsage?.['match-my-skills'] || 0) / (usageStats.matchSkillsLimit ?? usageStats.limit)) * 100)}%` }}
-                      />
-                    </div>
-                    <span className={cn("text-[11px] font-bold",
-                      (usageStats.featureUsage?.['match-my-skills'] || 0) >= (usageStats.matchSkillsLimit ?? usageStats.limit) ? "text-red-500" : "text-foreground"
-                    )}>
-                      {(usageStats.featureUsage?.['match-my-skills'] || 0)} / {(usageStats.matchSkillsLimit ?? usageStats.limit)} Used
-                    </span>
-                  </div>
-                </div>
-              </div>
-            )}
+
             <Button
               onClick={handleAISearch}
               disabled={loading || !user || matching}
@@ -995,7 +983,7 @@ export default function JobsPage() {
             {/* Careers Tab */}
             <button
               id="tab-company-careers"
-              onClick={() => setActiveTab('careers')}
+              onClick={() => { setActiveTab('careers'); setFilterLoading(true); }}
               className={cn(
                 'relative flex items-center gap-2.5 px-5 py-2.5 rounded-xl text-sm font-semibold transition-all duration-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50',
                 activeTab === 'careers'
@@ -1021,7 +1009,7 @@ export default function JobsPage() {
             {/* Portals Tab */}
             <button
               id="tab-job-portals"
-              onClick={() => setActiveTab('portals')}
+              onClick={() => { setActiveTab('portals'); setFilterLoading(true); }}
               className={cn(
                 'relative flex items-center gap-2.5 px-5 py-2.5 rounded-xl text-sm font-semibold transition-all duration-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50',
                 activeTab === 'portals'
@@ -1316,7 +1304,7 @@ export default function JobsPage() {
                     }
                   >
                     <div className={cn('grid gap-4', viewMode === 'grid' ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1')}>
-                      {(profileLoading || loading) ? (
+                      {(profileLoading || loading || filterLoading) ? (
                         Array.from({ length: 6 }).map((_, i) => (
                           <div key={i} className="card-premium p-6 rounded-2xl space-y-4 animate-pulse border border-border/40">
                             <div className="flex items-center gap-3">
@@ -1465,38 +1453,7 @@ export default function JobsPage() {
           </AnimatePresence>
         )}
 
-        {/* Premium Upgrade Banner for Free Users */}
-        {!isPro && (
-          <div className="mt-12 p-6 sm:p-8 rounded-3xl bg-white dark:bg-card border border-border shadow-md relative overflow-hidden text-center sm:text-left flex flex-col sm:flex-row items-center justify-between gap-6">
-            <div className="absolute -right-12 -top-12 w-48 h-48 bg-primary/5 rounded-full blur-3xl pointer-events-none" />
-            <div className="space-y-2 max-w-xl relative z-10">
-              <span className="px-3 py-1 rounded-full bg-primary/10 text-primary dark:bg-primary/20 dark:text-primary text-xs font-black uppercase tracking-wider border border-primary/20 inline-flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5" /> Unlock All Platforms
-              </span>
-              <h3 className="text-lg sm:text-xl font-bold text-foreground leading-snug">
-                Unlock jobs from 6+ platforms including Indeed, Internshala, Foundit, Naukri, Company Career Pages, and future integrations.
-              </h3>
-              <p className="text-xs text-muted-foreground">
-                Free members can access LinkedIn and Wellfound. Upgrade to Premium for full multi-platform aggregation.
-              </p>
-            </div>
-            <div className="flex items-center gap-3 flex-shrink-0 relative z-10 w-full sm:w-auto">
-              <Button
-                onClick={() => setShowUpgradeModal(true)}
-                className="flex-1 sm:flex-none rounded-xl gradient-brand text-white font-bold h-11 px-6 shadow-lg hover:opacity-90"
-              >
-                Upgrade
-              </Button>
-              <Button
-                variant="outline"
-                onClick={() => router.push('/pricing')}
-                className="flex-1 sm:flex-none rounded-xl border-border bg-background dark:bg-transparent h-11 px-6 font-semibold"
-              >
-                Compare Plans
-              </Button>
-            </div>
-          </div>
-        )}
+
 
       </main>
 
