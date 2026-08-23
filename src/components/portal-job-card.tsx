@@ -7,7 +7,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { PortalUnifiedJob as PortalJobDTOV1 } from '@/lib/portal-fetcher/adapters/base-adapter';
-import { openJob } from '@/lib/open-job';
+import { openJob, resolvePortalUrl } from '@/lib/open-job';
 import { trackMonetizationEvent, trackGAEvent } from '@/lib/analytics';
 import { useAuthGuard } from '@/hooks/use-auth-guard';
 import { AuthRequiredModal } from '@/components/auth-required-modal';
@@ -108,7 +108,7 @@ export default function PortalJobCard({
         location: job.location || 'Unknown Location',
         application_source: portalKey
       });
-      openJob(job.applyUrl);
+      openJob(job.applyUrl, portalKey);
       return;
     }
 
@@ -187,10 +187,12 @@ export default function PortalJobCard({
         application_source: portalKey
       });
       
+      const finalUrl = data.applyUrl || job.applyUrl || '';
+      const resolvedUrl = resolvePortalUrl(finalUrl, portalKey);
       if (newTab) {
-        newTab.location.href = data.applyUrl || job.applyUrl || '';
+        newTab.location.href = resolvedUrl;
       } else {
-        openJob(data.applyUrl || job.applyUrl);
+        openJob(finalUrl, portalKey);
       }
     } catch (error) {
       console.warn('[Apply Gate Error]:', error);
@@ -206,10 +208,11 @@ export default function PortalJobCard({
         location: job.location || 'Unknown Location',
         application_source: portalKey
       });
+      const resolvedApplyUrl = resolvePortalUrl(job.applyUrl || '', portalKey);
       if (newTab) {
-        newTab.location.href = job.applyUrl || '';
+        newTab.location.href = resolvedApplyUrl;
       } else {
-        openJob(job.applyUrl);
+        openJob(job.applyUrl, portalKey);
       }
     }
   };
