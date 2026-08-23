@@ -9,6 +9,10 @@
 
 import { generateAIJson, isProviderOrNetworkError } from './ai-client';
 import type { AIProviderConfig } from './ai-provider';
+import { RawAIAnalysisSchema } from './schemas/resume-analyzer-schema';
+import { verifyAndCleanEvidenceList } from './resume-evidence-verifier';
+import { classifySkillsInternal } from './skill-classifier';
+import { runGroqValidation } from './groq-resume-validator';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -440,6 +444,13 @@ function buildAIPrompt(resumeText: string, jobDescription?: string): string {
   return `You are a Principal Senior Technical Recruiter, Hiring Manager, and ATS Architect.
 Your PRIMARY GOAL is to evaluate whether a recruiter would shortlist this candidate within their peer pool.
 
+STRICT ACCURACY & EVIDENCE RULES:
+1. ONLY use facts directly supported by the supplied resume text.
+2. NEVER invent skills, certifications, projects, achievements, employers, job titles, dates, or metrics.
+3. If a section or detail is not found, state "Insufficient evidence" or "Not detected", rather than inventing claims.
+4. "evidence" arrays MUST contain direct, verbatim text snippets copied from the resume text. Do NOT fabricate quotations.
+5. Major negative findings MUST be grounded in actual detected text weaknesses, NOT generic advice.
+
 RECRUITER-FIRST EVALUATION PHILOSOPHY:
 1. CANDIDATE CATEGORY CLASSIFICATION:
    - First, classify the candidate into exactly ONE category: "Student", "Fresher", "Intern", "Junior Engineer", "Mid-Level Engineer", or "Senior Engineer".
@@ -468,8 +479,6 @@ RECRUITER-FIRST EVALUATION PHILOSOPHY:
    - Formatting: 5%
 
 5. SECTION EVIDENCE:
-   - Provide exact text quotes in the "evidence" array for every score category.
-
 The JSON schema must contain precisely:
 {
   "verdict": {
@@ -813,7 +822,11 @@ export function validateAndCleanAIResponse(ai: any): AIAnalysisRaw {
     throw new Error('AI response is not a valid object.');
   }
 
-  const rawVerdict = ai.verdict || {};
+  // Attempt strict Zod validation first
+  const parsedZod = RawAIAnalysisSchema.safeParse(ai);
+  const source = parsedZod.success ? parsedZod.data : ai;
+
+  const rawVerdict = source.verdict || {};
 
   const cleanROIItem = (r: any): ROIImprovement => ({
     title: typeof r?.title === 'string' && r.title.trim() ? r.title : 'Optimize Experience Bullets',
@@ -851,7 +864,7 @@ export function validateAndCleanAIResponse(ai: any): AIAnalysisRaw {
     recommendedRoles: Array.isArray(rawVerdict.recommendedRoles) ? rawVerdict.recommendedRoles.filter(Boolean) : ['Software Engineer']
   };
 
-  const scores = ai.scores || {};
+  const scores = source.scores || {};
   const cleanScores: any = {};
   const scoreKeys = ['overall', 'skills', 'ats', 'formatting', 'experience', 'projects', 'education', 'achievements', 'grammar'];
 
@@ -874,7 +887,7 @@ export function validateAndCleanAIResponse(ai: any): AIAnalysisRaw {
     };
   });
 
-  const projectAnalysis = Array.isArray(ai.projectAnalysis) ? ai.projectAnalysis.map((p: any) => ({
+  const projectAnalysis = Array.isArray(source.projectAnalysis) ? source.projectAnalysis.map((p: any) => ({
     projectName: typeof p.projectName === 'string' && p.projectName.trim() ? p.projectName : 'Project Audit',
     currentDescription: typeof p.currentDescription === 'string' ? p.currentDescription : '',
     strengths: Array.isArray(p.strengths) ? p.strengths.filter(Boolean) : [],
@@ -892,7 +905,7 @@ export function validateAndCleanAIResponse(ai: any): AIAnalysisRaw {
     })) : []
   })) : [];
 
-  const experienceAnalysis = Array.isArray(ai.experienceAnalysis) ? ai.experienceAnalysis.map((e: any) => ({
+  const experienceAnalysis = Array.isArray(source.experienceAnalysis) ? source.experienceAnalysis.map((e: any) => ({
     company: typeof e.company === 'string' && e.company.trim() ? e.company : 'Company Name',
     role: typeof e.role === 'string' && e.role.trim() ? e.role : 'Professional Role',
     period: typeof e.period === 'string' ? e.period : '',
@@ -912,7 +925,7 @@ export function validateAndCleanAIResponse(ai: any): AIAnalysisRaw {
     })) : []
   })) : [];
 
-  const keywords = ai.keywords || {};
+  const keywords = source.keywords || {};
   const cleanKeywords = {
     matched: Array.isArray(keywords.matched) ? keywords.matched.filter(Boolean) : [],
     missing: Array.isArray(keywords.missing) ? keywords.missing.filter(Boolean) : [],
@@ -932,7 +945,7 @@ export function validateAndCleanAIResponse(ai: any): AIAnalysisRaw {
     })) : []
   };
 
-  const skills = ai.skills || {};
+  const skills = source.skills || {};
   const cleanSkills = {
     programmingLanguages: Array.isArray(skills.programmingLanguages) ? skills.programmingLanguages.filter(Boolean) : [],
     frameworks: Array.isArray(skills.frameworks) ? skills.frameworks.filter(Boolean) : [],
@@ -948,7 +961,7 @@ export function validateAndCleanAIResponse(ai: any): AIAnalysisRaw {
     nextToLearn: Array.isArray(skills.nextToLearn) ? skills.nextToLearn.filter(Boolean) : []
   };
 
-  const grammar = ai.grammar || {};
+  const grammar = source.grammar || {};
   const cleanGrammar = {
     passiveVoiceLines: Array.isArray(grammar.passiveVoiceLines) ? grammar.passiveVoiceLines.filter(Boolean) : [],
     weakWordings: Array.isArray(grammar.weakWordings) ? grammar.weakWordings.filter(Boolean) : [],
@@ -961,7 +974,7 @@ export function validateAndCleanAIResponse(ai: any): AIAnalysisRaw {
     })) : []
   };
 
-  const summaryReview = ai.summaryReview || {};
+  const summaryReview = source.summaryReview || {};
   const cleanSummaryReview = {
     score: typeof summaryReview.score === 'number' ? clamp(summaryReview.score) : 70,
     professionalism: typeof summaryReview.professionalism === 'string' && summaryReview.professionalism.trim() ? summaryReview.professionalism : 'Professional summary layout audit complete.',
@@ -972,7 +985,7 @@ export function validateAndCleanAIResponse(ai: any): AIAnalysisRaw {
     suggestedRewrite: typeof summaryReview.suggestedRewrite === 'string' && summaryReview.suggestedRewrite.trim() ? summaryReview.suggestedRewrite : 'Include high impact achievements.'
   };
 
-  const coach = ai.coach || {};
+  const coach = source.coach || {};
   const cleanCoach = {
     recruiterImpression: sanitizeUserFacingText(typeof coach.recruiterImpression === 'string' && coach.recruiterImpression.trim() ? coach.recruiterImpression : 'Resume shows structured path with areas for optimization.'),
     interviewReadiness: typeof coach.interviewReadiness === 'string' && coach.interviewReadiness.trim() ? coach.interviewReadiness : 'Medium (60%)',
@@ -991,7 +1004,7 @@ export function validateAndCleanAIResponse(ai: any): AIAnalysisRaw {
     maturityLevel: typeof coach.maturityLevel === 'string' && coach.maturityLevel.trim() ? coach.maturityLevel : 'Professional Practitioner'
   };
 
-  const seniority = ai.seniority || {};
+  const seniority = source.seniority || {};
   const cleanSeniority = {
     level: (seniority.level === 'Junior' || seniority.level === 'Mid-Level' || seniority.level === 'Senior' || seniority.level === 'Lead' || seniority.level === 'Executive') ? seniority.level : 'Mid-Level',
     title: typeof seniority.title === 'string' && seniority.title.trim() ? seniority.title : 'Professional Candidate',
@@ -1001,7 +1014,7 @@ export function validateAndCleanAIResponse(ai: any): AIAnalysisRaw {
     growthPath: Array.isArray(seniority.growthPath) ? seniority.growthPath.filter(Boolean) : []
   };
 
-  const roadmap = Array.isArray(ai.roadmap) ? ai.roadmap.map((r: any) => ({
+  const roadmap = Array.isArray(source.roadmap) ? source.roadmap.map((r: any) => ({
     priority: (r.priority === 'high' || r.priority === 'medium' || r.priority === 'low') ? r.priority : 'medium',
     title: typeof r.title === 'string' && r.title.trim() ? r.title : 'Improvement Step',
     reason: typeof r.reason === 'string' ? r.reason : ''
@@ -1019,7 +1032,7 @@ export function validateAndCleanAIResponse(ai: any): AIAnalysisRaw {
     coach: cleanCoach,
     seniority: cleanSeniority,
     roadmap,
-    resumeCategory: typeof ai.resumeCategory === 'string' && ai.resumeCategory.trim() ? ai.resumeCategory : 'General Professional'
+    resumeCategory: typeof source.resumeCategory === 'string' && source.resumeCategory.trim() ? source.resumeCategory : 'General Professional'
   };
 }
 
@@ -1236,9 +1249,11 @@ export async function runFullAnalysis(
     throw new Error('Resume text is too short for analysis. Please upload a more detailed resume.');
   }
 
+  // Step 1: Deterministic Layout Check
   const deterministic = runDeterministicAnalysis(resumeText);
   const prompt = buildAIPrompt(resumeText, jobDescription);
 
+  // Step 2: Gemini Primary Analysis Call (with network fallback)
   let rawResponse: any = null;
 
   try {
@@ -1269,9 +1284,81 @@ export async function runFullAnalysis(
     }
   }
 
+  // Step 3: Zod Parse & Sanitize Gemini Primary Output
   const aiResult: AIAnalysisRaw = rawResponse
     ? validateAndCleanAIResponse(rawResponse)
     : generateDynamicFallback(deterministic, 'AI analysis failed');
 
+  // Step 4: Deterministic Evidence Verification (prevent quote hallucinations)
+  if (aiResult.scores) {
+    const scoreKeys = ['overall', 'skills', 'ats', 'formatting', 'experience', 'projects', 'education', 'achievements', 'grammar'];
+    scoreKeys.forEach((key) => {
+      const s = (aiResult.scores as any)[key];
+      if (s && Array.isArray(s.evidence)) {
+        const verified = verifyAndCleanEvidenceList(s.evidence, resumeText);
+        s.evidence = verified.verifiedEvidence;
+      }
+    });
+  }
+
+  // Step 5: Internal Skill Classification (Explicit vs Inferred Skills)
+  const skillClass = classifySkillsInternal(resumeText, aiResult.skills);
+  aiResult.skills = skillClass.cleanedSkillsBreakdown;
+
+  // Step 6: Targeted Groq Validation Layer (Independent cross-check)
+  const keyFindings = {
+    careerCategory: aiResult.verdict.careerCategory,
+    wouldShortlist: aiResult.verdict.wouldShortlist,
+    topStrengths: aiResult.verdict.topStrengths || [],
+    biggestWeakness: aiResult.verdict.biggestWeakness || "",
+    recommendedRoles: aiResult.verdict.recommendedRoles || [],
+    extractedSkills: skillClass.confirmedSkillsList,
+    majorNegativeFindings: [
+      aiResult.verdict.biggestWeakness,
+      ...(aiResult.scores.experience?.problems || []),
+      ...(aiResult.scores.projects?.problems || []),
+    ].filter(Boolean),
+  };
+
+  const groqReport = await runGroqValidation(resumeText, keyFindings, jobDescription);
+
+  // Step 7: Deterministic Reconciliation
+  if (groqReport) {
+    // 7a. Remove unsupported skills flagged by Groq
+    if (groqReport.unsupportedSkills && groqReport.unsupportedSkills.length > 0) {
+      const unsuppSet = new Set(groqReport.unsupportedSkills.map((s) => s.toLowerCase()));
+      const filterUnsupp = (list: string[] | undefined) => (list || []).filter((s) => !unsuppSet.has(s.toLowerCase()));
+
+      aiResult.skills = {
+        ...aiResult.skills,
+        programmingLanguages: filterUnsupp(aiResult.skills.programmingLanguages),
+        frameworks: filterUnsupp(aiResult.skills.frameworks),
+        databases: filterUnsupp(aiResult.skills.databases),
+        cloud: filterUnsupp(aiResult.skills.cloud),
+        devops: filterUnsupp(aiResult.skills.devops),
+        aiMl: filterUnsupp(aiResult.skills.aiMl),
+        tools: filterUnsupp(aiResult.skills.tools),
+        softSkills: filterUnsupp(aiResult.skills.softSkills),
+      };
+    }
+
+    // 7b. Downgrade/filter unsupported findings
+    if (groqReport.findingValidation && groqReport.findingValidation.length > 0) {
+      const unsupportedFindings = groqReport.findingValidation
+        .filter((f) => f.status === "unsupported")
+        .map((f) => f.finding.toLowerCase());
+
+      if (unsupportedFindings.length > 0 && aiResult.verdict.biggestWeakness) {
+        const isBiggestWeaknessUnsupported = unsupportedFindings.some((uf) =>
+          aiResult.verdict.biggestWeakness.toLowerCase().includes(uf)
+        );
+        if (isBiggestWeaknessUnsupported) {
+          aiResult.verdict.biggestWeakness = "Experience lines could benefit from additional quantified metric outputs.";
+        }
+      }
+    }
+  }
+
+  // Step 8: Calibrate and Merge into final AnalysisReport
   return mergeAnalysis(deterministic, aiResult);
 }
