@@ -216,6 +216,7 @@ export async function GET(req: NextRequest) {
       internshala: 0,
       foundit: 0,
       wellfound: 0,
+      glassdoor: 0,
       other: 0,
     };
 

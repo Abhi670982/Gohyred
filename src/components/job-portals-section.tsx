@@ -294,6 +294,7 @@ export default function JobPortalsSection({
     wellfound: [],
     naukri: [],
     foundit: [],
+    glassdoor: [],
     other: [],
   });
   const [portalLoading, setPortalLoading] = useState<Record<string, boolean>>({
@@ -304,6 +305,7 @@ export default function JobPortalsSection({
     wellfound: false,
     naukri: false,
     foundit: false,
+    glassdoor: false,
     other: false,
   });
   const [portalErrors, setPortalErrors] = useState<Record<string, string | null>>({
@@ -314,6 +316,7 @@ export default function JobPortalsSection({
     wellfound: null,
     naukri: null,
     foundit: null,
+    glassdoor: null,
     other: null,
   });
   const [currentPage, setCurrentPage] = useState(1);
