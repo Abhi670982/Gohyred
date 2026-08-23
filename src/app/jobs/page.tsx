@@ -863,9 +863,7 @@ export default function JobsPage() {
                 ? 'Searching opportunities...'
                 : !canShowJobs
                   ? 'Upload your resume to see matched jobs'
-                  : activeTab === 'portals'
-                    ? `${combinedJobsCount.toLocaleString()} jobs across all sources`
-                    : `${effectiveCareersCount.toLocaleString()} jobs`
+                  : `${combinedJobsCount.toLocaleString()} jobs across all sources`
               }
             </p>
           </div>
