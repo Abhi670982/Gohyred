@@ -6,7 +6,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import Link from 'next/link';
 import {
   Search, SlidersHorizontal, X, MapPin,
-  LayoutGrid, List, Target, Sparkles,
+  LayoutGrid, List, Target,
   Building2, AlertTriangle, Check,
   Activity, ArrowRight, ArrowLeft, Globe, Upload, FileText, Loader2
 } from 'lucide-react';
@@ -1445,38 +1445,7 @@ export default function JobsPage() {
           </AnimatePresence>
         )}
 
-        {/* Premium Upgrade Banner for Free Users */}
-        {!isPro && (
-          <div className="mt-12 p-6 sm:p-8 rounded-3xl bg-white dark:bg-card border border-border shadow-md relative overflow-hidden text-center sm:text-left flex flex-col sm:flex-row items-center justify-between gap-6">
-            <div className="absolute -right-12 -top-12 w-48 h-48 bg-primary/5 rounded-full blur-3xl pointer-events-none" />
-            <div className="space-y-2 max-w-xl relative z-10">
-              <span className="px-3 py-1 rounded-full bg-primary/10 text-primary dark:bg-primary/20 dark:text-primary text-xs font-black uppercase tracking-wider border border-primary/20 inline-flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5" /> Unlock All Platforms
-              </span>
-              <h3 className="text-lg sm:text-xl font-bold text-foreground leading-snug">
-                Unlock jobs from 6+ platforms including Indeed, Internshala, Foundit, Naukri, Company Career Pages, and future integrations.
-              </h3>
-              <p className="text-xs text-muted-foreground">
-                Free members can access LinkedIn and Wellfound. Upgrade to Premium for full multi-platform aggregation.
-              </p>
-            </div>
-            <div className="flex items-center gap-3 flex-shrink-0 relative z-10 w-full sm:w-auto">
-              <Button
-                onClick={() => setShowUpgradeModal(true)}
-                className="flex-1 sm:flex-none rounded-xl gradient-brand text-white font-bold h-11 px-6 shadow-lg hover:opacity-90"
-              >
-                Upgrade
-              </Button>
-              <Button
-                variant="outline"
-                onClick={() => router.push('/pricing')}
-                className="flex-1 sm:flex-none rounded-xl border-border bg-background dark:bg-transparent h-11 px-6 font-semibold"
-              >
-                Compare Plans
-              </Button>
-            </div>
-          </div>
-        )}
+
 
       </main>
 
