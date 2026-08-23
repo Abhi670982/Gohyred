@@ -1,0 +1,91 @@
+'use client';
+
+import { Zap, Building2 } from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
+import StartupCard from './startup-card';
+import { SidebarSkeleton, JobPulseSkeleton } from './startup-loading';
+import type { Startup } from './startup-card';
+
+interface StartupSidebarProps {
+  startups: Startup[];
+  selectedStartup: Startup | null;
+  onSelectStartup: (s: Startup) => void;
+  loading: boolean;
+  hiringStartups: Startup[];
+}
+
+export default function StartupSidebar({ startups, selectedStartup, onSelectStartup, loading, hiringStartups }: StartupSidebarProps) {
+  return (
+    <div className="hidden lg:flex w-80 flex-shrink-0 border-l border-border/60 bg-card/30 flex-col h-full">
+      {/* Startup List */}
+      <div className="flex-1 overflow-y-auto scrollbar-thin">
+        <div className="p-3 border-b border-border/40">
+          <p className="text-xs font-semibold text-foreground">
+            {loading ? 'Loading...' : `${startups.length} startups`}
+          </p>
+        </div>
+        {loading ? (
+          <SidebarSkeleton />
+        ) : startups.length === 0 ? (
+          <div className="text-center py-8 px-4">
+            <Building2 className="w-8 h-8 text-muted-foreground mx-auto mb-2" />
+            <p className="text-xs text-muted-foreground">No startups found</p>
+          </div>
+        ) : (
+          <div className="p-2 space-y-1">
+            {startups.map(startup => (
+              <StartupCard
+                key={startup.id}
+                startup={startup}
+                isSelected={selectedStartup?.id === startup.id}
+                onClick={() => onSelectStartup(startup)}
+                variant="sidebar"
+              />
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Job Pulse */}
+      <div className="border-t border-border/40">
+        <div className="p-3">
+          <div className="flex items-center gap-2 mb-1">
+            <Zap className="w-3.5 h-3.5 text-primary" />
+            <h2 className="text-xs font-bold">Job Pulse</h2>
+          </div>
+          <p className="text-[10px] text-muted-foreground">Top hiring startups</p>
+        </div>
+        <div className="max-h-48 overflow-y-auto scrollbar-thin px-2 pb-2">
+          {loading ? (
+            <JobPulseSkeleton />
+          ) : hiringStartups.length === 0 ? (
+            <p className="text-[10px] text-muted-foreground text-center py-4">No hiring startups yet</p>
+          ) : (
+            <div className="space-y-1">
+              {hiringStartups.slice(0, 10).map(startup => (
+                <button
+                  key={startup.id}
+                  onClick={() => onSelectStartup(startup)}
+                  className="w-full p-2 rounded-lg border border-border/30 bg-card/30 hover:bg-card hover:border-border/60 transition-all text-left group"
+                >
+                  <div className="flex items-center justify-between">
+                    <p className="text-[11px] font-semibold text-foreground truncate group-hover:text-primary transition-colors">
+                      {startup.name}
+                    </p>
+                    <Badge className="text-[8px] px-1 py-0 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20 flex-shrink-0 ml-1">
+                      {startup.activeJobCount}
+                    </Badge>
+                  </div>
+                  <p className="text-[9px] text-muted-foreground truncate">
+                    {startup.area || startup.city || 'Delhi NCR'}
+                    {startup.sector && ` · ${startup.sector}`}
+                  </p>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -1,29 +1,9 @@
 'use client';
 
-import { useEffect, useRef, useMemo } from 'react';
+import { useEffect, useRef } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-
-interface Startup {
-  id: string;
-  name: string;
-  slug: string;
-  logoUrl?: string | null;
-  website?: string | null;
-  description?: string | null;
-  sector?: string | null;
-  fundingStage: string;
-  area?: string | null;
-  city?: string | null;
-  latitude?: number | null;
-  longitude?: number | null;
-  employeeCountRange?: string | null;
-  verified: boolean;
-  dataSource: string;
-  activeJobCount: number;
-  hiring: boolean;
-  createdAt: string;
-}
+import type { Startup } from './startup-card';
 
 interface StartupMapProps {
   startups: Startup[];
@@ -40,11 +20,16 @@ L.Icon.Default.mergeOptions({
   shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/images/marker-shadow.png',
 });
 
-// Custom marker icons
-function createMarkerIcon(hiring: boolean, jobCount: number): L.DivIcon {
-  const size = hiring ? Math.min(14 + jobCount * 1.5, 28) : 12;
-  const color = hiring ? '#6366f1' : '#64748b';
-  const glow = hiring ? `0 0 ${8 + jobCount}px ${color}40` : 'none';
+function createMarkerIcon(hiring: boolean, jobCount: number, isSelected: boolean): L.DivIcon {
+  const baseSize = hiring ? 14 : 10;
+  const size = isSelected ? baseSize + 6 : hiring ? baseSize + Math.min(jobCount, 8) : baseSize;
+  const color = isSelected ? '#818cf8' : hiring ? '#6366f1' : '#475569';
+  const border = isSelected ? '#c7d2fe' : hiring ? '#818cf8' : '#64748b';
+  const glow = isSelected
+    ? `0 0 ${16 + jobCount * 2}px ${color}60`
+    : hiring
+      ? `0 0 ${6 + jobCount}px ${color}30`
+      : 'none';
 
   return L.divIcon({
     className: '',
@@ -53,9 +38,9 @@ function createMarkerIcon(hiring: boolean, jobCount: number): L.DivIcon {
       height: ${size}px;
       border-radius: 50%;
       background: ${color};
-      border: 2px solid ${hiring ? '#818cf8' : '#94a3b8'};
+      border: 2px solid ${border};
       box-shadow: ${glow};
-      transition: transform 0.2s;
+      transition: all 0.2s ease;
     "></div>`,
     iconSize: [size, size],
     iconAnchor: [size / 2, size / 2],
@@ -66,6 +51,7 @@ export default function StartupMap({ startups, center, selectedStartup, onSelect
   const mapRef = useRef<HTMLDivElement>(null);
   const mapInstanceRef = useRef<L.Map | null>(null);
   const markersRef = useRef<Map<string, L.Marker>>(new Map());
+  const selectedIdRef = useRef<string | null>(null);
 
   // Initialize map
   useEffect(() => {
@@ -78,16 +64,13 @@ export default function StartupMap({ startups, center, selectedStartup, onSelect
       attributionControl: true,
     });
 
-    // Dark-themed OpenStreetMap tiles
     L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/">CARTO</a>',
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OSM</a> &copy; <a href="https://carto.com/">CARTO</a>',
       subdomains: 'abcd',
       maxZoom: 19,
     }).addTo(map);
 
-    // Zoom control on right side
     L.control.zoom({ position: 'topright' }).addTo(map);
-
     mapInstanceRef.current = map;
 
     return () => {
@@ -109,54 +92,60 @@ export default function StartupMap({ startups, center, selectedStartup, onSelect
     startups.forEach(startup => {
       if (startup.latitude == null || startup.longitude == null) return;
 
-      const icon = createMarkerIcon(startup.hiring, startup.activeJobCount);
-      const marker = L.marker([startup.latitude, startup.longitude], { icon })
-        .addTo(map);
+      const isSelected = selectedStartup?.id === startup.id;
+      const icon = createMarkerIcon(startup.hiring, startup.activeJobCount, isSelected);
+      const marker = L.marker([startup.latitude, startup.longitude], { icon }).addTo(map);
 
-      // Tooltip
       marker.bindTooltip(
-        `<div style="font-family: system-ui; font-size: 12px; font-weight: 600;">
-          ${startup.name}
-          ${startup.hiring ? `<span style="color: #10b981; font-size: 10px; margin-left: 4px;">${startup.activeJobCount} jobs</span>` : ''}
+        `<div style="font-family: system-ui; font-size: 11px; font-weight: 600; white-space: nowrap;">
+          ${startup.name}${startup.hiring ? ` <span style="color: #10b981; font-size: 9px; margin-left: 3px;">${startup.activeJobCount} jobs</span>` : ''}
         </div>`,
-        {
-          className: 'startup-tooltip',
-          direction: 'top',
-          offset: [0, -8],
-        }
+        { className: 'startup-tooltip', direction: 'top', offset: [0, -8] }
       );
 
-      marker.on('click', () => {
-        onSelectStartup(startup);
-      });
-
+      marker.on('click', () => onSelectStartup(startup));
       markersRef.current.set(startup.id, marker);
     });
-  }, [startups, onSelectStartup]);
+  }, [startups, selectedStartup, onSelectStartup]);
 
   // Fly to selected startup
   useEffect(() => {
     const map = mapInstanceRef.current;
-    if (!map || !selectedStartup) return;
+    if (!map) return;
 
-    if (selectedStartup.latitude && selectedStartup.longitude) {
-      map.flyTo([selectedStartup.latitude, selectedStartup.longitude], 14, {
-        duration: 0.8,
-      });
+    if (selectedStartup?.latitude && selectedStartup?.longitude) {
+      // Only fly if the selected startup changed
+      if (selectedIdRef.current !== selectedStartup.id) {
+        selectedIdRef.current = selectedStartup.id;
+        map.flyTo([selectedStartup.latitude, selectedStartup.longitude], 14, { duration: 0.8 });
+      }
 
-      // Open popup on selected marker
+      // Update marker appearance
       const marker = markersRef.current.get(selectedStartup.id);
       if (marker) {
-        marker.openPopup();
+        const icon = createMarkerIcon(selectedStartup.hiring, selectedStartup.activeJobCount, true);
+        marker.setIcon(icon);
       }
     }
-  }, [selectedStartup]);
+
+    // Reset previously selected marker
+    if (selectedStartup) {
+      markersRef.current.forEach((marker, id) => {
+        if (id !== selectedStartup.id) {
+          const startup = startups.find(s => s.id === id);
+          if (startup) {
+            marker.setIcon(createMarkerIcon(startup.hiring, startup.activeJobCount, false));
+          }
+        }
+      });
+    }
+  }, [selectedStartup, startups]);
 
   return (
     <div className="w-full h-full relative">
       <div ref={mapRef} className="w-full h-full" />
 
-      {/* Startup count overlay */}
+      {/* Count overlay */}
       <div className="absolute top-3 left-3 z-[1000]">
         <div className="card-premium px-3 py-1.5 text-xs font-medium">
           <span className="text-foreground">{startups.length}</span>
@@ -164,7 +153,6 @@ export default function StartupMap({ startups, center, selectedStartup, onSelect
         </div>
       </div>
 
-      {/* Leaflet tooltip styles */}
       <style jsx global>{`
         .startup-tooltip {
           background: oklch(0.125 0.011 242) !important;
@@ -174,28 +162,20 @@ export default function StartupMap({ startups, center, selectedStartup, onSelect
           padding: 4px 8px !important;
           box-shadow: 0 4px 12px oklch(0 0 0 / 0.3) !important;
         }
-        .startup-tooltip::before {
-          border-top-color: oklch(0.125 0.011 242) !important;
-        }
-        .leaflet-container {
-          background: oklch(0.09 0.009 242) !important;
-        }
+        .startup-tooltip::before { border-top-color: oklch(0.125 0.011 242) !important; }
+        .leaflet-container { background: oklch(0.09 0.009 242) !important; }
         .leaflet-control-zoom a {
           background: oklch(0.125 0.011 242) !important;
           color: oklch(0.94 0.006 245) !important;
           border-color: oklch(1 0 0 / 9%) !important;
         }
-        .leaflet-control-zoom a:hover {
-          background: oklch(0.175 0.012 242) !important;
-        }
+        .leaflet-control-zoom a:hover { background: oklch(0.175 0.012 242) !important; }
         .leaflet-control-attribution {
           background: oklch(0.125 0.011 242 / 0.8) !important;
           color: oklch(0.58 0.012 245) !important;
           font-size: 9px !important;
         }
-        .leaflet-control-attribution a {
-          color: oklch(0.62 0.22 258) !important;
-        }
+        .leaflet-control-attribution a { color: oklch(0.62 0.22 258) !important; }
       `}</style>
     </div>
   );
