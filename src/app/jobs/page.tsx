@@ -150,6 +150,7 @@ export default function JobsPage() {
   const [loading, setLoading] = useState(true); // true on mount — resolved instantly from cache or after fetch
   const [isSearching, setIsSearching] = useState(false);
   const [isManualSearching, setIsManualSearching] = useState(false); // Only for user-initiated searches
+  const [filterLoading, setFilterLoading] = useState(false); // Loading state for filter/sort/tab changes
   const [profileLoading, setProfileLoading] = useState(true);
   const [user, setUser] = useState<DbUser | null>(null);
   const [profile, setProfile] = useState<DbProfile | null>(null);
@@ -298,6 +299,7 @@ export default function JobsPage() {
       setLoading(false);
       setIsSearching(false);
       setIsManualSearching(false);
+      setFilterLoading(false);
       if (isManual) {
         trackGAEvent('job_search', {
           search_term: activeQuery,
@@ -329,6 +331,7 @@ export default function JobsPage() {
       setLoading(false);
       setIsSearching(false);
       setIsManualSearching(false);
+      setFilterLoading(false);
       return;
     }
 
@@ -399,6 +402,7 @@ export default function JobsPage() {
       setLoading(false);
       setIsSearching(false);
       setIsManualSearching(false);
+      setFilterLoading(false);
     }
   };
 
@@ -592,6 +596,7 @@ export default function JobsPage() {
     setActiveQuery(queryInput);
     setActiveLocation(locationInput);
     setCurrentPage(1);
+    setFilterLoading(true);
     handleFilterChange(1, queryInput, locationInput, true); // Pass true to indicate manual search
 
     if (activeTab === 'portals') {
@@ -613,6 +618,7 @@ export default function JobsPage() {
   useEffect(() => {
     if (!initialDataLoaded.current) return;
     setCurrentPage(1);
+    setFilterLoading(true);
     handleFilterChange(1);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedSources, selectedJobTypes, selectedExpLevels, selectedSkills, datePosted, remoteOnly, sortBy, order]);
@@ -859,11 +865,13 @@ export default function JobsPage() {
             <h1 className="text-xl sm:text-2xl font-bold mb-1" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
               Find Your Next Role
             </h1>              <p className="text-muted-foreground text-sm">
-              {profileLoading || loading
-                ? 'Searching opportunities...'
-                : !canShowJobs
-                  ? 'Upload your resume to see matched jobs'
-                  : `${combinedJobsCount.toLocaleString()} jobs across all sources`
+              {!canShowJobs && !profileLoading
+                ? 'Upload your resume to see matched jobs'
+                : combinedJobsCount > 0
+                  ? `${combinedJobsCount.toLocaleString()} jobs across all sources`
+                  : profileLoading || loading
+                    ? 'Searching opportunities...'
+                    : `${combinedJobsCount.toLocaleString()} jobs across all sources`
               }
             </p>
           </div>
@@ -975,7 +983,7 @@ export default function JobsPage() {
             {/* Careers Tab */}
             <button
               id="tab-company-careers"
-              onClick={() => setActiveTab('careers')}
+              onClick={() => { setActiveTab('careers'); setFilterLoading(true); }}
               className={cn(
                 'relative flex items-center gap-2.5 px-5 py-2.5 rounded-xl text-sm font-semibold transition-all duration-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50',
                 activeTab === 'careers'
@@ -1001,7 +1009,7 @@ export default function JobsPage() {
             {/* Portals Tab */}
             <button
               id="tab-job-portals"
-              onClick={() => setActiveTab('portals')}
+              onClick={() => { setActiveTab('portals'); setFilterLoading(true); }}
               className={cn(
                 'relative flex items-center gap-2.5 px-5 py-2.5 rounded-xl text-sm font-semibold transition-all duration-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50',
                 activeTab === 'portals'
@@ -1296,7 +1304,7 @@ export default function JobsPage() {
                     }
                   >
                     <div className={cn('grid gap-4', viewMode === 'grid' ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1')}>
-                      {(profileLoading || loading) ? (
+                      {(profileLoading || loading || filterLoading) ? (
                         Array.from({ length: 6 }).map((_, i) => (
                           <div key={i} className="card-premium p-6 rounded-2xl space-y-4 animate-pulse border border-border/40">
                             <div className="flex items-center gap-3">
