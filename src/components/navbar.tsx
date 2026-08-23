@@ -9,7 +9,7 @@ import { useUser, useClerk } from '@clerk/nextjs';
 import {
   Moon, Sun, ChevronDown,
   User, Settings, LogOut, Briefcase, LayoutDashboard,
-  Bookmark, FileText, Menu, X
+  Bookmark, FileText, Menu, X, BookOpen
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
@@ -32,6 +32,14 @@ const navLinks: NavLink[] = [
   { href: '/about', label: 'About' },
   { href: '/#features', label: 'Features' },
   { href: '/pricing', label: 'Pricing' },
+  {
+    label: 'Resources',
+    isDropdown: true,
+    children: [
+      { href: '/blog', label: 'Blog' },
+      { href: '/#how-it-works', label: 'How It Works' }
+    ]
+  }
 ];
 
 export default function Navbar({ hideLogoOnDesktop = false }: { hideLogoOnDesktop?: boolean }) {
@@ -155,20 +163,23 @@ export default function Navbar({ hideLogoOnDesktop = false }: { hideLogoOnDeskto
           <nav className="hidden md:flex items-center gap-1 flex-1 justify-center">
             {navLinks.map((link) => {
               if (link.isDropdown) {
+                const hasActiveChild = link.children?.some(child => pathname === child.href);
                 return (
-                  <DropdownMenu key={link.label}>
+                  <DropdownMenu key={link.label} modal={false}>
                     <DropdownMenuTrigger className={cn(
-                      'px-4 py-2 rounded-lg text-sm font-medium transition-all duration-200 inline-flex items-center justify-center gap-1',
-                      'text-muted-foreground hover:text-foreground hover:bg-accent outline-none'
+                      'px-4 py-2 rounded-lg text-sm font-medium transition-all duration-200 inline-flex items-center justify-center gap-1 outline-none',
+                      hasActiveChild
+                        ? 'text-primary bg-primary/10 font-semibold'
+                        : 'text-muted-foreground hover:text-foreground hover:bg-accent'
                     )}>
                       {link.label} <ChevronDown className="w-3.5 h-3.5" />
                     </DropdownMenuTrigger>
-                    <DropdownMenuContent align="center" className="w-48 rounded-2xl p-1.5 shadow-xl border-border bg-popover/95 backdrop-blur-md">
+                    <DropdownMenuContent align="center" className="w-48 rounded-xl p-1 shadow-md border border-border bg-popover/95 backdrop-blur-md">
                       {link.children?.map(child => {
                         const destination = child.href;
                         return (
-                          <DropdownMenuItem key={child.href} asChild className="rounded-xl px-3 py-2 text-sm cursor-pointer transition-colors">
-                            <Link href={destination}>
+                          <DropdownMenuItem key={child.href} asChild className="rounded-lg px-4 py-2 text-sm font-medium text-muted-foreground hover:text-foreground focus:text-foreground hover:bg-accent focus:bg-accent cursor-pointer transition-colors outline-none">
+                            <Link href={destination} className="w-full text-center">
                               {child.label}
                             </Link>
                           </DropdownMenuItem>
@@ -182,7 +193,7 @@ export default function Navbar({ hideLogoOnDesktop = false }: { hideLogoOnDeskto
               const destination = link.href || '';
               return (
                 <Link
-                  key={link.href}
+                  key={link.label}
                   href={destination}
                   className={cn(
                     'px-4 py-2 rounded-lg text-sm font-medium transition-all duration-200 inline-flex items-center justify-center',
@@ -241,7 +252,7 @@ export default function Navbar({ hideLogoOnDesktop = false }: { hideLogoOnDeskto
 
                 {/* Mobile/Tablet: full dropdown menu */}
                 <div className="lg:hidden">
-                  <DropdownMenu>
+                  <DropdownMenu modal={false}>
                     <DropdownMenuTrigger asChild>
                       <button className="flex items-center gap-1.5 rounded-xl px-2 py-1.5 hover:bg-accent transition-colors cursor-pointer min-h-[40px]">
                         <Avatar className="w-7 h-7">
@@ -400,6 +411,7 @@ export default function Navbar({ hideLogoOnDesktop = false }: { hideLogoOnDeskto
                   Features
                 </Link>
 
+
                 {/* 4. Pricing Link */}
                 <Link
                   href="/pricing"
@@ -412,6 +424,35 @@ export default function Navbar({ hideLogoOnDesktop = false }: { hideLogoOnDeskto
                   )}
                 >
                   Pricing
+                </Link>
+
+                {/* Resources for Mobile */}
+                <div className="px-4 py-2 text-xs font-semibold text-muted-foreground uppercase tracking-wider mt-2">
+                  Resources
+                </div>
+                <Link
+                  href="/blog"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className={cn(
+                    'px-4 py-3 rounded-xl text-base font-medium transition-all duration-200',
+                    pathname === '/blog'
+                      ? 'text-primary bg-primary/10'
+                      : 'text-muted-foreground hover:text-foreground hover:bg-accent'
+                  )}
+                >
+                  Blog
+                </Link>
+                <Link
+                  href="/#how-it-works"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className={cn(
+                    'px-4 py-3 rounded-xl text-base font-medium transition-all duration-200',
+                    pathname === '/#how-it-works'
+                      ? 'text-primary bg-primary/10'
+                      : 'text-muted-foreground hover:text-foreground hover:bg-accent'
+                  )}
+                >
+                  How It Works
                 </Link>
                 <div className="h-px bg-border my-4" />
                 <div className="flex flex-col gap-3 px-2 mt-2">
