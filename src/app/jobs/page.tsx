@@ -496,7 +496,7 @@ export default function JobsPage() {
         // When no explicit filters are applied, always fetch default job listings.
         if (!hasExplicitFilters) {
           setSkillWarning(false);
-          const defaultQuery = `source=careers&sourceCategory=COMPANY_CAREER&sortBy=postedAt&order=desc${!user ? '&limit=40' : ''}`;
+          const defaultQuery = `source=careers&sourceCategory=COMPANY_CAREER&sortBy=postedAt&order=desc${isLoggedOut ? '&limit=40' : ''}`;
           await fetchFilteredJobs(defaultQuery, false);
         }
         initialDataLoaded.current = true;

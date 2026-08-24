@@ -9,7 +9,7 @@ import { useUser, useClerk } from '@clerk/nextjs';
 import {
   Moon, Sun, ChevronDown,
   User, Settings, LogOut, Briefcase, LayoutDashboard,
-  Bookmark, FileText, Menu, X, BookOpen
+  Bookmark, FileText, Menu, X, BookOpen, CreditCard
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
@@ -33,14 +33,7 @@ const navLinks: NavLink[] = [
   { href: '/about', label: 'About' },
   { href: '/#features', label: 'Features' },
   { href: '/pricing', label: 'Pricing' },
-  {
-    label: 'Resources',
-    isDropdown: true,
-    children: [
-      { href: '/blog', label: 'Blog' },
-      { href: '/#how-it-works', label: 'How It Works' }
-    ]
-  }
+  { href: '/blog', label: 'Blog' },
 ];
 
 export default function Navbar({ hideLogoOnDesktop = false }: { hideLogoOnDesktop?: boolean }) {
@@ -307,6 +300,16 @@ export default function Navbar({ hideLogoOnDesktop = false }: { hideLogoOnDeskto
                         <DropdownMenuItem asChild className="rounded-xl px-3 py-1.5 text-sm cursor-pointer transition-colors">
                           <Link href="/resume" className="flex items-center w-full justify-between">
                             <span className="flex items-center"><FileText className="w-4 h-4 mr-2 text-muted-foreground" />Resume</span>
+                          </Link>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem asChild className="rounded-xl px-3 py-1.5 text-sm cursor-pointer transition-colors">
+                          <Link href="/pricing" className="flex items-center w-full justify-between">
+                            <span className="flex items-center"><CreditCard className="w-4 h-4 mr-2 text-muted-foreground" />Pricing</span>
+                          </Link>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem asChild className="rounded-xl px-3 py-1.5 text-sm cursor-pointer transition-colors">
+                          <Link href="/blog" className="flex items-center w-full justify-between">
+                            <span className="flex items-center"><BookOpen className="w-4 h-4 mr-2 text-muted-foreground" />Blog</span>
                           </Link>
                         </DropdownMenuItem>
                       </div>
