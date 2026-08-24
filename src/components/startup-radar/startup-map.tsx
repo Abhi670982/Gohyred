@@ -23,30 +23,87 @@ L.Icon.Default.mergeOptions({
 
 // ─── Marker Icon ────────────────────────────────────────────────────────────
 
-function createMarkerIcon(hiring: boolean, jobCount: number, isSelected: boolean): L.DivIcon {
-  const baseSize = hiring ? 14 : 10;
-  const size = isSelected ? baseSize + 6 : hiring ? baseSize + Math.min(jobCount, 8) : baseSize;
-  const color = isSelected ? '#818cf8' : hiring ? '#6366f1' : '#475569';
-  const border = isSelected ? '#c7d2fe' : hiring ? '#818cf8' : '#64748b';
-  const glow = isSelected
-    ? `0 0 ${16 + jobCount * 2}px ${color}60`
+/**
+ * Extract 1-2 char initials from a name.
+ */
+function getMarkerInitials(name: string): string {
+  const words = name.trim().split(/\s+/);
+  if (words.length === 1) return words[0].charAt(0).toUpperCase();
+  return (words[0].charAt(0) + words[1].charAt(0)).toUpperCase();
+}
+
+/**
+ * Create a polished custom marker showing logo or initials.
+ * Size scales intelligently with job count.
+ */
+function createMarkerIcon(
+  startup: { name: string; logoUrl?: string | null; hiring: boolean; activeJobCount: number },
+  isSelected: boolean,
+): L.DivIcon {
+  const { name, logoUrl, hiring, activeJobCount } = startup;
+
+  // Size tiers: 0 jobs -> small, 1-3 -> medium, 4-10 -> large, 10+ -> prominent
+  let size: number;
+  if (activeJobCount >= 10) size = 48;
+  else if (activeJobCount >= 4) size = 42;
+  else if (activeJobCount >= 1) size = 36;
+  else size = 30;
+
+  if (isSelected) size += 8;
+
+  const initials = getMarkerInitials(name);
+  const borderWidth = isSelected ? 3 : 2;
+  const borderColor = isSelected ? '#818cf8' : hiring ? '#6366f1' : '#475569';
+  const shadow = isSelected
+    ? '0 0 0 3px rgba(129,140,248,0.3), 0 4px 16px rgba(0,0,0,0.4)'
     : hiring
-      ? `0 0 ${6 + jobCount}px ${color}30`
-      : 'none';
+      ? '0 2px 8px rgba(0,0,0,0.3)'
+      : '0 1px 4px rgba(0,0,0,0.2)';
+
+  // Build the inner content: logo image or initials
+  const innerContent = logoUrl
+    ? `<img src="${logoUrl}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:50%;" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'" />` 
+    : '';
+  const initialsDisplay = logoUrl ? 'none' : 'flex';
+
+  // Job count badge for hiring startups
+  const badge = hiring && activeJobCount > 0
+    ? `<div style="position:absolute;bottom:-4px;right:-4px;min-width:18px;height:18px;border-radius:9px;background:#10b981;color:#fff;font-size:9px;font-weight:700;display:flex;align-items:center;justify-content:center;padding:0 4px;border:2px solid #0f172a;font-family:system-ui;">${activeJobCount}</div>`
+    : '';
+
+  const html = `<div style="
+    width: ${size}px;
+    height: ${size}px;
+    border-radius: 50%;
+    border: ${borderWidth}px solid ${borderColor};
+    box-shadow: ${shadow};
+    position: relative;
+    overflow: visible;
+    transition: transform 0.15s ease, box-shadow 0.15s ease;
+    background: ${logoUrl ? '#1e293b' : 'linear-gradient(135deg, #312e81, #1e40af)'};
+  ">
+    ${innerContent}
+    <div style="
+      display: ${initialsDisplay};
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      height: 100%;
+      border-radius: 50%;
+      color: ${hiring ? '#c7d2fe' : '#94a3b8'};
+      font-size: ${size > 40 ? 14 : size > 34 ? 12 : 10}px;
+      font-weight: 700;
+      font-family: system-ui;
+    ">${initials}</div>
+    ${badge}
+  </div>`;
 
   return L.divIcon({
     className: '',
-    html: `<div style="
-      width: ${size}px;
-      height: ${size}px;
-      border-radius: 50%;
-      background: ${color};
-      border: 2px solid ${border};
-      box-shadow: ${glow};
-      transition: all 0.2s ease;
-    "></div>`,
+    html,
     iconSize: [size, size],
     iconAnchor: [size / 2, size / 2],
+    popupAnchor: [0, -size / 2 - 4],
   });
 }
 
@@ -177,7 +234,7 @@ export default function StartupMap({ startups, center, selectedStartup, onSelect
       if (startup.latitude == null || startup.longitude == null) return;
 
       const isSelected = selectedStartup?.id === startup.id;
-      const icon = createMarkerIcon(startup.hiring, startup.activeJobCount, isSelected);
+      const icon = createMarkerIcon(startup, isSelected);
       const marker = L.marker([startup.latitude, startup.longitude], { icon });
 
       // Apply spiderfy offset for overlapping markers
@@ -246,16 +303,33 @@ export default function StartupMap({ startups, center, selectedStartup, onSelect
     };
   }, [selectedStartup]);
 
+  // Focus on Delhi NCR bounds
+  const handleFocusDelhi = useCallback(() => {
+    const map = mapInstanceRef.current;
+    if (!map) return;
+    map.flyToBounds(
+      [[28.4, 76.8], [28.9, 77.6]] as L.LatLngBoundsExpression,
+      { padding: [40, 40], maxZoom: 12, duration: 0.8 }
+    );
+  }, []);
+
   return (
     <div className="w-full h-full relative">
       <div ref={mapRef} className="w-full h-full" />
 
-      {/* Count overlay */}
-      <div className="absolute top-3 left-3 z-[1000]">
+      {/* Count overlay + Delhi NCR focus */}
+      <div className="absolute top-3 left-3 z-[1000] flex items-center gap-2">
         <div className="card-premium px-3 py-1.5 text-xs font-medium">
           <span className="text-foreground">{startups.length}</span>
           <span className="text-muted-foreground ml-1">startups on map</span>
         </div>
+        <button
+          onClick={handleFocusDelhi}
+          className="card-premium px-3 py-1.5 text-xs font-medium text-primary hover:bg-primary/10 transition-colors cursor-pointer"
+          title="Reset to Delhi NCR view"
+        >
+          📍 Delhi NCR
+        </button>
       </div>
 
       <style jsx global>{`
