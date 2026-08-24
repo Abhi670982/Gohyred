@@ -244,13 +244,6 @@ export default function JobCard({
       setShowAuthModal(true);
       return;
     }
-    if (hasUploadedResume === false) {
-      e.preventDefault();
-      e.stopPropagation();
-      setPendingApplyEvent(e);
-      setShowResumeWarningModal(true);
-      return;
-    }
     processJobApply(e);
   };
 
@@ -259,11 +252,6 @@ export default function JobCard({
     e.stopPropagation();
     if (!isUserAuthenticated) {
       setShowAuthModal(true);
-      return;
-    }
-    if (hasUploadedResume === false) {
-      setPendingApplyEvent(e);
-      setShowResumeWarningModal(true);
       return;
     }
     processJobApply(e);

@@ -235,11 +235,6 @@ export default function PortalJobCard({
       return;
     }
 
-    if (hasUploadedResume === false) {
-      setShowResumeWarningModal(true);
-      return;
-    }
-
     executeApplyFlow();
   };
 
