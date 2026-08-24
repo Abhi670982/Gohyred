@@ -14,7 +14,7 @@ import {
   History,
   BarChart3
 } from 'lucide-react';
-import { motion } from 'framer-motion';
+import { motion, type Variants } from 'framer-motion';
 
 export default function AboutContent() {
   const whyChooseUs = [
@@ -50,7 +50,7 @@ export default function AboutContent() {
     },
   ];
 
-  const containerVariants = {
+  const containerVariants: Variants = {
     hidden: { opacity: 0 },
     visible: {
       opacity: 1,
@@ -60,7 +60,7 @@ export default function AboutContent() {
     },
   };
 
-  const itemVariants = {
+  const itemVariants: Variants = {
     hidden: { y: 8, opacity: 0 },
     visible: {
       y: 0,
