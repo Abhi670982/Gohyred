@@ -4,8 +4,259 @@ import {
   findEligibleUsers,
   findRelevantNewJobs,
   NOTIFICATION_CONFIG,
+  ELIGIBLE_USERS_BATCH_SIZE,
   UserNotificationCandidate,
 } from "./job-notifier";
+
+export interface AdminTriggerResult {
+  totalEligible: number;
+  processed: number;
+  emailsSent: number;
+  emailsSkippedNoJobs: number;
+  emailsSkippedAlreadyNotified: number;
+  emailsFailed: number;
+  errors: string[];
+}
+
+// ─── Admin Execution Lock ────────────────────────────────────────────────────
+// Lightweight in-memory lock to prevent double-trigger.
+// Auto-expires after 5 minutes if execution crashes.
+let adminJobAlertLock: { active: boolean; startedAt: number } | null = null;
+const ADMIN_LOCK_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes
+
+function acquireAdminLock(): boolean {
+  // Check if existing lock has expired
+  if (adminJobAlertLock && adminJobAlertLock.active) {
+    const elapsed = Date.now() - adminJobAlertLock.startedAt;
+    if (elapsed > ADMIN_LOCK_TIMEOUT_MS) {
+      console.warn("[Admin Job Alert] Previous lock expired after timeout. Releasing.");
+      adminJobAlertLock = null;
+    } else {
+      return false; // Lock is active and hasn't expired
+    }
+  }
+  adminJobAlertLock = { active: true, startedAt: Date.now() };
+  return true;
+}
+
+function releaseAdminLock(): void {
+  adminJobAlertLock = null;
+}
+
+/**
+ * Manually triggered job alert sender for admin dashboard.
+ * 
+ * Key differences from runNotificationScheduler:
+ * 1. No 24-hour cooldown — admin explicitly wants to send now
+ * 2. Uses lastJobEmailSentAt as checkpoint to avoid re-sending same jobs
+ * 3. EmailLog deduplication still prevents duplicate emails
+ * 4. Processes users in batches (same pattern as cron scheduler)
+ */
+export async function runAdminJobAlert(): Promise<AdminTriggerResult> {
+  if (!acquireAdminLock()) {
+    throw new Error("Job alert trigger is already running. Please wait for the current execution to complete.");
+  }
+
+  const startTime = Date.now();
+  console.log("[ADMIN JOB ALERT] Trigger started");
+
+  const result: AdminTriggerResult = {
+    totalEligible: 0,
+    processed: 0,
+    emailsSent: 0,
+    emailsSkippedNoJobs: 0,
+    emailsSkippedAlreadyNotified: 0,
+    emailsFailed: 0,
+    errors: []
+  };
+
+  try {
+    // Batch process users (same pattern as cron scheduler)
+    let offset = 0;
+    let batchNum = 0;
+
+    while (true) {
+      // Reuse existing findEligibleUsers but with relaxed timing
+      // For admin trigger, we fetch users who have profiles with skills/location
+      // and allow them even if lastJobEmailSentAt was recent
+      const { users: batch, hasMore } = await findAdminEligibleUsers(offset);
+      batchNum++;
+
+      if (batch.length === 0 && !hasMore) break;
+
+      result.totalEligible += batch.length;
+      console.log(`[ADMIN JOB ALERT] Batch ${batchNum}: ${batch.length} users (offset: ${offset})`);
+
+      for (const user of batch) {
+        try {
+          await processAdminUser(user, result);
+          result.processed++;
+        } catch (err: any) {
+          const errorMsg = `User ${user.userId}: ${err.message}`;
+          result.errors.push(errorMsg);
+          console.error(`[ADMIN JOB ALERT] Error processing user:`, errorMsg);
+          // Continue processing other users
+        }
+      }
+
+      if (!hasMore) break;
+      offset += batch.length;
+    }
+
+    const durationMs = Date.now() - startTime;
+    console.log(
+      `[ADMIN JOB ALERT] Completed in ${durationMs}ms. ` +
+      `Sent: ${result.emailsSent}, Skipped (no jobs): ${result.emailsSkippedNoJobs}, ` +
+      `Skipped (already notified): ${result.emailsSkippedAlreadyNotified}, ` +
+      `Failed: ${result.emailsFailed}`
+    );
+
+    return result;
+  } catch (err: any) {
+    const errorMsg = `Admin trigger error: ${err.message}`;
+    result.errors.push(errorMsg);
+    console.error(`[ADMIN JOB ALERT] ${errorMsg}`);
+    return result;
+  } finally {
+    releaseAdminLock();
+  }
+}
+
+/**
+ * Find users eligible for admin-triggered job alerts.
+ * Relaxed compared to cron: no 24-hour cooldown enforced here.
+ * Duplicate protection happens at EmailLog level in sendJobAlertEmail.
+ */
+async function findAdminEligibleUsers(
+  offset: number
+): Promise<{ users: UserNotificationCandidate[]; hasMore: boolean }> {
+  const users = await prisma.user.findMany({
+    where: {
+      status: "active",
+      email: { not: "" },
+      welcomeEmailSent: true,
+      profile: {
+        isNot: null,
+      },
+    },
+    select: {
+      id: true,
+      email: true,
+      fullName: true,
+      lastJobEmailSentAt: true,
+      createdAt: true,
+      profile: {
+        select: {
+          notificationJobMatches: true,
+          skills: { select: { name: true } },
+          location: true,
+        },
+      },
+    },
+    orderBy: [{ createdAt: "desc" }],
+    skip: offset,
+    take: ELIGIBLE_USERS_BATCH_SIZE + 1,
+  });
+
+  const hasMore = users.length > ELIGIBLE_USERS_BATCH_SIZE;
+  const page = hasMore ? users.slice(0, ELIGIBLE_USERS_BATCH_SIZE) : users;
+
+  // Filter: notification enabled + has personalization data
+  // No 24-hour cooldown — admin explicitly triggered this
+  const eligible = page.filter((user) => {
+    if (user.profile?.notificationJobMatches === false) return false;
+    const hasSkills = (user.profile?.skills?.length || 0) > 0;
+    const hasLocation = (user.profile?.location || "").trim().length > 0;
+    return hasSkills || hasLocation;
+  });
+
+  return {
+    users: eligible.map((u) => ({
+      userId: u.id,
+      email: u.email,
+      fullName: u.fullName,
+      lastJobEmailSentAt: u.lastJobEmailSentAt,
+      createdAt: u.createdAt,
+    })),
+    hasMore,
+  };
+}
+
+/**
+ * Process a single user for admin-triggered job alert.
+ * Uses lastJobEmailSentAt as checkpoint to avoid re-sending already-sent jobs.
+ * EmailLog deduplication in sendJobAlertEmail provides the actual duplicate protection.
+ */
+async function processAdminUser(
+  user: UserNotificationCandidate,
+  result: AdminTriggerResult
+): Promise<void> {
+  const profile = await prisma.profile.findUnique({
+    where: { userId: user.userId },
+    select: {
+      skills: { select: { name: true } },
+      location: true,
+      experience: true,
+      suggestedRoles: true,
+      resumeCategory: true,
+      resumeSummary: true,
+      department: true,
+      notificationJobMatches: true,
+    },
+  });
+
+  if (!profile) {
+    console.log(`[ADMIN JOB ALERT] User ${user.userId} has no profile. Skipping.`);
+    return;
+  }
+
+  // Checkpoint: use lastJobEmailSentAt to avoid re-sending jobs already sent
+  const sinceDate =
+    user.lastJobEmailSentAt || new Date(user.createdAt.getTime() - 24 * 60 * 60 * 1000);
+
+  // Reuse existing findRelevantNewJobs (includes department + location + skill matching)
+  const relevantJobs = await findRelevantNewJobs(user.userId, profile, sinceDate);
+
+  if (relevantJobs.length === 0) {
+    console.log(`[ADMIN JOB ALERT] User ${user.userId} (${user.fullName}) → no relevant jobs. Skipping.`);
+    result.emailsSkippedNoJobs++;
+    return;
+  }
+
+  // Reuse existing sendJobAlertEmail (includes EmailLog deduplication)
+  const sent = await sendJobAlertEmail(
+    user.userId,
+    user.fullName,
+    user.email,
+    relevantJobs
+  );
+
+  if (sent) {
+    result.emailsSent++;
+    console.log(`[ADMIN JOB ALERT] User ${user.userId} → ${relevantJobs.length} jobs → email sent`);
+  } else {
+    // sendJobAlertEmail returns false for duplicates or failures
+    // Check if it was a duplicate (EmailLog already has this set)
+    const jobIds = relevantJobs.map((j) => j.id);
+    const isDuplicate = await prisma.emailLog.findFirst({
+      where: {
+        userId: user.userId,
+        type: "job_alert",
+        status: "sent",
+        jobIds: { hasSome: jobIds },
+      },
+      select: { id: true },
+    });
+
+    if (isDuplicate) {
+      result.emailsSkippedAlreadyNotified++;
+      console.log(`[ADMIN JOB ALERT] User ${user.userId} → already notified with overlapping jobs. Skipping.`);
+    } else {
+      result.emailsFailed++;
+      console.error(`[ADMIN JOB ALERT] User ${user.userId} → email send failed`);
+    }
+  }
+}
 
 export interface SchedulerResult {
   totalEligible: number;
@@ -15,6 +266,27 @@ export interface SchedulerResult {
   emailsFailed: number;
   welcomeRetries: number;
   errors: string[];
+}
+
+/**
+ * Welcome-email-only retry (called by cron).
+ * Does NOT send job alerts — those are now admin-triggered only.
+ */
+export async function runWelcomeEmailRetries(): Promise<{ retries: number; errors: string[] }> {
+  const result: { retries: number; errors: string[] } = { retries: 0, errors: [] };
+  try {
+    const schedulerResult: SchedulerResult = {
+      totalEligible: 0, processed: 0, emailsSent: 0,
+      emailsSkippedNoJobs: 0, emailsFailed: 0, welcomeRetries: 0, errors: [],
+    };
+    await retryFailedWelcomeEmails(schedulerResult);
+    result.retries = schedulerResult.welcomeRetries;
+    console.log(`[Cron] Welcome email retries: ${result.retries}`);
+  } catch (err: any) {
+    result.errors.push(err.message);
+    console.error(`[Cron] Welcome email retry error:`, err.message);
+  }
+  return result;
 }
 
 /**
@@ -147,6 +419,7 @@ async function processUser(
       suggestedRoles: true,
       resumeCategory: true,
       resumeSummary: true,
+      department: true,
       notificationJobMatches: true,
     },
   });

@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { calculateRelevanceScore } from "@/lib/relevance";
 import { calculateCandidateSuitability } from "@/lib/candidate-suitability";
+import { classifyUserDepartment } from "@/lib/departments";
 
 // ─── Configuration ───────────────────────────────────────────────────────────
 // Centralized config — change thresholds in one place.
@@ -121,6 +122,7 @@ export async function findRelevantNewJobs(
     suggestedRoles?: string[];
     resumeCategory?: string;
     resumeSummary?: string;
+    department?: string | null;
     notificationJobMatches?: boolean;
   },
   since: Date
@@ -141,10 +143,24 @@ export async function findRelevantNewJobs(
   const { minMatchScore, maxJobsPerEmail, maxNewJobsScan } = NOTIFICATION_CONFIG;
 
   // Step 1: Query only NEW jobs (created after user's last notification)
+  // Department pre-filtering: reduce candidate set at DB level
+  const userDepartment = profile.department || classifyUserDepartment(
+    profile.resumeCategory,
+    userSkills
+  );
+
   const newJobs = await prisma.job.findMany({
     where: {
       isActive: true,
       createdAt: { gte: since },
+      // If user has a known department, pre-filter to matching + unclassified jobs
+      // This avoids scanning HR jobs for a TECH user, etc.
+      ...(userDepartment ? {
+        OR: [
+          { department: userDepartment },
+          { department: null },  // Include unclassified jobs for completeness
+        ],
+      } : {}),
     },
     select: {
       id: true,
@@ -161,6 +177,7 @@ export async function findRelevantNewJobs(
       salary: true,
       postedAtDate: true,
       category: true,
+      department: true,
     },
     orderBy: [{ createdAt: "desc" }],
     take: maxNewJobsScan,
@@ -255,7 +272,7 @@ export interface UserNotificationCandidate {
   createdAt: Date;
 }
 
-const ELIGIBLE_USERS_BATCH_SIZE = 100;
+export const ELIGIBLE_USERS_BATCH_SIZE = 100;
 
 export interface FindEligibleUsersResult {
   users: UserNotificationCandidate[];
