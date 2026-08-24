@@ -29,6 +29,7 @@ type NavLink = {
 
 const navLinks: NavLink[] = [
   { href: '/jobs', label: 'Browse Jobs' },
+  { href: '/startup-radar', label: 'Startup Radar' },
   { href: '/about', label: 'About' },
   { href: '/#features', label: 'Features' },
   { href: '/pricing', label: 'Pricing' },
@@ -395,6 +396,20 @@ export default function Navbar({ hideLogoOnDesktop = false }: { hideLogoOnDeskto
                   )}
                 >
                   Browse Jobs
+                </Link>
+
+                {/* 3. Startup Radar Link */}
+                <Link
+                  href="/startup-radar"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className={cn(
+                    'px-4 py-3 rounded-xl text-base font-medium transition-all duration-200',
+                    pathname === '/startup-radar'
+                      ? 'text-primary bg-primary/10'
+                      : 'text-muted-foreground hover:text-foreground hover:bg-accent'
+                  )}
+                >
+                  Startup Radar
                 </Link>
 
                 {/* 3. Features Link */}

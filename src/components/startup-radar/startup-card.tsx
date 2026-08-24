@@ -1,0 +1,158 @@
+'use client';
+
+import Link from 'next/link';
+import { Building2, MapPin, Zap, ExternalLink, Check } from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
+import { cn } from '@/lib/utils';
+import { formatFundingStage } from './startup-utils';
+
+export interface Startup {
+  id: string;
+  name: string;
+  slug: string;
+  logoUrl?: string | null;
+  website?: string | null;
+  description?: string | null;
+  sector?: string | null;
+  fundingStage: string;
+  location?: string | null;
+  area?: string | null;
+  city?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  employeeCountRange?: string | null;
+  verified: boolean;
+  dataSource: string;
+  activeJobCount: number;
+  hiring: boolean;
+  createdAt: string;
+}
+
+interface StartupCardProps {
+  startup: Startup;
+  isSelected?: boolean;
+  onClick?: () => void;
+  variant?: 'sidebar' | 'grid';
+}
+
+export default function StartupCard({ startup, isSelected, onClick, variant = 'sidebar' }: StartupCardProps) {
+  if (variant === 'grid') {
+    return (
+      <Link
+        href={`/startup-radar/${startup.slug}`}
+        className={cn(
+          'card-premium card-hover p-4 text-left w-full transition-all block',
+          isSelected && 'ring-2 ring-primary/40 border-primary/30'
+        )}
+      >
+        <div className="flex items-start gap-3 mb-3">
+          <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center flex-shrink-0 overflow-hidden">
+            {startup.logoUrl ? (
+              <img src={startup.logoUrl} alt={startup.name} className="w-full h-full object-cover" />
+            ) : (
+              <Building2 className="w-5 h-5 text-primary" />
+            )}
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5">
+              <h3 className="text-sm font-bold text-foreground truncate">{startup.name}</h3>
+              {startup.verified && (
+                <Check className="w-3.5 h-3.5 text-primary flex-shrink-0" />
+              )}
+            </div>
+            <p className="text-[11px] text-muted-foreground truncate flex items-center gap-1">
+              <MapPin className="w-3 h-3" />
+              {startup.area || startup.city || 'Delhi NCR'}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap gap-1.5 mb-3">
+          {startup.sector && (
+            <Badge variant="secondary" className="text-[9px] rounded-full">{startup.sector}</Badge>
+          )}
+          {startup.fundingStage && startup.fundingStage !== 'unknown' && (
+            <Badge variant="secondary" className="text-[9px] rounded-full">
+              {formatFundingStage(startup.fundingStage)}
+            </Badge>
+          )}
+          {startup.employeeCountRange && (
+            <Badge variant="secondary" className="text-[9px] rounded-full">{startup.employeeCountRange}</Badge>
+          )}
+        </div>
+
+        <div className="flex items-center justify-between pt-2 border-t border-border/40">
+          {startup.hiring ? (
+            <Badge className="text-[9px] rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20 gap-1">
+              <Zap className="w-2.5 h-2.5" />
+              {startup.activeJobCount} Open Jobs
+            </Badge>
+          ) : (
+            <span className="text-[10px] text-muted-foreground">No open roles</span>
+          )}
+          {startup.website && (
+            <ExternalLink className="w-3 h-3 text-muted-foreground" />
+          )}
+        </div>
+      </Link>
+    );
+  }
+
+  // Sidebar variant
+  return (
+    <button
+      onClick={onClick}
+      className={cn(
+        'w-full p-3 rounded-xl border transition-all text-left group',
+        isSelected
+          ? 'bg-primary/10 border-primary/30 shadow-sm'
+          : 'border-border/40 bg-card/50 hover:bg-card hover:border-border/70'
+      )}
+    >
+      <div className="flex items-start gap-2.5">
+        <div className={cn(
+          'w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0 overflow-hidden',
+          isSelected ? 'bg-primary/20' : 'bg-primary/10'
+        )}>
+          {startup.logoUrl ? (
+            <img src={startup.logoUrl} alt={startup.name} className="w-full h-full object-cover" />
+          ) : (
+            <Building2 className={cn('w-4 h-4', isSelected ? 'text-primary' : 'text-primary/70')} />
+          )}
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1">
+            <p className={cn(
+              'text-xs font-semibold truncate transition-colors',
+              isSelected ? 'text-primary' : 'text-foreground group-hover:text-primary'
+            )}>
+              {startup.name}
+            </p>
+            {startup.verified && (
+              <Check className="w-3 h-3 text-primary flex-shrink-0" />
+            )}
+          </div>
+          <p className="text-[10px] text-muted-foreground truncate">
+            {startup.area || startup.city || 'Delhi NCR'}
+            {startup.sector && ` · ${startup.sector}`}
+          </p>
+        </div>
+      </div>
+      <div className="flex items-center gap-2 mt-2 ml-[46px]">
+        {startup.hiring ? (
+          <Badge className="text-[9px] px-1.5 py-0 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20 gap-0.5">
+            <Zap className="w-2.5 h-2.5" />
+            {startup.activeJobCount} open
+          </Badge>
+        ) : (
+          <span className="text-[9px] text-muted-foreground">No open roles</span>
+        )}
+        {startup.fundingStage && startup.fundingStage !== 'unknown' && (
+          <span className="text-[9px] text-muted-foreground truncate">
+            {formatFundingStage(startup.fundingStage)}
+          </span>
+        )}
+      </div>
+    </button>
+  );
+}
