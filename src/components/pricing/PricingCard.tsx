@@ -172,21 +172,26 @@ export function PricingCard({ plan, interval, index = 0, currentPlanId }: Pricin
             <p className="text-sm text-muted-foreground mt-1">Talk to our team</p>
           </div>
         ) : (
-          <div className="flex items-end gap-1.5">
-            <span className="text-4xl font-extrabold tabular-nums">
-              {formatPrice(price)}
-            </span>
-            {price !== 0 && (
-              <span className="text-sm text-muted-foreground mb-1">
-                /{interval === 'monthly' ? 'month' : 'year'}
+          <div>
+            <div className="flex items-baseline gap-1.5 flex-wrap">
+              <span className="text-4xl font-extrabold tabular-nums">
+                {formatPrice(price)}
               </span>
+              {price !== 0 && (
+                <span className="text-sm text-muted-foreground mb-1">
+                  /{interval === 'monthly' ? 'month' : 'year'}{' '}
+                  <span className="text-xs text-muted-foreground font-normal ml-0.5">
+                    + Additional Charges
+                  </span>
+                </span>
+              )}
+            </div>
+            {interval === 'yearly' && plan.monthlyPrice && plan.monthlyPrice > 0 && (
+              <p className="text-xs text-muted-foreground mt-1.5">
+                Billed annually · {formatPrice(plan.monthlyPrice)}/mo equivalent
+              </p>
             )}
           </div>
-        )}
-        {interval === 'yearly' && plan.monthlyPrice && plan.monthlyPrice > 0 && (
-          <p className="text-xs text-muted-foreground mt-1.5">
-            Billed annually · {formatPrice(plan.monthlyPrice)}/mo equivalent
-          </p>
         )}
       </div>
 

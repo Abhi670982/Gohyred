@@ -1,6 +1,9 @@
 'use client';
 
 import dynamic from 'next/dynamic';
+import Link from 'next/link';
+import { Button } from '@/components/ui/button';
+import { ArrowRight } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { FREE_PLAN_FEATURES, PRO_MONTHLY_FEATURES, PRO_YEARLY_FEATURES } from '@/lib/plans';
 
@@ -64,6 +67,20 @@ export default function PricingSection() {
               index={i}
             />
           ))}
+        </div>
+
+        {/* Compare All Features CTA Button */}
+        <div className="mt-12 flex justify-center">
+          <Link href="/pricing">
+            <Button
+              variant="outline"
+              size="lg"
+              className="rounded-full px-6 py-2.5 font-semibold gap-2 border-primary/35 dark:border-primary/30 text-foreground bg-background hover:bg-primary/10 dark:hover:bg-primary/20 hover:border-primary/60 dark:hover:border-primary/50 hover:-translate-y-0.5 hover:shadow-md hover:shadow-primary/15 transition-all duration-200 shadow-xs"
+            >
+              <span>Compare All Features</span>
+              <ArrowRight className="w-4 h-4 text-primary" />
+            </Button>
+          </Link>
         </div>
       </div>
     </section>
