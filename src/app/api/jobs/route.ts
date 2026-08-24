@@ -6,6 +6,7 @@ import { calculateCandidateSuitability } from "@/lib/candidate-suitability";
 import { KNOWN_JOB_PORTAL_PROVIDERS } from "@/lib/source-category";
 import { queryCareersJobs, JOB_LIST_SELECT, LIGHT_JOB_LIST_SELECT, techRoleFallbackScore } from "@/lib/pipeline";
 import { dedupeDbJobs } from "@/lib/job-identity";
+import { classifyJobDepartment } from "@/lib/departments";
 import { Prisma, Job, JobType, ExperienceLevel, JobSourceCategory } from "@prisma/client";
 
 export const dynamic = "force-dynamic";
@@ -147,7 +148,8 @@ export async function POST(req: NextRequest) {
         applyUrl: applyUrl ? String(applyUrl).slice(0, 1000) : null,
         postedAt: "Just now",
         postedAtDate: new Date(),
-        fetchedAt: new Date()
+        fetchedAt: new Date(),
+        department: classifyJobDepartment(String(title), [], null),
       }
     });
 
@@ -211,6 +213,7 @@ export async function GET(req: NextRequest) {
     const skills = validated.skills || searchParams.get("skills") || "";
     const postedAfter = searchParams.get("postedAfter") || "";
     const category = searchParams.get("category") || "";
+    const department = searchParams.get("department") || "";
 
     const page = validated.page;
     const limit = validated.limit;
@@ -405,6 +408,16 @@ export async function GET(req: NextRequest) {
       andConditions.push({
         experienceLevel: { in: levels as ExperienceLevel[] },
       });
+    }
+
+    // 5b. Department filter
+    if (department) {
+      const departments = department.split(",").map((d) => d.trim().toUpperCase()).filter(Boolean);
+      if (departments.length === 1) {
+        andConditions.push({ department: departments[0] });
+      } else if (departments.length > 1) {
+        andConditions.push({ department: { in: departments } });
+      }
     }
 
     // 6. Remote toggle

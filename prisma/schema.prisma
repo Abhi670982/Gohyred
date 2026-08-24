@@ -148,6 +148,9 @@ model Job {
   /// * Populated when a canonical URL is available. Backed by a partial unique
   /// * index on ACTIVE rows (see migration).
   canonicalUrlKey  String?
+  /// Department classification (TECH, HR, FINANCE, etc.)
+  /// Derived from category + title + skills via src/lib/departments.ts
+  department       String?
   activities       Activity[]
   applications     Application[]
   reports          Report[]
@@ -175,6 +178,7 @@ model Job {
   @@index([sourceId])
   @@index([source, sourceJobKey])
   @@index([canonicalUrlKey])
+  @@index([department, isActive, createdAt(sort: Desc)])
   @@map("jobs")
 }
 
@@ -242,6 +246,8 @@ model Profile {
   notificationAiRecommendations  Boolean          @default(true)
   notificationWeeklyDigest       Boolean          @default(false)
   notificationMarketingEmails    Boolean          @default(false)
+  /// Department classification derived from resumeCategory + skills
+  department                     String?
   createdAt                      DateTime         @default(now())
   updatedAt                      DateTime         @updatedAt
   certifications                 Certification[]

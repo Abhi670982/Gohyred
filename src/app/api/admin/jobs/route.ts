@@ -3,6 +3,7 @@ import { verifyAdmin } from "@/lib/admin-auth";
 import { safeErrorResponse } from "@/lib/security";
 import { prisma } from "@/lib/prisma";
 import { Prisma, Job, JobType, LocationType } from "@prisma/client";
+import { classifyJobDepartment } from "@/lib/departments";
 
 export const dynamic = "force-dynamic";
 
@@ -309,6 +310,7 @@ export async function POST(req: NextRequest) {
         sourceUrl: sourceUrl || "",
         expiresAt: expiresAt ? new Date(expiresAt) : null,
         source: source || "Manual",
+        department: classifyJobDepartment(title || "", skillsArray || [], null),
         featured: !!featured,
         isActive: isActive !== undefined ? !!isActive : true,
         dedupeHash,

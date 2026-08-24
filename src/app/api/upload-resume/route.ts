@@ -284,6 +284,7 @@ export async function POST(req: NextRequest) {
       resumeText: extractedText,
       lastAnalyzedAt: new Date(),
       resumeCategory: intelligence.category,
+      department: intelligence.department,
       resumeSummary: intelligence.resumeSummary,
       suggestedRoles: intelligence.suggestedRoles,
       insightsFound: intelligence.insights.found,
