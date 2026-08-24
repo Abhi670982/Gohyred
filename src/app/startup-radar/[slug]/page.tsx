@@ -188,7 +188,7 @@ export default function StartupDetailPage() {
   const fetchSavedStatus = useCallback(async () => {
     if (!isSignedIn || !startup) return;
     try {
-      const res = await fetch(`/api/map/startups/${startup.id}/saved-status`);
+      const res = await fetch(`/api/map/startups/${startup.slug}/saved-status`);
       const data = await res.json();
       if (data.success) {
         setIsSaved(data.isSaved);
@@ -213,7 +213,7 @@ export default function StartupDetailPage() {
     setSaveLoading(true);
     try {
       const method = isSaved ? 'DELETE' : 'POST';
-      const res = await fetch(`/api/map/startups/${startup.id}/save`, { method });
+      const res = await fetch(`/api/map/startups/${startup.slug}/save`, { method });
       const data = await res.json();
       if (data.success) {
         setIsSaved(!isSaved);

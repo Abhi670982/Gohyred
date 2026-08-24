@@ -5,29 +5,38 @@ import { requireAuthUser, safeErrorResponse } from "@/lib/security";
 export const dynamic = "force-dynamic";
 
 /**
- * GET /api/map/startups/[id]/saved-status
+ * GET /api/map/startups/[slug]/saved-status
  *
  * Returns whether the authenticated user has saved this startup.
  */
 export async function GET(
   _req: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
+  { params }: { params: Promise<{ slug: string }> }
 ) {
   try {
     const { user, errorResponse } = await requireAuthUser();
     if (errorResponse) return errorResponse;
 
-    const { id: startupId } = await params;
+    const { slug } = await params;
 
-    if (!startupId) {
+    if (!slug) {
       return NextResponse.json(
-        { success: false, error: "Startup ID is required" },
+        { success: false, error: "Startup slug is required" },
         { status: 400 }
       );
     }
 
+    // Resolve slug → startup
+    const startup = await prisma.startup.findUnique({ where: { slug } });
+    if (!startup) {
+      return NextResponse.json(
+        { success: false, error: "Startup not found" },
+        { status: 404 }
+      );
+    }
+
     const saved = await prisma.savedStartup.findUnique({
-      where: { userId_startupId: { userId: user.id, startupId } },
+      where: { userId_startupId: { userId: user.id, startupId: startup.id } },
     });
 
     return NextResponse.json({

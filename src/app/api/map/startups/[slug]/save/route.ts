@@ -5,30 +5,30 @@ import { requireAuthUser, safeErrorResponse } from "@/lib/security";
 export const dynamic = "force-dynamic";
 
 /**
- * POST /api/map/startups/[id]/save
+ * POST /api/map/startups/[slug]/save
  *
  * Save a startup/company for the authenticated user.
  * Uses @@unique([userId, startupId]) to prevent duplicates.
  */
 export async function POST(
   _req: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
+  { params }: { params: Promise<{ slug: string }> }
 ) {
   try {
     const { user, errorResponse } = await requireAuthUser();
     if (errorResponse) return errorResponse;
 
-    const { id: startupId } = await params;
+    const { slug } = await params;
 
-    if (!startupId) {
+    if (!slug) {
       return NextResponse.json(
-        { success: false, error: "Startup ID is required" },
+        { success: false, error: "Startup slug is required" },
         { status: 400 }
       );
     }
 
-    // Verify startup exists
-    const startup = await prisma.startup.findUnique({ where: { id: startupId } });
+    // Resolve slug → startup
+    const startup = await prisma.startup.findUnique({ where: { slug } });
     if (!startup) {
       return NextResponse.json(
         { success: false, error: "Startup not found" },
@@ -38,7 +38,7 @@ export async function POST(
 
     // Check if already saved
     const existing = await prisma.savedStartup.findUnique({
-      where: { userId_startupId: { userId: user.id, startupId } },
+      where: { userId_startupId: { userId: user.id, startupId: startup.id } },
     });
 
     if (existing) {
@@ -49,7 +49,7 @@ export async function POST(
     }
 
     const saved = await prisma.savedStartup.create({
-      data: { userId: user.id, startupId },
+      data: { userId: user.id, startupId: startup.id },
     });
 
     return NextResponse.json({
@@ -67,29 +67,38 @@ export async function POST(
 }
 
 /**
- * DELETE /api/map/startups/[id]/save
+ * DELETE /api/map/startups/[slug]/save
  *
  * Unsave a startup/company for the authenticated user.
  */
 export async function DELETE(
   _req: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
+  { params }: { params: Promise<{ slug: string }> }
 ) {
   try {
     const { user, errorResponse } = await requireAuthUser();
     if (errorResponse) return errorResponse;
 
-    const { id: startupId } = await params;
+    const { slug } = await params;
 
-    if (!startupId) {
+    if (!slug) {
       return NextResponse.json(
-        { success: false, error: "Startup ID is required" },
+        { success: false, error: "Startup slug is required" },
         { status: 400 }
       );
     }
 
+    // Resolve slug → startup
+    const startup = await prisma.startup.findUnique({ where: { slug } });
+    if (!startup) {
+      return NextResponse.json(
+        { success: false, error: "Startup not found" },
+        { status: 404 }
+      );
+    }
+
     const saved = await prisma.savedStartup.findUnique({
-      where: { userId_startupId: { userId: user.id, startupId } },
+      where: { userId_startupId: { userId: user.id, startupId: startup.id } },
     });
 
     if (!saved) {
