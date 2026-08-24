@@ -14,6 +14,7 @@ import { cn } from '@/lib/utils';
 import { useAuthGuard } from '@/hooks/use-auth-guard';
 import { openJob } from '@/lib/open-job';
 import { formatFundingStage } from '@/components/startup-radar/startup-utils';
+import StartupLogo from '@/components/startup-radar/startup-logo';
 import type { Startup } from '@/components/startup-radar/startup-card';
 
 /* ─── Types ─────────────────────────────────────────────────────────────── */
@@ -287,13 +288,14 @@ export default function StartupDetailPage() {
         <div className="card-premium p-6">
           <div className="flex flex-col sm:flex-row gap-5">
             {/* Logo */}
-            <div className="w-20 h-20 rounded-2xl bg-primary/10 flex items-center justify-center flex-shrink-0 overflow-hidden border border-border/40">
-              {startup.logoUrl ? (
-                <img src={startup.logoUrl} alt={startup.name} className="w-full h-full object-cover" />
-              ) : (
-                <Building2 className="w-10 h-10 text-primary" />
-              )}
-            </div>
+            <StartupLogo
+              logoUrl={startup.logoUrl}
+              domain={startup.domain}
+              website={startup.website}
+              name={startup.name}
+              size="xl"
+              className="border border-border/40 rounded-2xl"
+            />
 
             {/* Info */}
             <div className="flex-1 min-w-0">

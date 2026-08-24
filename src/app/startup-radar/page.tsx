@@ -4,7 +4,7 @@ import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import {
-  Search, Map, LayoutGrid, ArrowLeft, X, Loader2
+  Search, Map, LayoutGrid, ArrowLeft, X, Loader2, ChevronUp, Building2
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -14,7 +14,7 @@ import StartupCard from '@/components/startup-radar/startup-card';
 import StartupFilters, { FUNDING_STAGE_MAP } from '@/components/startup-radar/startup-filters';
 import StartupSidebar from '@/components/startup-radar/startup-sidebar';
 import StartupPopup from '@/components/startup-radar/startup-popup';
-import { MapLoadingOverlay, GridSkeleton } from '@/components/startup-radar/startup-loading';
+import { MapLoadingOverlay } from '@/components/startup-radar/startup-loading';
 import { EmptyState, ErrorState } from '@/components/startup-radar/startup-empty';
 import type { Startup } from '@/components/startup-radar/startup-card';
 
@@ -27,6 +27,8 @@ const StartupMap = dynamic(() => import('@/components/startup-radar/startup-map'
   ),
 });
 
+/* ─── Types ─────────────────────────────────────────────────────────────── */
+
 interface ApiResponse {
   success: boolean;
   data: Startup[];
@@ -35,6 +37,8 @@ interface ApiResponse {
 }
 
 const DELHI_NCR_CENTER: [number, number] = [28.6139, 77.2090];
+
+/* ─── Page ──────────────────────────────────────────────────────────────── */
 
 export default function StartupRadarPage() {
   const [startups, setStartups] = useState<Startup[]>([]);
@@ -52,12 +56,21 @@ export default function StartupRadarPage() {
   const [totalCount, setTotalCount] = useState(0);
   const [selectedStartup, setSelectedStartup] = useState<Startup | null>(null);
   const [showFilters, setShowFilters] = useState(false);
-  const debounceRef = useRef<NodeJS.Timeout | null>(null);
+  const [showMobileList, setShowMobileList] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
 
-  // ─── Fetch ───────────────────────────────────────────────────────────────
-  const fetchStartups = useCallback(async (page = 1) => {
-    setLoading(true);
-    setError(null);
+  const debounceRef = useRef<NodeJS.Timeout | null>(null);
+  const loadMoreRef = useRef<HTMLDivElement | null>(null);
+
+  /* ─── Fetch ─────────────────────────────────────────────────────────────── */
+
+  const fetchStartups = useCallback(async (page = 1, append = false) => {
+    if (page === 1) {
+      setLoading(true);
+      setError(null);
+    } else {
+      setLoadingMore(true);
+    }
     try {
       const params = new URLSearchParams();
       if (activeSearch) params.set('search', activeSearch);
@@ -75,7 +88,7 @@ export default function StartupRadarPage() {
       const data: ApiResponse = await res.json();
 
       if (data.success) {
-        setStartups(data.data);
+        setStartups(prev => append ? [...prev, ...data.data] : data.data);
         setTotalPages(data.pagination.totalPages);
         setTotalCount(data.pagination.totalCount);
         setCurrentPage(data.pagination.page);
@@ -86,48 +99,106 @@ export default function StartupRadarPage() {
       setError('Unable to load Startup Radar. Please try again.');
     } finally {
       setLoading(false);
+      setLoadingMore(false);
     }
   }, [activeSearch, selectedArea, selectedSector, selectedFunding, selectedHiring]);
 
   useEffect(() => { fetchStartups(1); }, [fetchStartups]);
 
-  // ─── Search debounce ─────────────────────────────────────────────────────
-  const handleSearchChange = (value: string) => {
+  /* ─── Search debounce ───────────────────────────────────────────────────── */
+
+  const handleSearchChange = useCallback((value: string) => {
     setSearchInput(value);
     if (debounceRef.current) clearTimeout(debounceRef.current);
     debounceRef.current = setTimeout(() => {
       setActiveSearch(value);
       setCurrentPage(1);
     }, 400);
-  };
+  }, []);
 
-  // ─── Filter handlers ─────────────────────────────────────────────────────
-  const handleFilterChange = (setter: (v: string) => void, value: string) => {
+  /* ─── Filter handlers ───────────────────────────────────────────────────── */
+
+  const handleFilterChange = useCallback((setter: (v: string) => void, value: string) => {
     setter(value);
     setCurrentPage(1);
     setSelectedStartup(null);
-  };
-
-  const clearFilters = () => {
-    setSearchInput(''); setActiveSearch('');
-    setSelectedArea('All Areas'); setSelectedSector('All Sectors');
-    setSelectedFunding('All Stages'); setSelectedHiring('All Startups');
-    setCurrentPage(1); setSelectedStartup(null);
-  };
-
-  const hasActiveFilters = Boolean(activeSearch || selectedArea !== 'All Areas' || selectedSector !== 'All Sectors' || selectedFunding !== 'All Stages' || selectedHiring === 'Hiring Now');
-
-  // ─── Derived data ────────────────────────────────────────────────────────
-  const mapReadyStartups = useMemo(() =>
-    startups.filter(s => s.latitude != null && s.longitude != null), [startups]);
-
-  const hiringStartups = useMemo(() =>
-    startups.filter(s => s.hiring).sort((a, b) => b.activeJobCount - a.activeJobCount), [startups]);
-
-  // ─── Selection sync ──────────────────────────────────────────────────────
-  const handleSelectStartup = useCallback((startup: Startup) => {
-    setSelectedStartup(prev => prev?.id === startup.id ? null : startup);
   }, []);
+
+  const clearFilters = useCallback(() => {
+    setSearchInput('');
+    setActiveSearch('');
+    setSelectedArea('All Areas');
+    setSelectedSector('All Sectors');
+    setSelectedFunding('All Stages');
+    setSelectedHiring('All Startups');
+    setCurrentPage(1);
+    setSelectedStartup(null);
+  }, []);
+
+  const hasActiveFilters = Boolean(
+    activeSearch ||
+    selectedArea !== 'All Areas' ||
+    selectedSector !== 'All Sectors' ||
+    selectedFunding !== 'All Stages' ||
+    selectedHiring === 'Hiring Now'
+  );
+
+  /* ─── Derived data ──────────────────────────────────────────────────────── */
+
+  const mapReadyStartups = useMemo(
+    () => startups.filter(s => s.latitude != null && s.longitude != null),
+    [startups]
+  );
+
+  const hiringStartups = useMemo(
+    () => startups.filter(s => s.hiring).sort((a, b) => b.activeJobCount - a.activeJobCount),
+    [startups]
+  );
+
+  /* ─── Selection sync ────────────────────────────────────────────────────── */
+
+  const handleSelectStartup = useCallback((startup: Startup) => {
+    setSelectedStartup(prev => {
+      if (prev?.id === startup.id) return null;
+      return startup;
+    });
+    // Close mobile list when selecting from sidebar
+    setShowMobileList(false);
+  }, []);
+
+  const handleMapMarkerClick = useCallback((startup: Startup) => {
+    setSelectedStartup(startup);
+  }, []);
+
+  const handleMobileStartupClick = useCallback((startup: Startup) => {
+    setSelectedStartup(startup);
+    setShowMobileList(false);
+  }, []);
+
+  /* ─── Infinite scroll ───────────────────────────────────────────────────── */
+
+  const hasMore = useMemo(() => currentPage < totalPages, [currentPage, totalPages]);
+
+  const loadMore = useCallback(() => {
+    if (loadingMore || !hasMore) return;
+    fetchStartups(currentPage + 1, true);
+  }, [loadingMore, hasMore, currentPage, fetchStartups]);
+
+  useEffect(() => {
+    const node = loadMoreRef.current;
+    if (!node || !hasMore) return;
+
+    const observer = new IntersectionObserver(
+      entries => {
+        if (entries[0]?.isIntersecting) loadMore();
+      },
+      { threshold: 0.1 }
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [hasMore, loadMore]);
+
+  /* ─── Render ────────────────────────────────────────────────────────────── */
 
   return (
     <main className="flex-1 h-screen flex flex-col overflow-hidden">
@@ -210,64 +281,86 @@ export default function StartupRadarPage() {
       </div>
 
       {/* ─── Main Content ────────────────────────────────────────────────── */}
-      <div className="flex-1 flex overflow-hidden">
-        <div className="flex-1 relative">
+      <div className="flex-1 flex overflow-hidden min-h-0">
+        {/* ─── Map / Grid area ─────────────────────────────────────────── */}
+        <div className="flex-1 relative min-w-0 min-h-0">
+          {/* Loading */}
           {loading && <MapLoadingOverlay />}
 
+          {/* Error */}
           {error && !loading && (
-            <div className="absolute inset-0 z-20 flex items-center justify-center">
-              <ErrorState message={error} onRetry={() => fetchStartups(currentPage)} />
+            <div className="absolute inset-0 z-10 flex items-center justify-center pointer-events-auto">
+              <ErrorState message={error} onRetry={() => fetchStartups(1)} />
             </div>
           )}
 
+          {/* Empty */}
           {!loading && !error && startups.length === 0 && (
-            <div className="absolute inset-0 z-20 flex items-center justify-center">
+            <div className="absolute inset-0 z-10 flex items-center justify-center pointer-events-auto">
               <EmptyState hasFilters={hasActiveFilters} onClearFilters={clearFilters} />
             </div>
           )}
 
-          {viewMode === 'map' && !loading && !error && (
+          {/* Map view */}
+          {viewMode === 'map' && !loading && !error && startups.length > 0 && (
             <StartupMap
               startups={mapReadyStartups}
               center={DELHI_NCR_CENTER}
               selectedStartup={selectedStartup}
-              onSelectStartup={handleSelectStartup}
+              onSelectStartup={handleMapMarkerClick}
+              viewMode={viewMode}
             />
           )}
 
-          {viewMode === 'grid' && !loading && !error && (
-            <div className="h-full overflow-y-auto p-4">
-              {startups.length > 0 ? (
-                <>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                    {startups.map(startup => (
-                      <StartupCard
-                        key={startup.id}
-                        startup={startup}
-                        isSelected={selectedStartup?.id === startup.id}
-                        onClick={() => handleSelectStartup(startup)}
-                        variant="grid"
-                      />
-                    ))}
-                  </div>
-                  {totalPages > 1 && (
-                    <div className="flex items-center justify-center gap-3 mt-6 pb-6">
-                      <Button variant="outline" size="sm" className="rounded-xl text-xs" disabled={currentPage <= 1} onClick={() => fetchStartups(currentPage - 1)}>Previous</Button>
-                      <span className="text-xs text-muted-foreground font-medium">Page {currentPage} of {totalPages}</span>
-                      <Button variant="outline" size="sm" className="rounded-xl text-xs" disabled={currentPage >= totalPages} onClick={() => fetchStartups(currentPage + 1)}>Next</Button>
-                    </div>
-                  )}
-                </>
-              ) : null}
+          {/* Grid view */}
+          {viewMode === 'grid' && !loading && !error && startups.length > 0 && (
+            <div className="h-full overflow-y-auto scrollbar-thin p-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {startups.map(startup => (
+                  <StartupCard
+                    key={startup.id}
+                    startup={startup}
+                    isSelected={selectedStartup?.id === startup.id}
+                    onClick={() => handleSelectStartup(startup)}
+                    variant="grid"
+                  />
+                ))}
+              </div>
+
+              {/* Pagination / Load more (grid view) */}
+              {totalPages > 1 && (
+                <div className="flex items-center justify-center gap-3 mt-6 pb-6">
+                  <Button
+                    variant="outline" size="sm"
+                    className="rounded-xl text-xs"
+                    disabled={currentPage <= 1}
+                    onClick={() => fetchStartups(currentPage - 1)}
+                  >
+                    Previous
+                  </Button>
+                  <span className="text-xs text-muted-foreground font-medium">
+                    Page {currentPage} of {totalPages}
+                  </span>
+                  <Button
+                    variant="outline" size="sm"
+                    className="rounded-xl text-xs"
+                    disabled={currentPage >= totalPages}
+                    onClick={() => fetchStartups(currentPage + 1)}
+                  >
+                    Next
+                  </Button>
+                </div>
+              )}
             </div>
           )}
 
+          {/* Popup overlay */}
           {selectedStartup && (
             <StartupPopup startup={selectedStartup} onClose={() => setSelectedStartup(null)} />
           )}
         </div>
 
-        {/* Sidebar */}
+        {/* ─── Desktop Sidebar (hidden on mobile) ───────────────────────── */}
         <StartupSidebar
           startups={startups}
           selectedStartup={selectedStartup}
@@ -275,6 +368,58 @@ export default function StartupRadarPage() {
           loading={loading}
           hiringStartups={hiringStartups}
         />
+
+        {/* ─── Mobile List Toggle Button ─────────────────────────────────── */}
+        {!showMobileList && !loading && startups.length > 0 && (
+          <button
+            onClick={() => setShowMobileList(true)}
+            className="lg:hidden fixed bottom-20 right-4 z-40 flex items-center gap-2 px-4 py-2.5 rounded-full bg-primary text-primary-foreground shadow-lg text-xs font-semibold transition-all hover:scale-105 active:scale-95"
+          >
+            <Building2 className="w-3.5 h-3.5" />
+            {totalCount} Startups
+            <ChevronUp className="w-3.5 h-3.5" />
+          </button>
+        )}
+
+        {/* ─── Mobile List Overlay ──────────────────────────────────────── */}
+        {showMobileList && (
+          <div className="lg:hidden fixed inset-x-0 bottom-0 z-50 flex flex-col bg-background border-t border-border/60 shadow-2xl" style={{ height: '70vh' }}>
+            {/* Mobile list header */}
+            <div className="flex items-center justify-between px-4 py-3 border-b border-border/40 flex-shrink-0">
+              <p className="text-sm font-semibold text-foreground">
+                {totalCount.toLocaleString()} startups
+              </p>
+              <button
+                onClick={() => setShowMobileList(false)}
+                className="p-1.5 rounded-lg hover:bg-muted/50 text-muted-foreground transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Mobile startup list */}
+            <div className="flex-1 overflow-y-auto scrollbar-thin p-2 space-y-1">
+              {startups.map(startup => (
+                <StartupCard
+                  key={startup.id}
+                  startup={startup}
+                  isSelected={selectedStartup?.id === startup.id}
+                  onClick={() => handleMobileStartupClick(startup)}
+                  variant="sidebar"
+                />
+              ))}
+
+              {/* Infinite scroll sentinel */}
+              {hasMore && (
+                <div ref={loadMoreRef} className="py-4 flex justify-center">
+                  {loadingMore && (
+                    <Loader2 className="w-5 h-5 text-primary animate-spin" />
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
       </div>
     </main>
   );

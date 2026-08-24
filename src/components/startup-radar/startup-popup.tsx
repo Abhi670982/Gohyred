@@ -1,11 +1,12 @@
 'use client';
 
 import Link from 'next/link';
-import { Building2, MapPin, Zap, Globe, X, Check } from 'lucide-react';
+import { MapPin, Zap, Globe, X, Check } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import type { Startup } from './startup-card';
 import { formatFundingStage } from './startup-utils';
+import StartupLogo from './startup-logo';
 
 interface StartupPopupProps {
   startup: Startup;
@@ -14,18 +15,18 @@ interface StartupPopupProps {
 
 export default function StartupPopup({ startup, onClose }: StartupPopupProps) {
   return (
-    <div className="absolute bottom-4 left-4 right-4 sm:left-auto sm:right-4 sm:bottom-4 sm:w-96 z-30">
+    <div className="absolute bottom-4 left-2 right-2 sm:left-auto sm:right-4 sm:bottom-4 sm:w-96 z-30">
       <div className="card-premium p-4 animate-slide-up shadow-xl">
         {/* Header */}
         <div className="flex items-start justify-between mb-3">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-11 h-11 rounded-xl bg-primary/10 flex items-center justify-center flex-shrink-0 overflow-hidden">
-              {startup.logoUrl ? (
-                <img src={startup.logoUrl} alt={startup.name} className="w-full h-full object-cover" />
-              ) : (
-                <Building2 className="w-5 h-5 text-primary" />
-              )}
-            </div>
+            <StartupLogo
+              logoUrl={startup.logoUrl}
+              domain={startup.domain}
+              website={startup.website}
+              name={startup.name}
+              size="lg"
+            />
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
                 <h3 className="text-sm font-bold text-foreground truncate">{startup.name}</h3>
@@ -65,17 +66,18 @@ export default function StartupPopup({ startup, onClose }: StartupPopupProps) {
                   <Zap className="w-3 h-3" />
                   {startup.activeJobCount} Open Jobs
                 </Badge>
-                <Link href={`/startup-radar/${startup.slug}`}>
+                <Link href={`/startup-radar/${startup.slug}`} onClick={(e) => e.stopPropagation()}>
                   <Button size="sm" className="h-7 px-3 text-[11px] rounded-full gradient-brand text-white border-0 gap-1">
                     View Startup
                   </Button>
                 </Link>
               </>
-            ) : (                <Link href={`/startup-radar/${startup.slug}`}>
-                  <Button variant="outline" size="sm" className="h-7 px-3 text-[11px] rounded-full gap-1">
-                    View Startup
-                  </Button>
-                </Link>
+            ) : (
+              <Link href={`/startup-radar/${startup.slug}`} onClick={(e) => e.stopPropagation()}>
+                <Button variant="outline" size="sm" className="h-7 px-3 text-[11px] rounded-full gap-1">
+                  View Startup
+                </Button>
+              </Link>
             )}
           </div>
 
