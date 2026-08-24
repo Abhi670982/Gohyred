@@ -82,7 +82,7 @@ export default function StartupRadarPage() {
       }
       if (selectedHiring === 'Hiring Now') params.set('hiring', 'true');
       params.set('page', String(page));
-      params.set('limit', '50');
+      params.set('limit', '20');
 
       const res = await fetch(`/api/map/startups?${params}`);
       const data: ApiResponse = await res.json();
@@ -201,7 +201,7 @@ export default function StartupRadarPage() {
   /* ─── Render ────────────────────────────────────────────────────────────── */
 
   return (
-    <main className="flex-1 h-screen flex flex-col overflow-hidden">
+    <main className="flex-1 h-full min-h-0 flex flex-col overflow-hidden">
       {/* ─── Header ──────────────────────────────────────────────────────── */}
       <div className="flex-shrink-0 border-b border-border/60 bg-card/40 backdrop-blur-md">
         <div className="max-w-[1600px] mx-auto px-4 py-3">
@@ -283,7 +283,7 @@ export default function StartupRadarPage() {
       {/* ─── Main Content ────────────────────────────────────────────────── */}
       <div className="flex-1 flex overflow-hidden min-h-0">
         {/* ─── Map / Grid area ─────────────────────────────────────────── */}
-        <div className="flex-1 relative min-w-0 min-h-0">
+        <div className="flex-1 relative min-w-0 min-h-0 overflow-hidden">
           {/* Loading */}
           {loading && <MapLoadingOverlay />}
 
@@ -367,6 +367,9 @@ export default function StartupRadarPage() {
           onSelectStartup={handleSelectStartup}
           loading={loading}
           hiringStartups={hiringStartups}
+          hasMore={hasMore}
+          loadingMore={loadingMore}
+          onLoadMore={loadMore}
         />
 
         {/* ─── Mobile List Toggle Button ─────────────────────────────────── */}

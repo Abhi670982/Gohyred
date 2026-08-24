@@ -314,7 +314,7 @@ export default function StartupMap({ startups, center, selectedStartup, onSelect
   }, []);
 
   return (
-    <div className="w-full h-full relative">
+    <div className="w-full h-full relative overflow-hidden">
       <div ref={mapRef} className="w-full h-full" />
 
       {/* Count overlay + Delhi NCR focus */}

@@ -1,7 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import { Zap, Building2 } from 'lucide-react';
+import { Zap, Building2, Loader2 } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import StartupCard from './startup-card';
 import { SidebarSkeleton, JobPulseSkeleton } from './startup-loading';
@@ -13,14 +14,20 @@ interface StartupSidebarProps {
   onSelectStartup: (s: Startup) => void;
   loading: boolean;
   hiringStartups: Startup[];
+  hasMore?: boolean;
+  loadingMore?: boolean;
+  onLoadMore?: () => void;
 }
 
-export default function StartupSidebar({ startups, selectedStartup, onSelectStartup, loading, hiringStartups }: StartupSidebarProps) {
+export default function StartupSidebar({
+  startups, selectedStartup, onSelectStartup, loading, hiringStartups,
+  hasMore = false, loadingMore = false, onLoadMore,
+}: StartupSidebarProps) {
   return (
-    <div className="hidden lg:flex w-80 flex-shrink-0 border-l border-border/60 bg-card/30 flex-col h-full min-h-0">
-      {/* Startup List */}
+    <div className="hidden lg:flex w-80 flex-shrink-0 border-l border-border/60 bg-card/30 flex-col h-full min-h-0 overflow-hidden">
+      {/* Startup List — scrolls independently */}
       <div className="flex-1 overflow-y-auto scrollbar-thin min-h-0">
-        <div className="p-3 border-b border-border/40">
+        <div className="p-3 border-b border-border/40 sticky top-0 bg-card/95 backdrop-blur-sm z-10">
           {loading ? (
             <p className="text-xs font-semibold text-foreground">Loading...</p>
           ) : (
@@ -59,6 +66,28 @@ export default function StartupSidebar({ startups, selectedStartup, onSelectStar
                 variant="sidebar"
               />
             ))}
+
+            {/* Load More */}
+            {hasMore && (
+              <div className="pt-2 pb-4">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="w-full h-8 rounded-xl text-xs gap-1.5"
+                  disabled={loadingMore}
+                  onClick={onLoadMore}
+                >
+                  {loadingMore ? (
+                    <>
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                      Loading...
+                    </>
+                  ) : (
+                    'Load More'
+                  )}
+                </Button>
+              </div>
+            )}
           </div>
         )}
       </div>
