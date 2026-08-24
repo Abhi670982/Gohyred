@@ -88,6 +88,7 @@ export default function JobCard({
                 flex-direction: column;
                 justify-content: center;
                 align-items: center;
+                min-height: 100vh;
                 box-sizing: border-box;
                 text-align: center;
                 padding: 24px;
