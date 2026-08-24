@@ -7,46 +7,96 @@ export const metadata: Metadata = {
 
 export default function TermsOfServicePage() {
   return (
-    <div className="min-h-screen pt-24 pb-16">
+    <div className="min-h-screen pt-24 pb-16 bg-background">
       <div className="max-w-4xl mx-auto px-4 sm:px-6">
-        <div className="bg-card/30 backdrop-blur-sm border border-border/50 rounded-3xl p-8 sm:p-12">
-          <h1 className="text-4xl font-bold mb-6" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
-            <span className="gradient-brand-text">Terms of </span>
-            Service
-          </h1>
-          <p className="text-muted-foreground mb-10">Last Updated: July 01, 2026</p>
+        <div className="bg-card border border-border/80 dark:border-border/50 rounded-3xl p-8 sm:p-12 shadow-sm relative overflow-hidden">
           
-          <div className="space-y-8 text-foreground/90 leading-relaxed">
-            <p className="text-muted-foreground">Welcome to Gohyred! These terms and conditions outline the rules and regulations for the use of Gohyred's Website, located at gohyred-omega.vercel.app.</p>
+          {/* Header */}
+          <div className="text-center mb-12">
+            <h1 className="text-4xl md:text-5xl font-extrabold mb-3 tracking-tight" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
+              <span className="gradient-brand-text">Terms of </span>
+              Service
+            </h1>
+            <p className="text-muted-foreground text-sm font-medium">Last Updated: August 24, 2026</p>
+          </div>
+          
+          <div className="space-y-10">
             
-            <section>
-              <h2 className="text-2xl font-semibold text-foreground mb-4">1. Acceptance of Terms</h2>
-              <p className="text-muted-foreground">By accessing this website, we assume you accept these terms and conditions. Do not continue to use Gohyred if you do not agree to take all of the terms and conditions stated on this page.</p>
+            {/* Overview */}
+            <section className="space-y-4">
+              <h2 className="text-xl md:text-2xl font-bold text-foreground" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
+                Overview
+              </h2>
+              <p className="text-muted-foreground leading-relaxed">
+                These Terms of Service govern your access to and use of Gohyred, including our website, job search tools, AI resume matching features, and subscription plans. By creating an account or using our platform, you agree to these terms.
+              </p>
             </section>
             
-            <section>
-              <h2 className="text-2xl font-semibold text-foreground mb-4">2. User Accounts</h2>
-              <ul className="list-disc pl-6 space-y-2 text-muted-foreground">
-                <li>You must provide accurate, complete, and current information when creating an account.</li>
-                <li>You are responsible for safeguarding the password that you use to access the service and for any activities or actions under your password.</li>
-                <li>Gohyred reserves the right to terminate accounts that engage in fraudulent behavior, spamming, or posting fake job opportunities.</li>
+            {/* Account & Acceptable Use */}
+            <section className="space-y-4">
+              <h2 className="text-xl md:text-2xl font-bold text-foreground" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
+                Account & Acceptable Use
+              </h2>
+              <p className="text-muted-foreground leading-relaxed">
+                This section outlines the rules for account creation and use, acceptable use of the platform, and the responsibilities you take on as a user — including ensuring the accuracy of the resume and profile information you provide.
+              </p>
+            </section>
+            
+            {/* Subscription Plans & Billing */}
+            <section className="space-y-4">
+              <h2 className="text-xl md:text-2xl font-bold text-foreground" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
+                Subscription Plans & Billing
+              </h2>
+              <p className="text-muted-foreground leading-relaxed">
+                This section covers our free and paid subscription tiers, including:
+              </p>
+              <ul className="space-y-3">
+                <li className="flex items-start gap-3 text-muted-foreground">
+                  <span className="w-1.5 h-1.5 rounded-full bg-primary/70 mt-2.5 shrink-0" />
+                  <span className="leading-relaxed">
+                    Usage limits (job save limits, daily job visit caps, resume analysis allowances on the free plan).
+                  </span>
+                </li>
+                <li className="flex items-start gap-3 text-muted-foreground">
+                  <span className="w-1.5 h-1.5 rounded-full bg-primary/70 mt-2.5 shrink-0" />
+                  <span className="leading-relaxed">
+                    Billing terms for Pro subscriptions.
+                  </span>
+                </li>
+                <li className="flex items-start gap-3 text-muted-foreground">
+                  <span className="w-1.5 h-1.5 rounded-full bg-primary/70 mt-2.5 shrink-0" />
+                  <span className="leading-relaxed">
+                    How cancellations are handled.
+                  </span>
+                </li>
               </ul>
             </section>
             
-            <section>
-              <h2 className="text-2xl font-semibold text-foreground mb-4">3. Acceptable Use Policy</h2>
-              <p className="text-muted-foreground mb-4">As a user, you agree not to:</p>
-              <ul className="list-disc pl-6 space-y-2 text-muted-foreground">
-                <li>Post inaccurate, false, or misleading resume/job details.</li>
-                <li>Post any defamatory, abusive, offensive, or unlawful material.</li>
-                <li>Use any automated systems (robots, scrapers) to extract data from Gohyred without prior written consent.</li>
-              </ul>
+            {/* Intellectual Property & Liability */}
+            <section className="space-y-4">
+              <h2 className="text-xl md:text-2xl font-bold text-foreground" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
+                Intellectual Property & Liability
+              </h2>
+              <p className="text-muted-foreground leading-relaxed">
+                These terms address intellectual property rights over the Gohyred platform, and limitations of liability regarding job listings sourced from third-party platforms.
+              </p>
             </section>
+
+            {/* Account Suspension & Termination */}
+            <section className="space-y-4">
+              <h2 className="text-xl md:text-2xl font-bold text-foreground" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
+                Account Suspension & Termination
+              </h2>
+              <p className="text-muted-foreground leading-relaxed">
+                This section outlines the conditions under which accounts may be suspended or terminated.
+              </p>
+            </section>
+
+            {/* Note */}
+            <div className="bg-primary/5 border border-primary/10 rounded-2xl p-5 text-sm text-muted-foreground leading-relaxed">
+              <strong className="text-foreground font-semibold">Note:</strong> We recommend reviewing this section fully, as it forms the legal agreement between you and Gohyred.
+            </div>
             
-            <section>
-              <h2 className="text-2xl font-semibold text-foreground mb-4">4. Limitation of Liability</h2>
-              <p className="text-muted-foreground">Gohyred acts as a platform to connect job seekers and employers. We do not screen or censor the listings, nor do we guarantee the validity of any job offers or candidate profiles. In no event shall Gohyred, nor its directors or employees, be held liable for anything arising out of or in any way connected with your use of this website.</p>
-            </section>
           </div>
         </div>
       </div>
