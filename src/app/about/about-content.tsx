@@ -67,7 +67,7 @@ export default function AboutContent() {
       opacity: 1,
       transition: {
         duration: 0.25,
-        ease: 'easeOut',
+        ease: 'easeOut' as any,
       },
     },
   };
