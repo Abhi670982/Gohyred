@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { Building2, MapPin, Zap, ExternalLink, Check } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
@@ -40,10 +41,10 @@ function formatFundingStage(stage: string): string {
 export default function StartupCard({ startup, isSelected, onClick, variant = 'sidebar' }: StartupCardProps) {
   if (variant === 'grid') {
     return (
-      <button
-        onClick={onClick}
+      <Link
+        href={`/startup-radar/${startup.slug}`}
         className={cn(
-          'card-premium card-hover p-4 text-left w-full transition-all',
+          'card-premium card-hover p-4 text-left w-full transition-all block',
           isSelected && 'ring-2 ring-primary/40 border-primary/30'
         )}
       >
@@ -96,7 +97,7 @@ export default function StartupCard({ startup, isSelected, onClick, variant = 's
             <ExternalLink className="w-3 h-3 text-muted-foreground" />
           )}
         </div>
-      </button>
+      </Link>
     );
   }
 

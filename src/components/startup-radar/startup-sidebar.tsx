@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { Zap, Building2 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import StartupCard from './startup-card';
@@ -63,10 +64,10 @@ export default function StartupSidebar({ startups, selectedStartup, onSelectStar
           ) : (
             <div className="space-y-1">
               {hiringStartups.slice(0, 10).map(startup => (
-                <button
+                <Link
                   key={startup.id}
-                  onClick={() => onSelectStartup(startup)}
-                  className="w-full p-2 rounded-lg border border-border/30 bg-card/30 hover:bg-card hover:border-border/60 transition-all text-left group"
+                  href={`/startup-radar/${startup.slug}`}
+                  className="block w-full p-2 rounded-lg border border-border/30 bg-card/30 hover:bg-card hover:border-border/60 transition-all text-left group"
                 >
                   <div className="flex items-center justify-between">
                     <p className="text-[11px] font-semibold text-foreground truncate group-hover:text-primary transition-colors">
@@ -80,7 +81,7 @@ export default function StartupSidebar({ startups, selectedStartup, onSelectStar
                     {startup.area || startup.city || 'Delhi NCR'}
                     {startup.sector && ` · ${startup.sector}`}
                   </p>
-                </button>
+                </Link>
               ))}
             </div>
           )}

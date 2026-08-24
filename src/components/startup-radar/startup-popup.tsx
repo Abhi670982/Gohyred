@@ -68,14 +68,17 @@ export default function StartupPopup({ startup, onClose }: StartupPopupProps) {
                   <Zap className="w-3 h-3" />
                   {startup.activeJobCount} Open Jobs
                 </Badge>
-                <Link href={`/jobs?q=${encodeURIComponent(startup.name)}`}>
+                <Link href={`/startup-radar/${startup.slug}`}>
                   <Button size="sm" className="h-7 px-3 text-[11px] rounded-full gradient-brand text-white border-0 gap-1">
-                    View Jobs
+                    View Startup
                   </Button>
                 </Link>
               </>
-            ) : (
-              <span className="text-[11px] text-muted-foreground">No open roles currently</span>
+            ) : (                <Link href={`/startup-radar/${startup.slug}`}>
+                  <Button variant="outline" size="sm" className="h-7 px-3 text-[11px] rounded-full gap-1">
+                    View Startup
+                  </Button>
+                </Link>
             )}
           </div>
 

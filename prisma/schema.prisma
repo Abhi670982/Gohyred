@@ -29,6 +29,7 @@ model User {
   resumeAnalyses       ResumeAnalysis[]
   parsingLogs          ResumeParsingLog[]
   savedJobs            SavedJob[]
+  savedStartups        SavedStartup[]
   subscription         Subscription?
   crawlState           UserCrawlState?
   userJobs             UserJob[]
@@ -989,6 +990,24 @@ model Startup {
   @@index([sector])
   @@index([fundingStage])
   @@index([slug])
+  savedStartups        SavedStartup[]
+
   @@index([verified])
   @@map("startups")
+}
+
+model SavedStartup {
+  id         String   @id @default(uuid())
+  userId     String
+  startupId  String
+  savedAt    DateTime @default(now())
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  startup    Startup  @relation(fields: [startupId], references: [id], onDelete: Cascade)
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, startupId])
+  @@index([userId])
+  @@index([startupId])
+  @@map("saved_startups")
 }
