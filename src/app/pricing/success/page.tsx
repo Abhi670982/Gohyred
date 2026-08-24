@@ -31,9 +31,9 @@ export default function PricingSuccessPage() {
 
       <div className="relative z-10 max-w-md w-full text-center space-y-8">
         <motion.div
-          initial={{ scale: 0.8, opacity: 0 }}
+          initial={{ scale: 0.95, opacity: 0 }}
           animate={{ scale: 1, opacity: 1 }}
-          transition={{ type: 'spring', damping: 15 }}
+          transition={{ duration: 0.25, ease: 'easeOut' }}
           className="flex flex-col items-center"
         >
           {/* Animated checkmark container */}
@@ -55,9 +55,9 @@ export default function PricingSuccessPage() {
 
         {/* Action Buttons */}
         <motion.div
-          initial={{ y: 20, opacity: 0 }}
+          initial={{ y: 8, opacity: 0 }}
           animate={{ y: 0, opacity: 1 }}
-          transition={{ delay: 0.15 }}
+          transition={{ duration: 0.25, delay: 0.06 }}
           className="flex flex-col sm:flex-row gap-3 justify-center"
         >
           <Link href="/dashboard" className="w-full sm:w-auto">
@@ -78,7 +78,7 @@ export default function PricingSuccessPage() {
         <motion.p
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
-          transition={{ delay: 0.3 }}
+          transition={{ delay: 0.12, duration: 0.2 }}
           className="text-xs text-muted-foreground pt-4"
         >
           Need help? Contact us at{' '}
