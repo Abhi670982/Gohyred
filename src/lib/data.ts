@@ -243,7 +243,7 @@ export const features = [
   {
     icon: 'search',
     title: 'Multi-Source Aggregator',
-    description: 'Dynamically aggregate jobs from top channels including LinkedIn, Indeed, Wellfound, ZipRecruiter, and Internshala in real time.',
+    description: 'Dynamically aggregate jobs from top channels including LinkedIn, Indeed, Internshala, Wellfound, Naukri, Foundit, and Glassdoor in real time.',
     highlight: 'Real-time multi-source sync',
   },
   {

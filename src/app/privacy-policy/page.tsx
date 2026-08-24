@@ -7,45 +7,110 @@ export const metadata: Metadata = {
 
 export default function PrivacyPolicyPage() {
   return (
-    <div className="min-h-screen pt-24 pb-16">
+    <div className="min-h-screen pt-24 pb-16 bg-background">
       <div className="max-w-4xl mx-auto px-4 sm:px-6">
-        <div className="bg-card/30 backdrop-blur-sm border border-border/50 rounded-3xl p-8 sm:p-12">
-          <h1 className="text-4xl font-bold mb-6" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
-            <span className="gradient-brand-text">Privacy </span>
-            Policy
-          </h1>
-          <p className="text-muted-foreground mb-10">Last Updated: July 01, 2026</p>
+        <div className="bg-card border border-border/80 dark:border-border/50 rounded-3xl p-8 sm:p-12 shadow-sm relative overflow-hidden">
           
-          <div className="space-y-8 text-foreground/90 leading-relaxed">
-            <p className="text-muted-foreground">At Gohyred, accessible from gohyred-omega.vercel.app, one of our main priorities is the privacy of our visitors. This Privacy Policy document contains types of information that is collected and recorded by Gohyred and how we use it.</p>
+          {/* Header */}
+          <div className="text-center mb-12">
+            <h1 className="text-4xl md:text-5xl font-extrabold mb-3 tracking-tight" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
+              <span className="gradient-brand-text">Privacy </span>
+              Policy
+            </h1>
+            <p className="text-muted-foreground text-sm font-medium">Last Updated: August 24, 2026</p>
+          </div>
+          
+          <div className="space-y-10">
             
-            <section>
-              <h2 className="text-2xl font-semibold text-foreground mb-4">Information We Collect</h2>
-              <ul className="list-disc pl-6 space-y-4 text-muted-foreground">
-                <li><strong className="text-foreground">Account Information:</strong> When you register for an account (as a Job Seeker or Employer), we may ask for your contact information, including items such as name, company name, email address, and telephone number.</li>
-                <li><strong className="text-foreground">Profile & Resume Data:</strong> Job Seekers may upload resumes, CVs, work experience, education history, and skills to build their profiles.</li>
-                <li><strong className="text-foreground">Log Files:</strong> Gohyred follows a standard procedure of using log files. These files log visitors when they visit websites. The information collected includes internet protocol (IP) addresses, browser type, Internet Service Provider (ISP), date and time stamp, referring/exit pages, and possibly the number of clicks.</li>
+            {/* Overview */}
+            <section className="space-y-4">
+              <h2 className="text-xl md:text-2xl font-bold text-foreground" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
+                Overview
+              </h2>
+              <p className="text-muted-foreground leading-relaxed">
+                This Privacy Policy explains how Gohyred collects, uses, stores, and protects the personal information you share with us when you use our platform.
+              </p>
+            </section>
+            
+            {/* Information We Collect */}
+            <section className="space-y-4">
+              <h2 className="text-xl md:text-2xl font-bold text-foreground" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
+                Information We Collect
+              </h2>
+              <ul className="space-y-4">
+                <li className="flex items-start gap-3 text-muted-foreground">
+                  <span className="w-1.5 h-1.5 rounded-full bg-primary/70 mt-2.5 shrink-0" />
+                  <span className="leading-relaxed">
+                    <strong className="text-foreground font-semibold">Information you provide directly</strong> — your name, email address, and the contents of your uploaded resume.
+                  </span>
+                </li>
+                <li className="flex items-start gap-3 text-muted-foreground">
+                  <span className="w-1.5 h-1.5 rounded-full bg-primary/70 mt-2.5 shrink-0" />
+                  <span className="leading-relaxed">
+                    <strong className="text-foreground font-semibold">Information collected automatically</strong> — job search activity, saved listings, visited job pages, and general usage patterns.
+                  </span>
+                </li>
               </ul>
             </section>
             
-            <section>
-              <h2 className="text-2xl font-semibold text-foreground mb-4">How We Use Your Information</h2>
-              <ul className="list-disc pl-6 space-y-2 text-muted-foreground">
-                <li>To provide, operate, and maintain our job portal platform.</li>
-                <li>To connect Job Seekers with prospective Employers.</li>
-                <li>To improve, personalize, and expand our website features.</li>
-                <li>To communicate with you, either directly or through one of our partners, including for customer service, to provide you with updates and other information relating to the website.</li>
-                <li>To send you automated emails regarding job alerts or application statuses.</li>
+            {/* How We Use Your Information */}
+            <section className="space-y-4">
+              <h2 className="text-xl md:text-2xl font-bold text-foreground" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
+                How We Use Your Information
+              </h2>
+              <p className="text-muted-foreground leading-relaxed">
+                We use this information to power core features of Gohyred, including:
+              </p>
+              <ul className="space-y-3">
+                <li className="flex items-start gap-3 text-muted-foreground">
+                  <span className="w-1.5 h-1.5 rounded-full bg-primary/70 mt-2.5 shrink-0" />
+                  <span className="leading-relaxed">Parsing your resume to build your profile.</span>
+                </li>
+                <li className="flex items-start gap-3 text-muted-foreground">
+                  <span className="w-1.5 h-1.5 rounded-full bg-primary/70 mt-2.5 shrink-0" />
+                  <span className="leading-relaxed">Matching you against relevant job openings.</span>
+                </li>
+                <li className="flex items-start gap-3 text-muted-foreground">
+                  <span className="w-1.5 h-1.5 rounded-full bg-primary/70 mt-2.5 shrink-0" />
+                  <span className="leading-relaxed">Tracking your application history.</span>
+                </li>
+                <li className="flex items-start gap-3 text-muted-foreground">
+                  <span className="w-1.5 h-1.5 rounded-full bg-primary/70 mt-2.5 shrink-0" />
+                  <span className="leading-relaxed">Generating the analytics shown on your dashboard.</span>
+                </li>
               </ul>
             </section>
             
-            <section>
-              <h2 className="text-2xl font-semibold text-foreground mb-4">Data Sharing and Disclosure</h2>
-              <ul className="list-disc pl-6 space-y-4 text-muted-foreground">
-                <li><strong className="text-foreground">With Employers/Recruiters:</strong> If you apply for a job, your profile and resume data will be shared with the respective employer.</li>
-                <li><strong className="text-foreground">Third-Party Service Providers:</strong> We may share your data with trusted third-party services that host our infrastructure, handle analytics, or manage email dispatching. We do not sell or rent your personal information to third parties.</li>
-              </ul>
+            {/* Third-Party Data Sharing */}
+            <section className="space-y-4">
+              <h2 className="text-xl md:text-2xl font-bold text-foreground" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
+                Third-Party Data Sharing
+              </h2>
+              <p className="text-muted-foreground leading-relaxed">
+                Where applicable, this policy explains how data may be shared with or sourced from third-party job platforms (like LinkedIn, Indeed, or Wellfound) as part of our aggregation service.
+              </p>
             </section>
+
+            {/* Your Rights and Controls */}
+            <section className="space-y-4">
+              <h2 className="text-xl md:text-2xl font-bold text-foreground" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
+                Your Rights and Controls
+              </h2>
+              <p className="text-muted-foreground leading-relaxed">
+                This section outlines the controls you have over your personal data, including how to access, update, or request deletion of your information — along with your rights depending on your location and applicable data protection laws.
+              </p>
+            </section>
+
+            {/* Data Retention & Security */}
+            <section className="space-y-4">
+              <h2 className="text-xl md:text-2xl font-bold text-foreground" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
+                Data Retention & Security
+              </h2>
+              <p className="text-muted-foreground leading-relaxed">
+                This policy also covers how long we retain your data and the security measures we take to protect it.
+              </p>
+            </section>
+            
           </div>
         </div>
       </div>
