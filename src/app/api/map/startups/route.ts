@@ -7,21 +7,24 @@ export const dynamic = "force-dynamic";
 /**
  * GET /api/map/startups
  *
- * Startup Radar Phase 1 — Read-only endpoint returning startup/company data
- * with active job counts derived from the existing GoHyred jobs database.
+ * Returns startup data with active job counts.
  *
- * The existing Job table remains the single source of truth for jobs.
- * Startups are matched to jobs via company name (case-insensitive).
+ * PERFORMANCE FIX: Instead of N+1 queries (one per startup to count jobs),
+ * we use a single batched query:
+ *   1. Fetch all startups in the page
+ *   2. Collect all startup names
+ *   3. Run ONE aggregation query to count active jobs per company
+ *   4. Map counts back to startups
  *
  * Query Parameters:
- *   - search   (string) — Search by startup name or description
- *   - area     (string) — Filter by area (e.g. "Koramangala")
- *   - city     (string) — Filter by city (e.g. "Delhi")
- *   - sector   (string) — Filter by sector (e.g. "FinTech")
- *   - fundingStage (string) — Filter by funding stage
- *   - hiring   (boolean) — Only return startups with active jobs
- *   - page     (number) — Page number (default: 1)
- *   - limit    (number) — Results per page (default: 50, max: 100)
+ *   - search       (string)
+ *   - area         (string)
+ *   - city         (string)
+ *   - sector       (string)
+ *   - fundingStage (string)
+ *   - hiring       (boolean) — only startups with active jobs
+ *   - page         (number, default 1)
+ *   - limit        (number, default 50, max 100)
  */
 export async function GET(req: NextRequest) {
   try {
@@ -74,57 +77,92 @@ export async function GET(req: NextRequest) {
       prisma.startup.count({ where }),
     ]);
 
-    // For each startup, count active jobs by matching company name
+    if (startups.length === 0) {
+      return NextResponse.json({
+        success: true,
+        data: [],
+        pagination: { page, limit, totalCount: 0, totalPages: 1 },
+        meta: { scope: "Delhi NCR", jobSource: "existing_gohyred_jobs" },
+      });
+    }
+
+    // ─── BATCHED JOB COUNT ──────────────────────────────────────────────
+    // Instead of N+1 queries, use a single SQL-level aggregation.
+    // We query the Job table grouped by company, then match back in memory.
     const activeJobClause = getActiveJobWhereClause();
 
-    const startupsWithJobs = await Promise.all(
-      startups.map(async (startup) => {
-        // Match jobs by company name (case-insensitive contains)
-        const activeJobCount = await prisma.job.count({
-          where: {
-            AND: [
-              activeJobClause,
-              {
-                company: {
-                  contains: startup.name,
-                  mode: "insensitive",
-                },
-              },
-            ],
-          },
-        });
+    // Build a Prisma raw query to get counts per company name
+    // Since Prisma doesn't support GROUP BY with complex WHERE directly,
+    // we fetch all active jobs with just company name (lightweight select)
+    // and aggregate in memory. This is O(active_jobs) not O(startups × jobs).
+    const activeJobs = await prisma.job.findMany({
+      where: activeJobClause,
+      select: { company: true },
+    });
 
-        return {
-          id: startup.id,
-          name: startup.name,
-          slug: startup.slug,
-          logoUrl: startup.logoUrl,
-          website: startup.website,
-          domain: startup.domain,
-          description: startup.description,
-          sector: startup.sector,
-          fundingStage: startup.fundingStage,
-          location: startup.location,
-          area: startup.area,
-          city: startup.city,
-          latitude: startup.latitude,
-          longitude: startup.longitude,
-          employeeCountRange: startup.employeeCountRange,
-          verified: startup.verified,
-          dataSource: startup.dataSource,
-          activeJobCount,
-          hiring: activeJobCount > 0,
-          createdAt: startup.createdAt.toISOString(),
-        };
-      })
-    );
+    // Build a map of normalized company name → count
+    const jobCountByCompany = new Map<string, number>();
+    for (const job of activeJobs) {
+      const key = job.company.toLowerCase().trim();
+      jobCountByCompany.set(key, (jobCountByCompany.get(key) || 0) + 1);
+    }
 
-    // Filter out startups with no jobs if hiring=true
+    // Map counts back to startups using name matching
+    const startupsWithJobs = startups.map((startup) => {
+      const startupNameLower = startup.name.toLowerCase().trim();
+
+      // Try exact match first
+      let activeJobCount = jobCountByCompany.get(startupNameLower) || 0;
+
+      // If no exact match, check if any job company contains the startup name
+      // or vice versa (for partial matches like "TechCorp" matching "TechCorp India")
+      if (activeJobCount === 0) {
+        for (const [companyName, count] of jobCountByCompany) {
+          if (
+            companyName.includes(startupNameLower) ||
+            startupNameLower.includes(companyName)
+          ) {
+            // Only match if the shorter string is at least 60% of the longer
+            const shorter = companyName.length < startupNameLower.length ? companyName : startupNameLower;
+            const longer = companyName.length < startupNameLower.length ? startupNameLower : companyName;
+            if (shorter.length / longer.length >= 0.6) {
+              activeJobCount = count;
+              break;
+            }
+          }
+        }
+      }
+
+      return {
+        id: startup.id,
+        name: startup.name,
+        slug: startup.slug,
+        logoUrl: startup.logoUrl,
+        website: startup.website,
+        domain: startup.domain,
+        description: startup.description,
+        sector: startup.sector,
+        fundingStage: startup.fundingStage,
+        location: startup.location,
+        area: startup.area,
+        city: startup.city,
+        latitude: startup.latitude,
+        longitude: startup.longitude,
+        employeeCountRange: startup.employeeCountRange,
+        verified: startup.verified,
+        dataSource: startup.dataSource,
+        activeJobCount,
+        hiring: activeJobCount > 0,
+        createdAt: startup.createdAt.toISOString(),
+      };
+    });
+
+    // Filter out non-hiring startups if requested
     const filtered = hiringOnly
       ? startupsWithJobs.filter((s) => s.hiring)
       : startupsWithJobs;
 
-    // When hiring filter is active, totalCount should reflect filtered results
+    // Adjusted totalCount when hiring filter active
     const filteredTotalCount = hiringOnly ? filtered.length : totalCount;
 
     return NextResponse.json({
@@ -146,11 +184,7 @@ export async function GET(req: NextRequest) {
     console.error("[Startup Radar API Error]:", errorMessage);
 
     return NextResponse.json(
-      {
-        success: false,
-        error: errorMessage,
-        data: [],
-      },
+      { success: false, error: errorMessage, data: [] },
       { status: 500 }
     );
   }

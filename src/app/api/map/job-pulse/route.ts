@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getActiveJobWhereClause } from "@/lib/job-freshness";
+import { companiesMatch } from "@/lib/startup-radar/company-normalizer";
 
 export const dynamic = "force-dynamic";
 
@@ -9,13 +10,15 @@ export const dynamic = "force-dynamic";
  *
  * Returns recent active jobs from Delhi NCR startups, sorted latest-first.
  * Each job includes startup context (sector, area) if a matching startup exists.
+ *
+ * Uses strict company normalization for matching instead of fragile substring matching.
  */
 export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
     const limit = Math.min(50, Math.max(1, parseInt(searchParams.get("limit") || "20", 10)));
 
-    // First, get all Delhi NCR startups to build company name list
+    // Get all Delhi NCR startups
     const delhiNcrCities = ["Delhi", "Gurugram", "Gurgaon", "Noida", "Faridabad", "Ghaziabad"];
     const startups = await prisma.startup.findMany({
       where: {
@@ -38,19 +41,12 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    // Build a map for quick lookup
-    const startupMap = new Map(
-      startups.map((s) => [s.name.toLowerCase(), s])
-    );
-
-    // Get active jobs — use a broad company-name-in-startups filter
-    // Since Prisma doesn't support OR-contains efficiently for large lists,
-    // we fetch recent active jobs and filter in-memory
+    // Get recent active jobs
     const activeJobClause = getActiveJobWhereClause();
     const recentJobs = await prisma.job.findMany({
       where: activeJobClause,
       orderBy: { postedAtDate: { sort: "desc", nulls: "last" } },
-      take: 200, // fetch more to filter
+      take: 300, // fetch extra to filter in memory
       select: {
         id: true,
         title: true,
@@ -70,7 +66,7 @@ export async function GET(req: NextRequest) {
       },
     });
 
-    // Filter to only jobs whose company matches a Delhi NCR startup
+    // Match jobs to startups using strict normalization
     const matchedJobs: Array<{
       id: string;
       title: string;
@@ -91,12 +87,8 @@ export async function GET(req: NextRequest) {
     }> = [];
 
     for (const job of recentJobs) {
-      // Check if this job's company matches any startup (case-insensitive)
-      for (const [lowerName, startup] of startupMap) {
-        if (
-          job.company.toLowerCase().includes(lowerName) ||
-          lowerName.includes(job.company.toLowerCase())
-        ) {
+      for (const startup of startups) {
+        if (companiesMatch(job.company, startup.name)) {
           matchedJobs.push({ ...job, startup });
           break;
         }
