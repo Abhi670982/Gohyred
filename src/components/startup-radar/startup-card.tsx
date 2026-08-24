@@ -1,8 +1,6 @@
 'use client';
 
-import { useCallback } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { MapPin, Zap, ExternalLink, Check } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
@@ -102,18 +100,10 @@ export default function StartupCard({ startup, isSelected, onClick, variant = 's
     );
   }
 
-  // Sidebar variant — selects on map first, then navigates to detail page
-  const router = useRouter();
-
-  const handleSidebarClick = useCallback(() => {
-    if (onClick) onClick();
-    // Navigate after a brief delay so the user sees the map selection
-    setTimeout(() => router.push(`/startup-radar/${startup.slug}`), 200);
-  }, [onClick, router, startup.slug]);
-
+  // Sidebar variant — selects on map and opens detail panel
   return (
     <button
-      onClick={handleSidebarClick}
+      onClick={onClick}
       className={cn(
         'w-full p-3 rounded-xl border transition-all text-left group',
         isSelected

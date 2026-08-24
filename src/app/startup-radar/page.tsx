@@ -13,7 +13,7 @@ import { cn } from '@/lib/utils';
 import StartupCard from '@/components/startup-radar/startup-card';
 import StartupFilters, { FUNDING_STAGE_MAP } from '@/components/startup-radar/startup-filters';
 import StartupSidebar from '@/components/startup-radar/startup-sidebar';
-import StartupPopup from '@/components/startup-radar/startup-popup';
+import StartupDetailPanel from '@/components/startup-radar/startup-detail-panel';
 import { MapLoadingOverlay } from '@/components/startup-radar/startup-loading';
 import { EmptyState, ErrorState } from '@/components/startup-radar/startup-empty';
 import type { Startup } from '@/components/startup-radar/startup-card';
@@ -354,9 +354,9 @@ export default function StartupRadarPage() {
             </div>
           )}
 
-          {/* Popup overlay */}
+          {/* Detail panel overlay */}
           {selectedStartup && (
-            <StartupPopup startup={selectedStartup} onClose={() => setSelectedStartup(null)} />
+            <StartupDetailPanel startup={selectedStartup} onClose={() => setSelectedStartup(null)} />
           )}
         </div>
 
