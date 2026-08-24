@@ -34,6 +34,8 @@ const isPublicRoute = createRouteMatcher([
   "/api/announcement(.*)",
   "/api/suggestions(.*)",
   "/api/pro-waitlist(.*)",
+  "/api/map(.*)",
+  "/startup-radar(.*)",
   "/pricing(.*)",
 ]);
 

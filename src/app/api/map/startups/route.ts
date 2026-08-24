@@ -1,8 +1,39 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getActiveJobWhereClause } from "@/lib/job-freshness";
+import { ingestStartupsFromJobs, isIngestionNeeded } from "@/lib/startup-radar/startup-ingestion";
 
 export const dynamic = "force-dynamic";
+
+// Prevent concurrent ingestion runs
+let ingestionInProgress = false;
+
+/**
+ * Auto-trigger ingestion when the startup table is empty.
+ * Runs in background — does NOT block the API response.
+ */
+async function triggerIngestionIfNeeded(): Promise<void> {
+  if (ingestionInProgress) return;
+  try {
+    const needed = await isIngestionNeeded();
+    if (!needed) return;
+    ingestionInProgress = true;
+    console.log("[Startup Radar] Table empty — triggering auto-ingestion...");
+    // Run in background (non-blocking)
+    ingestStartupsFromJobs()
+      .then((result) => {
+        console.log(`[Startup Radar] Auto-ingestion complete: ${result.created} created, ${result.geocoded} geocoded`);
+      })
+      .catch((err) => {
+        console.error("[Startup Radar] Auto-ingestion failed:", err);
+      })
+      .finally(() => {
+        ingestionInProgress = false;
+      });
+  } catch {
+    ingestionInProgress = false;
+  }
+}
 
 /**
  * GET /api/map/startups
@@ -27,6 +58,9 @@ export const dynamic = "force-dynamic";
  *   - limit        (number, default 50, max 100)
  */
 export async function GET(req: NextRequest) {
+  // Auto-trigger ingestion if startup table is empty (non-blocking)
+  triggerIngestionIfNeeded();
+
   try {
     const { searchParams } = new URL(req.url);
 

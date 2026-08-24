@@ -7,16 +7,10 @@ export const dynamic = "force-dynamic";
  * POST /api/map/startups/ingest
  *
  * Triggers startup ingestion from existing GoHyred job data.
- * Creates new Startup records for active companies that don't
+ * Creates new Startup records for Delhi NCR companies that don't
  * already have a Startup record.
  *
- * This is a safe, non-destructive operation:
- *   - Does NOT modify existing jobs
- *   - Does NOT modify existing startups
- *   - Only creates NEW startup records
- *   - Skips companies that already have a Startup
- *
- * In production, this endpoint should be protected (admin-only or cron).
+ * Safe, non-destructive: does NOT modify existing jobs or startups.
  */
 export async function POST(_req: NextRequest) {
   try {

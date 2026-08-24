@@ -6,7 +6,7 @@
  * existing job records.
  *
  * Flow:
- *   Existing Job company names
+ *   Existing Job company names (Delhi NCR only)
  *           ↓
  *   Company normalization
  *           ↓
@@ -18,22 +18,19 @@
  */
 
 import { prisma } from "@/lib/prisma";
-import {
-  normalizeCompanyName,
-  companiesMatch,
-  extractDomain,
-} from "./company-normalizer";
+import { normalizeCompanyName } from "./company-normalizer";
 import { geocodeLocation, validateCoordinates } from "./geocoder";
 
-// Only consider active jobs for startup discovery
-const ACTIVE_JOB_CONDITION = {
-  isActive: true,
-  NOT: {
-    postedAtDate: {
-      gt: new Date(Date.now() + 60 * 60 * 1000), // future
-    },
-  },
-};
+const DELHI_NCR_KEYWORDS = [
+  "delhi",
+  "gurugram",
+  "gurgaon",
+  "noida",
+  "faridabad",
+  "ghaziabad",
+  "greater noida",
+  "new delhi",
+];
 
 interface DiscoveredCompany {
   name: string;
@@ -41,30 +38,34 @@ interface DiscoveredCompany {
   jobCount: number;
   locations: string[];
   sources: string[];
-  sampleSkills: string[];
+}
+
+function isDelhiNcrLocation(location: string | null | undefined): boolean {
+  if (!location) return false;
+  const lower = location.toLowerCase();
+  return DELHI_NCR_KEYWORDS.some((k) => lower.includes(k));
 }
 
 /**
- * Discover unique active company names from existing GoHyred jobs.
- * Returns deduplicated companies with their metadata.
+ * Discover unique active company names from Delhi NCR jobs.
  */
-export async function discoverCompaniesFromJobs(): Promise<DiscoveredCompany[]> {
-  // Get all active jobs
+async function discoverDelhiNcrCompanies(): Promise<DiscoveredCompany[]> {
   const activeJobs = await prisma.job.findMany({
-    where: ACTIVE_JOB_CONDITION,
-    select: {
-      company: true,
-      location: true,
-      city: true,
-      source: true,
-      skills: true,
+    where: {
+      isActive: true,
+      NOT: { postedAtDate: { gt: new Date(Date.now() + 60 * 60 * 1000) } },
     },
+    select: { company: true, location: true, city: true, source: true },
   });
 
-  // Group by normalized company name
   const companyMap = new Map<string, DiscoveredCompany>();
 
   for (const job of activeJobs) {
+    // Only consider jobs with Delhi NCR locations
+    if (!isDelhiNcrLocation(job.location) && !isDelhiNcrLocation(job.city)) {
+      continue;
+    }
+
     const normalized = normalizeCompanyName(job.company);
     if (!normalized) continue;
 
@@ -77,22 +78,13 @@ export async function discoverCompaniesFromJobs(): Promise<DiscoveredCompany[]> 
       if (job.source && !existing.sources.includes(job.source)) {
         existing.sources.push(job.source);
       }
-      // Keep a few sample skills
-      if (existing.sampleSkills.length < 10) {
-        for (const skill of (job.skills || []).slice(0, 3)) {
-          if (!existing.sampleSkills.includes(skill)) {
-            existing.sampleSkills.push(skill);
-          }
-        }
-      }
     } else {
       companyMap.set(normalized, {
-        name: job.company,
+        name: job.company.trim(),
         normalizedName: normalized,
         jobCount: 1,
         locations: job.location ? [job.location] : [],
         sources: job.source ? [job.source] : [],
-        sampleSkills: (job.skills || []).slice(0, 3),
       });
     }
   }
@@ -101,75 +93,46 @@ export async function discoverCompaniesFromJobs(): Promise<DiscoveredCompany[]> 
 }
 
 /**
- * Check if a company name already has a Startup record (exact or fuzzy match).
+ * Check if a company name already has a Startup record.
  */
-async function existingStartupFor(
-  normalizedName: string
-): Promise<boolean> {
-  // First check by normalized name in existing startups
-  const existing = await prisma.startup.findFirst({
-    where: {},
+async function existingStartupExists(normalizedName: string): Promise<boolean> {
+  const allStartups = await prisma.startup.findMany({
     select: { name: true },
   });
-
-  // Brute force is not ideal; instead, get all startup names and match in memory
-  // This is acceptable because Startup count is expected to be small (<1000)
-  const allStartups = await prisma.startup.findMany({
-    select: { name: true, domain: true },
+  return allStartups.some((s) => {
+    const sn = normalizeCompanyName(s.name);
+    return sn === normalizedName || sn.includes(normalizedName) || normalizedName.includes(sn);
   });
-
-  return allStartups.some((s) => companiesMatch(s.name, normalizedName));
 }
 
 /**
- * Determine a likely city from the list of job locations.
+ * Determine a city from the list of job locations.
  */
 function inferCity(locations: string[]): string | null {
-  const delhiNcrKeywords = [
-    "delhi",
-    "gurugram",
-    "gurgaon",
-    "noida",
-    "faridabad",
-    "ghaziabad",
-    "greater noida",
-    "new delhi",
-  ];
-
   for (const loc of locations) {
     const lower = loc.toLowerCase();
-    for (const keyword of delhiNcrKeywords) {
-      if (lower.includes(keyword)) {
-        // Normalize Gurgaon → Gurugram
-        if (keyword === "gurgaon") return "Gurugram";
-        if (keyword === "new delhi") return "Delhi";
-        return keyword.charAt(0).toUpperCase() + keyword.slice(1);
-      }
-    }
+    if (lower.includes("gurgaon")) return "Gurugram";
+    if (lower.includes("gurugram")) return "Gurugram";
+    if (lower.includes("noida")) return "Noida";
+    if (lower.includes("faridabad")) return "Faridabad";
+    if (lower.includes("ghaziabad")) return "Ghaziabad";
+    if (lower.includes("greater noida")) return "Noida";
+    if (lower.includes("new delhi")) return "Delhi";
+    if (lower.includes("delhi")) return "Delhi";
   }
-
   return null;
 }
 
-/**
- * Create a slug from a company name.
- */
 function createSlug(name: string): string {
   return name
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "");
+    .replace(/^-|-$/g, "")
+    .slice(0, 100);
 }
 
 /**
- * Ingest new startups from existing job data.
- *
- * Only creates startups for companies that:
- *   1. Have at least 1 active job
- *   2. Don't already have a Startup record
- *   3. Are in Delhi NCR (if city can be inferred)
- *
- * Returns the count of new startups created.
+ * Ingest Delhi NCR startups from existing job data.
  */
 export async function ingestStartupsFromJobs(): Promise<{
   created: number;
@@ -177,7 +140,7 @@ export async function ingestStartupsFromJobs(): Promise<{
   geocoded: number;
   errors: number;
 }> {
-  const companies = await discoverCompaniesFromJobs();
+  const companies = await discoverDelhiNcrCompanies();
   let created = 0;
   let skipped = 0;
   let geocoded = 0;
@@ -185,35 +148,30 @@ export async function ingestStartupsFromJobs(): Promise<{
 
   for (const company of companies) {
     try {
-      // Skip companies already in startups table
-      const exists = await existingStartupFor(company.normalizedName);
+      const exists = await existingStartupExists(company.normalizedName);
       if (exists) {
         skipped++;
         continue;
       }
 
-      // Infer city from job locations
       const city = inferCity(company.locations) || "Delhi NCR";
 
-      // Create a unique slug
       const baseSlug = createSlug(company.name);
       let slug = baseSlug;
       let slugSuffix = 1;
-      while (
-        await prisma.startup.findUnique({ where: { slug } })
-      ) {
+      // Ensure unique slug
+      while (await prisma.startup.findUnique({ where: { slug } })) {
         slug = `${baseSlug}-${slugSuffix}`;
         slugSuffix++;
       }
 
-      // Create the startup record
+      // Create startup with null coordinates initially
       const startup = await prisma.startup.create({
         data: {
           name: company.name,
           slug,
           city,
           dataSource: "crawler",
-          // Attempt geocoding
           latitude: null,
           longitude: null,
         },
@@ -221,12 +179,9 @@ export async function ingestStartupsFromJobs(): Promise<{
 
       created++;
 
-      // Try to geocode if we have location data
+      // Try to geocode using the first location
       if (company.locations.length > 0) {
-        const geoResult = await geocodeLocation(
-          company.locations[0],
-          city
-        );
+        const geoResult = await geocodeLocation(company.locations[0], city);
         if (geoResult && validateCoordinates(geoResult.latitude, geoResult.longitude)) {
           await prisma.startup.update({
             where: { id: startup.id },
@@ -238,14 +193,20 @@ export async function ingestStartupsFromJobs(): Promise<{
           geocoded++;
         }
       }
-    } catch (err: any) {
-      console.error(
-        `[Startup Ingestion] Error creating startup for "${company.name}":`,
-        err.message
-      );
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error(`[Startup Ingestion] Error for "${company.name}":`, msg);
       errors++;
     }
   }
 
   return { created, skipped, geocoded, errors };
+}
+
+/**
+ * Check if startup ingestion is needed (table is empty).
+ */
+export async function isIngestionNeeded(): Promise<boolean> {
+  const count = await prisma.startup.count();
+  return count === 0;
 }
