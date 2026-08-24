@@ -5,10 +5,7 @@ import { Building2, MapPin, Zap, Globe, X, Check } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import type { Startup } from './startup-card';
-
-function formatFundingStage(stage: string): string {
-  return stage.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
-}
+import { formatFundingStage } from './startup-utils';
 
 interface StartupPopupProps {
   startup: Startup;

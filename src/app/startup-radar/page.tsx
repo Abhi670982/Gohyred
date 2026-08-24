@@ -115,7 +115,7 @@ export default function StartupRadarPage() {
     setCurrentPage(1); setSelectedStartup(null);
   };
 
-  const hasActiveFilters = Boolean(activeSearch || selectedArea !== 'All Areas' || selectedSector !== 'All Sectors' || selectedFunding !== 'All Stages' || selectedHiring !== 'Hiring Now');
+  const hasActiveFilters = Boolean(activeSearch || selectedArea !== 'All Areas' || selectedSector !== 'All Sectors' || selectedFunding !== 'All Stages' || selectedHiring === 'Hiring Now');
 
   // ─── Derived data ────────────────────────────────────────────────────────
   const mapReadyStartups = useMemo(() =>

@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { Building2, MapPin, Zap, ExternalLink, Check } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
+import { formatFundingStage } from './startup-utils';
 
 export interface Startup {
   id: string;
@@ -32,10 +33,6 @@ interface StartupCardProps {
   isSelected?: boolean;
   onClick?: () => void;
   variant?: 'sidebar' | 'grid';
-}
-
-function formatFundingStage(stage: string): string {
-  return stage.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
 }
 
 export default function StartupCard({ startup, isSelected, onClick, variant = 'sidebar' }: StartupCardProps) {

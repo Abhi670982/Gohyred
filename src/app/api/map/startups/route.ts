@@ -124,14 +124,17 @@ export async function GET(req: NextRequest) {
       ? startupsWithJobs.filter((s) => s.hiring)
       : startupsWithJobs;
 
+    // When hiring filter is active, totalCount should reflect filtered results
+    const filteredTotalCount = hiringOnly ? filtered.length : totalCount;
+
     return NextResponse.json({
       success: true,
       data: filtered,
       pagination: {
         page,
         limit,
-        totalCount,
-        totalPages: Math.ceil(totalCount / limit) || 1,
+        totalCount: filteredTotalCount,
+        totalPages: Math.ceil(filteredTotalCount / limit) || 1,
       },
       meta: {
         scope: "Delhi NCR",

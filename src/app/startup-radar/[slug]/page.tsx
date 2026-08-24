@@ -13,6 +13,7 @@ import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 import { useAuthGuard } from '@/hooks/use-auth-guard';
 import { openJob } from '@/lib/open-job';
+import { formatFundingStage } from '@/components/startup-radar/startup-utils';
 import type { Startup } from '@/components/startup-radar/startup-card';
 
 /* ─── Types ─────────────────────────────────────────────────────────────── */
@@ -67,10 +68,6 @@ interface PulseJob {
 }
 
 /* ─── Helpers ───────────────────────────────────────────────────────────── */
-
-function formatFundingStage(stage: string): string {
-  return stage.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
-}
 
 function formatRelativeTime(dateStr: string | null): string {
   if (!dateStr) return 'Recently';
@@ -191,9 +188,11 @@ export default function StartupDetailPage() {
   const fetchSavedStatus = useCallback(async () => {
     if (!isSignedIn || !startup) return;
     try {
-      const res = await fetch('/api/saved-jobs');
-      // We check if any saved job matches this startup's name
-      // For simplicity, we'll track save state via the save/unsave toggle
+      const res = await fetch(`/api/map/startups/${startup.id}/saved-status`);
+      const data = await res.json();
+      if (data.success) {
+        setIsSaved(data.isSaved);
+      }
     } catch {
       // silent
     }
