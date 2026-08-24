@@ -14,6 +14,7 @@ import { saveCrawlerCheckpoint } from "./crawler-checkpoint";
 import { reconcileSourceJobs } from "./job-reconciliation";
 import { identityColumnsAvailable } from "./identity-support";
 import { computeFeatured } from "./featured-detect";
+import { classifyJobDepartment } from "./departments";
 
 
 // Helper to clean HTML from descriptions
@@ -673,6 +674,8 @@ export async function runSourceSync(
                   matchedSkill,
                   fingerprint,
                   isActive: true,
+                  // Backfill department on re-crawl if currently null
+                  department: existingJob.department || classifyJobDepartment(unified.title, unified.skills, unified.category),
                 };
 
                 // Identity columns are written only when the migration is applied.
@@ -771,6 +774,7 @@ export async function runSourceSync(
                     dedupeHash: unified.dedupeHash,
                     fingerprint,
                     category: unified.category || "General",
+                    department: classifyJobDepartment(unified.title, unified.skills, unified.category),
                     featured: false,
                     matchedSkill,
                     isActive: true,
@@ -781,6 +785,7 @@ export async function runSourceSync(
                 });
                 newJobsList.push(newJob);
                 jobsAdded++;
+
                 console.log(
                   `[Pipeline] Inserted new job: ${unified.title} at ${unified.company} (${source})`
                 );
@@ -1008,6 +1013,7 @@ export async function runSourceSync(
                 fetchedAt: unified.fetchedAt || new Date(),
                 dedupeHash: unified.dedupeHash,
                 category: unified.category || "General",
+                department: classifyJobDepartment(unified.title, unified.skills, unified.category),
                 // Deterministic featured flag based on title and company
                 featured: computeFeatured(unified.title, unified.company),
                 ...(await identityColumnsAvailable()
