@@ -21,9 +21,25 @@ export default function StartupSidebar({ startups, selectedStartup, onSelectStar
       {/* Startup List */}
       <div className="flex-1 overflow-y-auto scrollbar-thin min-h-0">
         <div className="p-3 border-b border-border/40">
-          <p className="text-xs font-semibold text-foreground">
-            {loading ? 'Loading...' : `${startups.length} startups`}
-          </p>
+          {loading ? (
+            <p className="text-xs font-semibold text-foreground">Loading...</p>
+          ) : (
+            <div>
+              <p className="text-sm font-bold text-foreground">
+                {startups.length} Startups
+              </p>
+              <p className="text-[10px] text-muted-foreground mt-0.5">
+                {hiringStartups.length > 0 ? (
+                  <span className="flex items-center gap-1">
+                    <span className="inline-block w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                    {hiringStartups.length} hiring now
+                  </span>
+                ) : (
+                  'None currently hiring'
+                )}
+              </p>
+            </div>
+          )}
         </div>
         {loading ? (
           <SidebarSkeleton />
