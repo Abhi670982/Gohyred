@@ -35,6 +35,7 @@ const DELHI_NCR_KEYWORDS = [
 interface DiscoveredCompany {
   name: string;
   normalizedName: string;
+  logoUrl?: string | null;
   jobCount: number;
   locations: string[];
   sources: string[];
@@ -55,7 +56,7 @@ async function discoverDelhiNcrCompanies(): Promise<DiscoveredCompany[]> {
       isActive: true,
       NOT: { postedAtDate: { gt: new Date(Date.now() + 60 * 60 * 1000) } },
     },
-    select: { company: true, location: true, city: true, source: true },
+    select: { company: true, companyLogo: true, location: true, city: true, source: true },
   });
 
   const companyMap = new Map<string, DiscoveredCompany>();
@@ -69,9 +70,14 @@ async function discoverDelhiNcrCompanies(): Promise<DiscoveredCompany[]> {
     const normalized = normalizeCompanyName(job.company);
     if (!normalized) continue;
 
+    const validLogo = job.companyLogo && job.companyLogo.trim() !== "" ? job.companyLogo : null;
+
     const existing = companyMap.get(normalized);
     if (existing) {
       existing.jobCount++;
+      if (!existing.logoUrl && validLogo) {
+        existing.logoUrl = validLogo;
+      }
       if (job.location && !existing.locations.includes(job.location)) {
         existing.locations.push(job.location);
       }
@@ -82,6 +88,7 @@ async function discoverDelhiNcrCompanies(): Promise<DiscoveredCompany[]> {
       companyMap.set(normalized, {
         name: job.company.trim(),
         normalizedName: normalized,
+        logoUrl: validLogo,
         jobCount: 1,
         locations: job.location ? [job.location] : [],
         sources: job.source ? [job.source] : [],
@@ -171,6 +178,7 @@ export async function ingestStartupsFromJobs(): Promise<{
           name: company.name,
           slug,
           city,
+          logoUrl: company.logoUrl || null,
           dataSource: "crawler",
           latitude: null,
           longitude: null,

@@ -3,8 +3,10 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
+import { UserButton } from '@clerk/nextjs';
+import { useTheme } from 'next-themes';
 import {
-  Search, Map, LayoutGrid, ArrowLeft, X, Loader2, ChevronUp, Building2
+  Search, Map, LayoutGrid, ArrowLeft, X, Loader2, ChevronUp, Building2, Moon, Sun
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -58,6 +60,10 @@ export default function StartupRadarPage() {
   const [showFilters, setShowFilters] = useState(false);
   const [showMobileList, setShowMobileList] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
+
+  const { theme, setTheme } = useTheme();
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
 
   const debounceRef = useRef<NodeJS.Timeout | null>(null);
   const loadMoreRef = useRef<HTMLDivElement | null>(null);
@@ -207,64 +213,66 @@ export default function StartupRadarPage() {
         <div className="max-w-[1600px] mx-auto px-4 py-3">
           <div className="flex items-center justify-between gap-4">
             <div className="flex items-center gap-3 min-w-0">
-              <Link href="/dashboard">
-                <Button variant="ghost" size="sm" className="h-8 px-2.5 rounded-xl text-xs gap-1.5 text-muted-foreground hover:text-foreground -ml-2">
-                  <ArrowLeft className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">Dashboard</span>
-                </Button>
-              </Link>
-              <div className="hidden sm:block w-px h-6 bg-border/60" />
               <div className="min-w-0">
-                <h1 className="text-lg sm:text-xl font-bold truncate" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
-                  <span className="gradient-brand-text">Startup Radar</span>
+                <h1 className="text-lg sm:text-xl font-bold truncate flex items-center gap-2" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
+                  <span className="text-foreground">Startup Radar</span>
+                  <span className="text-muted-foreground">✨</span>
                 </h1>
                 <p className="text-[11px] text-muted-foreground hidden sm:block">
-                  Discover Delhi NCR startups and see who&apos;s hiring.
+                  Discover startups in Delhi NCR and see who&apos;s hiring.
                 </p>
               </div>
             </div>
 
             {/* Search */}
-            <div className="flex-1 max-w-md">
-              <div className="relative">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+            <div className="flex-1 max-w-md mx-4 hidden md:block">
+              <div className="relative group">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
                 <Input
                   value={searchInput}
                   onChange={(e) => handleSearchChange(e.target.value)}
                   placeholder="Search startups, sectors, roles..."
-                  className="pl-10 h-9 rounded-xl bg-muted/40 border-border/60 text-sm"
+                  className="pl-10 h-10 rounded-xl bg-muted/40 border-border/60 text-sm focus-visible:ring-1 focus-visible:ring-primary/30 transition-all"
                 />
-                {searchInput && (
+                {searchInput ? (
                   <button onClick={() => handleSearchChange('')} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground">
                     <X className="w-3.5 h-3.5" />
                   </button>
+                ) : (
+                  <div className="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] font-medium text-muted-foreground/60 bg-background/50 border border-border/40 px-1.5 py-0.5 rounded">
+                    /
+                  </div>
                 )}
               </div>
             </div>
 
-            {/* View Toggle */}
-            <div className="flex items-center gap-2">
-              <span className="text-xs text-muted-foreground hidden md:inline">{totalCount.toLocaleString()} startups</span>
-              <div className="flex items-center bg-muted/40 rounded-xl p-0.5 border border-border/60">
-                {(['map', 'grid'] as const).map(mode => (
-                  <button
-                    key={mode}
-                    onClick={() => setViewMode(mode)}
-                    className={cn(
-                      'flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all',
-                      viewMode === mode ? 'bg-primary text-primary-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
-                    )}
-                  >
-                    {mode === 'map' ? <Map className="w-3.5 h-3.5" /> : <LayoutGrid className="w-3.5 h-3.5" />}
-                    {mode === 'map' ? 'Map' : 'Grid'}
-                  </button>
-                ))}
+            {/* Right Actions */}
+            <div className="flex items-center gap-2 sm:gap-4 flex-shrink-0">
+              {mounted && (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+                  className="rounded-full text-muted-foreground hover:text-foreground hover:bg-muted/50 w-9 h-9"
+                >
+                  {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+                </Button>
+              )}
+              
+              <div className="flex items-center gap-2 pl-2 border-l border-border/40">
+                <UserButton 
+                  appearance={{
+                    elements: {
+                      userButtonAvatarBox: "w-8 h-8 rounded-full border border-border/60"
+                    }
+                  }}
+                />
               </div>
             </div>
           </div>
 
-          {/* Filters */}
-          <div className="mt-3">
+          {/* Filters Row */}
+          <div className="mt-4 flex items-center justify-between">
             <StartupFilters
               selectedArea={selectedArea} selectedSector={selectedSector}
               selectedFunding={selectedFunding} selectedHiring={selectedHiring}
@@ -276,12 +284,29 @@ export default function StartupRadarPage() {
               onToggleExpanded={() => setShowFilters(!showFilters)}
               onClearAll={clearFilters}
             />
+
+            {/* View Toggle */}
+            <div className="flex items-center bg-muted/40 rounded-xl p-1 border border-border/60 ml-4 flex-shrink-0">
+              {(['map', 'grid'] as const).map(mode => (
+                <button
+                  key={mode}
+                  onClick={() => setViewMode(mode)}
+                  className={cn(
+                    'flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all',
+                    viewMode === mode ? 'bg-primary/10 text-primary border border-primary/20 shadow-sm' : 'text-muted-foreground hover:text-foreground transparent'
+                  )}
+                >
+                  {mode === 'map' ? <Map className="w-3.5 h-3.5" /> : <LayoutGrid className="w-3.5 h-3.5" />}
+                  {mode === 'map' ? 'Map' : 'Grid'}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
       </div>
 
       {/* ─── Main Content ────────────────────────────────────────────────── */}
-      <div className="flex-1 flex overflow-hidden min-h-0">
+      <div className="flex-1 flex overflow-hidden min-h-0 relative">
         {/* ─── Map / Grid area ─────────────────────────────────────────── */}
         <div className="flex-1 relative min-w-0 min-h-0 overflow-hidden">
           {/* Loading */}
@@ -354,7 +379,7 @@ export default function StartupRadarPage() {
             </div>
           )}
 
-          {/* Detail panel overlay */}
+          {/* ─── Detail Panel: floating card above the map ─────────────── */}
           {selectedStartup && (
             <StartupDetailPanel startup={selectedStartup} onClose={() => setSelectedStartup(null)} />
           )}

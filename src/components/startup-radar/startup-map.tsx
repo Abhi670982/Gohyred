@@ -207,60 +207,103 @@ export default function StartupMap({ startups, center, selectedStartup, onSelect
     return () => clearTimeout(timer);
   }, [viewMode]);
 
-  // Update markers when startups or selection changes
+  // Update markers when startups, selection, or zoom changes
   useEffect(() => {
     const map = mapInstanceRef.current;
-    const markersLayer = markersLayerRef.current;
-    if (!map || !markersLayer) return;
+    if (!map) return;
 
-    // Clear existing markers
-    markersLayer.clearLayers();
+    const renderMarkers = () => {
+      const markersLayer = markersLayerRef.current;
+      if (!markersLayer) return;
+      markersLayer.clearLayers();
 
-    // Group startups by location for spiderfy
-    const locationGroups = groupByLocation(startups);
+      const zoom = map.getZoom();
+      // Only cluster markers that are literally on top of each other (within 12px)
+      // A higher threshold was merging all nearby-city markers into 2-3 mega-clusters
+      const distanceThreshold = zoom < 10 ? 40 : zoom < 13 ? 20 : 12;
 
-    // Track group index for each startup
-    const startupGroupIndices = new Map<string, number>();
-    const startupGroupTotals = new Map<string, number>();
-    for (const [, group] of locationGroups) {
-      group.forEach((s, i) => {
-        startupGroupIndices.set(s.id, i);
-        startupGroupTotals.set(s.id, group.length);
-      });
-    }
+      const clusters = [];
+      const used = new Set<string>();
 
-    // Add new markers
-    startups.forEach(startup => {
-      if (startup.latitude == null || startup.longitude == null) return;
+      for (const startup of startups) {
+        if (startup.latitude == null || startup.longitude == null || used.has(startup.id)) continue;
+        const p1 = map.latLngToContainerPoint([startup.latitude, startup.longitude]);
+        
+        const clusterGroup = [startup];
+        used.add(startup.id);
 
-      const isSelected = selectedStartup?.id === startup.id;
-      const icon = createMarkerIcon(startup, isSelected);
-      const marker = L.marker([startup.latitude, startup.longitude], { icon });
-
-      // Apply spiderfy offset for overlapping markers
-      const groupIndex = startupGroupIndices.get(startup.id) || 0;
-      const groupTotal = startupGroupTotals.get(startup.id) || 1;
-      if (groupTotal > 1) {
-        const [dx, dy] = getSpiderfyOffset(groupIndex, groupTotal);
-        const point = map.latLngToContainerPoint([startup.latitude, startup.longitude]);
-        const offsetLatLng = map.containerPointToLatLng([point.x + dx, point.y + dy]);
-        marker.setLatLng(offsetLatLng);
+        for (const other of startups) {
+          if (other.latitude == null || other.longitude == null || used.has(other.id)) continue;
+          const p2 = map.latLngToContainerPoint([other.latitude, other.longitude]);
+          const dist = Math.sqrt(Math.pow(p1.x - p2.x, 2) + Math.pow(p1.y - p2.y, 2));
+          
+          if (dist < distanceThreshold) {
+            clusterGroup.push(other);
+            used.add(other.id);
+          }
+        }
+        clusters.push(clusterGroup);
       }
 
-      marker.bindTooltip(
-        `<div style="font-family: system-ui; font-size: 11px; font-weight: 600; white-space: nowrap;">
-          ${startup.name}${startup.hiring ? ` <span style="color: #10b981; font-size: 9px; margin-left: 3px;">${startup.activeJobCount} jobs</span>` : ''}
-        </div>`,
-        { className: 'startup-tooltip', direction: 'top', offset: [0, -8] }
-      );
+      clusters.forEach(group => {
+        const primary = group.find(s => s.id === selectedStartup?.id) || group[0];
+        const isSelected = selectedStartup?.id === primary.id;
 
-      marker.on('click', () => {
-        userInteractedRef.current = true;
-        onSelectStartup(startup);
+        if (group.length > 1 && zoom < 15 && !isSelected) {
+          // Render Cluster
+          const size = 36;
+          const html = `<div style="
+            width: ${size}px; height: ${size}px; border-radius: 50%;
+            background: linear-gradient(135deg, #312e81, #1e40af);
+            border: 2px solid #6366f1; box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+            display: flex; align-items: center; justify-content: center;
+            color: #fff; font-size: 13px; font-weight: 700; font-family: system-ui;
+          ">${group.length}</div>`;
+
+          const icon = L.divIcon({
+            className: '', html, iconSize: [size, size], iconAnchor: [size / 2, size / 2]
+          });
+
+          const marker = L.marker([primary.latitude!, primary.longitude!], { icon });
+          marker.bindTooltip(`Cluster of ${group.length} startups. Click to zoom.`, { className: 'startup-tooltip', direction: 'top', offset: [0, -8] });
+          marker.on('click', () => {
+            userInteractedRef.current = true;
+            map.flyTo([primary.latitude!, primary.longitude!], map.getZoom() + 2, { duration: 0.5 });
+          });
+          markersLayer.addLayer(marker);
+        } else {
+          // Render Individual (or Spiderfied if still clustered but zoomed in)
+          group.forEach((startup, i) => {
+            const isSel = selectedStartup?.id === startup.id;
+            const icon = createMarkerIcon(startup, isSel);
+            const marker = L.marker([startup.latitude!, startup.longitude!], { icon });
+
+            if (group.length > 1) {
+              const [dx, dy] = getSpiderfyOffset(i, group.length);
+              const pt = map.latLngToContainerPoint([startup.latitude!, startup.longitude!]);
+              marker.setLatLng(map.containerPointToLatLng([pt.x + dx, pt.y + dy]));
+            }
+
+            marker.bindTooltip(
+              `<div style="font-family: system-ui; font-size: 11px; font-weight: 600; white-space: nowrap;">
+                ${startup.name}${startup.hiring ? ` <span style="color: #10b981; font-size: 9px; margin-left: 3px;">${startup.activeJobCount} jobs</span>` : ''}
+              </div>`,
+              { className: 'startup-tooltip', direction: 'top', offset: [0, -8] }
+            );
+
+            marker.on('click', () => {
+              userInteractedRef.current = true;
+              onSelectStartup(startup);
+            });
+
+            markersLayer.addLayer(marker);
+          });
+        }
       });
+    };
 
-      markersLayer.addLayer(marker);
-    });
+    renderMarkers();
+    map.on('zoomend', renderMarkers);
 
     // Fit bounds on initial load only
     if (!initialFitDoneRef.current && startups.length > 0) {
@@ -274,6 +317,10 @@ export default function StartupMap({ startups, center, selectedStartup, onSelect
         initialFitDoneRef.current = true;
       }
     }
+
+    return () => {
+      map.off('zoomend', renderMarkers);
+    };
   }, [startups, selectedStartup, onSelectStartup]);
 
   // Fly to selected startup (only when selection actually changes)
@@ -293,7 +340,15 @@ export default function StartupMap({ startups, center, selectedStartup, onSelect
 
         // Debounce to avoid rapid successive fly-tos
         flyToTimeoutRef.current = setTimeout(() => {
-          map.flyTo([selectedStartup.latitude!, selectedStartup.longitude!], 14, { duration: 0.8 });
+          const targetZoom = 14;
+          const targetPoint = map.project([selectedStartup.latitude!, selectedStartup.longitude!], targetZoom);
+          
+          // Popup is now a compact card at the bottom. 
+          // We shift the target point down by ~80px so the marker appears slightly above center.
+          targetPoint.y += 80;
+          
+          const offsetLatLng = map.unproject(targetPoint, targetZoom);
+          map.flyTo(offsetLatLng, targetZoom, { duration: 0.8 });
         }, 100);
       }
     }
