@@ -119,9 +119,10 @@ export function PricingCard({ plan, interval, index = 0, currentPlanId }: Pricin
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: 24 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.4, delay: index * 0.1 }}
+      initial={{ opacity: 0, y: 8 }}
+      whileInView={{ opacity: 1, y: 0 }}
+      viewport={{ once: true, margin: "30px" }}
+      transition={{ duration: 0.25, delay: index * 0.04, ease: 'easeOut' }}
       className={cn(
         'relative rounded-2xl p-7 flex flex-col border transition-all duration-300',
         plan.recommended

@@ -493,20 +493,11 @@ export default function JobsPage() {
         // Wait for the optimistic fetch to finish before proceeding
         await optimisticFetchPromise;
 
-        const hasResumeData = Boolean(
-          profVal?.resumeUrl || profVal?.resumeText || (profVal?.skills && profVal.skills.length > 0)
-        );
-        const isUserLoggedOut = !(userRes.status === 'fulfilled' && userRes.value);
-
-        if (!hasExplicitFilters && (hasResumeData || isUserLoggedOut)) {
+        // When no explicit filters are applied, always fetch default job listings.
+        if (!hasExplicitFilters) {
           setSkillWarning(false);
           const defaultQuery = `source=careers&sourceCategory=COMPANY_CAREER&sortBy=postedAt&order=desc${isUserLoggedOut ? '&limit=40' : ''}`;
           await fetchFilteredJobs(defaultQuery, false);
-        } else if (!hasExplicitFilters && !hasResumeData && !isUserLoggedOut) {
-          setSkillWarning(false);
-          setJobs([]);
-          setTotalJobsCount(0);
-          setTotalPages(1);
         }
         initialDataLoaded.current = true;
 
@@ -650,7 +641,8 @@ export default function JobsPage() {
     }
     const hasResume = Boolean(profile?.resumeUrl || profile?.resumeText);
     if (!hasResume) {
-      setShowResumeModal(true);
+      // Previously prompted user to upload resume. Updated to show skill warning instead.
+      setSkillWarning(true);
       return;
     }
     const userSkills = profile.skills?.map((s: any) => s.name) || [];
@@ -845,7 +837,12 @@ export default function JobsPage() {
 
   return (
     <>
-      <main className="flex-1 p-3 sm:p-4 lg:p-6 max-w-[1440px] w-full mx-auto space-y-5">
+      <motion.main
+        initial={{ opacity: 0, y: 8 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.25, ease: 'easeOut' }}
+        className="flex-1 p-3 sm:p-4 lg:p-6 max-w-[1440px] w-full mx-auto space-y-5"
+      >
         {/* Back Button */}
         <div>
           <Button
@@ -1432,7 +1429,7 @@ export default function JobsPage() {
 
 
 
-      </main>
+      </motion.main>
 
       {/* Toast Notification */}
       <AnimatePresence>

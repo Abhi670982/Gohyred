@@ -119,9 +119,9 @@ export default function PricingPage() {
         <div className="relative z-10 max-w-4xl mx-auto px-4 sm:px-6 text-center">
           {/* Eyebrow */}
           <motion.div
-            initial={{ opacity: 0, y: -12 }}
+            initial={{ opacity: 0, y: -8 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5 }}
+            transition={{ duration: 0.25 }}
             className="inline-flex items-center gap-2 bg-primary/10 border border-primary/25 text-primary hover:bg-primary/20 hover:text-white hover:border-primary/50 hover:shadow-[0_0_12px_rgba(59,130,246,0.25)] transition-all duration-200 text-xs font-semibold px-4 py-1.5 rounded-full mb-6 cursor-pointer"
           >
             <Zap className="w-3.5 h-3.5" aria-hidden="true" />
@@ -131,9 +131,9 @@ export default function PricingPage() {
           {/* Heading */}
           <motion.h1
             id="pricing-hero-heading"
-            initial={{ opacity: 0, y: 16 }}
+            initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.55, delay: 0.05 }}
+            transition={{ duration: 0.25, delay: 0.03 }}
             className="text-4xl sm:text-5xl lg:text-6xl font-extrabold leading-tight mb-5"
           >
             Invest in your{' '}
@@ -142,9 +142,9 @@ export default function PricingPage() {
 
           {/* Subtitle */}
           <motion.p
-            initial={{ opacity: 0, y: 16 }}
+            initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.55, delay: 0.1 }}
+            transition={{ duration: 0.25, delay: 0.06 }}
             className="text-muted-foreground text-base sm:text-lg max-w-2xl mx-auto leading-relaxed"
           >
             From your first job search to landing your dream role, Gohyred grows with you.
@@ -177,7 +177,7 @@ export default function PricingPage() {
           <motion.p
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
-            transition={{ delay: 0.5 }}
+            transition={{ delay: 0.15, duration: 0.2 }}
             className="text-center text-xs text-muted-foreground mt-8"
           >
             All prices are in Indian Rupees (INR) and inclusive of applicable taxes.

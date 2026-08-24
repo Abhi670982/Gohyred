@@ -317,7 +317,12 @@ export default function ProfilePage() {
 
 
   return (
-    <main className="flex-1 p-3 sm:p-4 lg:p-6 max-w-5xl mx-auto w-full space-y-5">
+    <motion.main
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.25, ease: 'easeOut' }}
+      className="flex-1 p-3 sm:p-4 lg:p-6 max-w-5xl mx-auto w-full space-y-5"
+    >
       {/* Back Button */}
       <div>
         <Button
@@ -760,6 +765,6 @@ export default function ProfilePage() {
       </Dialog>
 
       {/* Toast Notification */}
-    </main>
+    </motion.main>
   );
 }

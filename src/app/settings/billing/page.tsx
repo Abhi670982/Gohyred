@@ -86,7 +86,12 @@ export default function BillingPage() {
   };
 
   return (
-    <main className="flex-1 p-4 lg:p-6 max-w-4xl mx-auto w-full space-y-6">
+    <motion.main
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.25, ease: 'easeOut' }}
+      className="flex-1 p-4 lg:p-6 max-w-4xl mx-auto w-full space-y-6"
+    >
       {/* Back Link */}
       <div className="mb-2">
         <Button
@@ -274,6 +279,6 @@ export default function BillingPage() {
           </div>
         )}
       </motion.div>
-    </main>
+    </motion.main>
   );
 }
