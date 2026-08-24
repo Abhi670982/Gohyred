@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useCallback } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import type { Startup } from './startup-card';
@@ -10,6 +10,7 @@ interface StartupMapProps {
   center: [number, number];
   selectedStartup: Startup | null;
   onSelectStartup: (startup: Startup) => void;
+  viewMode?: 'map' | 'grid';
 }
 
 // Fix Leaflet default icon issue in Next.js
@@ -19,6 +20,8 @@ L.Icon.Default.mergeOptions({
   iconUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/images/marker-icon.png',
   shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/images/marker-shadow.png',
 });
+
+// ─── Marker Icon ────────────────────────────────────────────────────────────
 
 function createMarkerIcon(hiring: boolean, jobCount: number, isSelected: boolean): L.DivIcon {
   const baseSize = hiring ? 14 : 10;
@@ -47,13 +50,45 @@ function createMarkerIcon(hiring: boolean, jobCount: number, isSelected: boolean
   });
 }
 
-export default function StartupMap({ startups, center, selectedStartup, onSelectStartup }: StartupMapProps) {
+// ─── Spiderfy Offset for Overlapping Markers ────────────────────────────────
+
+function getSpiderfyOffset(index: number, total: number): [number, number] {
+  if (total <= 1) return [0, 0];
+  const angle = (2 * Math.PI * index) / total;
+  const radius = 20; // pixels offset
+  return [radius * Math.cos(angle), radius * Math.sin(angle)];
+}
+
+// Group startups by similar coordinates (within ~0.0005 degrees ≈ 55m)
+function groupByLocation(startups: Startup[]): Map<string, Startup[]> {
+  const groups = new Map<string, Startup[]>();
+  for (const s of startups) {
+    if (s.latitude == null || s.longitude == null) continue;
+    // Round to ~55m precision for grouping
+    const key = `${Math.round(s.latitude * 2000) / 2000},${Math.round(s.longitude * 2000) / 2000}`;
+    const existing = groups.get(key);
+    if (existing) {
+      existing.push(s);
+    } else {
+      groups.set(key, [s]);
+    }
+  }
+  return groups;
+}
+
+// ─── Component ──────────────────────────────────────────────────────────────
+
+export default function StartupMap({ startups, center, selectedStartup, onSelectStartup, viewMode = 'map' }: StartupMapProps) {
   const mapRef = useRef<HTMLDivElement>(null);
   const mapInstanceRef = useRef<L.Map | null>(null);
-  const markersRef = useRef<Map<string, L.Marker>>(new Map());
-  const selectedIdRef = useRef<string | null>(null);
+  const markersLayerRef = useRef<L.LayerGroup | null>(null);
+  const resizeObserverRef = useRef<ResizeObserver | null>(null);
+  const userInteractedRef = useRef(false);
+  const flyToTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const prevSelectedIdRef = useRef<string | null>(null);
+  const initialFitDoneRef = useRef(false);
 
-  // Initialize map
+  // Initialize map (runs once)
   useEffect(() => {
     if (!mapRef.current || mapInstanceRef.current) return;
 
@@ -62,6 +97,9 @@ export default function StartupMap({ startups, center, selectedStartup, onSelect
       zoom: 11,
       zoomControl: false,
       attributionControl: true,
+      // Prevent zoom from resetting on state changes
+      zoomAnimation: true,
+      fadeAnimation: true,
     });
 
     L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
@@ -71,22 +109,68 @@ export default function StartupMap({ startups, center, selectedStartup, onSelect
     }).addTo(map);
 
     L.control.zoom({ position: 'topright' }).addTo(map);
+
+    // Create a single layer group for all markers
+    const markersLayer = L.layerGroup().addTo(map);
+    markersLayerRef.current = markersLayer;
+
+    // Track user interaction to avoid fighting their zoom/pan
+    map.on('mousedown', () => { userInteractedRef.current = true; });
+    map.on('zoomstart', () => { userInteractedRef.current = true; });
+    map.on('movestart', () => { userInteractedRef.current = true; });
+
+    // ResizeObserver for container dimension changes
+    resizeObserverRef.current = new ResizeObserver(() => {
+      if (mapInstanceRef.current) {
+        mapInstanceRef.current.invalidateSize({ animate: false });
+      }
+    });
+    resizeObserverRef.current.observe(mapRef.current);
+
     mapInstanceRef.current = map;
 
     return () => {
+      if (flyToTimeoutRef.current) clearTimeout(flyToTimeoutRef.current);
+      resizeObserverRef.current?.disconnect();
       map.remove();
       mapInstanceRef.current = null;
+      markersLayerRef.current = null;
     };
-  }, [center]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
-  // Update markers when startups change
+  // Invalidate map size when switching back from grid to map
   useEffect(() => {
     const map = mapInstanceRef.current;
-    if (!map) return;
+    if (!map || viewMode !== 'map') return;
+    // Small delay to ensure the container has its final dimensions
+    const timer = setTimeout(() => {
+      map.invalidateSize({ animate: false });
+    }, 50);
+    return () => clearTimeout(timer);
+  }, [viewMode]);
+
+  // Update markers when startups or selection changes
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    const markersLayer = markersLayerRef.current;
+    if (!map || !markersLayer) return;
 
     // Clear existing markers
-    markersRef.current.forEach(marker => map.removeLayer(marker));
-    markersRef.current.clear();
+    markersLayer.clearLayers();
+
+    // Group startups by location for spiderfy
+    const locationGroups = groupByLocation(startups);
+
+    // Track group index for each startup
+    const startupGroupIndices = new Map<string, number>();
+    const startupGroupTotals = new Map<string, number>();
+    for (const [, group] of locationGroups) {
+      group.forEach((s, i) => {
+        startupGroupIndices.set(s.id, i);
+        startupGroupTotals.set(s.id, group.length);
+      });
+    }
 
     // Add new markers
     startups.forEach(startup => {
@@ -94,7 +178,17 @@ export default function StartupMap({ startups, center, selectedStartup, onSelect
 
       const isSelected = selectedStartup?.id === startup.id;
       const icon = createMarkerIcon(startup.hiring, startup.activeJobCount, isSelected);
-      const marker = L.marker([startup.latitude, startup.longitude], { icon }).addTo(map);
+      const marker = L.marker([startup.latitude, startup.longitude], { icon });
+
+      // Apply spiderfy offset for overlapping markers
+      const groupIndex = startupGroupIndices.get(startup.id) || 0;
+      const groupTotal = startupGroupTotals.get(startup.id) || 1;
+      if (groupTotal > 1) {
+        const [dx, dy] = getSpiderfyOffset(groupIndex, groupTotal);
+        const point = map.latLngToContainerPoint([startup.latitude, startup.longitude]);
+        const offsetLatLng = map.containerPointToLatLng([point.x + dx, point.y + dy]);
+        marker.setLatLng(offsetLatLng);
+      }
 
       marker.bindTooltip(
         `<div style="font-family: system-ui; font-size: 11px; font-weight: 600; white-space: nowrap;">
@@ -103,43 +197,54 @@ export default function StartupMap({ startups, center, selectedStartup, onSelect
         { className: 'startup-tooltip', direction: 'top', offset: [0, -8] }
       );
 
-      marker.on('click', () => onSelectStartup(startup));
-      markersRef.current.set(startup.id, marker);
+      marker.on('click', () => {
+        userInteractedRef.current = true;
+        onSelectStartup(startup);
+      });
+
+      markersLayer.addLayer(marker);
     });
+
+    // Fit bounds on initial load only
+    if (!initialFitDoneRef.current && startups.length > 0) {
+      const bounds = L.latLngBounds(
+        startups
+          .filter(s => s.latitude != null && s.longitude != null)
+          .map(s => [s.latitude!, s.longitude!] as [number, number])
+      );
+      if (bounds.isValid()) {
+        map.fitBounds(bounds, { padding: [40, 40], maxZoom: 13 });
+        initialFitDoneRef.current = true;
+      }
+    }
   }, [startups, selectedStartup, onSelectStartup]);
 
-  // Fly to selected startup
+  // Fly to selected startup (only when selection actually changes)
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map) return;
 
-    if (selectedStartup?.latitude && selectedStartup?.longitude) {
-      // Only fly if the selected startup changed
-      if (selectedIdRef.current !== selectedStartup.id) {
-        selectedIdRef.current = selectedStartup.id;
-        map.flyTo([selectedStartup.latitude, selectedStartup.longitude], 14, { duration: 0.8 });
-      }
+    const newId = selectedStartup?.id || null;
 
-      // Update marker appearance
-      const marker = markersRef.current.get(selectedStartup.id);
-      if (marker) {
-        const icon = createMarkerIcon(selectedStartup.hiring, selectedStartup.activeJobCount, true);
-        marker.setIcon(icon);
+    // Only fly if the selected startup actually changed
+    if (newId !== prevSelectedIdRef.current) {
+      prevSelectedIdRef.current = newId;
+
+      if (selectedStartup?.latitude && selectedStartup?.longitude) {
+        // Clear any pending fly-to
+        if (flyToTimeoutRef.current) clearTimeout(flyToTimeoutRef.current);
+
+        // Debounce to avoid rapid successive fly-tos
+        flyToTimeoutRef.current = setTimeout(() => {
+          map.flyTo([selectedStartup.latitude!, selectedStartup.longitude!], 14, { duration: 0.8 });
+        }, 100);
       }
     }
 
-    // Reset previously selected marker
-    if (selectedStartup) {
-      markersRef.current.forEach((marker, id) => {
-        if (id !== selectedStartup.id) {
-          const startup = startups.find(s => s.id === id);
-          if (startup) {
-            marker.setIcon(createMarkerIcon(startup.hiring, startup.activeJobCount, false));
-          }
-        }
-      });
-    }
-  }, [selectedStartup, startups]);
+    return () => {
+      if (flyToTimeoutRef.current) clearTimeout(flyToTimeoutRef.current);
+    };
+  }, [selectedStartup]);
 
   return (
     <div className="w-full h-full relative">

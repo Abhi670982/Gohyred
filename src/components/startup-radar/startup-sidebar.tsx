@@ -17,9 +17,9 @@ interface StartupSidebarProps {
 
 export default function StartupSidebar({ startups, selectedStartup, onSelectStartup, loading, hiringStartups }: StartupSidebarProps) {
   return (
-    <div className="hidden lg:flex w-80 flex-shrink-0 border-l border-border/60 bg-card/30 flex-col h-full">
+    <div className="hidden lg:flex w-80 flex-shrink-0 border-l border-border/60 bg-card/30 flex-col h-full min-h-0">
       {/* Startup List */}
-      <div className="flex-1 overflow-y-auto scrollbar-thin">
+      <div className="flex-1 overflow-y-auto scrollbar-thin min-h-0">
         <div className="p-3 border-b border-border/40">
           <p className="text-xs font-semibold text-foreground">
             {loading ? 'Loading...' : `${startups.length} startups`}
@@ -48,7 +48,7 @@ export default function StartupSidebar({ startups, selectedStartup, onSelectStar
       </div>
 
       {/* Job Pulse */}
-      <div className="border-t border-border/40">
+      <div className="border-t border-border/40 flex-shrink-0">
         <div className="p-3">
           <div className="flex items-center gap-2 mb-1">
             <Zap className="w-3.5 h-3.5 text-primary" />

@@ -1,10 +1,13 @@
 'use client';
 
+import { useCallback } from 'react';
 import Link from 'next/link';
-import { Building2, MapPin, Zap, ExternalLink, Check } from 'lucide-react';
+import { useRouter } from 'next/navigation';
+import { MapPin, Zap, ExternalLink, Check } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 import { formatFundingStage } from './startup-utils';
+import StartupLogo from './startup-logo';
 
 export interface Startup {
   id: string;
@@ -12,6 +15,7 @@ export interface Startup {
   slug: string;
   logoUrl?: string | null;
   website?: string | null;
+  domain?: string | null;
   description?: string | null;
   sector?: string | null;
   fundingStage: string;
@@ -46,13 +50,13 @@ export default function StartupCard({ startup, isSelected, onClick, variant = 's
         )}
       >
         <div className="flex items-start gap-3 mb-3">
-          <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center flex-shrink-0 overflow-hidden">
-            {startup.logoUrl ? (
-              <img src={startup.logoUrl} alt={startup.name} className="w-full h-full object-cover" />
-            ) : (
-              <Building2 className="w-5 h-5 text-primary" />
-            )}
-          </div>
+          <StartupLogo
+            logoUrl={startup.logoUrl}
+            domain={startup.domain}
+            website={startup.website}
+            name={startup.name}
+            size="lg"
+          />
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-1.5">
               <h3 className="text-sm font-bold text-foreground truncate">{startup.name}</h3>
@@ -98,10 +102,18 @@ export default function StartupCard({ startup, isSelected, onClick, variant = 's
     );
   }
 
-  // Sidebar variant
+  // Sidebar variant — selects on map first, then navigates to detail page
+  const router = useRouter();
+
+  const handleSidebarClick = useCallback(() => {
+    if (onClick) onClick();
+    // Navigate after a brief delay so the user sees the map selection
+    setTimeout(() => router.push(`/startup-radar/${startup.slug}`), 200);
+  }, [onClick, router, startup.slug]);
+
   return (
     <button
-      onClick={onClick}
+      onClick={handleSidebarClick}
       className={cn(
         'w-full p-3 rounded-xl border transition-all text-left group',
         isSelected
@@ -110,16 +122,14 @@ export default function StartupCard({ startup, isSelected, onClick, variant = 's
       )}
     >
       <div className="flex items-start gap-2.5">
-        <div className={cn(
-          'w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0 overflow-hidden',
-          isSelected ? 'bg-primary/20' : 'bg-primary/10'
-        )}>
-          {startup.logoUrl ? (
-            <img src={startup.logoUrl} alt={startup.name} className="w-full h-full object-cover" />
-          ) : (
-            <Building2 className={cn('w-4 h-4', isSelected ? 'text-primary' : 'text-primary/70')} />
-          )}
-        </div>
+        <StartupLogo
+          logoUrl={startup.logoUrl}
+          domain={startup.domain}
+          website={startup.website}
+          name={startup.name}
+          size="md"
+          className={isSelected ? 'bg-primary/20' : ''}
+        />
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1">
             <p className={cn(
