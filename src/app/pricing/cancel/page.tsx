@@ -21,9 +21,9 @@ export default function PricingCancelPage() {
 
       <div className="relative z-10 max-w-md w-full text-center space-y-8">
         <motion.div
-          initial={{ scale: 0.8, opacity: 0 }}
+          initial={{ scale: 0.95, opacity: 0 }}
           animate={{ scale: 1, opacity: 1 }}
-          transition={{ type: 'spring', damping: 15 }}
+          transition={{ duration: 0.25, ease: 'easeOut' }}
           className="flex flex-col items-center"
         >
           {/* Animated cancel container */}
@@ -45,9 +45,9 @@ export default function PricingCancelPage() {
 
         {/* Action Buttons */}
         <motion.div
-          initial={{ y: 20, opacity: 0 }}
+          initial={{ y: 8, opacity: 0 }}
           animate={{ y: 0, opacity: 1 }}
-          transition={{ delay: 0.15 }}
+          transition={{ duration: 0.25, delay: 0.06 }}
           className="flex flex-col sm:flex-row gap-3 justify-center"
         >
           <Link href="/pricing" className="w-full sm:w-auto">

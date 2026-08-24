@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { Bookmark, ArrowLeft } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
+import { motion } from 'framer-motion';
 import JobCard from '@/components/job-card';
 import Link from 'next/link';
 import {
@@ -73,7 +74,12 @@ export default function SavedJobsPage() {
   };
 
   return (
-    <main className="flex-1 p-3 sm:p-4 lg:p-6 max-w-[1400px] w-full mx-auto space-y-5">
+    <motion.main
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.25, ease: 'easeOut' }}
+      className="flex-1 p-3 sm:p-4 lg:p-6 max-w-[1400px] w-full mx-auto space-y-5"
+    >
       {/* Back Button */}
       <div>
         <Button
@@ -130,6 +136,6 @@ export default function SavedJobsPage() {
           })
         )}
       </div>
-    </main>
+    </motion.main>
   );
 }

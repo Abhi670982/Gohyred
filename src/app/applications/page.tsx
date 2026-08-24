@@ -82,7 +82,12 @@ export default function ApplicationsPage() {
   };
 
   return (
-    <main className="flex-1 p-3 sm:p-4 lg:p-6 max-w-[1400px] w-full mx-auto space-y-4 lg:space-y-6">
+    <motion.main
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.25, ease: 'easeOut' }}
+      className="flex-1 p-3 sm:p-4 lg:p-6 max-w-[1440px] w-full mx-auto space-y-4 lg:space-y-6"
+    >
           <div className="mb-4">
             <h1 className="text-2xl font-bold" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>My Applications</h1>
             <p className="text-muted-foreground text-sm mt-1">
@@ -134,9 +139,10 @@ export default function ApplicationsPage() {
                 return (
                   <motion.div
                     key={app._id}
-                    initial={{ opacity: 0, y: 10 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ delay: i * 0.05 }}
+                    initial={{ opacity: 0, y: 8 }}
+                    whileInView={{ opacity: 1, y: 0 }}
+                    viewport={{ once: true, margin: "20px" }}
+                    transition={{ duration: 0.2, delay: Math.min(i, 10) * 0.02, ease: 'easeOut' }}
                     className="card-premium p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 group"
                   >
                     <div className="flex items-center gap-3">
@@ -176,6 +182,6 @@ export default function ApplicationsPage() {
               })
             )}
           </div>
-        </main>
+        </motion.main>
   );
 }

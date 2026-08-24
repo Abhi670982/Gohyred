@@ -235,19 +235,15 @@ export default function PortalJobCard({
       return;
     }
 
-    if (hasUploadedResume === false) {
-      setShowResumeWarningModal(true);
-      return;
-    }
-
     executeApplyFlow();
   };
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: 20 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.35, delay: index * 0.06, ease: [0.22, 1, 0.36, 1] }}
+      initial={{ opacity: 0, y: 8 }}
+      whileInView={{ opacity: 1, y: 0 }}
+      viewport={{ once: true, margin: "50px" }}
+      transition={{ duration: 0.25, delay: Math.min(index, 10) * 0.03, ease: 'easeOut' }}
       whileHover={{ y: -2 }}
       className="card-premium cursor-pointer group relative overflow-hidden"
       onClick={handleApply}

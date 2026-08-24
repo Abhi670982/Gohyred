@@ -385,11 +385,8 @@ export default function JobPortalsSection({
     datePosted
   ), [keyword, locationInput, selectedSkills, skillInput, selectedJobType, selectedExpLevel, remoteOnly, datePosted]);
 
-  const canShowPortalJobs = useMemo(() => Boolean(
-    isLoggedOut || hasResume || (profileSkills && profileSkills.length > 0) || hasExplicitInput
-  ), [isLoggedOut, hasResume, profileSkills, hasExplicitInput]);
-
-  const isRestricted = isLoggedOut || !hasResume;
+  const canShowPortalJobs = true;
+  const isRestricted = isLoggedOut;
 
   const resolveTs = (job: PortalJobDTOV1): number => {
     if (!job.postedAtISO) return 0;

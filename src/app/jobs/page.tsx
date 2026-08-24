@@ -493,20 +493,11 @@ export default function JobsPage() {
         // Wait for the optimistic fetch to finish before proceeding
         await optimisticFetchPromise;
 
-        const hasResumeData = Boolean(
-          profVal?.resumeUrl || profVal?.resumeText || (profVal?.skills && profVal.skills.length > 0)
-        );
-        const isUserLoggedOut = !(userRes.status === 'fulfilled' && userRes.value);
-
-        if (!hasExplicitFilters && (hasResumeData || isUserLoggedOut)) {
+        // When no explicit filters are applied, always fetch default job listings.
+        if (!hasExplicitFilters) {
           setSkillWarning(false);
           const defaultQuery = `source=careers&sourceCategory=COMPANY_CAREER&sortBy=postedAt&order=desc${isUserLoggedOut ? '&limit=40' : ''}`;
           await fetchFilteredJobs(defaultQuery, false);
-        } else if (!hasExplicitFilters && !hasResumeData && !isUserLoggedOut) {
-          setSkillWarning(false);
-          setJobs([]);
-          setTotalJobsCount(0);
-          setTotalPages(1);
         }
         initialDataLoaded.current = true;
 
@@ -650,7 +641,8 @@ export default function JobsPage() {
     }
     const hasResume = Boolean(profile?.resumeUrl || profile?.resumeText);
     if (!hasResume) {
-      setShowResumeModal(true);
+      // Previously prompted user to upload resume. Updated to show skill warning instead.
+      setSkillWarning(true);
       return;
     }
     const userSkills = profile.skills?.map((s: any) => s.name) || [];
@@ -706,7 +698,7 @@ export default function JobsPage() {
   const profileSkills = profile?.skills?.map((s: any) => typeof s === 'string' ? s : s.name) || [];
   const isLoggedOut = !profileLoading && !user;
   const hasResume = Boolean(profile?.resumeUrl || profile?.resumeText || profileSkills.length > 0);
-  const isRestricted = isLoggedOut || !hasResume;
+  const isRestricted = isLoggedOut;
   const hasExplicitInput = Boolean(
     queryInput.trim() ||
     locationInput.trim() ||
@@ -718,7 +710,7 @@ export default function JobsPage() {
     remoteOnly ||
     datePosted
   );
-  const canShowJobs = isLoggedOut || hasResume || hasExplicitInput;
+  const canShowJobs = true;
 
   // Stable array derivation — must come before displayedJobs useMemo
   const jobsList = Array.isArray(jobs) ? jobs : [];
@@ -845,7 +837,12 @@ export default function JobsPage() {
 
   return (
     <>
-      <main className="flex-1 p-3 sm:p-4 lg:p-6 max-w-[1440px] w-full mx-auto space-y-5">
+      <motion.main
+        initial={{ opacity: 0, y: 8 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.25, ease: 'easeOut' }}
+        className="flex-1 p-3 sm:p-4 lg:p-6 max-w-[1440px] w-full mx-auto space-y-5"
+      >
         {/* Back Button */}
         <div>
           <Button
@@ -948,30 +945,7 @@ export default function JobsPage() {
           </div>
         </div>
 
-        {/* Compact Red Warning Resume Upload Card (Only for authenticated users without resume) */}
-        {!profileLoading && Boolean(user) && !hasResume && (
-          <div className="card-premium p-4 sm:p-5 flex flex-col sm:flex-row items-center justify-between gap-4 border-red-500/30 bg-red-500/10 dark:bg-red-950/20 rounded-2xl shadow-sm">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-red-500/20 border border-red-500/30 flex items-center justify-center flex-shrink-0 text-red-600 dark:text-red-400">
-                <AlertTriangle className="w-5 h-5 text-red-600 dark:text-red-400" />
-              </div>
-              <div>
-                <h4 className="text-sm font-bold text-foreground">
-                  Please upload your resume to get personalized job recommendations.
-                </h4>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  Upload your resume to unlock AI-powered skill matching and accurate recommendations.
-                </p>
-              </div>
-            </div>
-            <Link href="/resume">
-              <Button size="sm" className="rounded-xl gradient-brand text-white border-0 font-semibold text-xs shadow-md whitespace-nowrap btn-press">
-                <Upload className="w-3.5 h-3.5 mr-1.5" />
-                Upload Resume
-              </Button>
-            </Link>
-          </div>
-        )}
+
 
 
 
@@ -1455,7 +1429,7 @@ export default function JobsPage() {
 
 
 
-      </main>
+      </motion.main>
 
       {/* Toast Notification */}
       <AnimatePresence>

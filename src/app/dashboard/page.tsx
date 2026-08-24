@@ -32,8 +32,10 @@ function StatCard({ icon: Icon, label, value, change, color, href }: {
 }) {
   const content = (
     <motion.div
-      initial={{ opacity: 0, y: 16 }}
-      animate={{ opacity: 1, y: 0 }}
+      initial={{ opacity: 0, y: 8 }}
+      whileInView={{ opacity: 1, y: 0 }}
+      viewport={{ once: true, margin: "20px" }}
+      transition={{ duration: 0.25, ease: 'easeOut' }}
       whileHover={{ y: -2 }}
       className={cn(
         'card-premium p-5 group relative overflow-hidden',
@@ -277,9 +279,9 @@ export default function DashboardPage() {
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: 15 }}
+      initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.5, ease: "easeOut" }}
+      transition={{ duration: 0.25, ease: "easeOut" }}
       className="flex-1 p-3 sm:p-4 lg:p-6 max-w-[1440px] w-full mx-auto space-y-5"
     >
 
