@@ -37,10 +37,21 @@ interface StartupCardProps {
   variant?: 'sidebar' | 'grid';
 }
 
+import { useEffect, useRef } from 'react';
+
 export default function StartupCard({ startup, isSelected, onClick, variant = 'sidebar' }: StartupCardProps) {
+  const cardRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (isSelected && cardRef.current) {
+      cardRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  }, [isSelected]);
+
   if (variant === 'grid') {
     return (
       <Link
+        ref={cardRef as any}
         href={`/startup-radar/${startup.slug}`}
         className={cn(
           'card-premium card-hover p-4 text-left w-full transition-all block',
@@ -103,6 +114,7 @@ export default function StartupCard({ startup, isSelected, onClick, variant = 's
   // Sidebar variant — selects on map and opens detail panel
   return (
     <button
+      ref={cardRef as any}
       onClick={onClick}
       className={cn(
         'w-full p-3 rounded-xl border transition-all text-left group',
