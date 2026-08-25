@@ -291,7 +291,6 @@ export default function JobsPage() {
     if (activeQuery) params.set('q', activeQuery);
     if (activeLocation) params.set('location', activeLocation);
     if (remoteOnly) params.set('remote', 'true');
-    if (user?._id) params.set('userId', user._id);
     const effectiveSortBy = sortBy === 'oldest' ? 'oldest' : 'latest';
     const effectiveOrder = sortBy === 'oldest' ? 'asc' : 'desc';
     params.set('sortBy', effectiveSortBy);
@@ -316,16 +315,18 @@ export default function JobsPage() {
     const limit = cachedIsPro ? '20' : '20'; // Always 20 for logged-in; logged-out also uses default 20
     params.set('limit', limit);
     return params.toString();
-  }, [activeQuery, activeLocation, remoteOnly, user, sortBy, selectedSources, selectedJobTypes, selectedExpLevels, selectedSkills, datePosted, currentPage]);
+  }, [activeQuery, activeLocation, remoteOnly, sortBy, selectedSources, selectedJobTypes, selectedExpLevels, selectedSkills, datePosted, currentPage]);
 
   // 2. Fetch jobs — serve from the in-memory cache when possible.
   //    The cache survives client-side navigation (component remount) but is
   //    cleared on browser refresh / tab close, so returning to this page does
   //    NOT hit the API again, while a hard refresh always refetches.
-  const fetchFilteredJobs = async (searchParamsString: string, isManual = false) => {
-    setIsSearching(true);
-    if (isManual) {
-      setIsManualSearching(true);
+  const fetchFilteredJobs = async (searchParamsString: string, isManual = false, backgroundRefresh = false) => {
+    if (!backgroundRefresh) {
+      setIsSearching(true);
+      if (isManual) {
+        setIsManualSearching(true);
+      }
     }
     const parsedParams = new URLSearchParams(searchParamsString);
     const requestedPage = parseInt(parsedParams.get('page') || '1', 10);
@@ -468,9 +469,11 @@ export default function JobsPage() {
     } finally {
       jobsInFlight.delete(cacheKey);
       setLoading(false);
-      setIsSearching(false);
-      setIsManualSearching(false);
-      setFilterLoading(false);
+      if (!backgroundRefresh) {
+        setIsSearching(false);
+        setIsManualSearching(false);
+        setFilterLoading(false);
+      }
       setStaleRefresh(false);
     }
   };
@@ -494,7 +497,20 @@ export default function JobsPage() {
 
         const params = new URLSearchParams(searchString.replace(/^\?/, ''));
 
-        // ── PARALLEL AUTH + DATA FETCH ─────────────────────────────────────────
+        // ── FIRE JOBS FETCH IMMEDIATELY (don't wait for auth) ──────────────
+        // Jobs are public — render them ASAP. Auth/profile arrive later.
+        let searchStringForJobs = searchString;
+        const paramsForJobs = new URLSearchParams(searchStringForJobs.replace(/^\?/, ''));
+        const hasExplicitFilters = Boolean(
+          paramsForJobs.get('q') || paramsForJobs.get('location') || paramsForJobs.get('remote') ||
+          paramsForJobs.get('source') || paramsForJobs.get('jobType') || paramsForJobs.get('experienceLevel') ||
+          paramsForJobs.get('skills')
+        );
+        const jobsFetchPromise = hasExplicitFilters
+          ? fetchFilteredJobs(paramsForJobs.toString(), false)
+          : fetchFilteredJobs(`source=careers&sourceCategory=COMPANY_CAREER&sortBy=postedAt&order=desc&page=1&limit=20`, false);
+
+        // ── PARALLEL AUTH + DATA FETCH (non-blocking) ─────────────────────────────
         let profVal: DbProfile | null = null;
         const [userRes, savedRes, appsRes, profRes, usageRes] = await Promise.allSettled([
           fetchCurrentUser(),
@@ -521,7 +537,8 @@ export default function JobsPage() {
           setUsageStats(usageRes.value.data);
         }
 
-        // Restore filter UI state from URL params
+        // Restore filter UI state from URL params (must happen before jobs fetch
+        // so the cache key includes the correct filter state)
         if (params.get('q')) {
           setQueryInput(params.get('q') || '');
           setActiveQuery(params.get('q') || '');
@@ -539,28 +556,13 @@ export default function JobsPage() {
         if (params.get('jobType')) setSelectedJobTypes(params.get('jobType')!.split(','));
         if (params.get('experienceLevel')) setSelectedExpLevels(params.get('experienceLevel')!.split(','));
 
-        let loadedSkills: string[] = [];
         if (params.get('skills')) {
-          loadedSkills = params.get('skills')!.split(',');
+          const loadedSkills = params.get('skills')!.split(',');
           setSelectedSkills(loadedSkills);
         }
 
-        // ── SINGLE AUTHORSATIVE JOBS FETCH ───────────────────────────────────
-        // Check cache first — if cached, no API call needed.
-        // Only fetch once: either from URL params or default careers query.
-        const hasExplicitFilters = Boolean(
-          params.get('q') || params.get('location') || params.get('remote') ||
-          params.get('source') || params.get('jobType') || params.get('experienceLevel') ||
-          params.get('skills')
-        );
-
-        if (hasExplicitFilters) {
-          await fetchFilteredJobs(params.toString(), false);
-        } else {
-          setSkillWarning(false);
-          const defaultQuery = `source=careers&sourceCategory=COMPANY_CAREER&sortBy=postedAt&order=desc&page=1&limit=${isLoggedOut ? '40' : '20'}`;
-          await fetchFilteredJobs(defaultQuery, false);
-        }
+        // Wait for the jobs fetch (started above in parallel with auth) to complete.
+        await jobsFetchPromise;
         initialDataLoaded.current = true;
 
       } catch (err) {
@@ -1076,8 +1078,8 @@ export default function JobsPage() {
                   setLoading(false);
                   setFilterLoading(false);
                   setStaleRefresh(true);
-                  // Trigger background refresh
-                  fetchFilteredJobs(q, false);
+                  // Trigger background refresh without touching UI state
+                  fetchFilteredJobs(q, false, true);
                 } else {
                   // No cache → fetch fresh data
                   setFilterLoading(true);
