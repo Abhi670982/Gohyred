@@ -86,6 +86,25 @@ const jobsInFlight = new Map<string, Promise<void>>();
 // Search debounce timer (module scope — survives remounts)
 let searchDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 
+// ── Session-storage key for the last Careers cache entry ───────────────
+// On remount, we read this key and probe the module-scope in-memory cache
+// to restore Company Careers jobs BEFORE any fetch pipeline fires.
+const CAREERS_CACHE_KEY_SESSION = 'gohyred_careers_cache_key';
+
+/**
+ * Build a stable, order-independent cache key for /api/jobs queries.
+ * - Normalizes 'sortBy=postedAt' → 'sortBy=latest' (same sort)
+ * - Sorts params alphabetically so insertion order never matters
+ */
+function normalizeJobsQueryString(raw: string): string {
+  const p = new URLSearchParams(raw);
+  // 'postedAt' is the legacy default for 'latest' — unify them
+  if (p.get('sortBy') === 'postedAt') p.set('sortBy', 'latest');
+  return new URLSearchParams(
+    Array.from(p.entries()).sort(([a], [b]) => a.localeCompare(b))
+  ).toString();
+}
+
 function matchesSidebarFilters(
   job: any,
   selectedJobTypes: string[],
@@ -331,7 +350,8 @@ export default function JobsPage() {
     const parsedParams = new URLSearchParams(searchParamsString);
     const requestedPage = parseInt(parsedParams.get('page') || '1', 10);
     setCurrentPage(requestedPage);
-    const cacheKey = JOBS_CACHE_PREFIX + searchParamsString;
+    const normalizedQuery = normalizeJobsQueryString(searchParamsString);
+    const cacheKey = JOBS_CACHE_PREFIX + normalizedQuery;
 
     // 1) Cache hit within TTL → restore the previous results instantly, no API call.
     const cached = jobsMemoryCache.get(cacheKey);
@@ -440,6 +460,11 @@ export default function JobsPage() {
               totalPages: data.totalPages || 1,
               timestamp: Date.now(),
             });
+            // Persist the Careers cache key so a remount can restore instantly
+            // without waiting for the fetch pipeline to build the key.
+            if (normalizedQuery.includes('sourceCategory=COMPANY_CAREER')) {
+              try { sessionStorage.setItem(CAREERS_CACHE_KEY_SESSION, cacheKey); } catch {}
+            }
           } else {
             jobsMemoryCache.delete(cacheKey);
           }
@@ -497,8 +522,35 @@ export default function JobsPage() {
 
         const params = new URLSearchParams(searchString.replace(/^\?/, ''));
 
+        // ── EARLY CAREERS CACHE CHECK (no skeleton, no fetch) ────────────
+        // Before starting any fetch pipeline, probe the module-scope cache
+        // using the persisted key. This eliminates the skeleton flash that
+        // occurred when the component remounted after client-side navigation.
+        let careersCacheRestoredFresh = false;
+        let careersCacheRestoredStale = false;
+        const storedCareersKey = (() => { try { return sessionStorage.getItem(CAREERS_CACHE_KEY_SESSION); } catch { return null; } })();
+        if (storedCareersKey) {
+          const cached = jobsMemoryCache.get(storedCareersKey);
+          if (cached) {
+            const age = Date.now() - cached.timestamp;
+            setJobs(cached.jobs || []);
+            setTotalJobsCount(cached.total || 0);
+            setTotalPages(cached.totalPages || 1);
+            setLoading(false);
+            if (age < JOBS_CACHE_TTL) {
+              careersCacheRestoredFresh = true;
+            } else {
+              careersCacheRestoredStale = true;
+              setStaleRefresh(true);
+            }
+          }
+        }
+
         // ── FIRE JOBS FETCH IMMEDIATELY (don't wait for auth) ──────────────
         // Jobs are public — render them ASAP. Auth/profile arrive later.
+        // When the early cache check restored fresh data, we skip the
+        // careers fetch entirely (zero network cost). Stale data triggers a
+        // background-only refresh so the UI is never blocked by a skeleton.
         let searchStringForJobs = searchString;
         const paramsForJobs = new URLSearchParams(searchStringForJobs.replace(/^\?/, ''));
         const hasExplicitFilters = Boolean(
@@ -506,9 +558,21 @@ export default function JobsPage() {
           paramsForJobs.get('source') || paramsForJobs.get('jobType') || paramsForJobs.get('experienceLevel') ||
           paramsForJobs.get('skills')
         );
-        const jobsFetchPromise = hasExplicitFilters
-          ? fetchFilteredJobs(paramsForJobs.toString(), false)
-          : fetchFilteredJobs(`source=careers&sourceCategory=COMPANY_CAREER&sortBy=postedAt&order=desc&page=1&limit=20`, false);
+        let jobsFetchPromise: Promise<void>;
+        if (careersCacheRestoredFresh) {
+          // Fresh cache restored — no API request needed.
+          jobsFetchPromise = Promise.resolve();
+        } else if (careersCacheRestoredStale) {
+          // Stale cache restored — fire background refresh only.
+          const bgQuery = hasExplicitFilters
+            ? normalizeJobsQueryString(paramsForJobs.toString())
+            : 'source=careers&sourceCategory=COMPANY_CAREER&sortBy=latest&order=desc&page=1&limit=20';
+          jobsFetchPromise = fetchFilteredJobs(bgQuery, false, true);
+        } else {
+          jobsFetchPromise = hasExplicitFilters
+            ? fetchFilteredJobs(paramsForJobs.toString(), false)
+            : fetchFilteredJobs(`source=careers&sourceCategory=COMPANY_CAREER&sortBy=postedAt&order=desc&page=1&limit=20`, false);
+        }
 
         // ── PARALLEL AUTH + DATA FETCH (non-blocking) ─────────────────────────────
         let profVal: DbProfile | null = null;
@@ -901,6 +965,7 @@ export default function JobsPage() {
     setStaleRefresh(false);
 
     sessionStorage.removeItem('gohyred_filter_query');
+    try { sessionStorage.removeItem(CAREERS_CACHE_KEY_SESSION); } catch {}
     // Drop cached job results so the reset state refetches fresh data.
     jobsMemoryCache.clear();
     window.history.pushState(null, '', window.location.pathname);
@@ -1057,7 +1122,7 @@ export default function JobsPage() {
                 // Restore careers data from cache before switching tabs.
                 // This prevents the skeleton flash when returning to careers.
                 const q = buildCurrentCareersQuery();
-                const cacheKey = JOBS_CACHE_PREFIX + q;
+                const cacheKey = JOBS_CACHE_PREFIX + normalizeJobsQueryString(q);
                 const cached = jobsMemoryCache.get(cacheKey);
                 const cacheIsValid = cached && (Date.now() - cached.timestamp) < JOBS_CACHE_TTL;
                 if (cacheIsValid) {
