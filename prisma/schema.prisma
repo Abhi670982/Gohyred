@@ -30,6 +30,7 @@ model User {
   parsingLogs          ResumeParsingLog[]
   savedJobs            SavedJob[]
   savedStartups        SavedStartup[]
+  startupSubmissions   StartupSubmission[]
   subscription         Subscription?
   crawlState           UserCrawlState?
   userJobs             UserJob[]
@@ -1018,3 +1019,38 @@ model SavedStartup {
   @@index([startupId])
   @@map("saved_startups")
 }
+
+enum StartupSubmissionStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model StartupSubmission {
+  id                String                  @id @default(uuid())
+  startupName       String
+  website           String
+  hiringUrl         String?
+  shortDescription  String
+  category          String
+  logoUrl           String?
+  location          String?
+  foundedYear       Int?
+  submitterEmail    String
+  status            StartupSubmissionStatus @default(PENDING)
+  userId            String?
+  reviewedBy        String?
+  reviewedAt        DateTime?
+  rejectionReason   String?
+  promotedStartupId String?
+  createdAt         DateTime                @default(now())
+  updatedAt         DateTime                @updatedAt
+
+  user              User?                   @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt(sort: Desc)])
+  @@index([website])
+  @@index([userId])
+  @@map("startup_submissions")
+}
+

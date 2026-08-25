@@ -3,9 +3,11 @@
 import { Filter } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { SECTORS } from '@/lib/startup-radar/constants';
+
+export { SECTORS };
 
 const AREAS = ['All Areas', 'Delhi', 'Gurugram', 'Noida', 'Faridabad', 'Ghaziabad'];
-const SECTORS = ['All Sectors', 'AI', 'SaaS', 'FinTech', 'EdTech', 'HealthTech', 'E-commerce', 'Mobility', 'Developer Tools', 'Other'];
 const FUNDING_STAGES = ['All Stages', 'Bootstrapped', 'Pre-Seed', 'Seed', 'Series A', 'Series B', 'Series C+', 'Growth'];
 const HIRING_FILTERS = ['All Startups', 'Hiring Now'];
 
