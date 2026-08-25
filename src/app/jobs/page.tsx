@@ -91,6 +91,12 @@ let searchDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 // to restore Company Careers jobs BEFORE any fetch pipeline fires.
 const CAREERS_CACHE_KEY_SESSION = 'gohyred_careers_cache_key';
 
+// ── DEBUG: Cross-route cache diagnostics ─────────────────────────────────────
+// Temporary logging to trace exactly where cached jobs are lost on remount.
+// Remove all __CC_DEBUG__ lines after the bug is identified and fixed.
+const __CC_DEBUG = typeof window !== 'undefined';
+function __ccLog(...args: any[]) { if (__CC_DEBUG) console.log('%c[CC-CACHE]', 'color:#10b981;font-weight:bold', ...args); }
+
 /**
  * Build a stable, order-independent cache key for /api/jobs queries.
  * - Normalizes 'sortBy=postedAt' → 'sortBy=latest' (same sort)
@@ -294,6 +300,21 @@ export default function JobsPage() {
   };
   const debounceTimerRef = useRef<NodeJS.Timeout | null>(null);
   const initialDataLoaded = useRef(false);
+  const __jobsPrevLen = useRef(jobs.length);
+
+  // DEBUG: Track every jobs state change to detect overwrites
+  useEffect(() => {
+    const prev = __jobsPrevLen.current;
+    const curr = jobs.length;
+    if (prev !== curr) {
+      __ccLog('JOBS STATE:', prev, '→', curr, 'jobs | loading:', loading, '| filterLoading:', filterLoading, '| staleRefresh:', staleRefresh);
+      if (curr === 0 && prev > 0) {
+        __ccLog('⚠️ JOBS WENT TO ZERO — possible overwrite!');
+        console.trace('[CC-CACHE] trace for jobs→0');
+      }
+    }
+    __jobsPrevLen.current = curr;
+  }, [jobs.length, loading, filterLoading, staleRefresh]);
 
   // Fetch total jobs count on component mount
   useEffect(() => {
@@ -341,6 +362,7 @@ export default function JobsPage() {
   //    cleared on browser refresh / tab close, so returning to this page does
   //    NOT hit the API again, while a hard refresh always refetches.
   const fetchFilteredJobs = async (searchParamsString: string, isManual = false, backgroundRefresh = false) => {
+    __ccLog('FETCH called | query:', searchParamsString, '| manual:', isManual, '| bg:', backgroundRefresh);
     if (!backgroundRefresh) {
       setIsSearching(true);
       if (isManual) {
@@ -356,7 +378,9 @@ export default function JobsPage() {
     // 1) Cache hit within TTL → restore the previous results instantly, no API call.
     const cached = jobsMemoryCache.get(cacheKey);
     const cacheIsValid = cached && (Date.now() - cached.timestamp) < JOBS_CACHE_TTL;
+    __ccLog('FETCH key:', cacheKey, '| hit:', !!cached, '| valid:', cacheIsValid, '| age:', cached ? Date.now() - cached.timestamp : 'N/A', '| ttl:', JOBS_CACHE_TTL);
     if (cacheIsValid) {
+      __ccLog('FETCH → fresh cache hit, restoring', cached!.jobs?.length, 'jobs, returning early');
       setJobs(cached!.jobs || []);
       setTotalJobsCount(cached!.total || 0);
       setTotalPages(cached!.totalPages || 1);
@@ -464,6 +488,7 @@ export default function JobsPage() {
             // without waiting for the fetch pipeline to build the key.
             if (normalizedQuery.includes('sourceCategory=COMPANY_CAREER')) {
               try { sessionStorage.setItem(CAREERS_CACHE_KEY_SESSION, cacheKey); } catch {}
+              __ccLog('STORE key:', cacheKey, '| jobs:', data.data?.length, '| total:', data.total, '| ts:', Date.now());
             }
           } else {
             jobsMemoryCache.delete(cacheKey);
@@ -531,19 +556,28 @@ export default function JobsPage() {
         const storedCareersKey = (() => { try { return sessionStorage.getItem(CAREERS_CACHE_KEY_SESSION); } catch { return null; } })();
         if (storedCareersKey) {
           const cached = jobsMemoryCache.get(storedCareersKey);
+          __ccLog('REMOUNT storedKey:', storedCareersKey, '| mapHit:', !!cached, '| mapSize:', jobsMemoryCache.size);
           if (cached) {
             const age = Date.now() - cached.timestamp;
+            __ccLog('REMOUNT cache age:', age, 'ms | ttl:', JOBS_CACHE_TTL, '| fresh:', age < JOBS_CACHE_TTL, '| jobs:', cached.jobs?.length);
             setJobs(cached.jobs || []);
             setTotalJobsCount(cached.total || 0);
             setTotalPages(cached.totalPages || 1);
             setLoading(false);
+            __ccLog('REMOUNT → setJobs + setLoading(false) queued');
             if (age < JOBS_CACHE_TTL) {
               careersCacheRestoredFresh = true;
+              __ccLog('REMOUNT → FRESH, will skip fetch');
             } else {
               careersCacheRestoredStale = true;
               setStaleRefresh(true);
+              __ccLog('REMOUNT → STALE, will background refresh');
             }
+          } else {
+            __ccLog('REMOUNT → key in sessionStorage but NOT in memoryMap!');
           }
+        } else {
+          __ccLog('REMOUNT → no stored careers key in sessionStorage');
         }
 
         // ── FIRE JOBS FETCH IMMEDIATELY (don't wait for auth) ──────────────
@@ -561,6 +595,7 @@ export default function JobsPage() {
         let jobsFetchPromise: Promise<void>;
         if (careersCacheRestoredFresh) {
           // Fresh cache restored — no API request needed.
+          __ccLog('REMOUNT → SKIP fetch (fresh cache)');
           jobsFetchPromise = Promise.resolve();
         } else if (careersCacheRestoredStale) {
           // Stale cache restored — fire background refresh only.
@@ -632,6 +667,7 @@ export default function JobsPage() {
       } catch (err) {
         console.error("Error loading initial jobs data:", err);
       } finally {
+        __ccLog('LOADDATA finally → setLoading(false), setProfileLoading(false)');
         setLoading(false);
         setProfileLoading(false);
       }
@@ -653,10 +689,6 @@ export default function JobsPage() {
     if (qToUse) params.set('q', qToUse);
     if (locToUse) params.set('location', locToUse);
     if (remoteOnly) params.set('remote', 'true');
-
-    // Forward the authenticated user's id so the server resolves their specific
-    // profile skills instead of falling back to a random profile.
-    if (user?._id) params.set('userId', user._id);
 
     // Compute the effective sort mode.
     const effectiveSortBy = sortBy === 'oldest' ? 'oldest' : 'latest';
@@ -754,9 +786,11 @@ export default function JobsPage() {
   //    Debounced by 200ms to batch rapid multi-filter changes into one request.
   const filterDebounceRef = useRef<NodeJS.Timeout | null>(null);
   useEffect(() => {
-    if (!initialDataLoaded.current) return;
+    if (!initialDataLoaded.current) { __ccLog('FILTER_DEBOUNCE → skipped (initialDataLoaded=false)'); return; }
+    __ccLog('FILTER_DEBOUNCE → fired, will call handleFilterChange in 200ms');
     if (filterDebounceRef.current) clearTimeout(filterDebounceRef.current);
     filterDebounceRef.current = setTimeout(() => {
+      __ccLog('FILTER_DEBOUNCE → timeout fired, calling handleFilterChange(1)');
       setCurrentPage(1);
       setFilterLoading(true);
       setStaleRefresh(false);

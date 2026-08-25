@@ -173,6 +173,7 @@ model Job {
   @@index([skills])
   @@index([city, country])
   @@index([postedAtDate(sort: Desc), isActive, source])
+  @@index([source, isActive, sourceCategory, postedAtDate(sort: Desc)])
   @@index([matchedSkill, postedAtDate(sort: Desc)])
   @@index([fingerprint])
   @@index([sourceId])
