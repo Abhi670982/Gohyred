@@ -74,13 +74,17 @@ const DATE_POSTED = [
 // NOT persisted to sessionStorage/localStorage, so a browser refresh or a
 // freshly opened tab always fetches fresh data.
 const JOBS_CACHE_PREFIX = 'gohyred_jobs_cache_';
-type CachedJobsData = { jobs: DbJob[]; total: number; totalPages: number };
+const JOBS_CACHE_TTL = 60_000; // 60 seconds — short enough for freshness, long enough to prevent refetch on navigation
+type CachedJobsData = { jobs: DbJob[]; total: number; totalPages: number; timestamp: number };
 const jobsMemoryCache = new Map<string, CachedJobsData>();
 
 // In-flight /api/jobs requests per query string, so concurrent calls for the
 // same query (e.g. the optimistic fetch + the post-profile default fetch)
 // share one network request instead of firing duplicates.
 const jobsInFlight = new Map<string, Promise<void>>();
+
+// Search debounce timer (module scope — survives remounts)
+let searchDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 
 function matchesSidebarFilters(
   job: any,
@@ -290,12 +294,13 @@ export default function JobsPage() {
     setCurrentPage(requestedPage);
     const cacheKey = JOBS_CACHE_PREFIX + searchParamsString;
 
-    // 1) Cache hit → restore the previous results instantly, no API call.
+    // 1) Cache hit within TTL → restore the previous results instantly, no API call.
     const cached = jobsMemoryCache.get(cacheKey);
-    if (cached) {
-      setJobs(cached.jobs || []);
-      setTotalJobsCount(cached.total || 0);
-      setTotalPages(cached.totalPages || 1);
+    const cacheIsValid = cached && (Date.now() - cached.timestamp) < JOBS_CACHE_TTL;
+    if (cacheIsValid) {
+      setJobs(cached!.jobs || []);
+      setTotalJobsCount(cached!.total || 0);
+      setTotalPages(cached!.totalPages || 1);
       setLoading(false);
       setIsSearching(false);
       setIsManualSearching(false);
@@ -311,11 +316,13 @@ export default function JobsPage() {
             skills: selectedSkills,
             datePosted,
           },
-          results_count: cached.total || 0,
+          results_count: cached!.total || 0,
         });
       }
       return;
     }
+    // Expired cache → delete so a fresh fetch replaces it
+    if (cached) jobsMemoryCache.delete(cacheKey);
 
     // 2) Same query already in flight → wait for it instead of duplicating,
     //    then restore whatever the in-flight fetch just cached.
@@ -372,6 +379,7 @@ export default function JobsPage() {
               jobs: data.data,
               total: data.total || 0,
               totalPages: data.totalPages || 1,
+              timestamp: Date.now(),
             });
           } else {
             jobsMemoryCache.delete(cacheKey);
@@ -425,20 +433,6 @@ export default function JobsPage() {
 
         const params = new URLSearchParams(searchString.replace(/^\?/, ''));
 
-        // ── OPTIMISTIC JOBS FETCH ──────────────────────────────────────────────
-        // Start fetching jobs immediately with URL params (or empty query = all jobs).
-        // This runs in parallel with auth+profile fetches, eliminating the waterfall.
-        // If the profile later resolves different filters, a second fetch will replace these results.
-        const hasExplicitFilters = Boolean(
-          params.get('q') || params.get('location') || params.get('remote') ||
-          params.get('source') || params.get('jobType') || params.get('experienceLevel') ||
-          params.get('skills')
-        );
-
-        const optimisticFetchPromise = hasExplicitFilters
-          ? fetchFilteredJobs(params.toString(), false)
-          : Promise.resolve();
-
         // ── PARALLEL AUTH + DATA FETCH ─────────────────────────────────────────
         let profVal: DbProfile | null = null;
         const [userRes, savedRes, appsRes, profRes, usageRes] = await Promise.allSettled([
@@ -490,11 +484,18 @@ export default function JobsPage() {
           setSelectedSkills(loadedSkills);
         }
 
-        // Wait for the optimistic fetch to finish before proceeding
-        await optimisticFetchPromise;
+        // ── SINGLE AUTHORSATIVE JOBS FETCH ───────────────────────────────────
+        // Check cache first — if cached, no API call needed.
+        // Only fetch once: either from URL params or default careers query.
+        const hasExplicitFilters = Boolean(
+          params.get('q') || params.get('location') || params.get('remote') ||
+          params.get('source') || params.get('jobType') || params.get('experienceLevel') ||
+          params.get('skills')
+        );
 
-        // When no explicit filters are applied, always fetch default job listings.
-        if (!hasExplicitFilters) {
+        if (hasExplicitFilters) {
+          await fetchFilteredJobs(params.toString(), false);
+        } else {
           setSkillWarning(false);
           const defaultQuery = `source=careers&sourceCategory=COMPANY_CAREER&sortBy=postedAt&order=desc${isLoggedOut ? '&limit=40' : ''}`;
           await fetchFilteredJobs(defaultQuery, false);
@@ -605,6 +606,23 @@ export default function JobsPage() {
     }
   };
 
+  // Debounced auto-search: fires 300ms after the user stops typing.
+  // Only triggers for logged-in users on the careers tab.
+  const handleSearchInput = (value: string) => {
+    if (isLoggedOut) return;
+    setQueryInput(value);
+    // Clear any pending debounced search
+    if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
+    // Don't auto-search empty queries — only search when there's input
+    if (!value.trim()) return;
+    searchDebounceTimer = setTimeout(() => {
+      setActiveQuery(value);
+      setCurrentPage(1);
+      setFilterLoading(true);
+      handleFilterChange(1, value, undefined, false);
+    }, 300);
+  };
+
   // 5. Trigger filter update immediately when checkbox / dropdown filters change
   useEffect(() => {
     if (!initialDataLoaded.current) return;
@@ -619,6 +637,13 @@ export default function JobsPage() {
     setCurrentPage(newPage);
     handleFilterChange(newPage);
   };
+
+  // Cleanup debounce timer on unmount
+  useEffect(() => {
+    return () => {
+      if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
+    };
+  }, []);
 
   // Scroll to top on any page change
   useEffect(() => {
@@ -902,7 +927,7 @@ export default function JobsPage() {
               <Search className="w-4 h-4 text-muted-foreground flex-shrink-0" />
               <Input
                 value={queryInput}
-                onChange={(e) => !isLoggedOut && setQueryInput(e.target.value)}
+                onChange={(e) => handleSearchInput(e.target.value)}
                 onKeyDown={(e) => !isLoggedOut && e.key === 'Enter' && handleManualSearch()}
                 disabled={isLoggedOut}
                 placeholder={isLoggedOut ? "Sign in to search roles or companies..." : "Role, title, or company..."}
