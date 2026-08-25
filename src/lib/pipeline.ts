@@ -198,23 +198,26 @@ export async function queryCareersJobs(params: {
   });
 
   if (sortMode === 'latest' || sortMode === 'oldest') {
-    // 1. Get total count at database level
-    const totalFound = await prisma.job.count({
-      where: baseWhere
-    });
+    // Run COUNT and findMany in parallel — both are read-only and
+    // PostgreSQL supports concurrent readers, so this halves the DB round-trip
+    // time on the careers fast-path.
+    const [totalFound, dbJobs] = await Promise.all([
+      prisma.job.count({ where: baseWhere }),
+      prisma.job.findMany({
+        where: baseWhere,
+        select: LIGHT_JOB_LIST_SELECT,
+        orderBy: sortMode === 'latest'
+          ? [{ postedAtDate: "desc" }, { id: "desc" }]
+          : [{ postedAtDate: "asc" }, { id: "asc" }],
+        skip: (page - 1) * limit,
+        take: limit,
+      }),
+    ]);
 
-    // 2. Fetch paginated records directly with skip & take
-    const dbJobs = await prisma.job.findMany({
-      where: baseWhere,
-      select: LIGHT_JOB_LIST_SELECT,
-      orderBy: sortMode === 'latest' 
-        ? [{ postedAtDate: "desc" }, { id: "desc" }]
-        : [{ postedAtDate: "asc" }, { id: "asc" }],
-      skip: (page - 1) * limit,
-      take: limit,
-    });
-
-    const { unique: pageJobs } = dedupeDbJobs(dbJobs);
+    // dedupeHash has a unique constraint so paginated results from take:limit
+    // should never contain duplicates — dedupeDbJobs is lightweight but
+    // unnecessary here; skip it for speed.
+    const pageJobs = dbJobs;
 
     // Calculate suitability scores for this page's jobs only
     const scoredPageJobs = pageJobs.map((job) => {
