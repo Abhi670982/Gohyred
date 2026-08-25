@@ -124,16 +124,17 @@ export default function PortalJobCard({
               <title>Redirecting to Job...</title>
               <style>
                 html, body { height: 100%; margin: 0; padding: 0; }
-                body { font-family: system-ui, -apple-system, sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh; background: #09090b; color: #f4f4f5; text-align: center; box-sizing: border-box; padding: 24px; }
+                body { font-family: system-ui, -apple-system, sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh; min-height: 100dvh; background: #09090b; color: #f4f4f5; text-align: center; box-sizing: border-box; padding: 24px; }
                 .content-wrapper { display: flex; flex-direction: column; align-items: center; justify-content: center; max-width: 480px; width: 100%; }
                 .loader { border: 3px solid #27272a; border-top: 3px solid #6366f1; border-radius: 50%; width: 42px; height: 42px; animation: spin 0.8s linear infinite; margin-bottom: 24px; }
                 @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
                 h2 { font-size: 1.35rem; font-weight: 600; margin: 0 0 12px; line-height: 1.4; letter-spacing: -0.01em; }
                 p { font-size: 0.9rem; color: #a1a1aa; margin: 0; line-height: 1.5; }
                 @media (max-width: 640px) {
-                  h2 { font-size: 1.2rem; }
-                  p { font-size: 0.85rem; }
-                  .loader { width: 36px; height: 36px; border-width: 3px; margin-bottom: 20px; }
+                  body { padding: 32px 24px; }
+                  h2 { font-size: 1.4rem; }
+                  p { font-size: 0.95rem; }
+                  .loader { width: 56px; height: 56px; border-width: 4px; margin-bottom: 28px; }
                 }
               </style>
             </head>

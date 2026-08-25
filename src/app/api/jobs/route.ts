@@ -66,6 +66,9 @@ function mapJob(job: Partial<Job> | null) {
   };
 }
 
+// Lightweight list projection — excludes description, requirements,
+// responsibilities, benefits, descriptionHtml (large blob fields).
+// Used by list endpoints where the frontend only needs card-level data.
 function mapJobListJob(job: Partial<Job> | null) {
   if (!job) return null;
   return {
