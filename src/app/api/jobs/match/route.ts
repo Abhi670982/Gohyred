@@ -13,6 +13,9 @@ import {
 
 export const dynamic = "force-dynamic";
 
+// Lightweight list mapping — excludes description, requirements, and other
+// large blob fields. Server-side scoring uses the raw DB rows directly;
+// only the card-level fields are sent to the client.
 function mapJob(j: any) {
   if (!j) return null;
   return {
@@ -38,8 +41,6 @@ function mapJob(j: any) {
     category: j.category,
     source: j.source,
     sourceCategory: j.sourceCategory,
-    description: j.description,
-    requirements: j.requirements,
     applyUrl: j.applyUrl,
     dedupeHash: j.dedupeHash,
     isActive: j.isActive,
