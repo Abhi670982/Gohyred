@@ -28,7 +28,6 @@ interface NavItem {
 const navItems: NavItem[] = [
   { href: '/dashboard',         label: 'Dashboard',        icon: LayoutDashboard },
   { href: '/jobs',              label: 'Find Jobs',         icon: Briefcase },
-  { href: '/startup-radar',     label: 'Startup Radar',    icon: Map },
   { href: '/jobs/saved',        label: 'Saved Jobs',        icon: Bookmark },
   { href: '/resume',            label: 'Resume',            icon: FileText },
   { href: '/pricing',           label: 'Subscriptions',     icon: CreditCard },

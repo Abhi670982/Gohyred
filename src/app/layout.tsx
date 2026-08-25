@@ -56,7 +56,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         {/* Google favicon API is lazy-loaded so only dns-prefetch needed. */}
         <link rel="dns-prefetch" href="https://www.google.com" />
       </head>
-      <body className={`${inter.variable} ${plusJakarta.variable} font-sans antialiased overflow-x-hidden`}>
+      <body className={`${inter.variable} ${plusJakarta.variable} font-sans antialiased overflow-x-hidden`} suppressHydrationWarning>
         {/* Global Dark Mode Background */}
         <div className="fixed inset-0 z-[-50] pointer-events-none hidden dark:block" style={{
           backgroundColor: '#000000'
@@ -79,8 +79,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <Toaster position="bottom-right" richColors className="max-lg:mb-20" />
           <AnnouncementBanner />
         </ClerkProvider>
+        <GoogleAnalytics gaId="G-06453CV8BB" />
       </body>
-      <GoogleAnalytics gaId="G-06453CV8BB" />
     </html>
   );
 }

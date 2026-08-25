@@ -24,7 +24,9 @@ import {
   Clock,
   Crown,
   CreditCard,
-  DollarSign
+  DollarSign,
+  Loader2,
+  Check
 } from "lucide-react";
 
 interface KPI {
@@ -290,6 +292,16 @@ export default function AdminDashboard() {
           )}
         </div>
 
+        {/* Quick Actions */}
+        <div className="lg:col-span-12">
+          <h3 className="text-xs font-bold text-[#71717a] uppercase tracking-wider flex items-center gap-2 mb-4">
+            <Send className="w-3.5 h-3.5 text-indigo-400" /> Quick Actions
+          </h3>
+          <div className="rounded-2xl border border-[#27272a] bg-[#18181b]/20 p-6">
+            <JobAlertTrigger />
+          </div>
+        </div>
+
         {/* Activity Feed */}
         <div className="lg:col-span-7 space-y-4">
           <div className="flex items-center justify-between">
@@ -375,6 +387,104 @@ function HealthBadgeItem({ label, icon: Icon, health }: { label: string; icon: a
           {health.message}
         </p>
       </div>
+    </div>
+  );
+}
+
+// ─── Job Alert Trigger Component ──────────────────────────────────────────────
+
+interface JobAlertResult {
+  totalEligible: number;
+  processed: number;
+  emailsSent: number;
+  emailsSkippedNoJobs: number;
+  emailsSkippedAlreadyNotified: number;
+  emailsFailed: number;
+  errorCount: number;
+  errors: string[];
+}
+
+function JobAlertTrigger() {
+  const [status, setStatus] = useState<"idle" | "sending" | "completed" | "failed" | "locked">("idle");
+  const [result, setResult] = useState<JobAlertResult | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const handleTrigger = async () => {
+    if (status === "sending") return;
+    setStatus("sending");
+    setResult(null);
+    setErrorMessage(null);
+    try {
+      const res = await fetch("/api/admin/notifications/job-alerts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+      });
+      const data = await res.json();
+      if (res.status === 429) {
+        setStatus("locked");
+        setErrorMessage(data.error || "Another trigger is already running.");
+        return;
+      }
+      if (!res.ok || !data.success) {
+        setStatus("failed");
+        setErrorMessage(data.error || "Failed to trigger job alerts.");
+        return;
+      }
+      setResult(data.data);
+      setStatus("completed");
+    } catch (err: any) {
+      setStatus("failed");
+      setErrorMessage(err.message || "Network error");
+    }
+  };
+
+  // Show result summary after completion
+  if (status === "completed" && result) {
+    return (
+      <div className="space-y-3">
+        <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4">
+          <button onClick={handleTrigger} className="inline-flex items-center gap-2.5 px-5 py-2.5 rounded-xl text-sm font-semibold bg-indigo-500/10 text-indigo-400 border border-indigo-500/30 hover:bg-indigo-500/20 transition-all">
+            <Send className="w-4 h-4" /> Send Job Alerts
+          </button>
+          <p className="text-[11px] text-[#71717a]">Send again to notify with new jobs.</p>
+        </div>
+        <div className="rounded-xl border border-[#27272a] bg-[#09090b] p-4 space-y-2">
+          <p className="text-xs font-bold text-[#e4e4e7]">Job Alerts Completed</p>
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-[11px]">
+            <div><span className="text-[#71717a]">Processed: </span><span className="font-semibold text-[#e4e4e7]">{result.processed}</span></div>
+            <div><span className="text-[#71717a]">Emails sent: </span><span className="font-semibold text-emerald-400">{result.emailsSent}</span></div>
+            <div><span className="text-[#71717a]">Skipped (no jobs): </span><span className="font-semibold text-amber-400">{result.emailsSkippedNoJobs}</span></div>
+            <div><span className="text-[#71717a]">Skipped (notified): </span><span className="font-semibold text-amber-400">{result.emailsSkippedAlreadyNotified}</span></div>
+            <div><span className="text-[#71717a]">Failed: </span><span className="font-semibold text-rose-400">{result.emailsFailed}</span></div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Show error
+  if ((status === "failed" || status === "locked") && errorMessage) {
+    return (
+      <div className="space-y-3">
+        <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4">
+          <button onClick={handleTrigger} className="inline-flex items-center gap-2.5 px-5 py-2.5 rounded-xl text-sm font-semibold bg-indigo-500/10 text-indigo-400 border border-indigo-500/30 hover:bg-indigo-500/20 transition-all">
+            <Send className="w-4 h-4" /> {status === "locked" ? "Trigger Locked" : "Retry"}
+          </button>
+          <p className="text-[11px] text-rose-400">{errorMessage}</p>
+        </div>
+      </div>
+    );
+  }
+
+  // Default: idle or sending state
+  return (
+    <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4">
+      <button onClick={handleTrigger} disabled={status === "sending"}
+        className={`inline-flex items-center gap-2.5 px-5 py-2.5 rounded-xl text-sm font-semibold transition-all ${status === "sending" ? "bg-indigo-500/20 text-indigo-300 cursor-not-allowed border border-indigo-500/30" : "bg-indigo-500/10 text-indigo-400 border border-indigo-500/30 hover:bg-indigo-500/20"}`}>
+        {status === "sending" ? (<><Loader2 className="w-4 h-4 animate-spin" /> Sending Job Alerts...</>) : (<><Send className="w-4 h-4" /> Send Job Alerts</>) }
+      </button>
+      {status === "idle" && <p className="text-[11px] text-[#71717a]">Manually send personalized job alert emails to all eligible users.</p>}
+      {status === "sending" && <p className="text-[11px] text-indigo-400">Processing users in batches... This may take a few minutes.</p>}
     </div>
   );
 }

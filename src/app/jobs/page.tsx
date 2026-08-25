@@ -493,10 +493,10 @@ export default function JobsPage() {
         // Wait for the optimistic fetch to finish before proceeding
         await optimisticFetchPromise;
 
-        // When no explicit filters are applied, always fetch default job listings.
         if (!hasExplicitFilters) {
           setSkillWarning(false);
-          const defaultQuery = `source=careers&sourceCategory=COMPANY_CAREER&sortBy=postedAt&order=desc${!user ? '&limit=40' : ''}`;
+          const isLoggedOut = userRes.status === 'fulfilled' ? !userRes.value : true;
+          const defaultQuery = `source=careers&sourceCategory=COMPANY_CAREER&sortBy=postedAt&order=desc${isLoggedOut ? '&limit=40' : ''}`;
           await fetchFilteredJobs(defaultQuery, false);
         }
         initialDataLoaded.current = true;

@@ -29,12 +29,13 @@ function getPrismaClient(): PrismaClient {
     return createFallbackProxy();
   }
 
-  // Check if cached client is valid and contains proWaitlist
+  // Check if cached client is valid and contains proWaitlist and startup models
   if (
     globalForPrisma.prisma &&
     typeof globalForPrisma.prisma.$connect === "function" &&
     !globalForPrisma.prisma._isFallbackProxy &&
-    Boolean((globalForPrisma.prisma as any).proWaitlist)
+    Boolean((globalForPrisma.prisma as any).proWaitlist) &&
+    Boolean((globalForPrisma.prisma as any).startup)
   ) {
     return globalForPrisma.prisma;
   }
@@ -67,8 +68,24 @@ function getPrismaClient(): PrismaClient {
 // completely eliminating stale client references during Next.js hot reloads.
 export const prisma = new Proxy({} as PrismaClient, {
   get(_target, prop: string | symbol) {
-    const client = getPrismaClient();
-    const value = (client as any)[prop];
+    let client = getPrismaClient();
+    let value = (client as any)[prop];
+
+    // If a property (e.g. model delegate like startup) is undefined on the cached client,
+    // the cached client in globalThis is stale. Invalidate it and re-instantiate.
+    if (
+      value === undefined &&
+      typeof prop === "string" &&
+      !prop.startsWith("$") &&
+      !prop.startsWith("_")
+    ) {
+      if (globalForPrisma.prisma) {
+        delete globalForPrisma.prisma;
+      }
+      client = getPrismaClient();
+      value = (client as any)[prop];
+    }
+
     if (typeof value === "function") {
       return value.bind(client);
     }
