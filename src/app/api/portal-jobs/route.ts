@@ -3,7 +3,7 @@ import { getOrCreateMongoUser } from "@/lib/auth-sync";
 import { prisma } from "@/lib/prisma";
 import { Prisma, JobType, ExperienceLevel, JobSourceCategory } from "@prisma/client";
 import { dedupeDbJobs } from "@/lib/job-identity";
-import { LIGHT_JOB_LIST_SELECT } from "@/lib/pipeline";
+import { PORTAL_JOB_LIST_SELECT } from "@/lib/pipeline";
 
 export const dynamic = "force-dynamic";
 
@@ -180,7 +180,7 @@ export async function GET(req: NextRequest) {
       prisma.job.count({ where: finalWhereClause }),
       prisma.job.findMany({
         where: finalWhereClause,
-        select: LIGHT_JOB_LIST_SELECT,
+        select: PORTAL_JOB_LIST_SELECT,
         // Real posting dates first; dateless (NULL) jobs last.
         orderBy: [{ postedAtDate: "desc" }, { id: "desc" }],
         skip: (page - 1) * limit,
