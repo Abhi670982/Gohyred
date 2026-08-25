@@ -6,6 +6,9 @@ import { JOB_LIST_SELECT } from "@/lib/pipeline";
 
 export const dynamic = "force-dynamic";
 
+// Lightweight list mapping — excludes description, requirements, and other
+// large blob fields. Server-side scoring uses the raw DB rows directly;
+// only the card-level fields are sent to the client.
 function mapJob(job: any, matchScore: number) {
   if (!job) return null;
   return {
