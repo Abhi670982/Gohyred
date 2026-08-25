@@ -2,10 +2,10 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { JobSourceCategory } from "@prisma/client";
 
-// Cache this response for 60 seconds at the Next.js edge layer.
+// Cache this response for 5 minutes at the Next.js edge layer.
 // Job counts don't need to be real-time — this prevents 2 heavy COUNT
 // queries from running on every dashboard load and every jobs page open.
-export const revalidate = 60;
+export const revalidate = 300; // 5 minutes — matches client-side JOBS_CACHE_TTL
 
 /**
  * GET /api/jobs/total-count

@@ -74,7 +74,7 @@ const DATE_POSTED = [
 // NOT persisted to sessionStorage/localStorage, so a browser refresh or a
 // freshly opened tab always fetches fresh data.
 const JOBS_CACHE_PREFIX = 'gohyred_jobs_cache_';
-const JOBS_CACHE_TTL = 60_000; // 60 seconds — short enough for freshness, long enough to prevent refetch on navigation
+const JOBS_CACHE_TTL = 5 * 60 * 1000; // 5 minutes — fresh enough for browsing, long enough to prevent refetch on navigation
 type CachedJobsData = { jobs: DbJob[]; total: number; totalPages: number; timestamp: number };
 const jobsMemoryCache = new Map<string, CachedJobsData>();
 
