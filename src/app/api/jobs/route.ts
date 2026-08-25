@@ -523,31 +523,12 @@ export async function GET(req: NextRequest) {
       const pageJobs = careersRes.jobs;
       const jobs = pageJobs.map(mapJobListJob);
 
-      const getSourceCount = async (src: string) => {
-        const baseConditions = andConditions.filter((c) => !c.source);
-        baseConditions.push({ source: src });
-        return prisma.job.count({
-          where: baseConditions.length > 0 ? { AND: baseConditions } : {},
-        });
-      };
-
-      const [wellfoundCount, careersCount, aggregatorCount] = await Promise.all([
-        getSourceCount("wellfound"),
-        getSourceCount("careers"),
-        getSourceCount("aggregator"),
-      ]);
-
       return NextResponse.json({
         success: true,
         data: jobs,
         total,
         page,
         totalPages,
-        sourceCounts: {
-          wellfound: wellfoundCount,
-          careers: careersCount,
-          aggregator: aggregatorCount,
-        },
         meta: {
           careersFreshnessWindowHours: 720,
           oldestJobAt: careersRes.oldestJobAt,
@@ -580,31 +561,12 @@ export async function GET(req: NextRequest) {
       const { unique: dedupedJobs } = dedupeDbJobs(dbJobs);
       const jobs = dedupedJobs.map(mapJobListJob);
 
-      const getSourceCount = async (src: string) => {
-        const baseConditions = andConditions.filter((c) => !c.source);
-        baseConditions.push({ source: src });
-        return prisma.job.count({
-          where: baseConditions.length > 0 ? { AND: baseConditions } : {},
-        });
-      };
-
-      const [wellfoundCount, careersCount, aggregatorCount] = await Promise.all([
-        getSourceCount("wellfound"),
-        getSourceCount("careers"),
-        getSourceCount("aggregator"),
-      ]);
-
       return NextResponse.json({
         success: true,
         data: jobs,
         total,
         page,
         totalPages,
-        sourceCounts: {
-          wellfound: wellfoundCount,
-          careers: careersCount,
-          aggregator: aggregatorCount,
-        },
       });
     }
 
@@ -733,34 +695,12 @@ export async function GET(req: NextRequest) {
 
     const jobs = pageJobs.map(mapJobListJob);
 
-    // Dynamic counts per source
-    const getSourceCount = async (src: string) => {
-      const baseConditions = andConditions.filter((c) => !c.source);
-      baseConditions.push({ source: src });
-      return prisma.job.count({
-        where: baseConditions.length > 0 ? { AND: baseConditions } : {},
-      });
-    };
-
-    const [wellfoundCount, careersCount, aggregatorCount] = await Promise.all([
-      getSourceCount("wellfound"),
-      getSourceCount("careers"),
-      getSourceCount("aggregator"),
-    ]);
-
-    const sourceCounts = {
-      wellfound: wellfoundCount,
-      careers: careersCount,
-      aggregator: aggregatorCount,
-    };
-
     return NextResponse.json({
       success: true,
       data: jobs,
       total,
       page,
       totalPages,
-      sourceCounts,
       meta: {
         careersFreshnessWindowHours: 240, // Hard 10-day window
         oldestJobAt: jobs[jobs.length - 1]?.postedAtDate ?? null,
