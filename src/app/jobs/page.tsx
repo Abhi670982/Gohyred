@@ -280,6 +280,9 @@ export default function JobsPage() {
     fetchTotalJobsCount();
   }, []);
 
+  // AbortController to cancel stale in-flight requests when a newer one starts
+  const abortControllerRef = useRef<AbortController | null>(null);
+
   // 2. Fetch jobs — serve from the in-memory cache when possible.
   //    The cache survives client-side navigation (component remount) but is
   //    cleared on browser refresh / tab close, so returning to this page does
@@ -343,6 +346,13 @@ export default function JobsPage() {
     }
 
     // 3) No cache and no in-flight request → fetch from the API.
+    //    Cancel any previous stale request before starting a new one.
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+    }
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
     const fetchPromise = (async () => {
       try {
         const queryParams = new URLSearchParams(searchParamsString);
@@ -350,7 +360,7 @@ export default function JobsPage() {
           queryParams.set('limit', '40');
         }
         const effectiveQueryString = queryParams.toString();
-        const res = await fetch(`/api/jobs?${effectiveQueryString}`);
+        const res = await fetch(`/api/jobs?${effectiveQueryString}`, { signal: controller.signal });
         const data = await safeJsonResponse(res, "We couldn't load jobs right now. Please try again.");
         if (data.success) {
           const fetchedJobs = data.data || [];
@@ -397,7 +407,9 @@ export default function JobsPage() {
           // Re-fetch default careers
           fetchFilteredJobs('source=careers&sourceCategory=COMPANY_CAREER&sortBy=postedAt&order=desc', false);
         }
-      } catch (err) {
+      } catch (err: any) {
+        // Ignore aborted requests — a newer request has taken over
+        if (err?.name === 'AbortError') return;
         console.error("Failed to fetch jobs from API:", err);
       }
     })();
@@ -623,12 +635,18 @@ export default function JobsPage() {
     }, 300);
   };
 
-  // 5. Trigger filter update immediately when checkbox / dropdown filters change
+  // 5. Trigger filter update when checkbox / dropdown filters change.
+  //    Debounced by 200ms to batch rapid multi-filter changes into one request.
+  const filterDebounceRef = useRef<NodeJS.Timeout | null>(null);
   useEffect(() => {
     if (!initialDataLoaded.current) return;
-    setCurrentPage(1);
-    setFilterLoading(true);
-    handleFilterChange(1);
+    if (filterDebounceRef.current) clearTimeout(filterDebounceRef.current);
+    filterDebounceRef.current = setTimeout(() => {
+      setCurrentPage(1);
+      setFilterLoading(true);
+      handleFilterChange(1);
+    }, 200);
+    return () => { if (filterDebounceRef.current) clearTimeout(filterDebounceRef.current); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedSources, selectedJobTypes, selectedExpLevels, selectedSkills, datePosted, remoteOnly, sortBy, order]);
 
