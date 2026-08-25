@@ -107,6 +107,7 @@ export const PLANS: PricingPlan[] = [
 export interface ComparisonRow {
   feature: string;
   category: string;
+  description?: string;
   free: boolean | string;
   pro_monthly: boolean | string;
   pro_yearly: boolean | string;
@@ -114,16 +115,64 @@ export interface ComparisonRow {
 
 export const COMPARISON_ROWS: ComparisonRow[] = [
   // Job Discovery
-  { feature: 'Job Openings Accessed', category: 'Job Discovery', free: '50/day', pro_monthly: '200/day', pro_yearly: '250/day' },
-  { feature: 'Job Searches', category: 'Job Discovery', free: '2/day', pro_monthly: 'Unlimited', pro_yearly: 'Unlimited' },
-  { feature: 'Match My Skills', category: 'Job Discovery', free: '2/day', pro_monthly: 'Unlimited', pro_yearly: 'Unlimited' },
-  { feature: 'Premium Job Portals', category: 'Job Discovery', free: 'Gated', pro_monthly: 'Included', pro_yearly: 'Included' },
+  {
+    feature: 'Job Openings Accessed',
+    category: 'Job Discovery',
+    description: 'Maximum daily job listings and details viewable across all aggregated portals.',
+    free: '50/day',
+    pro_monthly: '200/day',
+    pro_yearly: '250/day',
+  },
+  {
+    feature: 'Job Searches',
+    category: 'Job Discovery',
+    description: 'Number of custom job queries and keyword searches allowed per day.',
+    free: '2/day',
+    pro_monthly: 'Unlimited',
+    pro_yearly: 'Unlimited',
+  },
+  {
+    feature: 'Match My Skills',
+    category: 'Job Discovery',
+    description: 'AI-powered skill matching score between your resume profile and target job postings.',
+    free: '2/day',
+    pro_monthly: 'Unlimited',
+    pro_yearly: 'Unlimited',
+  },
   // Resume & AI
-  { feature: 'Resume Uploads', category: 'Resume & AI', free: '2/day', pro_monthly: '5/day', pro_yearly: '7/day' },
-  { feature: 'Resume Analysis', category: 'Resume & AI', free: false, pro_monthly: '3/week', pro_yearly: '5/week' },
-  { feature: 'ATS Score', category: 'Resume & AI', free: false, pro_monthly: '3/week', pro_yearly: '5/week' },
+  {
+    feature: 'Resume Uploads',
+    category: 'Resume & AI',
+    description: 'Number of resume PDF/DOCX files parsed and extracted into your profile per day.',
+    free: '2/day',
+    pro_monthly: '5/day',
+    pro_yearly: '7/day',
+  },
+  {
+    feature: 'Resume Analysis',
+    category: 'Resume & AI',
+    description: 'Deep AI feedback on impact statements, key skills, and career level alignment.',
+    free: false,
+    pro_monthly: '3/week',
+    pro_yearly: '5/week',
+  },
+  {
+    feature: 'ATS Score',
+    category: 'Resume & AI',
+    description: 'Automated Applicant Tracking System compatibility check for target job descriptions.',
+    free: false,
+    pro_monthly: '3/week',
+    pro_yearly: '5/week',
+  },
   // Productivity
-  { feature: 'Saved Jobs', category: 'Productivity', free: '20 total', pro_monthly: 'Unlimited', pro_yearly: 'Unlimited' },
+  {
+    feature: 'Saved Jobs',
+    category: 'Productivity',
+    description: 'Total number of job listings you can bookmark to organize your job search workflow.',
+    free: '20 total',
+    pro_monthly: 'Unlimited',
+    pro_yearly: 'Unlimited',
+  },
 ];
 
 export const FAQ_ITEMS = [
