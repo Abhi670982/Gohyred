@@ -29,7 +29,6 @@ model User {
   resumeAnalyses       ResumeAnalysis[]
   parsingLogs          ResumeParsingLog[]
   savedJobs            SavedJob[]
-  savedStartups        SavedStartup[]
   subscription         Subscription?
   crawlState           UserCrawlState?
   userJobs             UserJob[]
@@ -943,77 +942,4 @@ enum PortalExperienceLevel {
   mid
   senior
   lead
-}
-
-// ─── Startup Radar ─────────────────────────────────────────────────────────
-// Phase 1: Foundation data layer for Delhi NCR startup discovery + hiring map.
-// Startups are linked to existing Job records via company name matching.
-// The existing Job table remains the single source of truth for jobs.
-
-enum StartupDataSource {
-  manual
-  crawler
-  ats
-  self_serve
-  imported
-}
-
-enum FundingStage {
-  pre_seed
-  seed
-  series_a
-  series_b
-  series_c
-  series_d_plus
-  growth
-  bootstrapped
-  unknown
-}
-
-model Startup {
-  id                 String             @id @default(uuid())
-  name               String
-  slug               String             @unique
-  logoUrl            String?
-  website            String?
-  domain             String?
-  description        String?
-  sector             String?
-  fundingStage       FundingStage       @default(unknown)
-  location           String?
-  area               String?
-  city               String?            @default("Delhi NCR")
-  latitude           Float?
-  longitude          Float?
-  employeeCountRange String?
-  verified           Boolean            @default(false)
-  dataSource         StartupDataSource  @default(manual)
-  createdAt          DateTime           @default(now())
-  updatedAt          DateTime           @updatedAt
-
-  @@index([city])
-  @@index([area])
-  @@index([sector])
-  @@index([fundingStage])
-  @@index([slug])
-  savedStartups        SavedStartup[]
-
-  @@index([verified])
-  @@map("startups")
-}
-
-model SavedStartup {
-  id         String   @id @default(uuid())
-  userId     String
-  startupId  String
-  savedAt    DateTime @default(now())
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
-  startup    Startup  @relation(fields: [startupId], references: [id], onDelete: Cascade)
-  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@unique([userId, startupId])
-  @@index([userId])
-  @@index([startupId])
-  @@map("saved_startups")
 }

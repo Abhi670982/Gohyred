@@ -89,7 +89,6 @@ export default function JobCard({
                 justify-content: center;
                 align-items: center;
                 min-height: 100vh;
-                min-height: 100dvh;
                 box-sizing: border-box;
                 text-align: center;
                 padding: 24px;
@@ -128,20 +127,17 @@ export default function JobCard({
                 line-height: 1.5;
               }
               @media (max-width: 640px) {
-                body {
-                  padding: 32px 24px;
-                }
                 h2 {
-                  font-size: 1.4rem;
+                  font-size: 1.2rem;
                 }
                 p {
-                  font-size: 0.95rem;
+                  font-size: 0.85rem;
                 }
                 .loader {
-                  width: 56px;
-                  height: 56px;
-                  border-width: 4px;
-                  margin-bottom: 28px;
+                  width: 42px;
+                  height: 42px;
+                  border-width: 3.5px;
+                  margin-bottom: 20px;
                 }
               }
             </style>

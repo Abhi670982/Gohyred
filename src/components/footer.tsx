@@ -54,7 +54,6 @@ const XIcon = ({ className }: { className?: string }) => (
 const footerLinks = {
   Product: [
     { label: 'Find Jobs', href: '/jobs' },
-    { label: 'Startup Radar', href: '/startup-radar' },
     { label: 'Resume Tools', href: '/resume' },
     { label: 'AI Matching', href: '/' },
   ],
