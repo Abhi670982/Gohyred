@@ -155,6 +155,7 @@ export default function JobsPage() {
   const [isSearching, setIsSearching] = useState(false);
   const [isManualSearching, setIsManualSearching] = useState(false); // Only for user-initiated searches
   const [filterLoading, setFilterLoading] = useState(false); // Loading state for filter/sort/tab changes
+  const [staleRefresh, setStaleRefresh] = useState(false); // True when showing stale cached data while fetching fresh
   const [profileLoading, setProfileLoading] = useState(true);
   const [user, setUser] = useState<DbUser | null>(null);
   const [profile, setProfile] = useState<DbProfile | null>(null);
@@ -324,8 +325,17 @@ export default function JobsPage() {
       }
       return;
     }
-    // Expired cache → delete so a fresh fetch replaces it
-    if (cached) jobsMemoryCache.delete(cacheKey);
+    // Expired cache → stale-while-revalidate: keep stale jobs visible,
+    // set staleRefresh for a subtle refresh indicator instead of a full skeleton.
+    if (cached) {
+      setJobs(cached.jobs || []);
+      setTotalJobsCount(cached.total || 0);
+      setTotalPages(cached.totalPages || 1);
+      setStaleRefresh(true); // subtle refresh indicator, not full skeleton
+      setLoading(false);
+    } else {
+      jobsMemoryCache.delete(cacheKey);
+    }
 
     // 2) Same query already in flight → wait for it instead of duplicating,
     //    then restore whatever the in-flight fetch just cached.
@@ -361,6 +371,10 @@ export default function JobsPage() {
         }
         const effectiveQueryString = queryParams.toString();
         const res = await fetch(`/api/jobs?${effectiveQueryString}`, { signal: controller.signal });
+        if (!res.ok) {
+          setFilterLoading(false);
+          return;
+        }
         const data = await safeJsonResponse(res, "We couldn't load jobs right now. Please try again.");
         if (data.success) {
           const fetchedJobs = data.data || [];
@@ -423,6 +437,7 @@ export default function JobsPage() {
       setIsSearching(false);
       setIsManualSearching(false);
       setFilterLoading(false);
+      setStaleRefresh(false);
     }
   };
 
@@ -644,6 +659,7 @@ export default function JobsPage() {
     filterDebounceRef.current = setTimeout(() => {
       setCurrentPage(1);
       setFilterLoading(true);
+      setStaleRefresh(false);
       handleFilterChange(1);
     }, 200);
     return () => { if (filterDebounceRef.current) clearTimeout(filterDebounceRef.current); };
@@ -846,6 +862,7 @@ export default function JobsPage() {
     setMatching(false);
     setMatchPage(1);
     setMatchedAllJobs([]);
+    setStaleRefresh(false);
 
     sessionStorage.removeItem('gohyred_filter_query');
     // Drop cached job results so the reset state refetches fresh data.
@@ -1321,7 +1338,7 @@ export default function JobsPage() {
                     }
                   >
                     <div className={cn('grid gap-4', viewMode === 'grid' ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1')}>
-                      {(profileLoading || loading || filterLoading) ? (
+                      {(profileLoading || loading || (filterLoading && !staleRefresh)) ? (
                         Array.from({ length: 6 }).map((_, i) => (
                           <div key={i} className="card-premium p-6 rounded-2xl space-y-4 animate-pulse border border-border/40">
                             <div className="flex items-center gap-3">
@@ -1389,18 +1406,27 @@ export default function JobsPage() {
                           <Button onClick={clearAll} variant="outline" className="rounded-xl">Clear All Filters</Button>
                         </div>
                       ) : (
-                        displayedJobsSlice.map((job: any, i: number) => (
-                          <JobCard
-                            key={job._id}
-                            job={job}
-                            index={i}
-                            userId={user?._id}
-                            initialIsSaved={savedJobIds.has(job._id)}
-                            initialIsApplied={appliedJobIds.has(job._id)}
-                            onSavedToggle={handleSavedToggle}
-                            onLimitReached={handleLimitReached}
-                          />
-                        ))
+                        <>
+                          {/* Stale-while-revalidate: subtle refresh indicator above cached jobs */}
+                          {staleRefresh && (
+                            <div className="col-span-full flex items-center justify-center gap-2 py-2 text-xs text-muted-foreground">
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                              <span>Refreshing...</span>
+                            </div>
+                          )}
+                          {displayedJobsSlice.map((job: any, i: number) => (
+                            <JobCard
+                              key={job._id}
+                              job={job}
+                              index={i}
+                              userId={user?._id}
+                              initialIsSaved={savedJobIds.has(job._id)}
+                              initialIsApplied={appliedJobIds.has(job._id)}
+                              onSavedToggle={handleSavedToggle}
+                              onLimitReached={handleLimitReached}
+                            />
+                          ))}
+                        </>
                       )}
                     </div>
                   </JobsErrorBoundary>
