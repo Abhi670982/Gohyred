@@ -94,10 +94,10 @@ export const JOB_LIST_SELECT = {
   isActive: true, createdAt: true, updatedAt: true,
 } as const;
 
-// Lightweight projection for lists — excludes large blob fields
-// (responsibilities, benefits, descriptionHtml) that are never consumed by
-// the frontend or scoring. Retains description + requirements for server-side
-// suitability scoring.
+// Lightweight projection for lists — excludes ALL large blob fields
+// (description, requirements, responsibilities, benefits, descriptionHtml).
+// Server-side scoring that needs description/requirements must use
+// the heavier JOB_LIST_SELECT instead.
 export const LIGHT_JOB_LIST_SELECT = {
   id: true, title: true, company: true, companyLogo: true, companyColor: true,
   location: true, locationType: true, salary: true, salaryMin: true, salaryMax: true,
@@ -107,7 +107,6 @@ export const LIGHT_JOB_LIST_SELECT = {
   sourceId: true, sourceUrl: true, city: true, country: true, isRemote: true,
   jobType: true, salaryCurrency: true, salaryPeriod: true, expiresAt: true,
   fetchedAt: true, dedupeHash: true, isActive: true, createdAt: true, updatedAt: true,
-  description: true, requirements: true,
 } as const;
 
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
@@ -216,16 +215,20 @@ export async function queryCareersJobs(params: {
 
     const { unique: pageJobs } = dedupeDbJobs(dbJobs);
 
-    // Calculate suitability scores for this page's jobs only
+    // Calculate suitability scores for this page's jobs only.
+    // Note: LIGHT_JOB_LIST_SELECT excludes description/requirements for egress
+    // optimization, so we cast to any — calculateCandidateSuitability handles
+    // undefined gracefully (falls back to "" / []).
     const scoredPageJobs = pageJobs.map((job) => {
+      const j = job as any;
       const suitability = calculateCandidateSuitability(
         {
-          title: job.title,
-          company: job.company,
-          skills: job.skills,
-          description: job.description,
-          requirements: job.requirements,
-          postedAtDate: job.postedAtDate,
+          title: j.title,
+          company: j.company,
+          skills: j.skills,
+          description: j.description || "",
+          requirements: j.requirements || [],
+          postedAtDate: j.postedAtDate,
         },
         {
           userSkills: normalizedUserSkills,
