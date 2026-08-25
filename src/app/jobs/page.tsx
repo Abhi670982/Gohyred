@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef, useMemo } from 'react';
+import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
 import Link from 'next/link';
@@ -284,6 +284,40 @@ export default function JobsPage() {
   // AbortController to cancel stale in-flight requests when a newer one starts
   const abortControllerRef = useRef<AbortController | null>(null);
 
+  // Helper to build the current careers query string from filter state.
+  // Used by tab switch handlers to check cache without triggering a fetch.
+  const buildCurrentCareersQuery = useCallback(() => {
+    const params = new URLSearchParams();
+    if (activeQuery) params.set('q', activeQuery);
+    if (activeLocation) params.set('location', activeLocation);
+    if (remoteOnly) params.set('remote', 'true');
+    if (user?._id) params.set('userId', user._id);
+    const effectiveSortBy = sortBy === 'oldest' ? 'oldest' : 'latest';
+    const effectiveOrder = sortBy === 'oldest' ? 'asc' : 'desc';
+    params.set('sortBy', effectiveSortBy);
+    params.set('order', effectiveOrder);
+    const effectiveSources = selectedSources.length > 0 ? selectedSources : ['careers'];
+    params.set('source', effectiveSources.join(','));
+    params.set('sourceCategory', 'COMPANY_CAREER');
+    if (selectedJobTypes.length > 0) params.set('jobType', selectedJobTypes.join(','));
+    if (selectedExpLevels.length > 0) params.set('experienceLevel', selectedExpLevels.join(','));
+    if (selectedSkills.length > 0) params.set('skills', selectedSkills.join(','));
+    if (datePosted) {
+      const date = new Date();
+      if (datePosted === '24h') date.setHours(date.getHours() - 24);
+      else if (datePosted === '3d') date.setDate(date.getDate() - 3);
+      else if (datePosted === '7d') date.setDate(date.getDate() - 7);
+      params.set('postedAfter', date.toISOString());
+      params.set('datePosted', datePosted);
+    }
+    params.set('page', String(currentPage));
+    // Match the limit that handleFilterChange / initial fetch uses so the cache key is identical.
+    const cachedIsPro = sessionStorage.getItem('gohyred_is_pro') === 'true';
+    const limit = cachedIsPro ? '20' : '20'; // Always 20 for logged-in; logged-out also uses default 20
+    params.set('limit', limit);
+    return params.toString();
+  }, [activeQuery, activeLocation, remoteOnly, user, sortBy, selectedSources, selectedJobTypes, selectedExpLevels, selectedSkills, datePosted, currentPage]);
+
   // 2. Fetch jobs — serve from the in-memory cache when possible.
   //    The cache survives client-side navigation (component remount) but is
   //    cleared on browser refresh / tab close, so returning to this page does
@@ -419,7 +453,7 @@ export default function JobsPage() {
           setActiveQuery('');
           setActiveLocation('');
           // Re-fetch default careers
-          fetchFilteredJobs('source=careers&sourceCategory=COMPANY_CAREER&sortBy=postedAt&order=desc', false);
+          fetchFilteredJobs('source=careers&sourceCategory=COMPANY_CAREER&sortBy=postedAt&order=desc&page=1&limit=20', false);
         }
       } catch (err: any) {
         // Ignore aborted requests — a newer request has taken over
@@ -524,7 +558,7 @@ export default function JobsPage() {
           await fetchFilteredJobs(params.toString(), false);
         } else {
           setSkillWarning(false);
-          const defaultQuery = `source=careers&sourceCategory=COMPANY_CAREER&sortBy=postedAt&order=desc${isLoggedOut ? '&limit=40' : ''}`;
+          const defaultQuery = `source=careers&sourceCategory=COMPANY_CAREER&sortBy=postedAt&order=desc&page=1&limit=${isLoggedOut ? '40' : '20'}`;
           await fetchFilteredJobs(defaultQuery, false);
         }
         initialDataLoaded.current = true;
@@ -1017,7 +1051,40 @@ export default function JobsPage() {
             {/* Careers Tab */}
             <button
               id="tab-company-careers"
-              onClick={() => { setActiveTab('careers'); setFilterLoading(true); }}
+              onClick={() => {
+                // Restore careers data from cache before switching tabs.
+                // This prevents the skeleton flash when returning to careers.
+                const q = buildCurrentCareersQuery();
+                const cacheKey = JOBS_CACHE_PREFIX + q;
+                const cached = jobsMemoryCache.get(cacheKey);
+                const cacheIsValid = cached && (Date.now() - cached.timestamp) < JOBS_CACHE_TTL;
+                if (cacheIsValid) {
+                  // Fresh cache → restore immediately, no skeleton, no fetch
+                  setJobs(cached!.jobs || []);
+                  setTotalJobsCount(cached!.total || 0);
+                  setTotalPages(cached!.totalPages || 1);
+                  setCurrentPage(parseInt(new URLSearchParams(q).get('page') || '1', 10));
+                  setLoading(false);
+                  setFilterLoading(false);
+                  setStaleRefresh(false);
+                } else if (cached) {
+                  // Stale cache → show stale data + refresh indicator
+                  setJobs(cached.jobs || []);
+                  setTotalJobsCount(cached.total || 0);
+                  setTotalPages(cached.totalPages || 1);
+                  setCurrentPage(parseInt(new URLSearchParams(q).get('page') || '1', 10));
+                  setLoading(false);
+                  setFilterLoading(false);
+                  setStaleRefresh(true);
+                  // Trigger background refresh
+                  fetchFilteredJobs(q, false);
+                } else {
+                  // No cache → fetch fresh data
+                  setFilterLoading(true);
+                  fetchFilteredJobs(q, false);
+                }
+                setActiveTab('careers');
+              }}
               className={cn(
                 'relative flex items-center gap-2.5 px-5 py-2.5 rounded-xl text-sm font-semibold transition-all duration-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50',
                 activeTab === 'careers'
@@ -1043,7 +1110,11 @@ export default function JobsPage() {
             {/* Portals Tab */}
             <button
               id="tab-job-portals"
-              onClick={() => { setActiveTab('portals'); setFilterLoading(true); }}
+              onClick={() => {
+                setActiveTab('portals');
+                setFilterLoading(false);
+                setStaleRefresh(false);
+              }}
               className={cn(
                 'relative flex items-center gap-2.5 px-5 py-2.5 rounded-xl text-sm font-semibold transition-all duration-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50',
                 activeTab === 'portals'
