@@ -29,6 +29,7 @@ type NavLink = {
 
 const navLinks: NavLink[] = [
   { href: '/jobs', label: 'Browse Jobs' },
+  { href: '/startup-radar', label: 'Startup Radar' },
   { href: '/about', label: 'About' },
   { href: '/#features', label: 'Features' },
   { href: '/pricing', label: 'Pricing' },
@@ -92,7 +93,7 @@ export default function Navbar({ hideLogoOnDesktop = false }: { hideLogoOnDeskto
             sessionStorage.setItem('gohyred_is_pro', String(statusPro));
           }
         })
-        .catch(() => {});
+        .catch(() => { });
     }
   }, [isLoggedIn]);
 
@@ -235,8 +236,8 @@ export default function Navbar({ hideLogoOnDesktop = false }: { hideLogoOnDeskto
                   {/* Plan badge */}
                   <span className={cn(
                     "text-[10px] font-semibold px-1.5 py-0.5 rounded-full border ml-0.5",
-                    isPro 
-                      ? "bg-amber-500/10 text-amber-500 border-amber-500/20" 
+                    isPro
+                      ? "bg-amber-500/10 text-amber-500 border-amber-500/20"
                       : "bg-muted text-muted-foreground border-border/60"
                   )} aria-label={`Current plan: ${isPro ? 'Pro' : 'Free'}`}>
                     {isPro ? 'Pro' : 'Free'}
@@ -245,7 +246,7 @@ export default function Navbar({ hideLogoOnDesktop = false }: { hideLogoOnDeskto
 
                 {/* Mobile/Tablet: full dropdown menu */}
                 <div className="lg:hidden">
-                  <DropdownMenu modal={false}>
+                  <DropdownMenu modal={true}>
                     <DropdownMenuTrigger asChild>
                       <button className="flex items-center gap-1.5 rounded-xl px-2 py-1.5 hover:bg-accent transition-colors cursor-pointer min-h-[40px]">
                         <Avatar className="w-7 h-7">
@@ -258,7 +259,7 @@ export default function Navbar({ hideLogoOnDesktop = false }: { hideLogoOnDeskto
                         <ChevronDown className="hidden sm:block w-3.5 h-3.5 text-muted-foreground" />
                       </button>
                     </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end" className="w-60 rounded-2xl p-1.5 shadow-xl border-border bg-popover/95 backdrop-blur-md">
+                    <DropdownMenuContent align="end" className="w-64 sm:w-72 max-h-[calc(100vh-80px)] overflow-y-auto scrollbar-thin rounded-2xl p-2 shadow-2xl border-border bg-popover/98 backdrop-blur-xl z-[9999]">
                       <div className="flex items-center gap-3 px-3 py-2.5 mb-1 bg-muted/40 rounded-xl">
                         <Avatar className="w-9 h-9 border border-border">
                           <AvatarImage src={user?.imageUrl} alt={getFullName()} />
@@ -398,6 +399,20 @@ export default function Navbar({ hideLogoOnDesktop = false }: { hideLogoOnDeskto
                   )}
                 >
                   Browse Jobs
+                </Link>
+
+                {/* 3. Startup Radar Link */}
+                <Link
+                  href="/startup-radar"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className={cn(
+                    'px-4 py-3 rounded-xl text-base font-medium transition-all duration-200',
+                    pathname === '/startup-radar'
+                      ? 'text-primary bg-primary/10'
+                      : 'text-muted-foreground hover:text-foreground hover:bg-accent'
+                  )}
+                >
+                  Startup Radar
                 </Link>
 
                 {/* 3. Features Link */}

@@ -7,8 +7,10 @@ import Navbar from '@/components/navbar';
 
 import { useEffect } from 'react';
 import { trackGAEvent } from '@/lib/analytics';
+import { cn } from '@/lib/utils';
 
 const Sidebar = dynamic(() => import('@/components/sidebar'), { ssr: false });
+const MobileBottomNav = dynamic(() => import('@/components/mobile-nav'), { ssr: false });
 
 export default function LayoutWrapper({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -47,14 +49,18 @@ export default function LayoutWrapper({ children }: { children: React.ReactNode 
     );
   }
 
+  // Check if current route is startup radar
+  const isStartupRadar = pathname === '/startup-radar' || pathname.startsWith('/startup-radar/');
+
   return (
     <div className="flex h-screen w-full overflow-hidden bg-background">
       <Sidebar />
-      <div className="flex-1 flex flex-col min-w-0 h-screen overflow-y-auto mobile-header-offset page-content">
+      <div className="flex-1 flex flex-col min-w-0 h-screen relative">
         <Navbar hideLogoOnDesktop={true} />
-        <main className="flex-1 flex flex-col">
+        <main className={cn("flex-1 flex flex-col min-h-0 pb-16 lg:pb-0", isStartupRadar ? "overflow-hidden" : "overflow-y-auto")}>
           {children}
         </main>
+        <MobileBottomNav />
       </div>
     </div>
   );
