@@ -14,7 +14,16 @@ interface StartupMapProps {
   onSelectStartup: (startup: Startup) => void;
   viewMode?: 'map' | 'grid';
   showFilters?: boolean;
+  selectedArea?: string;
 }
+
+export const LOCATION_COORDINATES: Record<string, { center: [number, number]; zoom: number }> = {
+  Delhi: { center: [28.6139, 77.2090], zoom: 12 },
+  Gurugram: { center: [28.4595, 77.0266], zoom: 12.5 },
+  Noida: { center: [28.5355, 77.3910], zoom: 12.5 },
+  Faridabad: { center: [28.4089, 77.3178], zoom: 12.5 },
+  Ghaziabad: { center: [28.6692, 77.4538], zoom: 12.5 },
+};
 
 // Fix Leaflet default icon issue in Next.js
 delete (L.Icon.Default.prototype as any)._getIconUrl;
@@ -151,7 +160,7 @@ function getSpiderfyOffset(index: number, total: number): [number, number] {
 
 // ─── Component ──────────────────────────────────────────────────────────────
 
-export default function StartupMap({ startups, center, selectedStartup, onSelectStartup, viewMode = 'map', showFilters = false }: StartupMapProps) {
+export default function StartupMap({ startups, center, selectedStartup, onSelectStartup, viewMode = 'map', showFilters = false, selectedArea = 'All Areas' }: StartupMapProps) {
   const mapRef = useRef<HTMLDivElement>(null);
   const mapInstanceRef = useRef<L.Map | null>(null);
   const markersLayerRef = useRef<L.LayerGroup | null>(null);
@@ -160,6 +169,7 @@ export default function StartupMap({ startups, center, selectedStartup, onSelect
   const userInteractedRef = useRef(false);
   const flyToTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const prevSelectedIdRef = useRef<string | null>(null);
+  const prevSelectedAreaRef = useRef<string | null>(null);
   const initialFitDoneRef = useRef(false);
 
   const { resolvedTheme, theme } = useTheme();
@@ -462,6 +472,35 @@ export default function StartupMap({ startups, center, selectedStartup, onSelect
       if (flyToTimeoutRef.current) clearTimeout(flyToTimeoutRef.current);
     };
   }, [selectedStartup]);
+
+  // Fly to selected location area when filter button is clicked
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map || !selectedArea) return;
+
+    // Skip initial mount if selectedArea is 'All Areas'
+    if (prevSelectedAreaRef.current === null) {
+      prevSelectedAreaRef.current = selectedArea;
+      return;
+    }
+
+    if (selectedArea !== prevSelectedAreaRef.current) {
+      prevSelectedAreaRef.current = selectedArea;
+
+      if (selectedArea in LOCATION_COORDINATES) {
+        const loc = LOCATION_COORDINATES[selectedArea];
+        map.flyTo(loc.center, loc.zoom, {
+          duration: 1.2,
+          easeLinearity: 0.25,
+        });
+      } else if (selectedArea === 'All Areas') {
+        map.flyTo(center, 11, {
+          duration: 1.2,
+          easeLinearity: 0.25,
+        });
+      }
+    }
+  }, [selectedArea, center]);
 
   // Focus on Delhi NCR bounds
   const handleFocusDelhi = useCallback(() => {

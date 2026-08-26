@@ -1054,3 +1054,104 @@ model StartupSubmission {
   @@map("startup_submissions")
 }
 
+// ─── Company Map Metadata Domain ───────────────────────────────────────────
+// Phase 3: Additive company metadata & identity resolution layer for Hiring Map.
+// Strictly additive — does not alter existing Job or Company models or relationships.
+
+model CompanyMapMetadata {
+  id                 String            @id @default(uuid())
+  canonicalKey       String            @unique
+  displayName        String
+  officialWebsite    String?
+  careersUrl         String?
+  city               String
+  region             String?           @default("Delhi NCR")
+  country            String            @default("India")
+  latitude           Float?
+  longitude          Float?
+  sector             String?
+  fundingStage       String?
+  verified           Boolean           @default(true)
+  isEnabled          Boolean           @default(true)
+  showOnMap          Boolean           @default(true)
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+  aliases            CompanyMapAlias[]
+  sources            CompanyMapSource[]
+
+  @@index([city])
+  @@index([region])
+  @@index([canonicalKey])
+  @@index([verified, isEnabled])
+  @@map("company_map_metadata")
+}
+
+model CompanyMapAlias {
+  id              String             @id @default(uuid())
+  metadataId      String
+  rawAlias        String
+  normalizedAlias String             @unique
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+  metadata        CompanyMapMetadata @relation(fields: [metadataId], references: [id], onDelete: Cascade)
+
+  @@index([metadataId])
+  @@index([normalizedAlias])
+  @@map("company_map_aliases")
+}
+
+enum MapSourceType {
+  OPEN_ATS
+  OFFICIAL_CAREERS_VERIFIED
+  MANUAL_CURATION
+}
+
+enum MapHiringStatus {
+  HIRING
+  NOT_HIRING
+  UNKNOWN
+}
+
+enum MapSourceHealth {
+  HEALTHY
+  TIMEOUT
+  HTTP_ERROR
+  AUTH_BARRIER
+  STALE
+  DISABLED
+}
+
+model CompanyMapSource {
+  id                    String                @id @default(uuid())
+  metadataId            String
+  sourceType            MapSourceType
+  provider              String
+  sourceUrl             String?
+  externalIdentifier    String?
+
+  hiringStatus          MapHiringStatus       @default(UNKNOWN)
+  sourceHealth          MapSourceHealth       @default(HEALTHY)
+
+  lastCheckedAt         DateTime?
+  lastSuccessfulCheckAt DateTime?
+  lastHiringEvidenceAt  DateTime?
+
+  activeJobCount        Int?
+  priority              Int                   @default(100)
+  isEnabled             Boolean               @default(true)
+  consecutiveFailures   Int                   @default(0)
+  lastErrorMessage      String?
+
+  createdAt             DateTime              @default(now())
+  updatedAt             DateTime              @updatedAt
+
+  metadata              CompanyMapMetadata    @relation(fields: [metadataId], references: [id], onDelete: Cascade)
+
+  @@index([metadataId])
+  @@index([sourceType, hiringStatus])
+  @@index([isEnabled, sourceHealth])
+  @@map("company_map_sources")
+}
+
+
+

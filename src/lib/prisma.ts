@@ -29,13 +29,14 @@ function getPrismaClient(): PrismaClient {
     return createFallbackProxy();
   }
 
-  // Check if cached client is valid and contains proWaitlist and startup models
+  // Check if cached client is valid and contains proWaitlist, startup, and companyMapMetadata models
   if (
     globalForPrisma.prisma &&
     typeof globalForPrisma.prisma.$connect === "function" &&
     !globalForPrisma.prisma._isFallbackProxy &&
     Boolean((globalForPrisma.prisma as any).proWaitlist) &&
-    Boolean((globalForPrisma.prisma as any).startup)
+    Boolean((globalForPrisma.prisma as any).startup) &&
+    Boolean((globalForPrisma.prisma as any).companyMapMetadata)
   ) {
     return globalForPrisma.prisma;
   }

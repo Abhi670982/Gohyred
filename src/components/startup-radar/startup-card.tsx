@@ -101,7 +101,9 @@ export default function StartupCard({ startup, isSelected, onClick, variant = 's
               {startup.activeJobCount} Open Jobs
             </Badge>
           ) : (
-            <span className="text-[10px] text-muted-foreground">No open roles</span>
+            <Badge variant="outline" className="text-[9px] rounded-full text-muted-foreground border-border/60">
+              Location Verified
+            </Badge>
           )}
           {startup.website && (
             <ExternalLink className="w-3 h-3 text-muted-foreground" />
@@ -157,7 +159,9 @@ export default function StartupCard({ startup, isSelected, onClick, variant = 's
             {startup.activeJobCount} open
           </Badge>
         ) : (
-          <span className="text-[9px] text-muted-foreground">No open roles</span>
+          <Badge variant="outline" className="text-[9px] px-1.5 py-0 rounded-full text-muted-foreground border-border/60">
+            Location Verified
+          </Badge>
         )}
         {startup.fundingStage && startup.fundingStage !== 'unknown' && (
           <span className="text-[9px] text-muted-foreground truncate">

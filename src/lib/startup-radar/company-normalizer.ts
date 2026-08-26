@@ -11,41 +11,39 @@
  * exact comparison. Ambiguous cases are intentionally NOT matched.
  */
 
-// Common Indian/international company suffixes to strip during normalization
-const COMPANY_SUFFIXES = [
-  // Indian
+// Safe legal company suffixes to strip during normalization
+const LEGAL_SUFFIXES = [
+  // Indian Legal Entities
   "private limited", "pvt ltd", "pvt. ltd", "pvt ltd.", "pvt. ltd.",
   "pvt limited", "pvt. limited",
-  "limited", "ltd", "ltd.", "ltd",
-  // International
+  "limited", "ltd", "ltd.",
+  // International Legal Entities
   "inc", "inc.", "incorporated",
   "llc", "l.l.c.",
   "corp", "corp.", "corporation",
-  "co", "co.", "company",
+  "co", "co.",
   "gmbh", "ag", "sa", "s.a.",
   "plc", "pte ltd", "pte. ltd",
   "pty ltd", "pty. ltd",
-  // LLC/Partnership
+  // Partnerships
   "llp", "l.l.p.",
-  // Generic
-  "technologies", "tech",
 ];
 
-// Words that are noise in company name comparison (but kept for display)
+// Noise words stripped from ends/standalone
 const NOISE_WORDS = new Set(["the", "a", "an"]);
 
 /**
  * Normalize a company name to a canonical comparison form.
  *
- * Steps:
+ * Conservative Transformations:
  *   1. Lowercase
- *   2. Remove all punctuation
- *   3. Collapse whitespace
- *   4. Strip known company suffixes
- *   5. Remove common noise words
- *   6. Trim
+ *   2. Strip non-alphanumeric (keep single spaces)
+ *   3. Collapse multiple spaces & trim
+ *   4. Strip safe legal suffixes (e.g. "pvt ltd", "inc")
+ *   5. Remove standalone noise words ("the")
  *
- * Returns an empty string if the input is null/undefined/empty.
+ * NOTE: Preserves business words ("technologies", "labs", "solutions", "systems").
+ * "ABC" vs "ABC Technologies" produces distinct normalized outputs ("abc" vs "abc technologies").
  */
 export function normalizeCompanyName(raw: string | null | undefined): string {
   if (!raw) return "";
@@ -60,12 +58,11 @@ export function normalizeCompanyName(raw: string | null | undefined): string {
 
   if (!name) return "";
 
-  // Strip suffixes from the end
-  for (const suffix of COMPANY_SUFFIXES) {
+  // Strip legal suffixes from the end
+  for (const suffix of LEGAL_SUFFIXES) {
     const suffixPattern = new RegExp(`\\b${escapeRegex(suffix)}\\s*$`, "i");
     const before = name;
     name = name.replace(suffixPattern, "").trim();
-    // Only apply one suffix removal pass
     if (name !== before) break;
   }
 

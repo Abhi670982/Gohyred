@@ -20,7 +20,6 @@ async function triggerIngestionIfNeeded(): Promise<void> {
     if (!needed) return;
     ingestionInProgress = true;
     console.log("[Startup Radar] Table empty — triggering auto-ingestion...");
-    // Run in background (non-blocking)
     ingestStartupsFromJobs()
       .then((result) => {
         console.log(`[Startup Radar] Auto-ingestion complete: ${result.created} created, ${result.geocoded} geocoded`);
@@ -46,7 +45,6 @@ async function fetchAllPublicStartupsWithJobs() {
   });
 
   if (startups.length === 0) {
-    // If no verified startups yet, fallback to all startups in DB
     const fallbackStartups = await prisma.startup.findMany({
       orderBy: { createdAt: "desc" },
     });
@@ -56,6 +54,8 @@ async function fetchAllPublicStartupsWithJobs() {
 
   return processStartupsWithJobs(startups);
 }
+
+
 
 /**
  * Maps active job counts back to startups using batched query matching

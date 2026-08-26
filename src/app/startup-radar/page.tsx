@@ -82,7 +82,7 @@ export default function StartupRadarPage() {
   const debounceRef = useRef<NodeJS.Timeout | null>(null);
   const loadMoreRef = useRef<HTMLDivElement | null>(null);
 
-  /* ─── Fetch ─────────────────────────────────────────────────────────────── */
+  /* ─── Fetch Direct Hiring Map Companies ─────────────────────────────────── */
 
   const fetchStartups = useCallback(async (page = 1, append = false) => {
     if (page === 1) {
@@ -93,30 +93,56 @@ export default function StartupRadarPage() {
     }
     try {
       const params = new URLSearchParams();
-      if (activeSearch) params.set('search', activeSearch);
-      if (selectedArea !== 'All Areas') params.set('area', selectedArea);
-      if (selectedSector !== 'All Sectors') params.set('sector', selectedSector);
-      if (selectedFunding !== 'All Stages') {
-        const stage = FUNDING_STAGE_MAP[selectedFunding];
-        if (stage) params.set('fundingStage', stage);
-      }
-      if (selectedHiring === 'Hiring Now') params.set('hiring', 'true');
-      params.set('page', String(page));
-      params.set('limit', '20');
+      if (selectedArea && selectedArea !== 'All Areas') params.set('city', selectedArea);
 
-      const res = await fetch(`/api/map/startups?${params}`);
-      const data: ApiResponse = await res.json();
+      const res = await fetch(`/api/map/companies?${params}`);
+      const rawData = await res.json();
 
-      if (data.success) {
-        setStartups(prev => append ? [...prev, ...data.data] : data.data);
-        setTotalPages(data.pagination.totalPages);
-        setTotalCount(data.pagination.totalCount);
-        setCurrentPage(data.pagination.page);
+      if (rawData.success && Array.isArray(rawData.data)) {
+        const mappedStartups: Startup[] = rawData.data.map((c: any) => ({
+          id: c.id,
+          name: c.displayName,
+          slug: c.canonicalKey,
+          logoUrl: null,
+          website: c.careersUrl || c.officialWebsite || c.destinationUrl,
+          domain: null,
+          description: `${c.displayName} (${c.sector || 'Technology'}) - Active Hiring in ${c.city}`,
+          sector: c.sector || 'Technology',
+          fundingStage: c.fundingStage || 'Growth',
+          location: `${c.city}, Delhi NCR`,
+          area: c.city,
+          city: c.city,
+          latitude: c.latitude,
+          longitude: c.longitude,
+          employeeCountRange: null,
+          verified: true,
+          dataSource: c.trustBadge || 'SOURCE_VERIFIED',
+          activeJobCount: c.activeJobsCount ?? 0,
+          hiring: c.hiringStatus === 'HIRING',
+          createdAt: c.lastVerifiedAt ? new Date(c.lastVerifiedAt).toISOString() : new Date().toISOString(),
+        }));
+
+        // Apply client-side filters if active
+        let filtered = mappedStartups;
+        if (activeSearch) {
+          const sLower = activeSearch.toLowerCase();
+          filtered = filtered.filter(
+            s => s.name.toLowerCase().includes(sLower) || (s.sector && s.sector.toLowerCase().includes(sLower))
+          );
+        }
+        if (selectedSector !== 'All Sectors') {
+          filtered = filtered.filter(s => s.sector && s.sector.toLowerCase() === selectedSector.toLowerCase());
+        }
+
+        setStartups(prev => append ? [...prev, ...filtered] : filtered);
+        setTotalPages(1);
+        setTotalCount(filtered.length);
+        setCurrentPage(1);
       } else {
-        setError(data.error || 'Failed to load startups');
+        setError(rawData.error || 'Failed to load hiring map companies');
       }
     } catch {
-      setError('Unable to load Startup Radar. Please try again.');
+      setError('Unable to load Startup Hiring Map. Please try again.');
     } finally {
       setLoading(false);
       setLoadingMore(false);
@@ -124,6 +150,7 @@ export default function StartupRadarPage() {
   }, [activeSearch, selectedArea, selectedSector, selectedFunding, selectedHiring]);
 
   useEffect(() => { fetchStartups(1); }, [fetchStartups]);
+
 
   /* ─── Search debounce ───────────────────────────────────────────────────── */
 
@@ -278,7 +305,7 @@ export default function StartupRadarPage() {
               selectedArea={selectedArea}
               showExpanded={showFilters}
               hasActiveFilters={hasActiveFilters}
-              onAreaChange={(v) => handleFilterChange(setSelectedArea, v)}
+              onAreaChange={(v) => setSelectedArea(v)}
               onToggleExpanded={() => setShowFilters(!showFilters)}
               onClearAll={clearFilters}
             />
@@ -319,7 +346,7 @@ export default function StartupRadarPage() {
             />
           )}
           {/* Loading */}
-          {loading && (viewMode === 'grid' ? <GridSkeleton /> : <MapLoadingOverlay />)}
+          {loading && startups.length === 0 && (viewMode === 'grid' ? <GridSkeleton /> : <MapLoadingOverlay />)}
 
           {/* Error */}
           {error && !loading && (
@@ -336,7 +363,7 @@ export default function StartupRadarPage() {
           )}
 
           {/* Map view */}
-          {viewMode === 'map' && !loading && !error && startups.length > 0 && (
+          {viewMode === 'map' && !error && (startups.length > 0 || !loading) && (
             <StartupMap
               startups={mapReadyStartups}
               center={DELHI_NCR_CENTER}
@@ -344,6 +371,7 @@ export default function StartupRadarPage() {
               onSelectStartup={handleMapMarkerClick}
               viewMode={viewMode}
               showFilters={showFilters}
+              selectedArea={selectedArea}
             />
           )}
 
