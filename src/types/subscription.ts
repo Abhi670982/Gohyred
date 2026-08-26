@@ -2,6 +2,7 @@
 // Subscription & Pricing — Shared TypeScript Types
 // ============================================================
 
+export type Currency = 'INR' | 'USD';
 export type PlanId = 'free' | 'pro_monthly' | 'pro_yearly' | 'recruiter';
 export type BillingInterval = 'monthly' | 'yearly';
 export type SubscriptionStatus = 'active' | 'cancelled' | 'expired' | 'trialing';
@@ -18,6 +19,8 @@ export interface PricingPlan {
   description: string;
   monthlyPrice: number | null; // INR, null = contact sales
   yearlyPrice: number | null;  // INR, null = contact sales
+  monthlyPriceUSD?: number | null; // USD price, null = contact sales
+  yearlyPriceUSD?: number | null;  // USD price, null = contact sales
   badge?: string;              // e.g. "Save 17%", "Most Popular"
   recommended?: boolean;
   buttonText: string;

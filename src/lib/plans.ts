@@ -5,10 +5,10 @@
 // When Dodo Payments is integrated, populate dodoMonthlyProductId
 // and dodoYearlyProductId with the actual product IDs.
 
-import type { PricingPlan } from '@/types/subscription';
+import type { PricingPlan, Currency } from '@/types/subscription';
 
-// Re-export so components can import PricingPlan directly from lib/plans
-export type { PricingPlan };
+// Re-export so components can import PricingPlan and Currency directly from lib/plans
+export type { PricingPlan, Currency };
 
 export const FREE_PLAN_FEATURES = [
   '50 job openings accessed per day',
@@ -66,6 +66,8 @@ export const PLANS: PricingPlan[] = [
     description: 'Essential tools and access to help you find your next opportunity.',
     monthlyPrice: 0,
     yearlyPrice: 0,
+    monthlyPriceUSD: 0,
+    yearlyPriceUSD: 0,
     buttonText: 'Get Started Free',
     buttonVariant: 'outline',
     features: FREE_PLAN_FEATURES,
@@ -78,6 +80,8 @@ export const PLANS: PricingPlan[] = [
     description: 'Unlimited tools and access to accelerate your job search.',
     monthlyPrice: 117,
     yearlyPrice: null,
+    monthlyPriceUSD: 2.99,
+    yearlyPriceUSD: null,
     buttonText: 'Upgrade Monthly',
     buttonVariant: 'outline',
     features: PRO_MONTHLY_FEATURES,
@@ -90,6 +94,8 @@ export const PLANS: PricingPlan[] = [
     description: 'Maximum value and access for long-term career growth.',
     monthlyPrice: null,
     yearlyPrice: 1179,
+    monthlyPriceUSD: null,
+    yearlyPriceUSD: 24.99,
     badge: 'Most Popular',
     recommended: true,
     buttonText: 'Upgrade Yearly',
@@ -247,28 +253,42 @@ export function getPlanById(id: string): PricingPlan | undefined {
 }
 
 /**
- * Get the display price for a plan given the billing interval.
+ * Get the display price for a plan given the billing interval and currency.
  * Returns null for "Contact Sales" plans.
  */
-export function getPlanPrice(plan: PricingPlan, interval: 'monthly' | 'yearly'): number | null {
+export function getPlanPrice(
+  plan: PricingPlan,
+  interval: 'monthly' | 'yearly',
+  currency: Currency = 'INR'
+): number | null {
+  if (currency === 'USD') {
+    return interval === 'monthly'
+      ? (plan.monthlyPriceUSD ?? plan.monthlyPrice)
+      : (plan.yearlyPriceUSD ?? plan.yearlyPrice);
+  }
   return interval === 'monthly' ? plan.monthlyPrice : plan.yearlyPrice;
 }
 
 /**
- * Format a price in INR.
+ * Format a price in INR (₹) or USD ($).
  */
-export function formatPrice(price: number | null): string {
+export function formatPrice(price: number | null, currency: Currency = 'INR'): string {
   if (price === null) return 'Custom';
-  if (price === 0) return '₹0';
+  if (price === 0) return currency === 'USD' ? '$0' : '₹0';
+  if (currency === 'USD') {
+    return `$${price.toLocaleString('en-US')}`;
+  }
   return `₹${price.toLocaleString('en-IN')}`;
 }
 
 /**
  * Calculate savings percentage between monthly and yearly billing.
  */
-export function calculateSavings(plan: PricingPlan): number | null {
-  if (!plan.monthlyPrice || !plan.yearlyPrice) return null;
-  const monthlyTotal = plan.monthlyPrice * 12;
-  const savings = ((monthlyTotal - plan.yearlyPrice) / monthlyTotal) * 100;
+export function calculateSavings(plan: PricingPlan, currency: Currency = 'INR'): number | null {
+  const mPrice = getPlanPrice(plan, 'monthly', currency);
+  const yPrice = getPlanPrice(plan, 'yearly', currency);
+  if (!mPrice || !yPrice) return null;
+  const monthlyTotal = mPrice * 12;
+  const savings = ((monthlyTotal - yPrice) / monthlyTotal) * 100;
   return Math.round(savings);
 }

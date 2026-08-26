@@ -6,7 +6,8 @@ import { Check, Sparkles, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { PricingBadge } from './PricingBadge';
 import { cn } from '@/lib/utils';
-import { formatPrice, calculateSavings, type PricingPlan } from '@/lib/plans';
+import { formatPrice, calculateSavings, getPlanPrice, type PricingPlan } from '@/lib/plans';
+import { useCurrency } from '@/hooks/use-currency';
 import { toast } from 'sonner';
 
 import { useAuth } from '@clerk/nextjs';
@@ -23,16 +24,18 @@ interface PricingCardProps {
 }
 
 export function PricingCard({ plan, interval, index = 0, currentPlanId }: PricingCardProps) {
+  const { currency } = useCurrency();
   const { isSignedIn } = useAuth();
   const router = useRouter();
   const [loading, setLoading] = useState(false);
   const [comingSoonOpen, setComingSoonOpen] = useState(false);
-  const price = interval === 'monthly' ? plan.monthlyPrice : plan.yearlyPrice;
+
+  const price = getPlanPrice(plan, interval, currency);
   const isContactSales = price === null;
   const isCurrentPlan = currentPlanId === plan.id;
 
   // Calculate yearly discount dynamically
-  const yearlyDiscount = calculateSavings(plan);
+  const yearlyDiscount = calculateSavings(plan, currency);
   const discountLabel = yearlyDiscount && yearlyDiscount > 0 ? `Save ${yearlyDiscount}%` : null;
 
   // Reset loading state when user returns to page (browser back/forward navigation)
@@ -175,7 +178,7 @@ export function PricingCard({ plan, interval, index = 0, currentPlanId }: Pricin
           <div>
             <div className="flex items-baseline gap-1.5 flex-wrap">
               <span className="text-4xl font-extrabold tabular-nums">
-                {formatPrice(price)}
+                {formatPrice(price, currency)}
               </span>
               {price !== 0 && (
                 <span className="text-sm text-muted-foreground mb-1">
@@ -186,9 +189,9 @@ export function PricingCard({ plan, interval, index = 0, currentPlanId }: Pricin
                 </span>
               )}
             </div>
-            {interval === 'yearly' && plan.monthlyPrice && plan.monthlyPrice > 0 && (
+            {interval === 'yearly' && getPlanPrice(plan, 'monthly', currency) && getPlanPrice(plan, 'monthly', currency)! > 0 && (
               <p className="text-xs text-muted-foreground mt-1.5">
-                Billed annually · {formatPrice(plan.monthlyPrice)}/mo equivalent
+                Billed annually · {formatPrice(getPlanPrice(plan, 'monthly', currency), currency)}/mo equivalent
               </p>
             )}
           </div>
