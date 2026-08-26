@@ -9,7 +9,7 @@ import { useUser, useClerk } from '@clerk/nextjs';
 import {
   Moon, Sun, ChevronDown,
   User, Settings, LogOut, Briefcase, LayoutDashboard,
-  Bookmark, FileText, Menu, X, BookOpen
+  Bookmark, FileText, Menu, X, BookOpen, CreditCard
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
@@ -29,18 +29,10 @@ type NavLink = {
 
 const navLinks: NavLink[] = [
   { href: '/jobs', label: 'Browse Jobs' },
-  { href: '/startup-radar', label: 'Startup Radar' },
   { href: '/about', label: 'About' },
   { href: '/#features', label: 'Features' },
   { href: '/pricing', label: 'Pricing' },
-  {
-    label: 'Resources',
-    isDropdown: true,
-    children: [
-      { href: '/blog', label: 'Blog' },
-      { href: '/#how-it-works', label: 'How It Works' }
-    ]
-  }
+  { href: '/blog', label: 'Blog' },
 ];
 
 export default function Navbar({ hideLogoOnDesktop = false }: { hideLogoOnDesktop?: boolean }) {
@@ -309,6 +301,16 @@ export default function Navbar({ hideLogoOnDesktop = false }: { hideLogoOnDeskto
                             <span className="flex items-center"><FileText className="w-4 h-4 mr-2 text-muted-foreground" />Resume</span>
                           </Link>
                         </DropdownMenuItem>
+                        <DropdownMenuItem asChild className="rounded-xl px-3 py-1.5 text-sm cursor-pointer transition-colors">
+                          <Link href="/pricing" className="flex items-center w-full justify-between">
+                            <span className="flex items-center"><CreditCard className="w-4 h-4 mr-2 text-muted-foreground" />Pricing</span>
+                          </Link>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem asChild className="rounded-xl px-3 py-1.5 text-sm cursor-pointer transition-colors">
+                          <Link href="/blog" className="flex items-center w-full justify-between">
+                            <span className="flex items-center"><BookOpen className="w-4 h-4 mr-2 text-muted-foreground" />Blog</span>
+                          </Link>
+                        </DropdownMenuItem>
                       </div>
 
                       <DropdownMenuSeparator className="my-1 bg-border/40" />
@@ -396,20 +398,6 @@ export default function Navbar({ hideLogoOnDesktop = false }: { hideLogoOnDeskto
                   )}
                 >
                   Browse Jobs
-                </Link>
-
-                {/* 3. Startup Radar Link */}
-                <Link
-                  href="/startup-radar"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className={cn(
-                    'px-4 py-3 rounded-xl text-base font-medium transition-all duration-200',
-                    pathname === '/startup-radar'
-                      ? 'text-primary bg-primary/10'
-                      : 'text-muted-foreground hover:text-foreground hover:bg-accent'
-                  )}
-                >
-                  Startup Radar
                 </Link>
 
                 {/* 3. Features Link */}

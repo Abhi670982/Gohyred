@@ -9,6 +9,8 @@
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
+import { classifyUserDepartment } from "./departments";
+
 export interface ResumeInsights {
   found: string[];       // Sections / signals detected
   missing: string[];     // Sections that seem absent
@@ -17,6 +19,7 @@ export interface ResumeInsights {
 
 export interface ResumeIntelligenceResult {
   category: string;
+  department: string | null;
   suggestedRoles: string[];
   resumeSummary: string;
   insights: ResumeInsights;
@@ -237,24 +240,29 @@ export function analyzeResume(
   extractedSkillNames: string[],
 ): ResumeIntelligenceResult {
   if (!resumeText || resumeText.trim().length < 50) {
-    return {
-      category: "General Professional",
-      suggestedRoles: ["Management Trainee", "Administrative Executive"],
-      resumeSummary: "Resume text is too short to generate a detailed summary.",
-      insights: { found: [], missing: Object.values({
-        contact: "Contact Information", education: "Education", experience: "Work Experience",
-        skills: "Skills Section", projects: "Projects", certifications: "Certifications",
-      }), tips: ["Upload a richer resume for better analysis."] },
-    };
-  }
+  return {
+    category: "General Professional",
+    department: null,
+    suggestedRoles: ["Management Trainee", "Administrative Executive"],
+    resumeSummary: "Resume text is too short to generate a detailed summary.",
+    insights: { found: [], missing: Object.values({
+      contact: "Contact Information", education: "Education", experience: "Work Experience",
+      skills: "Skills Section", projects: "Projects", certifications: "Certifications",
+    }), tips: ["Upload a richer resume for better analysis."] },
+  };
+}
 
   const detectedSections = detectSections(resumeText);
   const categorySignal   = classifyCategory(resumeText);
   const resumeSummary    = generateSummary(resumeText, categorySignal.category, extractedSkillNames, detectedSections);
   const insights         = buildInsights(detectedSections, extractedSkillNames.length, categorySignal.category);
 
+  // Derive department from category + skills
+  const dept = classifyUserDepartment(categorySignal.category, extractedSkillNames);
+
   return {
     category:       categorySignal.category,
+    department:     dept,
     suggestedRoles: categorySignal.roles.slice(0, 5),
     resumeSummary,
     insights,

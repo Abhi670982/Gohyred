@@ -14,6 +14,7 @@ import { saveCrawlerCheckpoint } from "./crawler-checkpoint";
 import { reconcileSourceJobs } from "./job-reconciliation";
 import { identityColumnsAvailable } from "./identity-support";
 import { computeFeatured } from "./featured-detect";
+import { classifyJobDepartment } from "./departments";
 
 
 // Helper to clean HTML from descriptions
@@ -93,19 +94,25 @@ export const JOB_LIST_SELECT = {
   isActive: true, createdAt: true, updatedAt: true,
 } as const;
 
-// Lightweight projection for lists — excludes ALL large blob fields
-// (description, requirements, responsibilities, benefits, descriptionHtml).
+// Ultra-lightweight projection for list responses.
+// Includes ONLY fields consumed by job cards, filters, sorting, and Apply.
 // Server-side scoring that needs description/requirements must use
 // the heavier JOB_LIST_SELECT instead.
 export const LIGHT_JOB_LIST_SELECT = {
   id: true, title: true, company: true, companyLogo: true, companyColor: true,
-  location: true, locationType: true, salary: true, salaryMin: true, salaryMax: true,
-  experience: true, experienceLevel: true, type: true, skills: true, matchScore: true,
-  matchedSkill: true, postedAt: true, postedAtDate: true, applicants: true,
-  featured: true, category: true, source: true, sourceCategory: true, applyUrl: true,
-  sourceId: true, sourceUrl: true, city: true, country: true, isRemote: true,
-  jobType: true, salaryCurrency: true, salaryPeriod: true, expiresAt: true,
-  fetchedAt: true, dedupeHash: true, isActive: true, createdAt: true, updatedAt: true,
+  location: true, locationType: true, salary: true,
+  experience: true, type: true, skills: true, matchScore: true,
+  postedAt: true, postedAtDate: true,
+  featured: true, source: true, sourceCategory: true, applyUrl: true,
+} as const;
+
+// Portal-specific lightweight projection — extends LIGHT with fields
+// needed by the portal job card (sourceId, sourceUrl, isRemote, salaryMin/Max, etc.).
+export const PORTAL_JOB_LIST_SELECT = {
+  ...LIGHT_JOB_LIST_SELECT,
+  sourceId: true, sourceUrl: true, isRemote: true,
+  experienceLevel: true, salaryMin: true, salaryMax: true,
+  city: true, country: true, jobType: true,
 } as const;
 
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
@@ -196,23 +203,27 @@ export async function queryCareersJobs(params: {
   });
 
   if (sortMode === 'latest' || sortMode === 'oldest') {
-    // 1. Get total count at database level
-    const totalFound = await prisma.job.count({
-      where: baseWhere
-    });
+    // Run COUNT and findMany in parallel — both are read-only and
+    // PostgreSQL supports concurrent readers, so this halves the DB round-trip
+    // time on the careers fast-path.
+    const [totalFound, dbJobs] = await Promise.all([
+      prisma.job.count({ where: baseWhere }),
+      prisma.job.findMany({
+        where: baseWhere,
+        select: LIGHT_JOB_LIST_SELECT,
+        orderBy: sortMode === 'latest'
+          ? [{ postedAtDate: "desc" }, { id: "desc" }]
+          : [{ postedAtDate: "asc" }, { id: "asc" }],
+        skip: (page - 1) * limit,
+        take: limit,
+      }),
+    ]);
 
-    // 2. Fetch paginated records directly with skip & take
-    const dbJobs = await prisma.job.findMany({
-      where: baseWhere,
-      select: LIGHT_JOB_LIST_SELECT,
-      orderBy: sortMode === 'latest' 
-        ? [{ postedAtDate: "desc" }, { id: "desc" }]
-        : [{ postedAtDate: "asc" }, { id: "asc" }],
-      skip: (page - 1) * limit,
-      take: limit,
-    });
+    // dedupeHash has a unique constraint so paginated results from take:limit
+    // should never contain duplicates — dedupeDbJobs is lightweight but
+    // unnecessary here; skip it for speed.
+    const pageJobs = dbJobs;
 
-    const { unique: pageJobs } = dedupeDbJobs(dbJobs);
 
     // Calculate suitability scores for this page's jobs only.
     // Note: LIGHT_JOB_LIST_SELECT excludes description/requirements for egress
@@ -676,6 +687,8 @@ export async function runSourceSync(
                   matchedSkill,
                   fingerprint,
                   isActive: true,
+                  // Backfill department on re-crawl if currently null
+                  department: existingJob.department || classifyJobDepartment(unified.title, unified.skills, unified.category),
                 };
 
                 // Identity columns are written only when the migration is applied.
@@ -774,6 +787,7 @@ export async function runSourceSync(
                     dedupeHash: unified.dedupeHash,
                     fingerprint,
                     category: unified.category || "General",
+                    department: classifyJobDepartment(unified.title, unified.skills, unified.category),
                     featured: false,
                     matchedSkill,
                     isActive: true,
@@ -784,6 +798,7 @@ export async function runSourceSync(
                 });
                 newJobsList.push(newJob);
                 jobsAdded++;
+
                 console.log(
                   `[Pipeline] Inserted new job: ${unified.title} at ${unified.company} (${source})`
                 );
@@ -1011,6 +1026,7 @@ export async function runSourceSync(
                 fetchedAt: unified.fetchedAt || new Date(),
                 dedupeHash: unified.dedupeHash,
                 category: unified.category || "General",
+                department: classifyJobDepartment(unified.title, unified.skills, unified.category),
                 // Deterministic featured flag based on title and company
                 featured: computeFeatured(unified.title, unified.company),
                 ...(await identityColumnsAvailable()

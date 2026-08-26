@@ -5,10 +5,10 @@
 // When Dodo Payments is integrated, populate dodoMonthlyProductId
 // and dodoYearlyProductId with the actual product IDs.
 
-import type { PricingPlan } from '@/types/subscription';
+import type { PricingPlan, Currency } from '@/types/subscription';
 
-// Re-export so components can import PricingPlan directly from lib/plans
-export type { PricingPlan };
+// Re-export so components can import PricingPlan and Currency directly from lib/plans
+export type { PricingPlan, Currency };
 
 export const FREE_PLAN_FEATURES = [
   '50 job openings accessed per day',
@@ -26,9 +26,9 @@ export const PRO_MONTHLY_FEATURES = [
   'Unlimited job searches',
   'Unlimited Match My Skills',
   '5 resume uploads per day',
-  '3 Resume Analyses per week',
+  '3 Resume Analysis per week',
   '3 ATS Scores per week',
-  'No restrictive saved-job limit',
+  'Unlimited saved jobs',
 ];
 
 // Legacy alias used by several components (UpgradeModal, dashboard etc.)
@@ -39,10 +39,10 @@ export const PRO_YEARLY_FEATURES = [
   'Unlimited job searches',
   'Unlimited Match My Skills',
   '7 resume uploads per day',
-  '5 Resume Analyses per week',
+  '5 Resume Analysis per week',
   '5 ATS Scores per week',
-  'No restrictive saved-job limit',
-  'Best value — save vs monthly',
+  'Unlimited saved jobs',
+  'Best Value — Save vs Monthly',
 ];
 
 // Alias used by the pricing page cards.
@@ -66,6 +66,8 @@ export const PLANS: PricingPlan[] = [
     description: 'Essential tools and access to help you find your next opportunity.',
     monthlyPrice: 0,
     yearlyPrice: 0,
+    monthlyPriceUSD: 0,
+    yearlyPriceUSD: 0,
     buttonText: 'Get Started Free',
     buttonVariant: 'outline',
     features: FREE_PLAN_FEATURES,
@@ -78,6 +80,8 @@ export const PLANS: PricingPlan[] = [
     description: 'Unlimited tools and access to accelerate your job search.',
     monthlyPrice: 117,
     yearlyPrice: null,
+    monthlyPriceUSD: 2.99,
+    yearlyPriceUSD: null,
     buttonText: 'Upgrade Monthly',
     buttonVariant: 'outline',
     features: PRO_MONTHLY_FEATURES,
@@ -90,6 +94,8 @@ export const PLANS: PricingPlan[] = [
     description: 'Maximum value and access for long-term career growth.',
     monthlyPrice: null,
     yearlyPrice: 1179,
+    monthlyPriceUSD: null,
+    yearlyPriceUSD: 24.99,
     badge: 'Most Popular',
     recommended: true,
     buttonText: 'Upgrade Yearly',
@@ -107,55 +113,99 @@ export const PLANS: PricingPlan[] = [
 export interface ComparisonRow {
   feature: string;
   category: string;
-  free: boolean | string;   // true, false, or a string like "5/month"
-  pro: boolean | string;
-  recruiter: boolean | string;
+  description?: string;
+  free: boolean | string;
+  pro_monthly: boolean | string;
+  pro_yearly: boolean | string;
 }
 
 export const COMPARISON_ROWS: ComparisonRow[] = [
-  // Core
-  { feature: 'Job openings accessed per day', category: 'Core', free: '50', pro: '200 (yearly: 250)', recruiter: 'Unlimited' },
-  { feature: 'Job searches per day', category: 'Core', free: '2', pro: 'Unlimited', recruiter: 'Unlimited' },
-  { feature: 'Match My Skills per day', category: 'Core', free: '2', pro: 'Unlimited', recruiter: 'Unlimited' },
-  { feature: 'Resume uploads per day', category: 'Core', free: '2', pro: '5 (yearly: 7)', recruiter: 'Unlimited' },
-  { feature: 'Saved Jobs', category: 'Core', free: '20 max', pro: 'No restrictive limit', recruiter: 'No restrictive limit' },
-  // AI Features
-  { feature: 'Resume Analysis per week', category: 'AI', free: false, pro: '3 (yearly: 5)', recruiter: 'Unlimited' },
-  { feature: 'ATS Score per week', category: 'AI', free: false, pro: '3 (yearly: 5)', recruiter: 'Unlimited' },
-  // Enterprise
-  { feature: 'Email Support', category: 'Support', free: false, pro: true, recruiter: true },
-  { feature: 'Priority Support', category: 'Support', free: false, pro: false, recruiter: true },
-  { feature: 'Dedicated Account Manager', category: 'Support', free: false, pro: false, recruiter: true },
-  { feature: 'API Access', category: 'Enterprise', free: false, pro: false, recruiter: true },
-  { feature: 'Custom Integrations', category: 'Enterprise', free: false, pro: false, recruiter: true },
-  { feature: 'SLA-backed Uptime', category: 'Enterprise', free: false, pro: false, recruiter: true },
+  // Job Discovery
+  {
+    feature: 'Job Openings Accessed',
+    category: 'Job Discovery',
+    description: 'Maximum daily job listings and details viewable across all aggregated portals.',
+    free: '50/day',
+    pro_monthly: '200/day',
+    pro_yearly: '250/day',
+  },
+  {
+    feature: 'Job Searches',
+    category: 'Job Discovery',
+    description: 'Number of custom job queries and keyword searches allowed per day.',
+    free: '2/day',
+    pro_monthly: 'Unlimited',
+    pro_yearly: 'Unlimited',
+  },
+  {
+    feature: 'Match My Skills',
+    category: 'Job Discovery',
+    description: 'AI-powered skill matching score between your resume profile and target job postings.',
+    free: '2/day',
+    pro_monthly: 'Unlimited',
+    pro_yearly: 'Unlimited',
+  },
+  // Resume & AI
+  {
+    feature: 'Resume Uploads',
+    category: 'Resume & AI',
+    description: 'Number of resume PDF/DOCX files parsed and extracted into your profile per day.',
+    free: '2/day',
+    pro_monthly: '5/day',
+    pro_yearly: '7/day',
+  },
+  {
+    feature: 'Resume Analysis',
+    category: 'Resume & AI',
+    description: 'Deep AI feedback on impact statements, key skills, and career level alignment.',
+    free: false,
+    pro_monthly: '3/week',
+    pro_yearly: '5/week',
+  },
+  {
+    feature: 'ATS Score',
+    category: 'Resume & AI',
+    description: 'Automated Applicant Tracking System compatibility check for target job descriptions.',
+    free: false,
+    pro_monthly: '3/week',
+    pro_yearly: '5/week',
+  },
+  // Productivity
+  {
+    feature: 'Saved Jobs',
+    category: 'Productivity',
+    description: 'Total number of job listings you can bookmark to organize your job search workflow.',
+    free: '20 total',
+    pro_monthly: 'Unlimited',
+    pro_yearly: 'Unlimited',
+  },
 ];
 
 export const FAQ_ITEMS = [
   {
     question: 'Is Gohyred really free?',
     answer:
-      'Yes! We offer a generous free tier that gives you access to basic job matching, resume uploads, jobs saves upto 20. You only pay when you want to unlock advanced features like unlimited matches, Job visits: upto 200–250 job visits per day, Resume uploads: 5–7 per week, Resume analysis: 5–7 per week',
+      'Yes! We offer a generous Free plan that gives you access to basic job matching, resume uploads, and up to 20 saved jobs. You only pay when you want to unlock advanced Pro features such as unlimited job searches, higher daily job openings limits, and 5 Resume Analysis per week.',
   },
   {
     question: 'What is the difference between monthly and yearly billing?',
     answer:
-      'Yearly billing saves you money compared to monthly billing. You are billed once a year and get all Pro features for the entire year.',
+      'Yearly billing offers the best value compared to monthly billing. You are billed once per year and receive full access to all Pro features for the entire year.',
   },
   {
     question: 'What payment methods are accepted?',
     answer:
-      'We accept all major credit cards, debit cards, UPI, and net banking through our payment partner Dodo Payments. EMI options may be available for eligible cards.',
+      'We accept all major credit cards, debit cards, UPI, and net banking through our secure payment partner Dodo Payments.',
   },
   {
     question: 'Do you offer a free trial for Pro?',
     answer:
-      'We are working on introducing a free trial for the Pro plan. For now, the Free plan gives you a generous set of features to evaluate whether Pro is right for you.',
+      'We are working on introducing a free trial for the Pro plan. For now, the Free plan provides a comprehensive set of features to experience Gohyred before upgrading.',
   },
   {
     question: 'Is my payment information secure?',
     answer:
-      'Absolutely. Payments are processed by Dodo Payments, a PCI-DSS compliant payment processor. Gohyred never stores your card details.',
+      'Absolutely. Payments are securely processed by Dodo Payments, a PCI-DSS compliant payment provider. Gohyred never stores your sensitive payment card details.',
   },
 ];
 
@@ -203,28 +253,42 @@ export function getPlanById(id: string): PricingPlan | undefined {
 }
 
 /**
- * Get the display price for a plan given the billing interval.
+ * Get the display price for a plan given the billing interval and currency.
  * Returns null for "Contact Sales" plans.
  */
-export function getPlanPrice(plan: PricingPlan, interval: 'monthly' | 'yearly'): number | null {
+export function getPlanPrice(
+  plan: PricingPlan,
+  interval: 'monthly' | 'yearly',
+  currency: Currency = 'INR'
+): number | null {
+  if (currency === 'USD') {
+    return interval === 'monthly'
+      ? (plan.monthlyPriceUSD ?? plan.monthlyPrice)
+      : (plan.yearlyPriceUSD ?? plan.yearlyPrice);
+  }
   return interval === 'monthly' ? plan.monthlyPrice : plan.yearlyPrice;
 }
 
 /**
- * Format a price in INR.
+ * Format a price in INR (₹) or USD ($).
  */
-export function formatPrice(price: number | null): string {
+export function formatPrice(price: number | null, currency: Currency = 'INR'): string {
   if (price === null) return 'Custom';
-  if (price === 0) return '₹0';
+  if (price === 0) return currency === 'USD' ? '$0' : '₹0';
+  if (currency === 'USD') {
+    return `$${price.toLocaleString('en-US')}`;
+  }
   return `₹${price.toLocaleString('en-IN')}`;
 }
 
 /**
  * Calculate savings percentage between monthly and yearly billing.
  */
-export function calculateSavings(plan: PricingPlan): number | null {
-  if (!plan.monthlyPrice || !plan.yearlyPrice) return null;
-  const monthlyTotal = plan.monthlyPrice * 12;
-  const savings = ((monthlyTotal - plan.yearlyPrice) / monthlyTotal) * 100;
+export function calculateSavings(plan: PricingPlan, currency: Currency = 'INR'): number | null {
+  const mPrice = getPlanPrice(plan, 'monthly', currency);
+  const yPrice = getPlanPrice(plan, 'yearly', currency);
+  if (!mPrice || !yPrice) return null;
+  const monthlyTotal = mPrice * 12;
+  const savings = ((monthlyTotal - yPrice) / monthlyTotal) * 100;
   return Math.round(savings);
 }

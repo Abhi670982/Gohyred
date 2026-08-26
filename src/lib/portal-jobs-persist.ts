@@ -10,6 +10,7 @@ import {
   JobIdentity,
 } from "@/lib/job-identity";
 import { identityColumnsAvailable } from "@/lib/identity-support";
+import { classifyJobDepartment } from "@/lib/departments";
 
 export interface PersistMetrics {
   jobsDiscovered: number;
@@ -43,6 +44,7 @@ const EXISTING_SELECT = {
   sourceJobKey: true,
   canonicalUrlKey: true,
   fingerprint: true,
+  department: true,
 } as const;
 
 interface PreparedJob {
@@ -237,6 +239,8 @@ export async function persistPortalJobs(
             fingerprint: identity.fingerprint,
             matchScore,
             fetchedAt: new Date(),
+            // Backfill department on re-crawl if currently null
+            department: existing?.department || classifyJobDepartment(job.title, job.skills || [], job.category),
           };
 
           // Identity columns are written only when the migration is applied.
@@ -309,6 +313,7 @@ export async function persistPortalJobs(
                 fingerprint: identity.fingerprint,
                 skills: job.skills || [],
                 description: job.description || "",
+                department: classifyJobDepartment(job.title, job.skills || [], job.category),
                 isActive: true,
                 matchScore,
                 fetchedAt: new Date(),

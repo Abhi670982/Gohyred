@@ -7,4 +7,5 @@ export type { JobAlertItem } from "./email-templates";
 export { sendWelcomeEmail, sendJobAlertEmail } from "./email-sender";
 export { findRelevantNewJobs, findEligibleUsers, NOTIFICATION_CONFIG } from "./job-notifier";
 export type { FindEligibleUsersResult } from "./job-notifier";
-export { runNotificationScheduler } from "./scheduler";
+export { runNotificationScheduler, runAdminJobAlert, runWelcomeEmailRetries } from "./scheduler";
+export type { AdminTriggerResult } from "./scheduler";

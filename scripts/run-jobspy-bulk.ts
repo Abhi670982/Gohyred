@@ -5,6 +5,7 @@ import { prisma } from "../src/lib/prisma";
 import { buildJobIdentity, buildContentHash } from "../src/lib/job-identity";
 import { canonicalizeUrl } from "../src/lib/url-cleaner";
 import { JobSourceCategory, LocationType, ExperienceLevel, JobType } from "@prisma/client";
+import { classifyJobDepartment } from "../src/lib/departments";
 
 // Parse CLI Arguments
 const args = process.argv.slice(2);
@@ -363,6 +364,7 @@ async function main() {
             sourceId,
             sourceCategory: JobSourceCategory.JOB_PORTAL,
             sourceProvider: "JOBSPY",
+            department: classifyJobDepartment(title || raw.title || "", [], null),
             fetchedAt: now,
             isActive: true,
             fingerprint: identity.fingerprint,

@@ -6,7 +6,8 @@ import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { useState, useEffect } from 'react';
 import type { PlanId } from '@/types/subscription';
-import { PRO_PLAN_FEATURES, PLANS, calculateSavings } from '@/lib/plans';
+import { PRO_PLAN_FEATURES, PLANS, calculateSavings, formatPrice, getPlanPrice } from '@/lib/plans';
+import { useCurrency } from '@/hooks/use-currency';
 import { ProComingSoonModal } from './ProComingSoonModal';
 
 interface UpgradeModalProps {
@@ -25,6 +26,7 @@ export function UpgradeModal({
   subtitle,
   featureName = 'this feature',
 }: UpgradeModalProps) {
+  const { currency } = useCurrency();
   const [comingSoonOpen, setComingSoonOpen] = useState(false);
 
   // Close on Escape key
@@ -53,7 +55,10 @@ export function UpgradeModal({
   // Get pricing from centralized config
   const proMonthly = PLANS.find(p => p.id === 'pro_monthly');
   const proYearly = PLANS.find(p => p.id === 'pro_yearly');
-  const yearlyDiscount = proYearly ? (calculateSavings(proYearly) ?? 0) : 0;
+  const yearlyDiscount = proYearly ? (calculateSavings(proYearly, currency) ?? 0) : 0;
+
+  const proMonthlyPrice = proMonthly ? getPlanPrice(proMonthly, 'monthly', currency) : null;
+  const proYearlyPrice = proYearly ? getPlanPrice(proYearly, 'yearly', currency) : null;
 
   return (
     <>
@@ -114,11 +119,11 @@ export function UpgradeModal({
                 <div className="px-5 py-4 overflow-y-auto min-h-0">
                   <div className="text-center mb-3">
                     <div className="flex items-end justify-center gap-1">
-                      <span className="text-2xl font-extrabold leading-none">₹{proMonthly?.monthlyPrice ?? 117}</span>
+                      <span className="text-2xl font-extrabold leading-none">{formatPrice(proMonthlyPrice, currency)}</span>
                       <span className="text-muted-foreground mb-0.5 text-xs">/month</span>
                     </div>
                     <p className="text-[11px] text-muted-foreground mt-1">
-                      or ₹{proYearly?.yearlyPrice ?? 1179}/year{yearlyDiscount > 0 ? ` · Save ${yearlyDiscount}%` : ''}
+                      or {formatPrice(proYearlyPrice, currency)}/year{yearlyDiscount > 0 ? ` · Save ${yearlyDiscount}%` : ''}
                     </p>
                   </div>
 

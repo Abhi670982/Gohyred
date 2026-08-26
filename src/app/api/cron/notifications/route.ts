@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import crypto from "crypto";
-import { runNotificationScheduler } from "@/lib/notifications/scheduler";
+import { runWelcomeEmailRetries } from "@/lib/notifications/scheduler";
 
 export const dynamic = "force-dynamic";
 
@@ -37,17 +37,14 @@ async function handleNotificationCron(req: NextRequest) {
   }
 
   try {
-    const result = await runNotificationScheduler();
+    // Cron now only handles welcome email retries.
+    // Job alerts are sent via admin manual trigger: POST /api/admin/notifications/job-alerts
+    const result = await runWelcomeEmailRetries();
 
     return NextResponse.json({
       success: true,
       data: {
-        totalEligible: result.totalEligible,
-        processed: result.processed,
-        emailsSent: result.emailsSent,
-        emailsSkippedNoJobs: result.emailsSkippedNoJobs,
-        emailsFailed: result.emailsFailed,
-        welcomeRetries: result.welcomeRetries,
+        welcomeRetries: result.retries,
         errorCount: result.errors.length,
       },
       timestamp: new Date().toISOString(),

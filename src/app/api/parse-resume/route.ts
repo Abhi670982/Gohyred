@@ -110,6 +110,7 @@ export async function POST(req: NextRequest) {
       data: {
         lastAnalyzedAt: new Date(),
         resumeCategory: intelligence.category,
+        department: intelligence.department,
         resumeSummary: intelligence.resumeSummary,
         suggestedRoles: intelligence.suggestedRoles,
         insightsFound: intelligence.insights.found,
