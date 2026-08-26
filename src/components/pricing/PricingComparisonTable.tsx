@@ -26,8 +26,10 @@ import {
 } from '@/components/ui/tooltip';
 import { PricingBadge } from './PricingBadge';
 import { ProComingSoonModal } from './ProComingSoonModal';
+import { CurrencyToggle } from './CurrencyToggle';
 import { cn } from '@/lib/utils';
-import { COMPARISON_ROWS, PLANS, formatPrice } from '@/lib/plans';
+import { COMPARISON_ROWS, PLANS, formatPrice, getPlanPrice } from '@/lib/plans';
+import { useCurrency } from '@/hooks/use-currency';
 import { useAuth } from '@clerk/nextjs';
 import { useRouter } from 'next/navigation';
 
@@ -63,11 +65,16 @@ const PLAN_HEADER_ICONS: Record<string, any> = {
 type ColumnKey = 'free' | 'pro_monthly' | 'pro_yearly' | null;
 
 export function PricingComparisonTable({ currentPlanId, className }: PricingComparisonTableProps) {
+  const { currency } = useCurrency();
   const { isSignedIn } = useAuth();
   const router = useRouter();
   const [comingSoonOpen, setComingSoonOpen] = useState(false);
   const [selectedPlanName, setSelectedPlanName] = useState<string>('Pro Plan');
   const [hoveredColumn, setHoveredColumn] = useState<ColumnKey>(null);
+
+  const freePlan = PLANS.find((p) => p.id === 'free')!;
+  const proMonthlyPlan = PLANS.find((p) => p.id === 'pro_monthly')!;
+  const proYearlyPlan = PLANS.find((p) => p.id === 'pro_yearly')!;
 
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const categories = ['Job Discovery', 'Resume & AI', 'Productivity'];
@@ -200,6 +207,16 @@ export function PricingComparisonTable({ currentPlanId, className }: PricingComp
             >
               Detailed breakdown of features, quotas, and limits across all plans.
             </motion.p>
+
+            <motion.div
+              initial={{ opacity: 0, y: 6 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true }}
+              transition={{ delay: 0.06 }}
+              className="mt-5 flex justify-center"
+            >
+              <CurrencyToggle />
+            </motion.div>
           </div>
 
           {/* ── MOBILE VIEW: UNIFIED COMPACT COMPARISON MATRIX (< sm) ── */}
@@ -216,7 +233,9 @@ export function PricingComparisonTable({ currentPlanId, className }: PricingComp
                 {/* Column 2: Free Plan Header (2 cols) */}
                 <div className="col-span-2 flex flex-col items-center justify-end px-0.5">
                   <span className="text-[10px] font-extrabold text-foreground uppercase tracking-tight">Free</span>
-                  <span className="text-[11px] font-black text-foreground">₹0</span>
+                  <span className="text-[11px] font-black text-foreground">
+                    {formatPrice(getPlanPrice(freePlan, 'monthly', currency), currency)}
+                  </span>
                   <Button
                     size="sm"
                     variant={currentPlanId === 'free' ? 'secondary' : 'outline'}
@@ -231,7 +250,9 @@ export function PricingComparisonTable({ currentPlanId, className }: PricingComp
                 {/* Column 3: Pro Monthly Header (3 cols) */}
                 <div className="col-span-3 flex flex-col items-center justify-end px-0.5">
                   <span className="text-[10px] font-extrabold text-foreground uppercase tracking-tight">Monthly</span>
-                  <span className="text-[11px] font-black text-foreground">₹117</span>
+                  <span className="text-[11px] font-black text-foreground">
+                    {formatPrice(getPlanPrice(proMonthlyPlan, 'monthly', currency), currency)}
+                  </span>
                   <Button
                     size="sm"
                     variant={currentPlanId === 'pro_monthly' ? 'secondary' : 'outline'}
@@ -247,7 +268,9 @@ export function PricingComparisonTable({ currentPlanId, className }: PricingComp
                 <div className="col-span-3 flex flex-col items-center justify-end px-0.5 bg-primary/10 dark:bg-primary/20 border border-primary/30 rounded-lg py-1 relative">
                   <PricingBadge label="Best Value" variant="popular" className="text-[7px] py-0 px-1 font-extrabold mb-0.5 inline-block" />
                   <span className="text-[10px] font-black gradient-brand-text uppercase tracking-tight">Yearly</span>
-                  <span className="text-[11px] font-black text-foreground">₹1,179</span>
+                  <span className="text-[11px] font-black text-foreground">
+                    {formatPrice(getPlanPrice(proYearlyPlan, 'yearly', currency), currency)}
+                  </span>
                   <Button
                     size="sm"
                     disabled={currentPlanId === 'pro_yearly'}
@@ -381,7 +404,9 @@ export function PricingComparisonTable({ currentPlanId, className }: PricingComp
                           Free
                         </span>
                         <div className="mt-1 mb-3 text-center">
-                          <span className="text-2xl sm:text-3xl font-black text-foreground">₹0</span>
+                          <span className="text-2xl sm:text-3xl font-black text-foreground">
+                            {formatPrice(getPlanPrice(freePlan, 'monthly', currency), currency)}
+                          </span>
                           <span className="text-xs text-muted-foreground font-medium"> / forever</span>
                         </div>
                         <Button
@@ -414,7 +439,9 @@ export function PricingComparisonTable({ currentPlanId, className }: PricingComp
                           Pro Monthly
                         </span>
                         <div className="mt-1 mb-3 text-center">
-                          <span className="text-2xl sm:text-3xl font-black text-foreground">₹117</span>
+                          <span className="text-2xl sm:text-3xl font-black text-foreground">
+                            {formatPrice(getPlanPrice(proMonthlyPlan, 'monthly', currency), currency)}
+                          </span>
                           <span className="text-xs text-muted-foreground font-medium"> / mo</span>
                         </div>
                         <Button
@@ -457,7 +484,9 @@ export function PricingComparisonTable({ currentPlanId, className }: PricingComp
                         </span>
 
                         <div className="mt-1 mb-3 text-center">
-                          <span className="text-2xl sm:text-3xl font-black text-foreground">₹1,179</span>
+                          <span className="text-2xl sm:text-3xl font-black text-foreground">
+                            {formatPrice(getPlanPrice(proYearlyPlan, 'yearly', currency), currency)}
+                          </span>
                           <span className="text-xs text-muted-foreground font-medium"> / yr</span>
                         </div>
 
