@@ -230,8 +230,17 @@ export async function GET(req: NextRequest) {
     // cache-restores, and URL restores re-fetch the same query WITHOUT it, so
     // they never consume extra uses. The gate runs BEFORE any querying so a
     // denied user never triggers the expensive ranking work.
+    //
+    // Feature flag guard: when MATCH_MY_SKILLS_ENABLED=false, reject immediately
+    // without executing any entitlement or matching logic.
     const isMatchSkillsRequest = searchParams.get("matchSkills") === "1";
     if (isMatchSkillsRequest) {
+      if (process.env.MATCH_MY_SKILLS_ENABLED === 'false') {
+        return NextResponse.json(
+          { success: false, disabled: true, error: 'Match My Skills is temporarily unavailable.' },
+          { status: 503 },
+        );
+      }
       const { checkMatchSkillsEntitlement } = await import("@/lib/entitlements");
       const gate = authUser
         ? await checkMatchSkillsEntitlement(authUser.id, authUser.clerkId ?? undefined)
@@ -587,12 +596,15 @@ export async function GET(req: NextRequest) {
     // Retrieve all active matching candidates for server-side relevance ranking.
     // Only the columns the UI needs are fetched (excludes the large
     // descriptionHtml blob) so ranking thousands of jobs stays fast.
+    // Safety guard: cap at MAX_SAFE_QUERY_LIMIT to prevent multi-megabyte egress.
+    const { MAX_SAFE_QUERY_LIMIT } = await import("@/lib/pipeline");
     const allCandidateJobs = await prisma.job.findMany({
       where: queryConditions,
       select: JOB_LIST_SELECT,
       // postedAtDate DESC with NULL (dateless) jobs last — real posting dates
       // always rank above dateless rows, never crawl time.
       orderBy: [{ postedAtDate: "desc" }, { id: "desc" }],
+      take: MAX_SAFE_QUERY_LIMIT,
     });
 
     // Server-side global dedup (authoritative): one card per canonical

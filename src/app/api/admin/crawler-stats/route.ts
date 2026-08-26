@@ -7,8 +7,24 @@ import { crawlPortalJobs, getTodayDateBounds } from "@/lib/portal-fetcher/crawle
 
 export const dynamic = "force-dynamic";
 
+// ─── Short in-memory cache (10s TTL) ──────────────────────────────────────
+// Prevents overlapping polling requests from re-executing ~35 DB queries.
+// In-memory only — does NOT survive across serverless cold starts, which is
+// the correct behavior for a short-lived monitoring cache.
+let cachedResponse: any = null;
+let cacheTimestamp = 0;
+const CACHE_TTL_MS = 10_000; // 10 seconds
+
 export async function GET() {
   try {
+    // Serve from cache if fresh (< 10s old) — avoids re-executing ~35 DB queries
+    // on every 15-second poll. Cache is per-process (serverless), so stale
+    // data after cold start is acceptable for a monitoring dashboard.
+    const now = Date.now();
+    if (cachedResponse && (now - cacheTimestamp) < CACHE_TTL_MS) {
+      return NextResponse.json(cachedResponse);
+    }
+
     const adminUser = await verifyAdmin();
     if (!adminUser) {
       return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 403 });
@@ -182,18 +198,16 @@ export async function GET() {
       recentRuns = await prisma.crawlerRun.findMany({
         take: 10,
         orderBy: { startedAt: "desc" },
-        include: {
+        select: {
+          id: true, startedAt: true, finishedAt: true, durationMs: true,
+          status: true, triggeredBy: true, jobsFetched: true, newJobs: true,
+          updatedJobs: true, duplicateJobs: true, expiredJobs: true,
+          failedSources: true, successfulSources: true,
           sourceRuns: {
             select: {
-              source: true,
-              status: true,
-              rawJobs: true,
-              validJobs: true,
-              newJobs: true,
-              updatedJobs: true,
-              duplicateJobs: true,
-              errorMessage: true,
-              errorCategory: true,
+              source: true, status: true, rawJobs: true, validJobs: true,
+              newJobs: true, updatedJobs: true, duplicateJobs: true,
+              errorMessage: true, errorCategory: true,
             }
           }
         }
@@ -203,137 +217,146 @@ export async function GET() {
     }
 
     // 5. Source Breakdown (Aggregated per portal with explicit diagnostic reasons)
+    // OPTIMIZED: Batch queries instead of per-source 4-query loop (24 queries → 4 batch queries).
     const registeredSources = ["linkedin", "indeed", "wellfound", "internshala", "naukri", "foundit"];
-    
-    const sourceBreakdown = await Promise.all(
-      registeredSources.map(async (src) => {
-        try {
-          const lastSourceRun = await prisma.crawlerSourceRun.findFirst({
-            where: { source: src },
-            orderBy: { startedAt: "desc" },
-          });
 
-          const lastSuccessfulRun = await prisma.crawlerSourceRun.findFirst({
-            where: { source: src, status: "SUCCESS", rawJobs: { gt: 0 } },
-            orderBy: { startedAt: "desc" },
-          });
+    let sourceBreakdown: any[] = [];
+    try {
+      // Batch 1: Last source run per source (all time)
+      const lastRunsRaw = await prisma.$queryRawUnsafe<any[]>(`
+        SELECT DISTINCT ON ("source")
+          "id", "source", "status", "startedAt", "finishedAt",
+          "rawJobs", "validJobs", "newJobs", "updatedJobs", "duplicateJobs",
+          "provider", "errorMessage", "errorCategory", "retryCount"
+        FROM "crawler_source_runs"
+        WHERE "source" IN (${registeredSources.map(s => `'${s}'`).join(',')})
+        ORDER BY "source", "startedAt" DESC
+      `);
+      const lastRunMap = new Map<string, any>();
+      for (const row of lastRunsRaw) lastRunMap.set(row.source, row);
 
-          const lastFailedRun = await prisma.crawlerSourceRun.findFirst({
-            where: { source: src, status: "FAILED" },
-            orderBy: { startedAt: "desc" },
-          });
+      // Batch 2: Last successful run per source (rawJobs > 0)
+      const lastSuccessRaw = await prisma.$queryRawUnsafe<any[]>(`
+        SELECT DISTINCT ON ("source")
+          "source", "startedAt", "finishedAt", "rawJobs"
+        FROM "crawler_source_runs"
+        WHERE "source" IN (${registeredSources.map(s => `'${s}'`).join(',')})
+          AND "status" = 'SUCCESS' AND "rawJobs" > 0
+        ORDER BY "source", "startedAt" DESC
+      `);
+      const lastSuccessMap = new Map<string, any>();
+      for (const row of lastSuccessRaw) lastSuccessMap.set(row.source, row);
 
-          const totalInDb = await prisma.job.count({
-            where: { source: { equals: src, mode: "insensitive" } }
-          });
+      // Batch 3: Last failed run per source
+      const lastFailedRaw = await prisma.$queryRawUnsafe<any[]>(`
+        SELECT DISTINCT ON ("source")
+          "source", "startedAt", "finishedAt"
+        FROM "crawler_source_runs"
+        WHERE "source" IN (${registeredSources.map(s => `'${s}'`).join(',')})
+          AND "status" = 'FAILED'
+        ORDER BY "source", "startedAt" DESC
+      `);
+      const lastFailedMap = new Map<string, any>();
+      for (const row of lastFailedRaw) lastFailedMap.set(row.source, row);
 
-          let status = "NEVER_RUN";
-          let statusReason: string | null = null;
+      // Batch 4: Job counts per source (single groupBy)
+      const jobCountsRaw = await prisma.job.groupBy({
+        by: ['source'],
+        where: { source: { in: registeredSources, mode: 'insensitive' } },
+        _count: { id: true },
+      });
+      const jobCountMap = new Map<string, number>();
+      for (const row of jobCountsRaw) jobCountMap.set((row.source || '').toLowerCase(), row._count.id);
 
-          if (!lastSourceRun) {
-            status = "NEVER_RUN";
-            statusReason = "No crawl attempt recorded for this source.";
-          } else if (lastSourceRun.status === "RUNNING") {
-            status = "RUNNING";
-            statusReason = "Crawl currently in progress.";
-          } else if (lastSourceRun.status === "SUCCESS" && lastSourceRun.rawJobs > 0) {
-            status = "HEALTHY";
-            statusReason = `Healthy pass: ${lastSourceRun.rawJobs} raw jobs fetched.`;
-          } else if (lastSourceRun.status === "SUCCESS" && lastSourceRun.rawJobs === 0) {
-            status = "PARTIAL";
-            statusReason = lastSourceRun.errorMessage || "Provider request succeeded but returned 0 jobs.";
-          } else if (lastSourceRun.status === "FAILED") {
-            // DEGRADED vs FAILED: if the source has a historical success, it is degraded
-            // (transient failure) rather than fully failed (never worked or misconfigured).
-            if (lastSuccessfulRun) {
-              status = "DEGRADED";
-              statusReason = `Latest run failed (${lastSourceRun.errorCategory || "UNKNOWN_ERROR"}): ${lastSourceRun.errorMessage || "Unknown error"}. Last successful run had ${lastSuccessfulRun.rawJobs} jobs.`;
-            } else {
-              status = "FAILED";
-              statusReason = lastSourceRun.errorMessage || lastSourceRun.errorCategory || "Source execution failed with no prior success.";
-            }
+      // Compute status in JavaScript (no additional DB queries)
+      sourceBreakdown = registeredSources.map((src) => {
+        const lastRun = lastRunMap.get(src);
+        const lastSuccess = lastSuccessMap.get(src);
+        const lastFailed = lastFailedMap.get(src);
+        const totalInDb = jobCountMap.get(src) || 0;
+
+        let status = "NEVER_RUN";
+        let statusReason: string | null = null;
+
+        if (!lastRun) {
+          status = "NEVER_RUN";
+          statusReason = "No crawl attempt recorded for this source.";
+        } else if (lastRun.status === "RUNNING") {
+          status = "RUNNING";
+          statusReason = "Crawl currently in progress.";
+        } else if (lastRun.status === "SUCCESS" && lastRun.rawJobs > 0) {
+          status = "HEALTHY";
+          statusReason = `Healthy pass: ${lastRun.rawJobs} raw jobs fetched.`;
+        } else if (lastRun.status === "SUCCESS" && lastRun.rawJobs === 0) {
+          status = "PARTIAL";
+          statusReason = lastRun.errorMessage || "Provider request succeeded but returned 0 jobs.";
+        } else if (lastRun.status === "FAILED") {
+          if (lastSuccess) {
+            status = "DEGRADED";
+            statusReason = `Latest run failed (${lastRun.errorCategory || "UNKNOWN_ERROR"}): ${lastRun.errorMessage || "Unknown error"}. Last successful run had ${lastSuccess.rawJobs} jobs.`;
           } else {
             status = "FAILED";
-            statusReason = lastSourceRun.errorMessage || lastSourceRun.errorCategory || "Source execution failed.";
+            statusReason = lastRun.errorMessage || lastRun.errorCategory || "Source execution failed with no prior success.";
           }
-
-          return {
-            source: src,
-            status,
-            statusReason,
-            lastAttemptedAt: lastSourceRun?.startedAt || null,
-            lastSuccessfulAt: lastSuccessfulRun?.startedAt || lastSuccessfulRun?.finishedAt || null,
-            lastFailedAt: lastFailedRun?.startedAt || lastFailedRun?.finishedAt || null,
-            rawJobs: lastSourceRun?.rawJobs || 0,
-            validJobs: lastSourceRun?.validJobs || 0,
-            newJobs: lastSourceRun?.newJobs || 0,
-            updatedJobs: lastSourceRun?.updatedJobs || 0,
-            duplicateJobs: lastSourceRun?.duplicateJobs || 0,
-            failedJobs: lastSourceRun?.status === "FAILED" ? 1 : 0,
-            totalInDb,
-            provider: lastSourceRun?.provider || (src === "internshala" ? "Direct" : "Apify"),
-            latestError: lastSourceRun?.status === "FAILED" ? (lastSourceRun?.errorMessage || null) : null,
-            latestErrorCategory: lastSourceRun?.status === "FAILED" ? (lastSourceRun?.errorCategory || null) : null,
-            retryCount: lastSourceRun?.retryCount || 0,
-          };
-        } catch {
-          return {
-            source: src,
-            status: "NEVER_RUN",
-            statusReason: "Diagnostics query failed.",
-            lastAttemptedAt: null,
-            lastSuccessfulAt: null,
-            lastFailedAt: null,
-            rawJobs: 0,
-            validJobs: 0,
-            newJobs: 0,
-            updatedJobs: 0,
-            duplicateJobs: 0,
-            failedJobs: 0,
-            totalInDb: 0,
-            provider: "Apify",
-            latestError: null,
-            latestErrorCategory: null,
-            retryCount: 0,
-          };
+        } else {
+          status = "FAILED";
+          statusReason = lastRun.errorMessage || lastRun.errorCategory || "Source execution failed.";
         }
-      })
-    );
+
+        return {
+          source: src,
+          status,
+          statusReason,
+          lastAttemptedAt: lastRun?.startedAt || null,
+          lastSuccessfulAt: lastSuccess?.startedAt || lastSuccess?.finishedAt || null,
+          lastFailedAt: lastFailed?.startedAt || lastFailed?.finishedAt || null,
+          rawJobs: lastRun?.rawJobs || 0,
+          validJobs: lastRun?.validJobs || 0,
+          newJobs: lastRun?.newJobs || 0,
+          updatedJobs: lastRun?.updatedJobs || 0,
+          duplicateJobs: lastRun?.duplicateJobs || 0,
+          failedJobs: lastRun?.status === "FAILED" ? 1 : 0,
+          totalInDb,
+          provider: lastRun?.provider || (src === "internshala" ? "Direct" : "Apify"),
+          latestError: lastRun?.status === "FAILED" ? (lastRun?.errorMessage || null) : null,
+          latestErrorCategory: lastRun?.status === "FAILED" ? (lastRun?.errorCategory || null) : null,
+          retryCount: lastRun?.retryCount || 0,
+        };
+      });
+    } catch (srcErr) {
+      console.warn("[Admin Crawler Stats] Source breakdown batch error:", srcErr);
+      // Return empty source breakdown on error
+      sourceBreakdown = registeredSources.map((src) => ({
+        source: src, status: "NEVER_RUN", statusReason: "Diagnostics query failed.",
+        lastAttemptedAt: null, lastSuccessfulAt: null, lastFailedAt: null,
+        rawJobs: 0, validJobs: 0, newJobs: 0, updatedJobs: 0, duplicateJobs: 0,
+        failedJobs: 0, totalInDb: 0, provider: "Apify",
+        latestError: null, latestErrorCategory: null, retryCount: 0,
+      }));
+    }
 
     // 5b. Crawler Checkpoints (incremental watermark state per source)
     let checkpoints: any[] = [];
     try {
       const rows = await prisma.crawlerCheckpoint.findMany({
         orderBy: { lastAttemptedCrawlAt: "desc" },
+        select: {
+          source: true, lastSuccessfulCrawlAt: true, lastAttemptedCrawlAt: true,
+          lastRunStatus: true, lastError: true, lastErrorCategory: true,
+          newestPostingDate: true, oldestProcessedDate: true,
+          lastCrawlWindowStart: true, jobsDiscovered: true, jobsNew: true,
+          jobsUpdated: true, jobsSkippedKnown: true, duplicatesSkipped: true,
+          jobsExpired: true, jobsClosed: true, jobsFailed: true,
+          detailPagesFetched: true, detailPagesSkipped: true,
+          providerRequests: true, lastRunDurationMs: true,
+        },
       });
-      checkpoints = rows.map((c) => ({
-        source: c.source,
-        lastSuccessfulCrawlAt: c.lastSuccessfulCrawlAt,
-        lastAttemptedCrawlAt: c.lastAttemptedCrawlAt,
-        lastRunStatus: c.lastRunStatus,
-        lastError: c.lastError,
-        lastErrorCategory: c.lastErrorCategory,
-        newestPostingDate: c.newestPostingDate,
-        oldestProcessedDate: c.oldestProcessedDate,
-        lastCrawlWindowStart: c.lastCrawlWindowStart,
-        jobsDiscovered: c.jobsDiscovered,
-        jobsNew: c.jobsNew,
-        jobsUpdated: c.jobsUpdated,
-        jobsSkippedKnown: c.jobsSkippedKnown,
-        duplicatesSkipped: c.duplicatesSkipped,
-        jobsExpired: c.jobsExpired,
-        jobsClosed: c.jobsClosed,
-        jobsFailed: c.jobsFailed,
-        detailPagesFetched: c.detailPagesFetched,
-        detailPagesSkipped: c.detailPagesSkipped,
-        providerRequests: c.providerRequests,
-        lastRunDurationMs: c.lastRunDurationMs,
-      }));
+      checkpoints = rows;
     } catch (cpErr) {
       console.warn("[Admin Crawler Stats] Checkpoint query error:", cpErr);
     }
 
-    // 5c. Identity / date-quality metrics (all computed from real DB state)
+    // 5c. Identity / date-quality metrics (single raw SQL query instead of 5 separate COUNTs)
     let identityMetrics = {
       withSourceJobKey: 0,
       withCanonicalUrlKey: 0,
@@ -342,14 +365,17 @@ export async function GET() {
       activePostedInLast7Days: 0,
     };
     try {
-      const [srcKey, urlKey, fp, dateless, last7d] = await Promise.all([
-        prisma.job.count({ where: { sourceJobKey: { not: null } } }),
-        prisma.job.count({ where: { canonicalUrlKey: { not: null } } }),
-        prisma.job.count({ where: { fingerprint: { not: null } } }),
-        prisma.job.count({ where: { isActive: true, postedAtDate: null } }),
-        prisma.job.count({ where: { isActive: true, postedAtDate: { gte: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000) } } }),
-      ]);
-      identityMetrics = { withSourceJobKey: srcKey, withCanonicalUrlKey: urlKey, withFingerprint: fp, activeDatelessJobs: dateless, activePostedInLast7Days: last7d };
+      const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+      const idRows = await prisma.$queryRawUnsafe<any[]>(`
+        SELECT
+          COUNT(*) FILTER (WHERE "sourceJobKey" IS NOT NULL)::int AS "withSourceJobKey",
+          COUNT(*) FILTER (WHERE "canonicalUrlKey" IS NOT NULL)::int AS "withCanonicalUrlKey",
+          COUNT(*) FILTER (WHERE "fingerprint" IS NOT NULL)::int AS "withFingerprint",
+          COUNT(*) FILTER (WHERE "isActive" = true AND "postedAtDate" IS NULL)::int AS "activeDatelessJobs",
+          COUNT(*) FILTER (WHERE "isActive" = true AND "postedAtDate" >= $1)::int AS "activePostedInLast7Days"
+        FROM "jobs"
+      `, sevenDaysAgo);
+      if (idRows?.[0]) identityMetrics = idRows[0];
     } catch (idErr) {
       console.warn("[Admin Crawler Stats] Identity metrics error:", idErr);
     }
@@ -382,7 +408,7 @@ export async function GET() {
       console.warn("[Admin Crawler Stats] Error logs query error:", errLogsErr);
     }
 
-    return NextResponse.json({
+    const responseBody = {
       success: true,
       data: {
         crawlerStatus,
@@ -423,7 +449,13 @@ export async function GET() {
         checkpoints,
         identityMetrics,
       }
-    });
+    };
+
+    // Store in short-lived in-memory cache (10s TTL)
+    cachedResponse = responseBody;
+    cacheTimestamp = Date.now();
+
+    return NextResponse.json(responseBody);
   } catch (error: unknown) {
     return safeErrorResponse(error, "Failed to fetch crawler diagnostics stats");
   }

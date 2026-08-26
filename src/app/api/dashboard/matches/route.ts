@@ -71,10 +71,12 @@ export async function GET() {
       ];
     }
 
+    const { MAX_SAFE_QUERY_LIMIT } = await import("@/lib/pipeline");
     const activeJobs = await prisma.job.findMany({
       where: jobWhere,
       select: JOB_LIST_SELECT,
-      orderBy: { postedAtDate: "desc" }
+      orderBy: { postedAtDate: "desc" },
+      take: MAX_SAFE_QUERY_LIMIT,
     });
 
     // Server-side global dedup: one card per job regardless of source/URL.
