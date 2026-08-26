@@ -20,12 +20,13 @@ interface StartupSidebarProps {
   onLoadMore?: () => void;
   isOpen?: boolean;
   onToggle?: () => void;
+  onOpenSubmitModal?: () => void;
 }
 
 export default function StartupSidebar({
   startups, selectedStartup, onSelectStartup, loading, hiringStartups,
   hasMore = false, loadingMore = false, onLoadMore,
-  isOpen = true, onToggle,
+  isOpen = true, onToggle, onOpenSubmitModal,
 }: StartupSidebarProps) {
   return (
     <div
@@ -148,6 +149,23 @@ export default function StartupSidebar({
                 )}
               </div>
             </div>
+
+            {/* Contextual Secondary Trigger: Submit Startup Banner */}
+            {onOpenSubmitModal && (
+              <div className="mt-4 p-3 rounded-xl bg-primary/5 border border-primary/20 text-center space-y-1.5">
+                <p className="text-xs font-semibold text-foreground">Own a startup in Delhi NCR?</p>
+                <p className="text-[10px] text-muted-foreground">List your company on JobFusion Startup Radar.</p>
+                <Button
+                  type="button"
+                  onClick={onOpenSubmitModal}
+                  variant="outline"
+                  size="sm"
+                  className="w-full text-xs h-7 rounded-lg border-primary/30 text-primary hover:bg-primary/10 transition-colors"
+                >
+                  Submit Your Startup
+                </Button>
+              </div>
+            )}
 
           </div>
         )}

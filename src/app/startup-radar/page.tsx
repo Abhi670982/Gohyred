@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { UserButton } from '@clerk/nextjs';
 import { useTheme } from 'next-themes';
 import {
-  Search, Map, LayoutGrid, ArrowLeft, X, Loader2, ChevronUp, ChevronLeft, Building2, Moon, Sun
+  Search, Map, LayoutGrid, ArrowLeft, X, Loader2, ChevronUp, ChevronLeft, Building2, Moon, Sun, Plus
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -18,7 +18,9 @@ import StartupSidebar from '@/components/startup-radar/startup-sidebar';
 import StartupDetailPanel from '@/components/startup-radar/startup-detail-panel';
 import { MapLoadingOverlay, GridSkeleton } from '@/components/startup-radar/startup-loading';
 import { EmptyState, ErrorState } from '@/components/startup-radar/startup-empty';
+import { SubmitStartupModal } from '@/components/startup-radar/submit-startup-modal';
 import GohyredLogo from '@/components/ui/gohyred-logo';
+import { useAuthGuard } from '@/hooks/use-auth-guard';
 import type { Startup } from '@/components/startup-radar/startup-card';
 
 const StartupMap = dynamic(() => import('@/components/startup-radar/startup-map'), {
@@ -62,6 +64,16 @@ export default function StartupRadarPage() {
   const [showMobileList, setShowMobileList] = useState(false);
   const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [isSubmitModalOpen, setIsSubmitModalOpen] = useState(false);
+
+  const { requireAuth, user } = useAuthGuard();
+
+  const handleOpenSubmitModal = useCallback(() => {
+    requireAuth(
+      () => setIsSubmitModalOpen(true),
+      "Please sign in or create an account to submit your startup."
+    );
+  }, [requireAuth]);
 
   const { theme, setTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
@@ -226,9 +238,9 @@ export default function StartupRadarPage() {
               </p>
             </div>
 
-            {/* Search Bar */}
-            <div className="w-full md:w-80 lg:w-96">
-              <div className="relative group">
+            {/* Search Bar & Primary Submit Action */}
+            <div className="w-full md:w-auto flex items-center gap-2.5">
+              <div className="relative group w-full md:w-72 lg:w-80">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
                 <Input
                   value={searchInput}
@@ -246,6 +258,17 @@ export default function StartupRadarPage() {
                   </div>
                 )}
               </div>
+
+              {/* Primary Action Button */}
+              <Button
+                onClick={handleOpenSubmitModal}
+                size="sm"
+                className="h-9.5 px-3.5 rounded-xl text-xs font-semibold gap-1.5 flex-shrink-0 bg-primary text-primary-foreground shadow-sm hover:shadow transition-all"
+              >
+                <Plus className="w-4 h-4" />
+                <span className="hidden sm:inline">Submit Startup</span>
+                <span className="sm:hidden">Submit</span>
+              </Button>
             </div>
           </div>
 
@@ -397,6 +420,7 @@ export default function StartupRadarPage() {
           onLoadMore={loadMore}
           isOpen={desktopSidebarOpen}
           onToggle={() => setDesktopSidebarOpen(!desktopSidebarOpen)}
+          onOpenSubmitModal={handleOpenSubmitModal}
         />
 
         {/* ─── Mobile List Toggle Button ─────────────────────────────────── */}
@@ -459,6 +483,13 @@ export default function StartupRadarPage() {
           </div>
         )}
       </div>
+
+      {/* Submit Startup Modal */}
+      <SubmitStartupModal
+        isOpen={isSubmitModalOpen}
+        onClose={() => setIsSubmitModalOpen(false)}
+        userEmail={user?.primaryEmailAddress?.emailAddress || user?.emailAddresses?.[0]?.emailAddress || ''}
+      />
     </main>
   );
 }

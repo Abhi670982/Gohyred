@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef, useMemo } from 'react';
+import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
 import Link from 'next/link';
@@ -74,7 +74,8 @@ const DATE_POSTED = [
 // NOT persisted to sessionStorage/localStorage, so a browser refresh or a
 // freshly opened tab always fetches fresh data.
 const JOBS_CACHE_PREFIX = 'gohyred_jobs_cache_';
-type CachedJobsData = { jobs: DbJob[]; total: number; totalPages: number };
+const JOBS_CACHE_TTL = 5 * 60 * 1000; // 5 minutes — fresh enough for browsing, long enough to prevent refetch on navigation
+type CachedJobsData = { jobs: DbJob[]; total: number; totalPages: number; timestamp: number };
 const jobsMemoryCache = new Map<string, CachedJobsData>();
 
 // In-flight /api/jobs requests per query string, so concurrent calls for the
@@ -82,6 +83,33 @@ const jobsMemoryCache = new Map<string, CachedJobsData>();
 // share one network request instead of firing duplicates.
 const jobsInFlight = new Map<string, Promise<void>>();
 
+// Search debounce timer (module scope — survives remounts)
+let searchDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+
+// ── Session-storage key for the last Careers cache entry ───────────────
+// On remount, we read this key and probe the module-scope in-memory cache
+// to restore Company Careers jobs BEFORE any fetch pipeline fires.
+const CAREERS_CACHE_KEY_SESSION = 'gohyred_careers_cache_key';
+
+// ── DEBUG: Cross-route cache diagnostics ─────────────────────────────────────
+// Temporary logging to trace exactly where cached jobs are lost on remount.
+// Remove all __CC_DEBUG__ lines after the bug is identified and fixed.
+const __CC_DEBUG = typeof window !== 'undefined';
+function __ccLog(...args: any[]) { if (__CC_DEBUG) console.log('%c[CC-CACHE]', 'color:#10b981;font-weight:bold', ...args); }
+
+/**
+ * Build a stable, order-independent cache key for /api/jobs queries.
+ * - Normalizes 'sortBy=postedAt' → 'sortBy=latest' (same sort)
+ * - Sorts params alphabetically so insertion order never matters
+ */
+function normalizeJobsQueryString(raw: string): string {
+  const p = new URLSearchParams(raw);
+  // 'postedAt' is the legacy default for 'latest' — unify them
+  if (p.get('sortBy') === 'postedAt') p.set('sortBy', 'latest');
+  return new URLSearchParams(
+    Array.from(p.entries()).sort(([a], [b]) => a.localeCompare(b))
+  ).toString();
+}
 function matchesSidebarFilters(
   job: any,
   selectedJobTypes: string[],
@@ -151,6 +179,7 @@ export default function JobsPage() {
   const [isSearching, setIsSearching] = useState(false);
   const [isManualSearching, setIsManualSearching] = useState(false); // Only for user-initiated searches
   const [filterLoading, setFilterLoading] = useState(false); // Loading state for filter/sort/tab changes
+  const [staleRefresh, setStaleRefresh] = useState(false);
   const [profileLoading, setProfileLoading] = useState(true);
   const [user, setUser] = useState<DbUser | null>(null);
   const [profile, setProfile] = useState<DbProfile | null>(null);
@@ -269,33 +298,91 @@ export default function JobsPage() {
     }
   };
   const debounceTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const filterDebounceRef = useRef<NodeJS.Timeout | null>(null);
   const initialDataLoaded = useRef(false);
+  const __jobsPrevLen = useRef(jobs.length);
+
+  // DEBUG: Track every jobs state change to detect overwrites
+  useEffect(() => {
+    const prev = __jobsPrevLen.current;
+    const curr = jobs.length;
+    if (prev !== curr) {
+      __ccLog('JOBS STATE:', prev, '→', curr, 'jobs | loading:', loading, '| filterLoading:', filterLoading, '| staleRefresh:', staleRefresh);
+      if (curr === 0 && prev > 0) {
+        __ccLog('⚠️ JOBS WENT TO ZERO — possible overwrite!');
+        console.trace('[CC-CACHE] trace for jobs→0');
+      }
+    }
+    __jobsPrevLen.current = curr;
+  }, [jobs.length, loading, filterLoading, staleRefresh]);
 
   // Fetch total jobs count on component mount
   useEffect(() => {
     fetchTotalJobsCount();
   }, []);
 
+  // AbortController to cancel stale in-flight requests when a newer one starts
+  const abortControllerRef = useRef<AbortController | null>(null);
+
+  // Helper to build the current careers query string from filter state.
+  // Used by tab switch handlers to check cache without triggering a fetch.
+  const buildCurrentCareersQuery = useCallback(() => {
+    const params = new URLSearchParams();
+    if (activeQuery) params.set('q', activeQuery);
+    if (activeLocation) params.set('location', activeLocation);
+    if (remoteOnly) params.set('remote', 'true');
+    const effectiveSortBy = sortBy === 'oldest' ? 'oldest' : 'latest';
+    const effectiveOrder = sortBy === 'oldest' ? 'asc' : 'desc';
+    params.set('sortBy', effectiveSortBy);
+    params.set('order', effectiveOrder);
+    const effectiveSources = selectedSources.length > 0 ? selectedSources : ['careers'];
+    params.set('source', effectiveSources.join(','));
+    params.set('sourceCategory', 'COMPANY_CAREER');
+    if (selectedJobTypes.length > 0) params.set('jobType', selectedJobTypes.join(','));
+    if (selectedExpLevels.length > 0) params.set('experienceLevel', selectedExpLevels.join(','));
+    if (selectedSkills.length > 0) params.set('skills', selectedSkills.join(','));
+    if (datePosted) {
+      const date = new Date();
+      if (datePosted === '24h') date.setHours(date.getHours() - 24);
+      else if (datePosted === '3d') date.setDate(date.getDate() - 3);
+      else if (datePosted === '7d') date.setDate(date.getDate() - 7);
+      params.set('postedAfter', date.toISOString());
+      params.set('datePosted', datePosted);
+    }
+    params.set('page', String(currentPage));
+    // Match the limit that handleFilterChange / initial fetch uses so the cache key is identical.
+    const cachedIsPro = sessionStorage.getItem('gohyred_is_pro') === 'true';
+    const limit = cachedIsPro ? '20' : '20'; // Always 20 for logged-in; logged-out also uses default 20
+    params.set('limit', limit);
+    return params.toString();
+  }, [activeQuery, activeLocation, remoteOnly, sortBy, selectedSources, selectedJobTypes, selectedExpLevels, selectedSkills, datePosted, currentPage]);
   // 2. Fetch jobs — serve from the in-memory cache when possible.
   //    The cache survives client-side navigation (component remount) but is
   //    cleared on browser refresh / tab close, so returning to this page does
   //    NOT hit the API again, while a hard refresh always refetches.
-  const fetchFilteredJobs = async (searchParamsString: string, isManual = false) => {
-    setIsSearching(true);
-    if (isManual) {
-      setIsManualSearching(true);
+  const fetchFilteredJobs = async (searchParamsString: string, isManual = false, backgroundRefresh = false) => {
+    __ccLog('FETCH called | query:', searchParamsString, '| manual:', isManual, '| bg:', backgroundRefresh);
+    if (!backgroundRefresh) {
+      setIsSearching(true);
+      if (isManual) {
+        setIsManualSearching(true);
+      }
     }
     const parsedParams = new URLSearchParams(searchParamsString);
     const requestedPage = parseInt(parsedParams.get('page') || '1', 10);
     setCurrentPage(requestedPage);
-    const cacheKey = JOBS_CACHE_PREFIX + searchParamsString;
+    const normalizedQuery = normalizeJobsQueryString(searchParamsString);
+    const cacheKey = JOBS_CACHE_PREFIX + normalizedQuery;
 
     // 1) Cache hit → restore the previous results instantly, no API call.
     const cached = jobsMemoryCache.get(cacheKey);
-    if (cached) {
-      setJobs(cached.jobs || []);
-      setTotalJobsCount(cached.total || 0);
-      setTotalPages(cached.totalPages || 1);
+    const cacheIsValid = cached && (Date.now() - cached.timestamp) < JOBS_CACHE_TTL;
+    __ccLog('FETCH key:', cacheKey, '| hit:', !!cached, '| valid:', cacheIsValid, '| age:', cached ? Date.now() - cached.timestamp : 'N/A', '| ttl:', JOBS_CACHE_TTL);
+    if (cacheIsValid) {
+      __ccLog('FETCH → fresh cache hit, restoring', cached!.jobs?.length, 'jobs, returning early');
+      setJobs(cached!.jobs || []);
+      setTotalJobsCount(cached!.total || 0);
+      setTotalPages(cached!.totalPages || 1);
       setLoading(false);
       setIsSearching(false);
       setIsManualSearching(false);
@@ -372,7 +459,14 @@ export default function JobsPage() {
               jobs: data.data,
               total: data.total || 0,
               totalPages: data.totalPages || 1,
+              timestamp: Date.now(),
             });
+            // Persist the Careers cache key so a remount can restore instantly
+            // without waiting for the fetch pipeline to build the key.
+            if (normalizedQuery.includes('sourceCategory=COMPANY_CAREER')) {
+              try { sessionStorage.setItem(CAREERS_CACHE_KEY_SESSION, cacheKey); } catch {}
+              __ccLog('STORE key:', cacheKey, '| jobs:', data.data?.length, '| total:', data.total, '| ts:', Date.now());
+            }
           } else {
             jobsMemoryCache.delete(cacheKey);
           }
@@ -400,9 +494,12 @@ export default function JobsPage() {
     } finally {
       jobsInFlight.delete(cacheKey);
       setLoading(false);
-      setIsSearching(false);
-      setIsManualSearching(false);
-      setFilterLoading(false);
+      if (!backgroundRefresh) {
+        setIsSearching(false);
+        setIsManualSearching(false);
+        setFilterLoading(false);
+      }
+      setStaleRefresh(false);
     }
   };
 
@@ -425,21 +522,69 @@ export default function JobsPage() {
 
         const params = new URLSearchParams(searchString.replace(/^\?/, ''));
 
-        // ── OPTIMISTIC JOBS FETCH ──────────────────────────────────────────────
-        // Start fetching jobs immediately with URL params (or empty query = all jobs).
-        // This runs in parallel with auth+profile fetches, eliminating the waterfall.
-        // If the profile later resolves different filters, a second fetch will replace these results.
+        // ── EARLY CAREERS CACHE CHECK (no skeleton, no fetch) ────────────
+        // Before starting any fetch pipeline, probe the module-scope cache
+        // using the persisted key. This eliminates the skeleton flash that
+        // occurred when the component remounted after client-side navigation.
+        let careersCacheRestoredFresh = false;
+        let careersCacheRestoredStale = false;
+        const storedCareersKey = (() => { try { return sessionStorage.getItem(CAREERS_CACHE_KEY_SESSION); } catch { return null; } })();
+        if (storedCareersKey) {
+          const cached = jobsMemoryCache.get(storedCareersKey);
+          __ccLog('REMOUNT storedKey:', storedCareersKey, '| mapHit:', !!cached, '| mapSize:', jobsMemoryCache.size);
+          if (cached) {
+            const age = Date.now() - cached.timestamp;
+            __ccLog('REMOUNT cache age:', age, 'ms | ttl:', JOBS_CACHE_TTL, '| fresh:', age < JOBS_CACHE_TTL, '| jobs:', cached.jobs?.length);
+            setJobs(cached.jobs || []);
+            setTotalJobsCount(cached.total || 0);
+            setTotalPages(cached.totalPages || 1);
+            setLoading(false);
+            __ccLog('REMOUNT → setJobs + setLoading(false) queued');
+            if (age < JOBS_CACHE_TTL) {
+              careersCacheRestoredFresh = true;
+              __ccLog('REMOUNT → FRESH, will skip fetch');
+            } else {
+              careersCacheRestoredStale = true;
+              setStaleRefresh(true);
+              __ccLog('REMOUNT → STALE, will background refresh');
+            }
+          } else {
+            __ccLog('REMOUNT → key in sessionStorage but NOT in memoryMap!');
+          }
+        } else {
+          __ccLog('REMOUNT → no stored careers key in sessionStorage');
+        }
+
+        // ── FIRE JOBS FETCH IMMEDIATELY (don't wait for auth) ──────────────
+        // Jobs are public — render them ASAP. Auth/profile arrive later.
+        // When the early cache check restored fresh data, we skip the
+        // careers fetch entirely (zero network cost). Stale data triggers a
+        // background-only refresh so the UI is never blocked by a skeleton.
+        let searchStringForJobs = searchString;
+        const paramsForJobs = new URLSearchParams(searchStringForJobs.replace(/^\?/, ''));
         const hasExplicitFilters = Boolean(
-          params.get('q') || params.get('location') || params.get('remote') ||
-          params.get('source') || params.get('jobType') || params.get('experienceLevel') ||
-          params.get('skills')
+          paramsForJobs.get('q') || paramsForJobs.get('location') || paramsForJobs.get('remote') ||
+          paramsForJobs.get('source') || paramsForJobs.get('jobType') || paramsForJobs.get('experienceLevel') ||
+          paramsForJobs.get('skills')
         );
+        let jobsFetchPromise: Promise<void>;
+        if (careersCacheRestoredFresh) {
+          // Fresh cache restored — no API request needed.
+          __ccLog('REMOUNT → SKIP fetch (fresh cache)');
+          jobsFetchPromise = Promise.resolve();
+        } else if (careersCacheRestoredStale) {
+          // Stale cache restored — fire background refresh only.
+          const bgQuery = hasExplicitFilters
+            ? normalizeJobsQueryString(paramsForJobs.toString())
+            : 'source=careers&sourceCategory=COMPANY_CAREER&sortBy=latest&order=desc&page=1&limit=20';
+          jobsFetchPromise = fetchFilteredJobs(bgQuery, false, true);
+        } else {
+          jobsFetchPromise = hasExplicitFilters
+            ? fetchFilteredJobs(paramsForJobs.toString(), false)
+            : fetchFilteredJobs(`source=careers&sourceCategory=COMPANY_CAREER&sortBy=postedAt&order=desc&page=1&limit=20`, false);
+        }
 
-        const optimisticFetchPromise = hasExplicitFilters
-          ? fetchFilteredJobs(params.toString(), false)
-          : Promise.resolve();
-
-        // ── PARALLEL AUTH + DATA FETCH ─────────────────────────────────────────
+        // ── PARALLEL AUTH + DATA FETCH (non-blocking) ─────────────────────────────
         let profVal: DbProfile | null = null;
         const [userRes, savedRes, appsRes, profRes, usageRes] = await Promise.allSettled([
           fetchCurrentUser(),
@@ -466,7 +611,8 @@ export default function JobsPage() {
           setUsageStats(usageRes.value.data);
         }
 
-        // Restore filter UI state from URL params
+        // Restore filter UI state from URL params (must happen before jobs fetch
+        // so the cache key includes the correct filter state)
         if (params.get('q')) {
           setQueryInput(params.get('q') || '');
           setActiveQuery(params.get('q') || '');
@@ -484,26 +630,19 @@ export default function JobsPage() {
         if (params.get('jobType')) setSelectedJobTypes(params.get('jobType')!.split(','));
         if (params.get('experienceLevel')) setSelectedExpLevels(params.get('experienceLevel')!.split(','));
 
-        let loadedSkills: string[] = [];
         if (params.get('skills')) {
-          loadedSkills = params.get('skills')!.split(',');
+          const loadedSkills = params.get('skills')!.split(',');
           setSelectedSkills(loadedSkills);
         }
 
-        // Wait for the optimistic fetch to finish before proceeding
-        await optimisticFetchPromise;
-
-        if (!hasExplicitFilters) {
-          setSkillWarning(false);
-          const isLoggedOut = userRes.status === 'fulfilled' ? !userRes.value : true;
-          const defaultQuery = `source=careers&sourceCategory=COMPANY_CAREER&sortBy=postedAt&order=desc${isLoggedOut ? '&limit=40' : ''}`;
-          await fetchFilteredJobs(defaultQuery, false);
-        }
+        // Wait for the jobs fetch (started above in parallel with auth) to complete.
+        await jobsFetchPromise;
         initialDataLoaded.current = true;
 
       } catch (err) {
         console.error("Error loading initial jobs data:", err);
       } finally {
+        __ccLog('LOADDATA finally → setLoading(false), setProfileLoading(false)');
         setLoading(false);
         setProfileLoading(false);
       }
@@ -525,10 +664,6 @@ export default function JobsPage() {
     if (qToUse) params.set('q', qToUse);
     if (locToUse) params.set('location', locToUse);
     if (remoteOnly) params.set('remote', 'true');
-
-    // Forward the authenticated user's id so the server resolves their specific
-    // profile skills instead of falling back to a random profile.
-    if (user?._id) params.set('userId', user._id);
 
     // Compute the effective sort mode.
     const effectiveSortBy = sortBy === 'oldest' ? 'oldest' : 'latest';
@@ -607,10 +742,17 @@ export default function JobsPage() {
 
   // 5. Trigger filter update immediately when checkbox / dropdown filters change
   useEffect(() => {
-    if (!initialDataLoaded.current) return;
-    setCurrentPage(1);
-    setFilterLoading(true);
-    handleFilterChange(1);
+    if (!initialDataLoaded.current) { __ccLog('FILTER_DEBOUNCE → skipped (initialDataLoaded=false)'); return; }
+    __ccLog('FILTER_DEBOUNCE → fired, will call handleFilterChange in 200ms');
+    if (filterDebounceRef.current) clearTimeout(filterDebounceRef.current);
+    filterDebounceRef.current = setTimeout(() => {
+      __ccLog('FILTER_DEBOUNCE → timeout fired, calling handleFilterChange(1)');
+      setCurrentPage(1);
+      setFilterLoading(true);
+      setStaleRefresh(false);
+      handleFilterChange(1);
+    }, 200);
+    return () => { if (filterDebounceRef.current) clearTimeout(filterDebounceRef.current); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedSources, selectedJobTypes, selectedExpLevels, selectedSkills, datePosted, remoteOnly, sortBy, order]);
 
@@ -805,6 +947,7 @@ export default function JobsPage() {
     setMatchedAllJobs([]);
 
     sessionStorage.removeItem('gohyred_filter_query');
+    try { sessionStorage.removeItem(CAREERS_CACHE_KEY_SESSION); } catch {}
     // Drop cached job results so the reset state refetches fresh data.
     jobsMemoryCache.clear();
     window.history.pushState(null, '', window.location.pathname);
@@ -957,7 +1100,40 @@ export default function JobsPage() {
             {/* Careers Tab */}
             <button
               id="tab-company-careers"
-              onClick={() => { setActiveTab('careers'); setFilterLoading(true); }}
+              onClick={() => {
+                // Restore careers data from cache before switching tabs.
+                // This prevents the skeleton flash when returning to careers.
+                const q = buildCurrentCareersQuery();
+                const cacheKey = JOBS_CACHE_PREFIX + normalizeJobsQueryString(q);
+                const cached = jobsMemoryCache.get(cacheKey);
+                const cacheIsValid = cached && (Date.now() - cached.timestamp) < JOBS_CACHE_TTL;
+                if (cacheIsValid) {
+                  // Fresh cache → restore immediately, no skeleton, no fetch
+                  setJobs(cached!.jobs || []);
+                  setTotalJobsCount(cached!.total || 0);
+                  setTotalPages(cached!.totalPages || 1);
+                  setCurrentPage(parseInt(new URLSearchParams(q).get('page') || '1', 10));
+                  setLoading(false);
+                  setFilterLoading(false);
+                  setStaleRefresh(false);
+                } else if (cached) {
+                  // Stale cache → show stale data + refresh indicator
+                  setJobs(cached.jobs || []);
+                  setTotalJobsCount(cached.total || 0);
+                  setTotalPages(cached.totalPages || 1);
+                  setCurrentPage(parseInt(new URLSearchParams(q).get('page') || '1', 10));
+                  setLoading(false);
+                  setFilterLoading(false);
+                  setStaleRefresh(true);
+                  // Trigger background refresh without touching UI state
+                  fetchFilteredJobs(q, false, true);
+                } else {
+                  // No cache → fetch fresh data
+                  setFilterLoading(true);
+                  fetchFilteredJobs(q, false);
+                }
+                setActiveTab('careers');
+              }}
               className={cn(
                 'relative flex items-center gap-2.5 px-5 py-2.5 rounded-xl text-sm font-semibold transition-all duration-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50',
                 activeTab === 'careers'
