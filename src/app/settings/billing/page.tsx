@@ -10,11 +10,13 @@ import {
 import { Button } from '@/components/ui/button';
 import { SubscriptionBadge } from '@/components/subscription/SubscriptionBadge';
 import { UsageCard } from '@/components/subscription/UsageCard';
-import { formatPrice, PLANS } from '@/lib/plans';
+import { formatPrice, getPlanPrice as resolvePlanPrice, PLANS } from '@/lib/plans';
+import { useCurrency } from '@/hooks/use-currency';
 
 import { safeJsonResponse } from '@/lib/api-helper';
 
 export default function BillingPage() {
+  const { currency } = useCurrency();
   const router = useRouter();
   const [loading, setLoading] = useState(true);
   const [subscription, setSubscription] = useState<any>(null);
@@ -31,14 +33,14 @@ export default function BillingPage() {
           setSubscription(subData.subscription);
         }
 
-        // Fetch payment history logs
-        const payRes = await fetch('/api/user-plan/payments');
-        const payData = await safeJsonResponse(payRes, "We couldn't load your payment history right now.");
+        // Fetch payment history
+        const payRes = await fetch('/api/payments/history');
+        const payData = await safeJsonResponse(payRes, "We couldn't load your invoice history right now.");
         if (payData && payData.payments) {
           setPayments(payData.payments);
         }
-      } catch (error) {
-        console.error('Error loading billing configuration:', error);
+      } catch (err) {
+        console.warn('Could not load billing details.', err);
       } finally {
         setLoading(false);
       }
@@ -73,16 +75,12 @@ export default function BillingPage() {
   
   // Get price from centralized plan configuration
   const getPlanPrice = () => {
-    if (isFree) return '₹0';
+    if (isFree) return formatPrice(0, currency);
     const plan = PLANS.find(p => p.id === subscription?.planId);
     if (!plan) return 'N/A';
-    if (subscription?.planId === 'pro_yearly' && plan.yearlyPrice !== null) {
-      return formatPrice(plan.yearlyPrice);
-    }
-    if (subscription?.planId === 'pro_monthly' && plan.monthlyPrice !== null) {
-      return formatPrice(plan.monthlyPrice);
-    }
-    return 'Contact Sales';
+    const interval = subscription?.planId === 'pro_yearly' ? 'yearly' : 'monthly';
+    const p = resolvePlanPrice(plan, interval, currency);
+    return formatPrice(p, currency);
   };
 
   return (

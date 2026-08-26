@@ -208,6 +208,22 @@ export async function GET(req: NextRequest) {
     let isProUser = false;
     let allowedSources: string[] | null = null;
 
+    // ── Kick off permissions + profile in parallel ─────────────────────────
+    // Both need authUser.id but are independent of each other.  Starting them
+    // here (before entitlement checks) means they run while the lightweight
+    // match-skills / search-entitlement guards execute, saving ~1 DB round-trip
+    // on the common path.
+    const { getPermittedJobSources } = await import("@/lib/subscription");
+    const permissionsPromise = authUser
+      ? getPermittedJobSources(authUser.id)
+      : Promise.resolve({ isPro: false, allowedSources: ["linkedin", "wellfound", "indeed", "internshala", "foundit", "naukri", "careers", "company_career"] as string[] | null });
+    const profilePromise = authUser
+      ? prisma.profile.findUnique({
+          where: { userId: authUser.id },
+          select: { skills: { select: { name: true } } },
+        })
+      : Promise.resolve(null);
+
     // ── Match My Skills entitlement gate ────────────────────────────────────
     // Only user-initiated matches (matchSkills=1) consume a daily use. The
     // marker is sent exclusively by the "Match My Skills" button; pagination,
@@ -258,11 +274,13 @@ export async function GET(req: NextRequest) {
           );
         }
       }
+    }
 
-      const { getPermittedJobSources } = await import("@/lib/subscription");
-      const check = await getPermittedJobSources(authUser.id);
-      isProUser = check.isPro;
-      allowedSources = check.allowedSources;
+    // Await the parallel queries — by now they are likely already resolved.
+    const [permissionsResult, userProfile] = await Promise.all([permissionsPromise, profilePromise]);
+    if (authUser) {
+      isProUser = permissionsResult.isPro;
+      allowedSources = permissionsResult.allowedSources;
     } else {
       allowedSources = ["linkedin", "wellfound", "indeed", "internshala", "foundit", "naukri", "careers", "company_career"];
     }
@@ -487,16 +505,10 @@ export async function GET(req: NextRequest) {
       andConditions.length > 0 ? { AND: andConditions } : {};
 
     // 13. Server-side Resume Relevance Skill Resolution
-    // Re-use authUser that was already fetched above — no duplicate DB call.
+    // Profile was already fetched in parallel above — no extra DB call.
     let userResumeSkills: string[] = [];
-    if (authUser) {
-      const userProfile = await prisma.profile.findUnique({
-        where: { userId: authUser.id },
-        select: { skills: { select: { name: true } } },
-      });
-      if (userProfile && userProfile.skills.length > 0) {
-        userResumeSkills = userProfile.skills.map((s) => s.name);
-      }
+    if (userProfile && userProfile.skills.length > 0) {
+      userResumeSkills = userProfile.skills.map((s) => s.name);
     }
 
     if (userResumeSkills.length === 0 && skills) {
@@ -523,31 +535,12 @@ export async function GET(req: NextRequest) {
       const pageJobs = careersRes.jobs;
       const jobs = pageJobs.map(mapJobListJob);
 
-      const getSourceCount = async (src: string) => {
-        const baseConditions = andConditions.filter((c) => !c.source);
-        baseConditions.push({ source: src });
-        return prisma.job.count({
-          where: baseConditions.length > 0 ? { AND: baseConditions } : {},
-        });
-      };
-
-      const [wellfoundCount, careersCount, aggregatorCount] = await Promise.all([
-        getSourceCount("wellfound"),
-        getSourceCount("careers"),
-        getSourceCount("aggregator"),
-      ]);
-
       return NextResponse.json({
         success: true,
         data: jobs,
         total,
         page,
         totalPages,
-        sourceCounts: {
-          wellfound: wellfoundCount,
-          careers: careersCount,
-          aggregator: aggregatorCount,
-        },
         meta: {
           careersFreshnessWindowHours: 720,
           oldestJobAt: careersRes.oldestJobAt,
@@ -560,39 +553,27 @@ export async function GET(req: NextRequest) {
     const isRelevanceMode = (sortBy as string) === "relevance";
 
     // Fast-path: database-level pagination if not matching by relevance and no user skills are present
+    // Run COUNT and findMany in parallel — both are read-only and PostgreSQL
+    // supports concurrent readers.  This halves the DB round-trip time.
     if (!isRelevanceMode && userResumeSkills.length === 0) {
-      const total = await prisma.job.count({
-        where: queryConditions,
-      });
+      const [total, dbJobs] = await Promise.all([
+        prisma.job.count({ where: queryConditions }),
+        prisma.job.findMany({
+          where: queryConditions,
+          select: LIGHT_JOB_LIST_SELECT,
+          orderBy: (sortBy as string) === 'oldest' || searchParams.get('order') === 'asc'
+            ? [{ postedAtDate: "asc" }, { id: "asc" }]
+            : [{ postedAtDate: "desc" }, { id: "desc" }],
+          skip: (page - 1) * limit,
+          take: limit,
+        }),
+      ]);
 
       const totalPages = Math.ceil(total / limit) || 1;
 
-      const dbJobs = await prisma.job.findMany({
-        where: queryConditions,
-        select: LIGHT_JOB_LIST_SELECT,
-        orderBy: (sortBy as string) === 'oldest' || searchParams.get('order') === 'asc'
-          ? [{ postedAtDate: "asc" }, { id: "asc" }]
-          : [{ postedAtDate: "desc" }, { id: "desc" }],
-        skip: (page - 1) * limit,
-        take: limit,
-      });
-
-      const { unique: dedupedJobs } = dedupeDbJobs(dbJobs);
-      const jobs = dedupedJobs.map(mapJobListJob);
-
-      const getSourceCount = async (src: string) => {
-        const baseConditions = andConditions.filter((c) => !c.source);
-        baseConditions.push({ source: src });
-        return prisma.job.count({
-          where: baseConditions.length > 0 ? { AND: baseConditions } : {},
-        });
-      };
-
-      const [wellfoundCount, careersCount, aggregatorCount] = await Promise.all([
-        getSourceCount("wellfound"),
-        getSourceCount("careers"),
-        getSourceCount("aggregator"),
-      ]);
+      // dedupeHash has a unique constraint so paginated take:limit results
+      // should never contain duplicates — skip dedupeDbJobs for speed.
+      const jobs = dbJobs.map(mapJobListJob);
 
       return NextResponse.json({
         success: true,
@@ -600,11 +581,6 @@ export async function GET(req: NextRequest) {
         total,
         page,
         totalPages,
-        sourceCounts: {
-          wellfound: wellfoundCount,
-          careers: careersCount,
-          aggregator: aggregatorCount,
-        },
       });
     }
 
@@ -733,34 +709,12 @@ export async function GET(req: NextRequest) {
 
     const jobs = pageJobs.map(mapJobListJob);
 
-    // Dynamic counts per source
-    const getSourceCount = async (src: string) => {
-      const baseConditions = andConditions.filter((c) => !c.source);
-      baseConditions.push({ source: src });
-      return prisma.job.count({
-        where: baseConditions.length > 0 ? { AND: baseConditions } : {},
-      });
-    };
-
-    const [wellfoundCount, careersCount, aggregatorCount] = await Promise.all([
-      getSourceCount("wellfound"),
-      getSourceCount("careers"),
-      getSourceCount("aggregator"),
-    ]);
-
-    const sourceCounts = {
-      wellfound: wellfoundCount,
-      careers: careersCount,
-      aggregator: aggregatorCount,
-    };
-
     return NextResponse.json({
       success: true,
       data: jobs,
       total,
       page,
       totalPages,
-      sourceCounts,
       meta: {
         careersFreshnessWindowHours: 240, // Hard 10-day window
         oldestJobAt: jobs[jobs.length - 1]?.postedAtDate ?? null,
