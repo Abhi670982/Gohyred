@@ -94,25 +94,20 @@ export const JOB_LIST_SELECT = {
   isActive: true, createdAt: true, updatedAt: true,
 } as const;
 
-// Ultra-lightweight projection for list responses.
-// Includes ONLY fields consumed by job cards, filters, sorting, and Apply.
-// Server-side scoring that needs description/requirements must use
-// the heavier JOB_LIST_SELECT instead.
+// Lightweight projection for lists — excludes large blob fields
+// (responsibilities, benefits, descriptionHtml) that are never consumed by
+// the frontend or scoring. Retains description + requirements for server-side
+// suitability scoring.
 export const LIGHT_JOB_LIST_SELECT = {
   id: true, title: true, company: true, companyLogo: true, companyColor: true,
-  location: true, locationType: true, salary: true,
-  experience: true, type: true, skills: true, matchScore: true,
-  postedAt: true, postedAtDate: true,
-  featured: true, source: true, sourceCategory: true, applyUrl: true,
-} as const;
-
-// Portal-specific lightweight projection — extends LIGHT with fields
-// needed by the portal job card (sourceId, sourceUrl, isRemote, salaryMin/Max, etc.).
-export const PORTAL_JOB_LIST_SELECT = {
-  ...LIGHT_JOB_LIST_SELECT,
-  sourceId: true, sourceUrl: true, isRemote: true,
-  experienceLevel: true, salaryMin: true, salaryMax: true,
-  city: true, country: true, jobType: true,
+  location: true, locationType: true, salary: true, salaryMin: true, salaryMax: true,
+  experience: true, experienceLevel: true, type: true, skills: true, matchScore: true,
+  matchedSkill: true, postedAt: true, postedAtDate: true, applicants: true,
+  featured: true, category: true, source: true, sourceCategory: true, applyUrl: true,
+  sourceId: true, sourceUrl: true, city: true, country: true, isRemote: true,
+  jobType: true, salaryCurrency: true, salaryPeriod: true, expiresAt: true,
+  fetchedAt: true, dedupeHash: true, isActive: true, createdAt: true, updatedAt: true,
+  description: true, requirements: true,
 } as const;
 
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
@@ -224,21 +219,16 @@ export async function queryCareersJobs(params: {
     // unnecessary here; skip it for speed.
     const pageJobs = dbJobs;
 
-
-    // Calculate suitability scores for this page's jobs only.
-    // Note: LIGHT_JOB_LIST_SELECT excludes description/requirements for egress
-    // optimization, so we cast to any — calculateCandidateSuitability handles
-    // undefined gracefully (falls back to "" / []).
+    // Calculate suitability scores for this page's jobs only
     const scoredPageJobs = pageJobs.map((job) => {
-      const j = job as any;
       const suitability = calculateCandidateSuitability(
         {
-          title: j.title,
-          company: j.company,
-          skills: j.skills,
-          description: j.description || "",
-          requirements: j.requirements || [],
-          postedAtDate: j.postedAtDate,
+          title: job.title,
+          company: job.company,
+          skills: job.skills,
+          description: job.description,
+          requirements: job.requirements,
+          postedAtDate: job.postedAtDate,
         },
         {
           userSkills: normalizedUserSkills,

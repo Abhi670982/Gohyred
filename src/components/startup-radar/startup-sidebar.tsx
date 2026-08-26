@@ -1,12 +1,13 @@
 'use client';
 
 import Link from 'next/link';
-import { Zap, Building2, Loader2 } from 'lucide-react';
+import { Zap, Building2, Loader2, ChevronRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import StartupCard from './startup-card';
 import { SidebarSkeleton, JobPulseSkeleton } from './startup-loading';
 import type { Startup } from './startup-card';
+import { cn } from '@/lib/utils';
 
 interface StartupSidebarProps {
   startups: Startup[];
@@ -17,17 +18,26 @@ interface StartupSidebarProps {
   hasMore?: boolean;
   loadingMore?: boolean;
   onLoadMore?: () => void;
+  isOpen?: boolean;
+  onToggle?: () => void;
+  onOpenSubmitModal?: () => void;
 }
 
 export default function StartupSidebar({
   startups, selectedStartup, onSelectStartup, loading, hiringStartups,
   hasMore = false, loadingMore = false, onLoadMore,
+  isOpen = true, onToggle, onOpenSubmitModal,
 }: StartupSidebarProps) {
   return (
-    <div className="hidden lg:flex w-80 flex-shrink-0 border-l border-border/60 bg-card/30 flex-col h-full min-h-0 overflow-hidden">
+    <div
+      className={cn(
+        "hidden lg:flex flex-col h-full min-h-0 bg-card/30 border-l border-border/60 transition-all duration-300 ease-in-out relative flex-shrink-0",
+        isOpen ? "w-80 lg:w-96 opacity-100" : "w-0 opacity-0 border-l-0 overflow-hidden pointer-events-none"
+      )}
+    >
       {/* Startup List — scrolls independently */}
-      <div className="flex-1 overflow-y-auto scrollbar-thin min-h-0">
-        <div className="p-3 border-b border-border/40 sticky top-0 bg-card/95 backdrop-blur-sm z-10">
+      <div className="flex-1 overflow-y-auto scrollbar-thin min-h-0 w-80 lg:w-96">
+        <div className="p-3 border-b border-border/40 sticky top-0 bg-card/95 backdrop-blur-sm z-10 flex items-center justify-between">
           {loading ? (
             <p className="text-xs font-semibold text-foreground">Loading...</p>
           ) : (
@@ -46,6 +56,16 @@ export default function StartupSidebar({
                 )}
               </p>
             </div>
+          )}
+
+          {onToggle && (
+            <button
+              onClick={onToggle}
+              className="p-1.5 rounded-xl hover:bg-muted/60 text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+              title="Collapse sidebar"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
           )}
         </div>
         {loading ? (
@@ -129,6 +149,23 @@ export default function StartupSidebar({
                 )}
               </div>
             </div>
+
+            {/* Contextual Secondary Trigger: Submit Startup Banner */}
+            {onOpenSubmitModal && (
+              <div className="mt-4 p-3 rounded-xl bg-primary/5 border border-primary/20 text-center space-y-1.5">
+                <p className="text-xs font-semibold text-foreground">Own a startup in Delhi NCR?</p>
+                <p className="text-[10px] text-muted-foreground">List your company on JobFusion Startup Radar.</p>
+                <Button
+                  type="button"
+                  onClick={onOpenSubmitModal}
+                  variant="outline"
+                  size="sm"
+                  className="w-full text-xs h-7 rounded-lg border-primary/30 text-primary hover:bg-primary/10 transition-colors"
+                >
+                  Submit Your Startup
+                </Button>
+              </div>
+            )}
 
           </div>
         )}

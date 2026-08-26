@@ -6,18 +6,21 @@ import Link from 'next/link';
 import { UserButton } from '@clerk/nextjs';
 import { useTheme } from 'next-themes';
 import {
-  Search, Map, LayoutGrid, ArrowLeft, X, Loader2, ChevronUp, Building2, Moon, Sun
+  Search, Map, LayoutGrid, ArrowLeft, X, Loader2, ChevronUp, ChevronLeft, Building2, Moon, Sun, Plus
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 
 import StartupCard from '@/components/startup-radar/startup-card';
-import StartupFilters, { FUNDING_STAGE_MAP } from '@/components/startup-radar/startup-filters';
+import StartupFilters, { ExpandedFilterBar, FUNDING_STAGE_MAP } from '@/components/startup-radar/startup-filters';
 import StartupSidebar from '@/components/startup-radar/startup-sidebar';
 import StartupDetailPanel from '@/components/startup-radar/startup-detail-panel';
-import { MapLoadingOverlay } from '@/components/startup-radar/startup-loading';
+import { MapLoadingOverlay, GridSkeleton } from '@/components/startup-radar/startup-loading';
 import { EmptyState, ErrorState } from '@/components/startup-radar/startup-empty';
+import { SubmitStartupModal } from '@/components/startup-radar/submit-startup-modal';
+import GohyredLogo from '@/components/ui/gohyred-logo';
+import { useAuthGuard } from '@/hooks/use-auth-guard';
 import type { Startup } from '@/components/startup-radar/startup-card';
 
 const StartupMap = dynamic(() => import('@/components/startup-radar/startup-map'), {
@@ -59,7 +62,18 @@ export default function StartupRadarPage() {
   const [selectedStartup, setSelectedStartup] = useState<Startup | null>(null);
   const [showFilters, setShowFilters] = useState(false);
   const [showMobileList, setShowMobileList] = useState(false);
+  const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [isSubmitModalOpen, setIsSubmitModalOpen] = useState(false);
+
+  const { requireAuth, user } = useAuthGuard();
+
+  const handleOpenSubmitModal = useCallback(() => {
+    requireAuth(
+      () => setIsSubmitModalOpen(true),
+      "Please sign in or create an account to submit your startup."
+    );
+  }, [requireAuth]);
 
   const { theme, setTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
@@ -211,76 +225,60 @@ export default function StartupRadarPage() {
       {/* ─── Header ──────────────────────────────────────────────────────── */}
       <div className="flex-shrink-0 border-b border-border/60 bg-card/40 backdrop-blur-md">
         <div className="max-w-[1600px] mx-auto px-4 py-3">
-          <div className="flex items-center justify-between gap-4">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="min-w-0">
-                <h1 className="text-lg sm:text-xl font-bold truncate flex items-center gap-2" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
-                  <span className="text-foreground">Startup Radar</span>
-                  <span className="text-muted-foreground">✨</span>
-                </h1>
-                <p className="text-[11px] text-muted-foreground hidden sm:block">
-                  Discover startups in Delhi NCR and see who&apos;s hiring.
-                </p>
-              </div>
+          {/* Page Title & Search Bar Row */}
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+            {/* Title & Subtitle */}
+            <div className="min-w-0">
+              <h1 className="text-lg sm:text-xl font-bold truncate flex items-center gap-2" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
+                <span className="text-foreground">Startup Radar</span>
+                <span className="text-muted-foreground">✨</span>
+              </h1>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Discover startups in Delhi NCR and see who&apos;s hiring.
+              </p>
             </div>
 
-            {/* Search */}
-            <div className="flex-1 max-w-md mx-4 hidden md:block">
-              <div className="relative group">
+            {/* Search Bar & Primary Submit Action */}
+            <div className="w-full md:w-auto flex items-center gap-2.5">
+              <div className="relative group w-full md:w-72 lg:w-80">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
                 <Input
                   value={searchInput}
                   onChange={(e) => handleSearchChange(e.target.value)}
                   placeholder="Search startups, sectors, roles..."
-                  className="pl-10 h-10 rounded-xl bg-muted/40 border-border/60 text-sm focus-visible:ring-1 focus-visible:ring-primary/30 transition-all"
+                  className="pl-10 pr-8 h-9.5 rounded-xl bg-muted/40 border-border/60 text-xs sm:text-sm focus-visible:ring-1 focus-visible:ring-primary/30 transition-all w-full"
                 />
                 {searchInput ? (
                   <button onClick={() => handleSearchChange('')} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground">
                     <X className="w-3.5 h-3.5" />
                   </button>
                 ) : (
-                  <div className="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] font-medium text-muted-foreground/60 bg-background/50 border border-border/40 px-1.5 py-0.5 rounded">
+                  <div className="hidden sm:block absolute right-3 top-1/2 -translate-y-1/2 text-[10px] font-medium text-muted-foreground/60 bg-background/50 border border-border/40 px-1.5 py-0.5 rounded">
                     /
                   </div>
                 )}
               </div>
-            </div>
 
-            {/* Right Actions */}
-            <div className="flex items-center gap-2 sm:gap-4 flex-shrink-0">
-              {mounted && (
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-                  className="rounded-full text-muted-foreground hover:text-foreground hover:bg-muted/50 w-9 h-9"
-                >
-                  {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-                </Button>
-              )}
-              
-              <div className="flex items-center gap-2 pl-2 border-l border-border/40">
-                <UserButton 
-                  appearance={{
-                    elements: {
-                      userButtonAvatarBox: "w-8 h-8 rounded-full border border-border/60"
-                    }
-                  }}
-                />
-              </div>
+              {/* Primary Action Button */}
+              <Button
+                onClick={handleOpenSubmitModal}
+                size="sm"
+                className="h-9.5 px-3.5 rounded-xl text-xs font-semibold gap-1.5 flex-shrink-0 bg-primary text-primary-foreground shadow-sm hover:shadow transition-all"
+              >
+                <Plus className="w-4 h-4" />
+                <span className="hidden sm:inline">Submit Startup</span>
+                <span className="sm:hidden">Submit</span>
+              </Button>
             </div>
           </div>
 
           {/* Filters Row */}
-          <div className="mt-4 flex items-center justify-between">
+          <div className="mt-3 flex items-center justify-between gap-3 min-w-0">
             <StartupFilters
-              selectedArea={selectedArea} selectedSector={selectedSector}
-              selectedFunding={selectedFunding} selectedHiring={selectedHiring}
-              showExpanded={showFilters} hasActiveFilters={hasActiveFilters}
+              selectedArea={selectedArea}
+              showExpanded={showFilters}
+              hasActiveFilters={hasActiveFilters}
               onAreaChange={(v) => handleFilterChange(setSelectedArea, v)}
-              onSectorChange={(v) => handleFilterChange(setSelectedSector, v)}
-              onFundingChange={(v) => handleFilterChange(setSelectedFunding, v)}
-              onHiringChange={(v) => handleFilterChange(setSelectedHiring, v)}
               onToggleExpanded={() => setShowFilters(!showFilters)}
               onClearAll={clearFilters}
             />
@@ -293,7 +291,7 @@ export default function StartupRadarPage() {
                   onClick={() => setViewMode(mode)}
                   className={cn(
                     'flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all',
-                    viewMode === mode ? 'bg-primary/10 text-primary border border-primary/20 shadow-sm' : 'text-muted-foreground hover:text-foreground transparent'
+                    viewMode === mode ? 'bg-primary/10 text-primary border border-primary/20 shadow-sm font-semibold' : 'text-muted-foreground hover:text-foreground transparent'
                   )}
                 >
                   {mode === 'map' ? <Map className="w-3.5 h-3.5" /> : <LayoutGrid className="w-3.5 h-3.5" />}
@@ -309,8 +307,19 @@ export default function StartupRadarPage() {
       <div className="flex-1 flex overflow-hidden min-h-0 relative">
         {/* ─── Map / Grid area ─────────────────────────────────────────── */}
         <div className="flex-1 relative min-w-0 min-h-0 overflow-hidden">
+          {/* ─── Expanded Filter Overlay (Overlays Map without shifting layout) ─── */}
+          {showFilters && (
+            <ExpandedFilterBar
+              selectedSector={selectedSector}
+              selectedFunding={selectedFunding}
+              selectedHiring={selectedHiring}
+              onSectorChange={(v) => handleFilterChange(setSelectedSector, v)}
+              onFundingChange={(v) => handleFilterChange(setSelectedFunding, v)}
+              onHiringChange={(v) => handleFilterChange(setSelectedHiring, v)}
+            />
+          )}
           {/* Loading */}
-          {loading && <MapLoadingOverlay />}
+          {loading && (viewMode === 'grid' ? <GridSkeleton /> : <MapLoadingOverlay />)}
 
           {/* Error */}
           {error && !loading && (
@@ -334,6 +343,7 @@ export default function StartupRadarPage() {
               selectedStartup={selectedStartup}
               onSelectStartup={handleMapMarkerClick}
               viewMode={viewMode}
+              showFilters={showFilters}
             />
           )}
 
@@ -379,6 +389,19 @@ export default function StartupRadarPage() {
             </div>
           )}
 
+          {/* Desktop Sidebar Toggle Button (when collapsed) */}
+          {!desktopSidebarOpen && viewMode === 'map' && !loading && (
+            <button
+              onClick={() => setDesktopSidebarOpen(true)}
+              className="hidden lg:flex absolute top-3.5 right-14 z-[1000] items-center gap-2 px-3 py-1.5 rounded-xl backdrop-blur-md bg-background/95 dark:bg-slate-900/95 border border-border/80 shadow-md text-xs font-semibold text-foreground hover:bg-accent transition-all cursor-pointer pointer-events-auto"
+              title="Open Startup Results"
+            >
+              <Building2 className="w-3.5 h-3.5 text-primary" />
+              <span>{startups.length} Startups</span>
+              <ChevronLeft className="w-3.5 h-3.5 text-muted-foreground" />
+            </button>
+          )}
+
           {/* ─── Detail Panel: floating card above the map ─────────────── */}
           {selectedStartup && (
             <StartupDetailPanel startup={selectedStartup} onClose={() => setSelectedStartup(null)} />
@@ -395,38 +418,49 @@ export default function StartupRadarPage() {
           hasMore={hasMore}
           loadingMore={loadingMore}
           onLoadMore={loadMore}
+          isOpen={desktopSidebarOpen}
+          onToggle={() => setDesktopSidebarOpen(!desktopSidebarOpen)}
+          onOpenSubmitModal={handleOpenSubmitModal}
         />
 
         {/* ─── Mobile List Toggle Button ─────────────────────────────────── */}
-        {!showMobileList && !loading && startups.length > 0 && (
+        {!showMobileList && !loading && (
           <button
             onClick={() => setShowMobileList(true)}
-            className="lg:hidden fixed bottom-20 right-4 z-40 flex items-center gap-2 px-4 py-2.5 rounded-full bg-primary text-primary-foreground shadow-lg text-xs font-semibold transition-all hover:scale-105 active:scale-95"
+            className="lg:hidden fixed bottom-20 left-1/2 -translate-x-1/2 z-[7000] flex items-center gap-2 px-4.5 py-3 rounded-full bg-primary text-primary-foreground shadow-2xl text-xs font-bold transition-all hover:scale-105 active:scale-95 border border-primary-foreground/20 backdrop-blur-md cursor-pointer pointer-events-auto"
           >
-            <Building2 className="w-3.5 h-3.5" />
-            {totalCount} Startups
-            <ChevronUp className="w-3.5 h-3.5" />
+            <Building2 className="w-4 h-4" />
+            <span>{totalCount > 0 ? `${totalCount.toLocaleString()} Startups` : 'View Startups'}</span>
+            <ChevronUp className="w-4 h-4" />
           </button>
         )}
 
-        {/* ─── Mobile List Overlay ──────────────────────────────────────── */}
+        {/* ─── Mobile List Overlay Sheet ──────────────────────────────────────── */}
         {showMobileList && (
-          <div className="lg:hidden fixed inset-x-0 bottom-0 z-50 flex flex-col bg-background border-t border-border/60 shadow-2xl" style={{ height: '70vh' }}>
+          <div className="lg:hidden fixed inset-x-0 bottom-0 z-[9999] flex flex-col bg-background/98 backdrop-blur-xl border-t border-border/80 shadow-2xl rounded-t-2xl max-h-[85vh] transition-all animate-in slide-in-from-bottom duration-200 pointer-events-auto" style={{ height: '75vh' }}>
+            {/* Mobile list drag handle bar */}
+            <div className="w-full flex justify-center py-2 cursor-pointer" onClick={() => setShowMobileList(false)}>
+              <div className="w-10 h-1 rounded-full bg-muted-foreground/30" />
+            </div>
+
             {/* Mobile list header */}
-            <div className="flex items-center justify-between px-4 py-3 border-b border-border/40 flex-shrink-0">
-              <p className="text-sm font-semibold text-foreground">
-                {totalCount.toLocaleString()} startups
-              </p>
+            <div className="flex items-center justify-between px-4 pb-3 border-b border-border/40 flex-shrink-0">
+              <div className="flex items-center gap-2">
+                <Building2 className="w-4 h-4 text-primary" />
+                <p className="text-sm font-bold text-foreground">
+                  {totalCount > 0 ? `${totalCount.toLocaleString()} startups` : 'Startups in Delhi NCR'}
+                </p>
+              </div>
               <button
                 onClick={() => setShowMobileList(false)}
-                className="p-1.5 rounded-lg hover:bg-muted/50 text-muted-foreground transition-colors"
+                className="p-1.5 rounded-lg hover:bg-muted/50 text-muted-foreground transition-colors cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             {/* Mobile startup list */}
-            <div className="flex-1 overflow-y-auto scrollbar-thin p-2 space-y-1">
+            <div className="flex-1 overflow-y-auto scrollbar-thin p-3 space-y-2">
               {startups.map(startup => (
                 <StartupCard
                   key={startup.id}
@@ -449,6 +483,13 @@ export default function StartupRadarPage() {
           </div>
         )}
       </div>
+
+      {/* Submit Startup Modal */}
+      <SubmitStartupModal
+        isOpen={isSubmitModalOpen}
+        onClose={() => setIsSubmitModalOpen(false)}
+        userEmail={user?.primaryEmailAddress?.emailAddress || user?.emailAddresses?.[0]?.emailAddress || ''}
+      />
     </main>
   );
 }

@@ -10,6 +10,7 @@ import { trackGAEvent } from '@/lib/analytics';
 import { cn } from '@/lib/utils';
 
 const Sidebar = dynamic(() => import('@/components/sidebar'), { ssr: false });
+const MobileBottomNav = dynamic(() => import('@/components/mobile-nav'), { ssr: false });
 
 export default function LayoutWrapper({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -54,11 +55,12 @@ export default function LayoutWrapper({ children }: { children: React.ReactNode 
   return (
     <div className="flex h-screen w-full overflow-hidden bg-background">
       <Sidebar />
-      <div className={cn("flex-1 flex flex-col min-w-0 h-screen mobile-header-offset page-content", isStartupRadar ? "overflow-hidden" : "overflow-y-auto")}>
-        {!isStartupRadar && <Navbar hideLogoOnDesktop={true} />}
-        <main className="flex-1 flex flex-col overflow-hidden min-h-0">
+      <div className="flex-1 flex flex-col min-w-0 h-screen relative">
+        <Navbar hideLogoOnDesktop={true} />
+        <main className={cn("flex-1 flex flex-col min-h-0 pb-16 lg:pb-0", isStartupRadar ? "overflow-hidden" : "overflow-y-auto")}>
           {children}
         </main>
+        <MobileBottomNav />
       </div>
     </div>
   );

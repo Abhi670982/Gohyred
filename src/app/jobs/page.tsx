@@ -110,7 +110,6 @@ function normalizeJobsQueryString(raw: string): string {
     Array.from(p.entries()).sort(([a], [b]) => a.localeCompare(b))
   ).toString();
 }
-
 function matchesSidebarFilters(
   job: any,
   selectedJobTypes: string[],
@@ -180,7 +179,7 @@ export default function JobsPage() {
   const [isSearching, setIsSearching] = useState(false);
   const [isManualSearching, setIsManualSearching] = useState(false); // Only for user-initiated searches
   const [filterLoading, setFilterLoading] = useState(false); // Loading state for filter/sort/tab changes
-  const [staleRefresh, setStaleRefresh] = useState(false); // True when showing stale cached data while fetching fresh
+  const [staleRefresh, setStaleRefresh] = useState(false);
   const [profileLoading, setProfileLoading] = useState(true);
   const [user, setUser] = useState<DbUser | null>(null);
   const [profile, setProfile] = useState<DbProfile | null>(null);
@@ -299,6 +298,7 @@ export default function JobsPage() {
     }
   };
   const debounceTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const filterDebounceRef = useRef<NodeJS.Timeout | null>(null);
   const initialDataLoaded = useRef(false);
   const __jobsPrevLen = useRef(jobs.length);
 
@@ -356,7 +356,6 @@ export default function JobsPage() {
     params.set('limit', limit);
     return params.toString();
   }, [activeQuery, activeLocation, remoteOnly, sortBy, selectedSources, selectedJobTypes, selectedExpLevels, selectedSkills, datePosted, currentPage]);
-
   // 2. Fetch jobs — serve from the in-memory cache when possible.
   //    The cache survives client-side navigation (component remount) but is
   //    cleared on browser refresh / tab close, so returning to this page does
@@ -375,7 +374,7 @@ export default function JobsPage() {
     const normalizedQuery = normalizeJobsQueryString(searchParamsString);
     const cacheKey = JOBS_CACHE_PREFIX + normalizedQuery;
 
-    // 1) Cache hit within TTL → restore the previous results instantly, no API call.
+    // 1) Cache hit → restore the previous results instantly, no API call.
     const cached = jobsMemoryCache.get(cacheKey);
     const cacheIsValid = cached && (Date.now() - cached.timestamp) < JOBS_CACHE_TTL;
     __ccLog('FETCH key:', cacheKey, '| hit:', !!cached, '| valid:', cacheIsValid, '| age:', cached ? Date.now() - cached.timestamp : 'N/A', '| ttl:', JOBS_CACHE_TTL);
@@ -399,21 +398,10 @@ export default function JobsPage() {
             skills: selectedSkills,
             datePosted,
           },
-          results_count: cached!.total || 0,
+          results_count: cached.total || 0,
         });
       }
       return;
-    }
-    // Expired cache → stale-while-revalidate: keep stale jobs visible,
-    // set staleRefresh for a subtle refresh indicator instead of a full skeleton.
-    if (cached) {
-      setJobs(cached.jobs || []);
-      setTotalJobsCount(cached.total || 0);
-      setTotalPages(cached.totalPages || 1);
-      setStaleRefresh(true); // subtle refresh indicator, not full skeleton
-      setLoading(false);
-    } else {
-      jobsMemoryCache.delete(cacheKey);
     }
 
     // 2) Same query already in flight → wait for it instead of duplicating,
@@ -435,13 +423,6 @@ export default function JobsPage() {
     }
 
     // 3) No cache and no in-flight request → fetch from the API.
-    //    Cancel any previous stale request before starting a new one.
-    if (abortControllerRef.current) {
-      abortControllerRef.current.abort();
-    }
-    const controller = new AbortController();
-    abortControllerRef.current = controller;
-
     const fetchPromise = (async () => {
       try {
         const queryParams = new URLSearchParams(searchParamsString);
@@ -449,11 +430,7 @@ export default function JobsPage() {
           queryParams.set('limit', '40');
         }
         const effectiveQueryString = queryParams.toString();
-        const res = await fetch(`/api/jobs?${effectiveQueryString}`, { signal: controller.signal });
-        if (!res.ok) {
-          setFilterLoading(false);
-          return;
-        }
+        const res = await fetch(`/api/jobs?${effectiveQueryString}`);
         const data = await safeJsonResponse(res, "We couldn't load jobs right now. Please try again.");
         if (data.success) {
           const fetchedJobs = data.data || [];
@@ -504,11 +481,9 @@ export default function JobsPage() {
           setActiveQuery('');
           setActiveLocation('');
           // Re-fetch default careers
-          fetchFilteredJobs('source=careers&sourceCategory=COMPANY_CAREER&sortBy=postedAt&order=desc&page=1&limit=20', false);
+          fetchFilteredJobs('source=careers&sourceCategory=COMPANY_CAREER&sortBy=postedAt&order=desc', false);
         }
-      } catch (err: any) {
-        // Ignore aborted requests — a newer request has taken over
-        if (err?.name === 'AbortError') return;
+      } catch (err) {
         console.error("Failed to fetch jobs from API:", err);
       }
     })();
@@ -765,26 +740,7 @@ export default function JobsPage() {
     }
   };
 
-  // Debounced auto-search: fires 300ms after the user stops typing.
-  // Only triggers for logged-in users on the careers tab.
-  const handleSearchInput = (value: string) => {
-    if (isLoggedOut) return;
-    setQueryInput(value);
-    // Clear any pending debounced search
-    if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
-    // Don't auto-search empty queries — only search when there's input
-    if (!value.trim()) return;
-    searchDebounceTimer = setTimeout(() => {
-      setActiveQuery(value);
-      setCurrentPage(1);
-      setFilterLoading(true);
-      handleFilterChange(1, value, undefined, false);
-    }, 300);
-  };
-
-  // 5. Trigger filter update when checkbox / dropdown filters change.
-  //    Debounced by 200ms to batch rapid multi-filter changes into one request.
-  const filterDebounceRef = useRef<NodeJS.Timeout | null>(null);
+  // 5. Trigger filter update immediately when checkbox / dropdown filters change
   useEffect(() => {
     if (!initialDataLoaded.current) { __ccLog('FILTER_DEBOUNCE → skipped (initialDataLoaded=false)'); return; }
     __ccLog('FILTER_DEBOUNCE → fired, will call handleFilterChange in 200ms');
@@ -805,13 +761,6 @@ export default function JobsPage() {
     setCurrentPage(newPage);
     handleFilterChange(newPage);
   };
-
-  // Cleanup debounce timer on unmount
-  useEffect(() => {
-    return () => {
-      if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
-    };
-  }, []);
 
   // Scroll to top on any page change
   useEffect(() => {
@@ -996,7 +945,6 @@ export default function JobsPage() {
     setMatching(false);
     setMatchPage(1);
     setMatchedAllJobs([]);
-    setStaleRefresh(false);
 
     sessionStorage.removeItem('gohyred_filter_query');
     try { sessionStorage.removeItem(CAREERS_CACHE_KEY_SESSION); } catch {}
@@ -1097,7 +1045,7 @@ export default function JobsPage() {
               <Search className="w-4 h-4 text-muted-foreground flex-shrink-0" />
               <Input
                 value={queryInput}
-                onChange={(e) => handleSearchInput(e.target.value)}
+                onChange={(e) => !isLoggedOut && setQueryInput(e.target.value)}
                 onKeyDown={(e) => !isLoggedOut && e.key === 'Enter' && handleManualSearch()}
                 disabled={isLoggedOut}
                 placeholder={isLoggedOut ? "Sign in to search roles or companies..." : "Role, title, or company..."}
@@ -1211,11 +1159,7 @@ export default function JobsPage() {
             {/* Portals Tab */}
             <button
               id="tab-job-portals"
-              onClick={() => {
-                setActiveTab('portals');
-                setFilterLoading(false);
-                setStaleRefresh(false);
-              }}
+              onClick={() => { setActiveTab('portals'); setFilterLoading(true); }}
               className={cn(
                 'relative flex items-center gap-2.5 px-5 py-2.5 rounded-xl text-sm font-semibold transition-all duration-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50',
                 activeTab === 'portals'
@@ -1510,7 +1454,7 @@ export default function JobsPage() {
                     }
                   >
                     <div className={cn('grid gap-4', viewMode === 'grid' ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1')}>
-                      {(profileLoading || loading || (filterLoading && !staleRefresh)) ? (
+                      {(profileLoading || loading || filterLoading) ? (
                         Array.from({ length: 6 }).map((_, i) => (
                           <div key={i} className="card-premium p-6 rounded-2xl space-y-4 animate-pulse border border-border/40">
                             <div className="flex items-center gap-3">
@@ -1578,27 +1522,18 @@ export default function JobsPage() {
                           <Button onClick={clearAll} variant="outline" className="rounded-xl">Clear All Filters</Button>
                         </div>
                       ) : (
-                        <>
-                          {/* Stale-while-revalidate: subtle refresh indicator above cached jobs */}
-                          {staleRefresh && (
-                            <div className="col-span-full flex items-center justify-center gap-2 py-2 text-xs text-muted-foreground">
-                              <Loader2 className="w-3 h-3 animate-spin" />
-                              <span>Refreshing...</span>
-                            </div>
-                          )}
-                          {displayedJobsSlice.map((job: any, i: number) => (
-                            <JobCard
-                              key={job._id}
-                              job={job}
-                              index={i}
-                              userId={user?._id}
-                              initialIsSaved={savedJobIds.has(job._id)}
-                              initialIsApplied={appliedJobIds.has(job._id)}
-                              onSavedToggle={handleSavedToggle}
-                              onLimitReached={handleLimitReached}
-                            />
-                          ))}
-                        </>
+                        displayedJobsSlice.map((job: any, i: number) => (
+                          <JobCard
+                            key={job._id}
+                            job={job}
+                            index={i}
+                            userId={user?._id}
+                            initialIsSaved={savedJobIds.has(job._id)}
+                            initialIsApplied={appliedJobIds.has(job._id)}
+                            onSavedToggle={handleSavedToggle}
+                            onLimitReached={handleLimitReached}
+                          />
+                        ))
                       )}
                     </div>
                   </JobsErrorBoundary>

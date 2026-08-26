@@ -13,8 +13,6 @@ import {
 
 export const dynamic = "force-dynamic";
 
-// Ultra-lightweight list mapping — only fields consumed by job cards.
-// Server-side scoring uses the raw DB rows directly.
 function mapJob(j: any) {
   if (!j) return null;
   return {
@@ -26,16 +24,27 @@ function mapJob(j: any) {
     location: j.location,
     locationType: j.locationType === "remote" ? "remote" : (j.locationType === "onsite" ? "onsite" : "hybrid"),
     experience: j.experience,
+    experienceLevel: j.experienceLevel,
     type: j.type === "full_time" ? "full-time" : (j.type === "part_time" ? "part-time" : j.type),
     skills: j.skills,
     salary: j.salary,
+    salaryMin: j.salaryMin,
+    salaryMax: j.salaryMax,
     matchScore: j.matchScore,
     postedAt: j.postedAt,
     postedAtDate: j.postedAtDate,
+    applicants: j.applicants,
     featured: j.featured,
+    category: j.category,
     source: j.source,
     sourceCategory: j.sourceCategory,
+    description: j.description,
+    requirements: j.requirements,
     applyUrl: j.applyUrl,
+    dedupeHash: j.dedupeHash,
+    isActive: j.isActive,
+    createdAt: j.createdAt,
+    updatedAt: j.updatedAt,
   };
 }
 

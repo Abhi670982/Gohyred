@@ -66,8 +66,6 @@ function mapJob(job: Partial<Job> | null) {
   };
 }
 
-// Ultra-lightweight list projection — only fields consumed by:
-// job cards, sidebar filters, sorting, pagination, Apply action.
 function mapJobListJob(job: Partial<Job> | null) {
   if (!job) return null;
   return {
@@ -79,7 +77,10 @@ function mapJobListJob(job: Partial<Job> | null) {
     location: job.location,
     locationType: job.locationType,
     salary: job.salary,
+    salaryMin: job.salaryMin,
+    salaryMax: job.salaryMax,
     experience: job.experience,
+    experienceLevel: job.experienceLevel,
     type:
       job.type === "full_time"
         ? "full-time"
@@ -88,12 +89,28 @@ function mapJobListJob(job: Partial<Job> | null) {
           : job.type,
     skills: job.skills,
     matchScore: job.matchScore,
+    matchedSkill: job.matchedSkill,
     postedAt: job.postedAt,
     postedAtDate: job.postedAtDate,
+    applicants: job.applicants,
     featured: job.featured,
+    category: job.category,
     source: job.source,
-    sourceCategory: job.sourceCategory,
     applyUrl: job.applyUrl,
+    sourceId: job.sourceId,
+    sourceUrl: job.sourceUrl,
+    city: job.city,
+    country: job.country,
+    isRemote: job.isRemote,
+    jobType: job.jobType,
+    salaryCurrency: job.salaryCurrency,
+    salaryPeriod: job.salaryPeriod,
+    expiresAt: job.expiresAt,
+    fetchedAt: job.fetchedAt,
+    dedupeHash: job.dedupeHash,
+    isActive: job.isActive,
+    createdAt: job.createdAt,
+    updatedAt: job.updatedAt,
   };
 }
 

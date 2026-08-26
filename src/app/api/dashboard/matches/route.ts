@@ -6,8 +6,6 @@ import { JOB_LIST_SELECT } from "@/lib/pipeline";
 
 export const dynamic = "force-dynamic";
 
-// Ultra-lightweight list mapping — only fields consumed by job cards.
-// Server-side scoring uses the raw DB rows directly.
 function mapJob(job: any, matchScore: number) {
   if (!job) return null;
   return {
@@ -19,15 +17,34 @@ function mapJob(job: any, matchScore: number) {
     location: job.location,
     locationType: job.locationType,
     experience: job.experience,
+    experienceLevel: job.experienceLevel,
     type: job.type === "full_time" ? "full-time" : (job.type === "part_time" ? "part-time" : job.type),
     skills: job.skills,
     matchScore,
     postedAt: job.postedAt,
     postedAtDate: job.postedAtDate,
+    applicants: job.applicants,
     featured: job.featured,
+    category: job.category,
     source: job.source,
-    sourceCategory: job.sourceCategory,
     applyUrl: job.applyUrl,
+    sourceId: job.sourceId,
+    sourceUrl: job.sourceUrl,
+    city: job.city,
+    country: job.country,
+    isRemote: job.isRemote,
+    jobType: job.jobType,
+    salary: job.salary,
+    salaryMin: job.salaryMin,
+    salaryMax: job.salaryMax,
+    salaryCurrency: job.salaryCurrency,
+    salaryPeriod: job.salaryPeriod,
+    expiresAt: job.expiresAt,
+    fetchedAt: job.fetchedAt,
+    dedupeHash: job.dedupeHash,
+    isActive: job.isActive,
+    createdAt: job.createdAt,
+    updatedAt: job.updatedAt
   };
 }
 
