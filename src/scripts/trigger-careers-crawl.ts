@@ -3,6 +3,17 @@ import { runSourceSync } from "../lib/pipeline";
 import { prisma } from "../lib/prisma";
 
 async function main() {
+  // ── CRAWLER_ENABLED feature flag ──
+  const crawlerEnabled = (process.env.CRAWLER_ENABLED ?? "true").toLowerCase();
+  if (crawlerEnabled === "false" || crawlerEnabled === "0") {
+    console.log("============================================================");
+    console.log("=== CRAWLER DISABLED (CRAWLER_ENABLED=false) ===");
+    console.log("Company Careers acquisition will NOT be triggered.");
+    console.log("Set CRAWLER_ENABLED=true to re-enable.");
+    console.log("============================================================");
+    process.exit(0);
+  }
+
   console.log("============================================================");
   console.log("=== MANUAL CONTROLLED CAREERS ACQUISITION TRIGGER ===");
   console.log("============================================================");

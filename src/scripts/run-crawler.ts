@@ -2,6 +2,19 @@ import { crawlPortalJobs } from "../lib/portal-fetcher/crawler";
 import { prisma } from "../lib/prisma";
 
 async function main() {
+  // ── CRAWLER_ENABLED feature flag ──
+  // Set CRAWLER_ENABLED=false to disable ALL automatic crawler execution.
+  // Manual/admin triggers are also blocked while this flag is false.
+  const crawlerEnabled = (process.env.CRAWLER_ENABLED ?? "true").toLowerCase();
+  if (crawlerEnabled === "false" || crawlerEnabled === "0") {
+    console.log("============================================================");
+    console.log("=== CRAWLER DISABLED (CRAWLER_ENABLED=false) ===");
+    console.log("No crawler execution will be performed.");
+    console.log("Set CRAWLER_ENABLED=true to re-enable.");
+    console.log("============================================================");
+    process.exit(0);
+  }
+
   const args = process.argv.slice(2);
   let trigger = "GH_ACTIONS_SCHEDULED";
 
