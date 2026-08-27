@@ -1,130 +1,15 @@
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
-import { requireAuthUser, safeErrorResponse } from "@/lib/security";
-import { dedupeDbJobs } from "@/lib/job-identity";
-import { JOB_LIST_SELECT } from "@/lib/pipeline";
 
-export const dynamic = "force-dynamic";
+// ── PRODUCTION CONTAINMENT: Dashboard matches temporarily disabled ──────
+// This endpoint loads thousands of jobs into memory and runs expensive
+// relevance scoring. It is currently unused by the frontend.
+// To re-enable: restore the original implementation from git history.
 
-// Ultra-lightweight list mapping — only fields consumed by job cards.
-function mapJob(job: any, matchScore: number) {
-  if (!job) return null;
-  return {
-    _id: job.id,
-    title: job.title,
-    company: job.company,
-    companyLogo: job.companyLogo,
-    companyColor: job.companyColor,
-    location: job.location,
-    locationType: job.locationType,
-    experience: job.experience,
-    type: job.type === "full_time" ? "full-time" : (job.type === "part_time" ? "part-time" : job.type),
-    skills: job.skills,
-    matchScore,
-    postedAt: job.postedAt,
-    postedAtDate: job.postedAtDate,
-    featured: job.featured,
-    source: job.source,
-    sourceCategory: job.sourceCategory,
-    applyUrl: job.applyUrl,
-  };
-}
+export const dynamic = "force-static";
 
 export async function GET() {
-  try {
-    const { user, errorResponse } = await requireAuthUser();
-    if (errorResponse) return errorResponse;
-
-    const pgProfile = await prisma.profile.findUnique({
-      where: { userId: user.id },
-      include: { skills: true }
-    });
-
-    const hasResume = Boolean(pgProfile?.resumeUrl || pgProfile?.resumeText);
-    const userSkills = (pgProfile?.skills || []).map(s => s.name);
-
-    // Section 13 Requirement: If user has no uploaded resume or no skills, matches found MUST be 0
-    if (!hasResume || userSkills.length === 0) {
-      return NextResponse.json({
-        success: true,
-        totalMatches: 0,
-        averageMatchPercentage: 0,
-        topMatchedJobs: [],
-      });
-    }
-
-    const { getPermittedJobSources } = await import("@/lib/subscription");
-    const { allowedSources } = await getPermittedJobSources(user.id);
-
-    const { getActiveJobWhereClause } = await import("@/lib/job-freshness");
-    const jobWhere: any = getActiveJobWhereClause();
-
-    if (allowedSources && allowedSources.length > 0) {
-      jobWhere.AND = [
-        {
-          OR: [
-            { sourceCategory: "company_career" },
-            { source: { in: allowedSources, mode: "insensitive" } },
-            { sourceCategory: { in: allowedSources, mode: "insensitive" } },
-          ]
-        }
-      ];
-    }
-
-    const { MAX_SAFE_QUERY_LIMIT } = await import("@/lib/pipeline");
-    const activeJobs = await prisma.job.findMany({
-      where: jobWhere,
-      select: JOB_LIST_SELECT,
-      orderBy: { postedAtDate: "desc" },
-      take: MAX_SAFE_QUERY_LIMIT,
-    });
-
-    // Server-side global dedup: one card per job regardless of source/URL.
-    const { unique: dedupedActiveJobs } = dedupeDbJobs(activeJobs);
-
-    if (dedupedActiveJobs.length === 0) {
-      return NextResponse.json({
-        success: true,
-        totalMatches: 0,
-        averageMatchPercentage: 0,
-        topMatchedJobs: [],
-      });
-    }
-
-    const { calculateDetailedRelevance } = await import("@/lib/relevance");
-
-    const matchedJobs = dedupedActiveJobs.map((job) => {
-      const result = calculateDetailedRelevance(
-        {
-          title: job.title,
-          company: job.company,
-          skills: job.skills,
-          description: job.description,
-          requirements: job.requirements
-        },
-        userSkills
-      );
-      return {
-        job,
-        matchScore: result.score,
-        tier: result.tier
-      };
-    }).filter((jm) => jm.matchScore > 0);
-
-    matchedJobs.sort((a, b) => b.matchScore - a.matchScore);
-
-    const topMatches = matchedJobs.slice(0, 10).map(jm => mapJob(jm.job, jm.matchScore));
-    const avgScore = matchedJobs.length > 0
-      ? Math.round(matchedJobs.reduce((acc, jm) => acc + jm.matchScore, 0) / matchedJobs.length)
-      : 0;
-
-    return NextResponse.json({
-      success: true,
-      totalMatches: matchedJobs.length,
-      averageMatchPercentage: avgScore,
-      topMatchedJobs: topMatches,
-    });
-  } catch (error: unknown) {
-    return safeErrorResponse(error, "Failed to calculate job matches");
-  }
+  return NextResponse.json(
+    { success: false, disabled: true, error: "Matches temporarily unavailable." },
+    { status: 410 },
+  );
 }

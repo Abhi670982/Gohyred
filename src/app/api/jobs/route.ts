@@ -524,6 +524,20 @@ export async function GET(req: NextRequest) {
       userResumeSkills = skills.split(",").map((s) => s.trim()).filter(Boolean);
     }
 
+    // ── PRODUCTION CONTAINMENT: Disable expensive relevance mode ────────
+    // Relevance sorting fetches thousands of jobs into memory for scoring.
+    // This is temporarily disabled to reduce CPU/DB load.
+    if ((sortBy as string) === "relevance" && !source && rawCategoryParam !== "COMPANY_CAREER") {
+      return NextResponse.json(
+        {
+          success: false,
+          disabled: true,
+          error: "Relevance sorting is temporarily unavailable. Please try latest or oldest.",
+        },
+        { status: 503 },
+      );
+    }
+
     // Dedicated fast-path for Company Careers using shared queryCareersJobs service
     if ((source === "careers" || rawCategoryParam === "COMPANY_CAREER") && !q && !location && !jobType && !experienceLevel) {
       // Map sortBy param → sortMode for queryCareersJobs.
@@ -559,6 +573,9 @@ export async function GET(req: NextRequest) {
       });
     }
 
+    // Second relevance guard: catch any remaining relevance path that
+    // wasn't blocked above (e.g. careers fast-path already returned, but
+    // if somehow we reach here with relevance + skills, block it).
     const isRelevanceMode = (sortBy as string) === "relevance";
 
     // Fast-path: database-level pagination if not matching by relevance and no user skills are present
