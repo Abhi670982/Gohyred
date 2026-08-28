@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { verifyAdmin } from "@/lib/admin-auth";
 import { prisma } from "@/lib/prisma";
 import { safeErrorResponse } from "@/lib/security";
+import { revalidateTag } from "next/cache";
 
 export const dynamic = "force-dynamic";
 
@@ -92,6 +93,11 @@ export async function POST(req: NextRequest) {
         contactEmail: body.contactEmail || "akchauhan1172@gmail.com",
       }
     });
+
+    // Invalidate announcement cache when admin updates announcement settings
+    if (body.homepageAnnouncement !== undefined) {
+      revalidateTag("announcement", "max");
+    }
 
     const mappedSettings = {
       _id: settings.id,

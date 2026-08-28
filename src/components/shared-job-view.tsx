@@ -25,23 +25,11 @@ interface SharedJobViewProps {
     companyColor: string;
     location: string | null;
     locationType: 'remote' | 'hybrid' | 'onsite';
-    experience: string | null;
     experienceLevel: 'entry' | 'mid' | 'senior' | 'lead' | 'executive';
     type: 'full_time' | 'part_time' | 'contract' | 'internship' | 'freelance';
-    skills: string[];
-    salary: string | null;
-    salaryMin: number;
-    salaryMax: number;
-    postedAt: string;
-    postedAtDate?: string | Date | null;
-    description: string | null;
-    requirements: string[];
-    responsibilities: string[];
-    benefits: string[];
     category: string;
-    source?: string | null;
-    sourceCategory?: string | null;
     applyUrl?: string | null;
+    isRemote?: boolean;
   };
 }
 
