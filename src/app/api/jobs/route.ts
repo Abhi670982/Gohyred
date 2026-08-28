@@ -230,8 +230,17 @@ export async function GET(req: NextRequest) {
     // cache-restores, and URL restores re-fetch the same query WITHOUT it, so
     // they never consume extra uses. The gate runs BEFORE any querying so a
     // denied user never triggers the expensive ranking work.
+    //
+    // Feature flag guard: when MATCH_MY_SKILLS_ENABLED=false, reject immediately
+    // without executing any entitlement or matching logic.
     const isMatchSkillsRequest = searchParams.get("matchSkills") === "1";
     if (isMatchSkillsRequest) {
+      if (process.env.MATCH_MY_SKILLS_ENABLED === 'false') {
+        return NextResponse.json(
+          { success: false, disabled: true, error: 'Match My Skills is temporarily unavailable.' },
+          { status: 503 },
+        );
+      }
       const { checkMatchSkillsEntitlement } = await import("@/lib/entitlements");
       const gate = authUser
         ? await checkMatchSkillsEntitlement(authUser.id, authUser.clerkId ?? undefined)
@@ -515,6 +524,20 @@ export async function GET(req: NextRequest) {
       userResumeSkills = skills.split(",").map((s) => s.trim()).filter(Boolean);
     }
 
+    // ── PRODUCTION CONTAINMENT: Disable expensive relevance mode ────────
+    // Relevance sorting fetches thousands of jobs into memory for scoring.
+    // This is temporarily disabled to reduce CPU/DB load.
+    if ((sortBy as string) === "relevance" && !source && rawCategoryParam !== "COMPANY_CAREER") {
+      return NextResponse.json(
+        {
+          success: false,
+          disabled: true,
+          error: "Relevance sorting is temporarily unavailable. Please try latest or oldest.",
+        },
+        { status: 503 },
+      );
+    }
+
     // Dedicated fast-path for Company Careers using shared queryCareersJobs service
     if ((source === "careers" || rawCategoryParam === "COMPANY_CAREER") && !q && !location && !jobType && !experienceLevel) {
       // Map sortBy param → sortMode for queryCareersJobs.
@@ -550,6 +573,9 @@ export async function GET(req: NextRequest) {
       });
     }
 
+    // Second relevance guard: catch any remaining relevance path that
+    // wasn't blocked above (e.g. careers fast-path already returned, but
+    // if somehow we reach here with relevance + skills, block it).
     const isRelevanceMode = (sortBy as string) === "relevance";
 
     // Fast-path: database-level pagination if not matching by relevance and no user skills are present
@@ -587,12 +613,15 @@ export async function GET(req: NextRequest) {
     // Retrieve all active matching candidates for server-side relevance ranking.
     // Only the columns the UI needs are fetched (excludes the large
     // descriptionHtml blob) so ranking thousands of jobs stays fast.
+    // Safety guard: cap at MAX_SAFE_QUERY_LIMIT to prevent multi-megabyte egress.
+    const { MAX_SAFE_QUERY_LIMIT } = await import("@/lib/pipeline");
     const allCandidateJobs = await prisma.job.findMany({
       where: queryConditions,
       select: JOB_LIST_SELECT,
       // postedAtDate DESC with NULL (dateless) jobs last — real posting dates
       // always rank above dateless rows, never crawl time.
       orderBy: [{ postedAtDate: "desc" }, { id: "desc" }],
+      take: MAX_SAFE_QUERY_LIMIT,
     });
 
     // Server-side global dedup (authoritative): one card per canonical

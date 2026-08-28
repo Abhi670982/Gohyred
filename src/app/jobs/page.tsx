@@ -225,6 +225,7 @@ export default function JobsPage() {
   const [skillWarning, setSkillWarning] = useState(false);
   const [showSuccessToast, setShowSuccessToast] = useState(false);
   const [toastMessage, setToastMessage] = useState('');
+  const [showFeatureUnavailable, setShowFeatureUnavailable] = useState(false);
   const [matchPage, setMatchPage] = useState(1); // Client-side pagination for matched results
   const [matchedAllJobs, setMatchedAllJobs] = useState<any[]>([]); // ALL matched jobs from server-side /api/jobs/match
 
@@ -824,67 +825,11 @@ export default function JobsPage() {
     }
   }, [currentPage]);
 
-  // Match My Skills — calls server-side /api/jobs/match which scans ALL
-  // active jobs in the database (careers + portals), scores every one against
-  // the user's profile, and returns only matched jobs sorted by score.
-  const handleAISearch = async () => {
-    if (!user || !profile) {
-      setSkillWarning(true);
-      return;
-    }
-    const hasResume = Boolean(profile?.resumeUrl || profile?.resumeText);
-    if (!hasResume) {
-      // Previously prompted user to upload resume. Updated to show skill warning instead.
-      setSkillWarning(true);
-      return;
-    }
-    const userSkills = profile.skills?.map((s: any) => s.name) || [];
-    if (userSkills.length === 0) {
-      setSkillWarning(true);
-      return;
-    }
-    setSkillWarning(false);
-    setMatching(true);
-    setMatchPage(1);
-
-    try {
-      // Call the server-side matching endpoint that scans ALL jobs in DB
-      const res = await fetch('/api/jobs/match', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ skills: userSkills }),
-      });
-      const data = await safeJsonResponse(res);
-
-      // Handle Match My Skills daily limit (403 from /api/jobs/match)
-      if (res.status === 403 && (data?.code === 'MATCH_LIMIT_REACHED' || data?.code === 'UPGRADE_TO_PRO')) {
-        handleLimitReached(data.code, data.error || data.message);
-        return;
-      }
-
-      if (data?.success && data.data?.length > 0) {
-        setMatchedAllJobs(data.data);
-        setSkillMatchActive(true);
-        const matchedCount = data.matchedCount || data.data.length;
-        const totalCount = data.totalCount || 0;
-        setToastMessage(`Found ${matchedCount} jobs matching your skills from ${totalCount.toLocaleString()} total jobs.`);
-      } else {
-        // No matches found — still activate to show empty state
-        setMatchedAllJobs([]);
-        setSkillMatchActive(true);
-        setToastMessage('No matching jobs found. Try updating your resume skills.');
-      }
-    } catch (err) {
-      console.error('[MatchMySkills] Server-side match failed:', err);
-      // Fallback: client-side matching on loaded jobs
-      setMatchedAllJobs([]);
-      setSkillMatchActive(true);
-      setToastMessage('Matching completed with limited scope.');
-    } finally {
-      setMatching(false);
-      setShowSuccessToast(true);
-      setTimeout(() => setShowSuccessToast(false), 5000);
-    }
+  // Match My Skills — temporarily disabled while improvements are being made.
+  // Original server-side /api/jobs/match logic is preserved and will be
+  // re-enabled once the underlying issues are resolved.
+  const handleAISearch = () => {
+    setShowFeatureUnavailable(true);
   };
 
   // Derive authoritative resume and explicit filter status
@@ -1671,6 +1616,41 @@ export default function JobsPage() {
 
 
       </motion.main>
+
+      {/* Feature Temporarily Unavailable Toast */}
+      <AnimatePresence>
+        {showFeatureUnavailable && (
+          <motion.div
+            initial={{ opacity: 0, y: 50, scale: 0.95 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 20, scale: 0.95 }}
+            className="fixed bottom-4 left-4 right-4 sm:bottom-6 sm:left-auto sm:right-6 z-50 max-w-sm mx-auto sm:mx-0 sm:w-full p-4 rounded-2xl glass border border-amber-500/20 shadow-2xl flex items-start gap-3 bg-card/90"
+          >
+            <div className="w-8 h-8 rounded-xl bg-amber-500/10 flex items-center justify-center text-amber-500 flex-shrink-0">
+              <AlertTriangle className="w-4.5 h-4.5" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <h4 className="text-xs font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wider">Feature Temporarily Unavailable</h4>
+              <p className="text-sm font-semibold text-foreground mt-0.5 break-words">Match My Skills is temporarily unavailable while we're making improvements. Please check back soon.</p>
+              <Button
+                onClick={() => setShowFeatureUnavailable(false)}
+                size="sm"
+                className="mt-2 h-7 px-3 text-xs font-semibold rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-400 hover:bg-amber-500/20 border-0"
+              >
+                Got it
+              </Button>
+            </div>
+            <button
+              type="button"
+              aria-label="Close"
+              onClick={() => setShowFeatureUnavailable(false)}
+              className="w-6 h-6 flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors touch-auto flex-shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Toast Notification */}
       <AnimatePresence>
