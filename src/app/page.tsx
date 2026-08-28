@@ -8,6 +8,9 @@ import SearchSection from '@/components/landing/search-section';
 import { CompanyMarquee } from '@/components/company-marquee';
 import { motion } from 'framer-motion';
 
+// Announcement banner — only loaded on the Home Page
+const AnnouncementBanner = dynamic(() => import('@/components/announcement-banner'));
+
 // Dynamically import below-the-fold sections so Next.js splits them into separate JS chunks,
 // allowing the Navbar + Hero section to load and render with maximum priority.
 const FeaturesSection = dynamic(() => import('@/components/landing/features-section'), {
@@ -60,6 +63,9 @@ export default function LandingPage() {
       </main>
 
       <Footer />
+
+      {/* Announcement — Home Page only */}
+      <AnnouncementBanner />
     </div>
   );
 }
