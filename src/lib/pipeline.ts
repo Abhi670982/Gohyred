@@ -1139,6 +1139,20 @@ export async function runSourceSync(
       console.error("Error logging success in PG:", pgErr);
     }
 
+    // ── CACHE INVALIDATION: bump versions so stale cache entries are bypassed ──
+    try {
+      const { bumpJobsVersion, bumpSourceVersion } = await import("./jobs-cache");
+      await bumpJobsVersion();
+      if (source === "careers") {
+        await bumpSourceVersion("careers");
+      } else {
+        await bumpSourceVersion("portals");
+      }
+      console.log(`[Pipeline] Bumped cache versions after ${source} crawl (${jobsAdded} new, ${jobsUpdated} updated)`);
+    } catch (vErr: any) {
+      console.warn(`[Pipeline] Failed bumping cache versions for ${source}:`, vErr.message);
+    }
+
     const metrics = {
       rawFetched: rawFetchedCount,
       IndiaEligible: indiaEligibleCount,

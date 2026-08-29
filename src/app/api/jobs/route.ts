@@ -4,7 +4,7 @@ import { validateJobsQuery } from "@/lib/api-validators";
 import { calculateRelevanceScore } from "@/lib/relevance";
 import { calculateCandidateSuitability } from "@/lib/candidate-suitability";
 import { KNOWN_JOB_PORTAL_PROVIDERS } from "@/lib/source-category";
-import { queryCareersJobs, JOB_LIST_SELECT, LIGHT_JOB_LIST_SELECT, techRoleFallbackScore } from "@/lib/pipeline";
+import { JOB_LIST_SELECT, LIGHT_JOB_LIST_SELECT, techRoleFallbackScore } from "@/lib/pipeline";
 import { dedupeDbJobs } from "@/lib/job-identity";
 import { classifyJobDepartment } from "@/lib/departments";
 import { Prisma, Job, JobType, ExperienceLevel, JobSourceCategory } from "@prisma/client";
@@ -321,7 +321,143 @@ export async function GET(req: NextRequest) {
     const limit = validated.limit;
     const sortBy = validated.sortBy;
 
-    // ── Auth (runs regardless of cache — needed for entitlements) ───────
+    const rawCategoryParam = (searchParams.get("sourceCategory") || searchParams.get("category") || "").toUpperCase().trim();
+    const requestedSources = source ? source.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean) : [];
+    const requestedCategory: JobSourceCategory | null =
+      rawCategoryParam === "COMPANY_CAREER" || rawCategoryParam === "CAREERS" ? JobSourceCategory.COMPANY_CAREER
+        : rawCategoryParam === "JOB_PORTAL" || rawCategoryParam === "PORTAL" ? JobSourceCategory.JOB_PORTAL
+          : requestedSources.length > 0 && requestedSources.some((s) => ["careers", "company_career", "company_website"].includes(s)) ? JobSourceCategory.COMPANY_CAREER
+            : requestedSources.length > 0 && requestedSources.every((s) => Array.from(KNOWN_JOB_PORTAL_PROVIDERS).includes(s)) ? JobSourceCategory.JOB_PORTAL : null;
+    const isRelevanceMode = (sortBy as string) === "relevance";
+    const isMatchSkillsRequest = searchParams.get("matchSkills") === "1";
+
+    // ════════════════════════════════════════════════════════════════════
+    // CACHE-FIRST FAST PATH — public listing cache BEFORE any auth work.
+    // Auth (Clerk + MongoDB user lookup) is expensive. For cacheable public
+    // job listings, we check Redis first and return immediately on HIT,
+    // skipping all auth, permission, and profile DB queries.
+    // ════════════════════════════════════════════════════════════════════
+    if (!isRelevanceMode && !isMatchSkillsRequest) {
+      // Quick userId peek from Clerk (no DB) — needed only for cache key tier separation
+      let cacheTierSuffix = "anon";
+      try {
+        const { auth } = await import("@clerk/nextjs/server");
+        const authData = await auth();
+        if (authData?.userId) cacheTierSuffix = "pro"; // optimistic — we cache pro tier on any auth
+      } catch { /* no Clerk → anon tier */ }
+
+      const [globalVersion, sourceCat] = await Promise.all([
+        getJobsVersion(),
+        getSourceVersion(requestedCategory === JobSourceCategory.COMPANY_CAREER ? "careers" : requestedCategory === JobSourceCategory.JOB_PORTAL ? "portals" : "all"),
+      ]);
+
+      const isSortOldest = (sortBy as string) === 'oldest' || searchParams.get('order') === 'asc';
+      const cacheKey = buildJobsCacheKey({
+        version: globalVersion, sourceVersion: sourceCat,
+        source: source || "all", category: rawCategoryParam || "all",
+        query: q, location, skills, remote, jobType,
+        experience: experienceLevel, datePosted, department,
+        sortBy: sortBy as string, order: isSortOldest ? "asc" : "desc",
+        page, limit,
+      });
+
+      const cached = await getCachedJobs(cacheKey);
+      if (cached) {
+        const ageSec = (Date.now() - cached.createdAt) / 1000;
+        if (ageSec < DEFAULT_JOBS_CACHE_TTL_SECONDS) {
+          incMetric("hit");
+          console.log(`[jobs-cache] key=${cacheKey.slice(0, 60)}.. hit=fresh tier=${cacheTierSuffix} src=${source || 'all'} page=${page}`);
+          const resp = NextResponse.json({ success: true, data: cached.data, total: cached.total, page: cached.page, totalPages: cached.totalPages });
+          resp.headers.set("Cache-Control", "public, max-age=300, stale-while-revalidate=600");
+          return resp;
+        }
+        if (ageSec < HARD_EXPIRY_SECONDS) {
+          incMetric("staleHit");
+          console.log(`[jobs-cache] key=${cacheKey.slice(0, 60)}.. hit=stale tier=${cacheTierSuffix} age=${Math.round(ageSec)}s`);
+          fireBackgroundRefresh(cacheKey, async () => {
+            // Re-run auth+DB for background refresh — this runs OUTSIDE the request
+            const { getOrCreateMongoUser: bgAuth } = await import("@/lib/auth-sync");
+            const bgUser = await bgAuth();
+            const { getPermittedJobSources: bgPerms } = await import("@/lib/subscription");
+            const bgPermsResult = bgUser ? await bgPerms(bgUser.id) : { isPro: false, allowedSources: ["linkedin", "wellfound", "indeed", "internshala", "foundit", "naukri", "careers", "company_career"] as string[] | null };
+            const bgIsPro = bgUser ? bgPermsResult.isPro : false;
+            const bgAllowed = bgUser ? bgPermsResult.allowedSources : ["linkedin", "wellfound", "indeed", "internshala", "foundit", "naukri", "careers", "company_career"];
+            const bgConditions = buildQueryConditions({
+              q, source, location, jobType, experienceLevel, remote, skills,
+              postedAfter, category, department, datePosted,
+              isProUser: bgIsPro, allowedSources: bgAllowed, requestedSources, requestedCategory,
+              rawCategoryParam, isRelevanceMode: false,
+            });
+            const [total, dbJobs] = await Promise.all([
+              prisma.job.count({ where: bgConditions.conditions }),
+              prisma.job.findMany({
+                where: bgConditions.conditions, select: LIGHT_JOB_LIST_SELECT,
+                orderBy: isSortOldest ? [{ postedAtDate: "asc" }, { id: "asc" }] : [{ postedAtDate: "desc" }, { id: "desc" }],
+                skip: (page - 1) * limit, take: limit,
+              }),
+            ]);
+            return { data: dbJobs.map(mapJobListJob), total, page, totalPages: Math.ceil(total / limit) || 1 };
+          });
+          const resp = NextResponse.json({ success: true, data: cached.data, total: cached.total, page: cached.page, totalPages: cached.totalPages });
+          resp.headers.set("Cache-Control", "public, max-age=0, stale-while-revalidate=600");
+          return resp;
+        }
+      }
+
+      // CACHE MISS — single-flight protected DB query
+      incMetric("miss");
+      console.log(`[jobs-cache] key=${cacheKey.slice(0, 60)}.. miss tier=${cacheTierSuffix} src=${source || 'all'} page=${page}`);
+      const lockResult = await trySingleFlightLock(cacheKey);
+      if (!lockResult.acquired) {
+        const waited = await waitForSingleFlight(cacheKey, lockResult.lockKey);
+        if (waited) {
+          incMetric("hit");
+          const resp = NextResponse.json({ success: true, data: waited.data, total: waited.total, page: waited.page, totalPages: waited.totalPages });
+          resp.headers.set("Cache-Control", "public, max-age=300, stale-while-revalidate=600");
+          return resp;
+        }
+      }
+
+      // Now we need auth for DB query (subscription gating)
+      try {
+        const { getOrCreateMongoUser } = await import("@/lib/auth-sync");
+        const authUser = await getOrCreateMongoUser();
+        const { getPermittedJobSources } = await import("@/lib/subscription");
+        const permsResult = authUser
+          ? await getPermittedJobSources(authUser.id)
+          : { isPro: false, allowedSources: ["linkedin", "wellfound", "indeed", "internshala", "foundit", "naukri", "careers", "company_career"] as string[] | null };
+        const isProUser = authUser ? permsResult.isPro : false;
+        const allowedSources = authUser ? permsResult.allowedSources : ["linkedin", "wellfound", "indeed", "internshala", "foundit", "naukri", "careers", "company_career"];
+
+        const queryConditions = buildQueryConditions({
+          q, source, location, jobType, experienceLevel, remote, skills,
+          postedAfter, category, department, datePosted,
+          isProUser, allowedSources, requestedSources, requestedCategory,
+          rawCategoryParam, isRelevanceMode: false,
+        });
+        const [total, dbJobs] = await Promise.all([
+          prisma.job.count({ where: queryConditions.conditions }),
+          prisma.job.findMany({
+            where: queryConditions.conditions, select: LIGHT_JOB_LIST_SELECT,
+            orderBy: isSortOldest ? [{ postedAtDate: "asc" }, { id: "asc" }] : [{ postedAtDate: "desc" }, { id: "desc" }],
+            skip: (page - 1) * limit, take: limit,
+          }),
+        ]);
+        const totalPages = Math.ceil(total / limit) || 1;
+        const jobs = dbJobs.map(mapJobListJob);
+        await setCachedJobs(cacheKey, { data: jobs, total, page, totalPages, createdAt: Date.now() });
+        const resp = NextResponse.json({ success: true, data: jobs, total, page, totalPages });
+        resp.headers.set("Cache-Control", "public, max-age=300, stale-while-revalidate=600");
+        return resp;
+      } finally {
+        await releaseSingleFlightLock(lockResult.lockKey);
+      }
+    }
+
+    // ════════════════════════════════════════════════════════════════════
+    // AUTH REQUIRED PATH — relevance mode, match-skills, or entitlement
+    // These paths require user identity for personalization.
+    // ════════════════════════════════════════════════════════════════════
     const { getOrCreateMongoUser } = await import("@/lib/auth-sync");
     const authUser = await getOrCreateMongoUser();
     let isProUser = false;
@@ -339,7 +475,6 @@ export async function GET(req: NextRequest) {
       : Promise.resolve(null);
 
     // ── Match My Skills gate ───────────────────────────────────────────
-    const isMatchSkillsRequest = searchParams.get("matchSkills") === "1";
     if (isMatchSkillsRequest) {
       if (process.env.MATCH_MY_SKILLS_ENABLED === 'false') {
         return NextResponse.json({ success: false, disabled: true, error: 'Match My Skills is temporarily unavailable.' }, { status: 503 });
@@ -379,19 +514,8 @@ export async function GET(req: NextRequest) {
       allowedSources = ["linkedin", "wellfound", "indeed", "internshala", "foundit", "naukri", "careers", "company_career"];
     }
 
-    const rawCategoryParam = (searchParams.get("sourceCategory") || searchParams.get("category") || "").toUpperCase().trim();
-    const requestedSources = source ? source.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean) : [];
-
-    const isCareersOnly = requestedSources.length > 0 && requestedSources.some((s) => ["careers", "company_career", "company_website"].includes(s));
-    const isPortalOnly = requestedSources.length > 0 && !isCareersOnly && requestedSources.every((s) => Array.from(KNOWN_JOB_PORTAL_PROVIDERS).includes(s));
-    const requestedCategory: JobSourceCategory | null =
-      rawCategoryParam === "COMPANY_CAREER" || rawCategoryParam === "CAREERS" ? JobSourceCategory.COMPANY_CAREER
-        : rawCategoryParam === "JOB_PORTAL" || rawCategoryParam === "PORTAL" ? JobSourceCategory.JOB_PORTAL
-          : isCareersOnly ? JobSourceCategory.COMPANY_CAREER
-            : isPortalOnly ? JobSourceCategory.JOB_PORTAL : null;
-
     // ── Relevance mode disabled ────────────────────────────────────────
-    if ((sortBy as string) === "relevance" && !source && rawCategoryParam !== "COMPANY_CAREER") {
+    if (isRelevanceMode && !source && rawCategoryParam !== "COMPANY_CAREER") {
       return NextResponse.json({ success: false, disabled: true, error: "Relevance sorting is temporarily unavailable." }, { status: 503 });
     }
 
@@ -402,175 +526,6 @@ export async function GET(req: NextRequest) {
     }
     if (userResumeSkills.length === 0 && skills) {
       userResumeSkills = skills.split(",").map((s) => s.trim()).filter(Boolean);
-    }
-
-    // ════════════════════════════════════════════════════════════════════
-    // CAREERS FAST-PATH (no q/location/jobType/experienceLevel filters)
-    // ════════════════════════════════════════════════════════════════════
-    if ((source === "careers" || rawCategoryParam === "COMPANY_CAREER") && !q && !location && !jobType && !experienceLevel) {
-      const sortMode: 'latest' | 'oldest' | 'relevance' =
-        (sortBy as string) === 'oldest' || searchParams.get('order') === 'asc' ? 'oldest'
-          : (sortBy as string) === 'relevance' ? 'relevance' : 'latest';
-
-      // Try Redis cache for careers fast-path
-      const [globalVersion, careersVersion] = await Promise.all([getJobsVersion(), getSourceVersion("careers")]);
-      const isSortOldest = sortMode === 'oldest';
-      const cacheKey = buildJobsCacheKey({
-        version: globalVersion, sourceVersion: careersVersion,
-        source: "careers", category: "COMPANY_CAREER",
-        query: "", location: "", skills: "", remote: "",
-        jobType: "", experience: "", datePosted: "", department: "",
-        sortBy: sortMode, order: isSortOldest ? "asc" : "desc",
-        page, limit,
-      });
-
-      const cached = await getCachedJobs(cacheKey);
-      if (cached) {
-        const ageSec = (Date.now() - cached.createdAt) / 1000;
-        if (ageSec < DEFAULT_JOBS_CACHE_TTL_SECONDS) {
-          // FRESH HIT — return immediately, zero DB
-          incMetric("hit");
-          const resp = NextResponse.json({ success: true, data: cached.data, total: cached.total, page: cached.page, totalPages: cached.totalPages, meta: { careersFreshnessWindowHours: 720 } });
-          resp.headers.set("Cache-Control", "public, max-age=300, stale-while-revalidate=600");
-          return resp;
-        }
-        if (ageSec < HARD_EXPIRY_SECONDS) {
-          // STALE HIT — return immediately + background refresh
-          incMetric("staleHit");
-          fireBackgroundRefresh(cacheKey, async () => {
-            const res = await queryCareersJobs({ userSkills: [], page, limit, sortMode });
-            return { data: res.jobs.map(mapJobListJob), total: res.totalFound, page, totalPages: res.totalPages };
-          });
-          const resp = NextResponse.json({ success: true, data: cached.data, total: cached.total, page: cached.page, totalPages: cached.totalPages, meta: { careersFreshnessWindowHours: 720 } });
-          resp.headers.set("Cache-Control", "public, max-age=0, stale-while-revalidate=600");
-          return resp;
-        }
-      }
-
-      // MISS — single-flight protected
-      incMetric("miss");
-      const lockResult = await trySingleFlightLock(cacheKey);
-      if (!lockResult.acquired) {
-        // Another instance is refreshing — wait for it
-        const waited = await waitForSingleFlight(cacheKey, lockResult.lockKey);
-        if (waited) {
-          incMetric("hit");
-          const resp = NextResponse.json({ success: true, data: waited.data, total: waited.total, page: waited.page, totalPages: waited.totalPages, meta: { careersFreshnessWindowHours: 720 } });
-          resp.headers.set("Cache-Control", "public, max-age=300, stale-while-revalidate=600");
-          return resp;
-        }
-        // Wait failed — fall through to DB
-      }
-
-      try {
-        const careersRes = await queryCareersJobs({ userSkills: userResumeSkills, page, limit, sortMode });
-        const jobs = careersRes.jobs.map(mapJobListJob);
-        await setCachedJobs(cacheKey, { data: jobs, total: careersRes.totalFound, page, totalPages: careersRes.totalPages, createdAt: Date.now() });
-        const resp = NextResponse.json({ success: true, data: jobs, total: careersRes.totalFound, page, totalPages: careersRes.totalPages, meta: { careersFreshnessWindowHours: 720, oldestJobAt: careersRes.oldestJobAt, newestJobAt: careersRes.newestJobAt, skillsUsed: userResumeSkills.map((s) => s.toLowerCase().trim()).filter(Boolean) } });
-        resp.headers.set("Cache-Control", "public, max-age=300, stale-while-revalidate=600");
-        return resp;
-      } finally {
-        await releaseSingleFlightLock(lockResult.lockKey);
-      }
-    }
-
-    // ════════════════════════════════════════════════════════════════════
-    // GENERAL PATH — DB-level pagination + Redis cache
-    // ════════════════════════════════════════════════════════════════════
-    const isRelevanceMode = (sortBy as string) === "relevance";
-    const isSortOldest = (sortBy as string) === 'oldest' || searchParams.get('order') === 'asc';
-
-    if (!isRelevanceMode) {
-      const [globalVersion, sourceCat] = await Promise.all([
-        getJobsVersion(),
-        getSourceVersion(requestedCategory === JobSourceCategory.COMPANY_CAREER ? "careers" : requestedCategory === JobSourceCategory.JOB_PORTAL ? "portals" : "all"),
-      ]);
-
-      const cacheKey = buildJobsCacheKey({
-        version: globalVersion, sourceVersion: sourceCat,
-        source: source || "all", category: rawCategoryParam || "all",
-        query: q, location, skills, remote, jobType,
-        experience: experienceLevel, datePosted, department,
-        sortBy: sortBy as string, order: isSortOldest ? "asc" : "desc",
-        page, limit,
-      });
-
-      // ── Cache check ──────────────────────────────────────────────────
-      const cached = await getCachedJobs(cacheKey);
-      if (cached) {
-        const ageSec = (Date.now() - cached.createdAt) / 1000;
-        if (ageSec < DEFAULT_JOBS_CACHE_TTL_SECONDS) {
-          // FRESH HIT — return immediately
-          incMetric("hit");
-          const resp = NextResponse.json({ success: true, data: cached.data, total: cached.total, page: cached.page, totalPages: cached.totalPages });
-          resp.headers.set("Cache-Control", "public, max-age=300, stale-while-revalidate=600");
-          return resp;
-        }
-        if (ageSec < HARD_EXPIRY_SECONDS) {
-          // STALE HIT — return immediately + background refresh
-          incMetric("staleHit");
-          const queryConditions = buildQueryConditions({
-            q, source, location, jobType, experienceLevel, remote, skills,
-            postedAfter, category, department, datePosted,
-            isProUser, allowedSources, requestedSources, requestedCategory,
-            rawCategoryParam, isRelevanceMode,
-          });
-          fireBackgroundRefresh(cacheKey, async () => {
-            const [total, dbJobs] = await Promise.all([
-              prisma.job.count({ where: queryConditions.conditions }),
-              prisma.job.findMany({
-                where: queryConditions.conditions, select: LIGHT_JOB_LIST_SELECT,
-                orderBy: isSortOldest ? [{ postedAtDate: "asc" }, { id: "asc" }] : [{ postedAtDate: "desc" }, { id: "desc" }],
-                skip: (page - 1) * limit, take: limit,
-              }),
-            ]);
-            return { data: dbJobs.map(mapJobListJob), total, page, totalPages: Math.ceil(total / limit) || 1 };
-          });
-          const resp = NextResponse.json({ success: true, data: cached.data, total: cached.total, page: cached.page, totalPages: cached.totalPages });
-          resp.headers.set("Cache-Control", "public, max-age=0, stale-while-revalidate=600");
-          return resp;
-        }
-      }
-
-      // ── Cache miss — single-flight protected ─────────────────────────
-      incMetric("miss");
-      const lockResult = await trySingleFlightLock(cacheKey);
-      if (!lockResult.acquired) {
-        const waited = await waitForSingleFlight(cacheKey, lockResult.lockKey);
-        if (waited) {
-          incMetric("hit");
-          const resp = NextResponse.json({ success: true, data: waited.data, total: waited.total, page: waited.page, totalPages: waited.totalPages });
-          resp.headers.set("Cache-Control", "public, max-age=300, stale-while-revalidate=600");
-          return resp;
-        }
-      }
-
-      try {
-        const queryConditions = buildQueryConditions({
-          q, source, location, jobType, experienceLevel, remote, skills,
-          postedAfter, category, department, datePosted,
-          isProUser, allowedSources, requestedSources, requestedCategory,
-          rawCategoryParam, isRelevanceMode,
-        });
-
-        const [total, dbJobs] = await Promise.all([
-          prisma.job.count({ where: queryConditions.conditions }),
-          prisma.job.findMany({
-            where: queryConditions.conditions, select: LIGHT_JOB_LIST_SELECT,
-            orderBy: isSortOldest ? [{ postedAtDate: "asc" }, { id: "asc" }] : [{ postedAtDate: "desc" }, { id: "desc" }],
-            skip: (page - 1) * limit, take: limit,
-          }),
-        ]);
-        const totalPages = Math.ceil(total / limit) || 1;
-        const jobs = dbJobs.map(mapJobListJob);
-
-        await setCachedJobs(cacheKey, { data: jobs, total, page, totalPages, createdAt: Date.now() });
-        const resp = NextResponse.json({ success: true, data: jobs, total, page, totalPages });
-        resp.headers.set("Cache-Control", "public, max-age=300, stale-while-revalidate=600");
-        return resp;
-      } finally {
-        await releaseSingleFlightLock(lockResult.lockKey);
-      }
     }
 
     // ── Relevance mode (disabled, preserved for future) ────────────────
