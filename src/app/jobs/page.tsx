@@ -190,7 +190,8 @@ export default function JobsPage() {
   const [basePreviewJobs, setBasePreviewJobs] = useState<DbJob[]>([]);
   const [totalJobsCount, setTotalJobsCount] = useState(0);
   const [totalPortalJobsCount, setTotalPortalJobsCount] = useState(0);
-  const [combinedJobsCount, setCombinedJobsCount] = useState(0);
+  // combinedJobsCount is derived from totalJobsCount + totalPortalJobsCount
+  // (no separate API call needed — see useMemo below)
   const [savedJobIds, setSavedJobIds] = useState<Set<string>>(new Set());
   const [appliedJobIds, setAppliedJobIds] = useState<Set<string>>(new Set());
 
@@ -277,22 +278,19 @@ export default function JobsPage() {
     }).catch(() => {});
   }, []);
 
-  // Fetch total jobs count from unified API endpoint (single source of truth)
-  const fetchTotalJobsCount = async () => {
+  // Fetch portal jobs count once on mount (lightweight — only needs totalJobs from portal=all)
+  // This replaces the redundant /api/jobs/total-count call. The careers count comes
+  // from the main /api/jobs response (totalJobsCount), and combinedJobsCount is
+  // derived as the sum of both.
+  const fetchPortalCount = async () => {
     try {
-      const res = await fetch('/api/jobs/total-count');
+      const res = await fetch('/api/portal-jobs?portal=all&limit=1');
       const data = await res.json();
-
-      if (data.success) {
-        setCombinedJobsCount(data.totalCount || 0);
-        setTotalPortalJobsCount(data.portalCount || 0);
-      } else {
-        console.error('Failed to fetch total jobs count:', data.error);
-        setCombinedJobsCount(0);
+      if (data.success && typeof data.totalJobs === 'number') {
+        setTotalPortalJobsCount(data.totalJobs || 0);
       }
-    } catch (error) {
-      console.error('Failed to fetch total jobs count:', error);
-      setCombinedJobsCount(0);
+    } catch {
+      // Non-critical — hero text may show partial count until portal tab loads
     }
   };
   const debounceTimerRef = useRef<NodeJS.Timeout | null>(null);
@@ -313,9 +311,9 @@ export default function JobsPage() {
     __jobsPrevLen.current = curr;
   }, [jobs.length, loading, filterLoading, staleRefresh]);
 
-  // Fetch total jobs count on component mount
+  // Fetch portal count on mount (replaces /api/jobs/total-count)
   useEffect(() => {
-    fetchTotalJobsCount();
+    fetchPortalCount();
   }, []);
 
   // AbortController to cancel stale in-flight requests when a newer one starts
@@ -967,6 +965,11 @@ export default function JobsPage() {
     return isRestricted ? Math.min(count, 40) : count;
   }, [isLoggedOut, displayedJobs.length, skillMatchActive, totalJobsCount, isRestricted]);
 
+  // combinedJobsCount = careers count + portal count (replaces /api/jobs/total-count)
+  const combinedJobsCount = useMemo(() => {
+    return effectiveCareersCount + totalPortalJobsCount;
+  }, [effectiveCareersCount, totalPortalJobsCount]);
+
   const activeSectionCount = activeTab === 'careers'
     ? effectiveCareersCount
     : (isRestricted ? Math.min(totalPortalJobsCount, 40) : totalPortalJobsCount);
@@ -1599,6 +1602,8 @@ export default function JobsPage() {
                 viewMode={viewMode}
                 setViewMode={setViewMode}
                 combinedJobsCount={combinedJobsCount}
+                initialUser={user}
+                initialSavedJobIds={savedJobIds}
                 skillMatchActive={skillMatchActive}
                 userSkills={profile?.skills?.map((s: any) => (typeof s === 'string' ? s : s.name).toLowerCase()) || []}
                 matchedPortalJobs={matchedPortalJobs}

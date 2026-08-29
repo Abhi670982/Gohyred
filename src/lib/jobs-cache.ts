@@ -166,6 +166,61 @@ export function buildJobsCacheKey(params: {
   return `${PREFIX}v${params.version}:sv${params.sourceVersion}:${norm(params.source)}:${norm(params.category)}:${norm(params.query)}:${norm(params.location)}:${norm(params.skills)}:${params.remote === "true" ? "r" : "_"}:${norm(params.jobType)}:${norm(params.experience)}:${norm(params.datePosted)}:${norm(params.department)}:${norm(params.sortBy)}:${norm(params.order)}:p${params.page}:l${params.limit}`;
 }
 
+/**
+ * Build a normalized cache key for COUNT-only caching (no page/limit).
+ * This allows reusing the same count when the user navigates between pages
+ * with the same filters — the count is filter-dependent, not page-dependent.
+ */
+export function buildJobsCountCacheKey(params: {
+  version: string;
+  sourceVersion: string;
+  source: string;
+  category: string;
+  query: string;
+  location: string;
+  skills: string;
+  remote: string;
+  jobType: string;
+  experience: string;
+  datePosted: string;
+  department: string;
+  sortBy: string;
+  order: string;
+}): string {
+  const norm = (s: string) => {
+    if (!s) return "_";
+    return s.toLowerCase().trim().replace(WS_RE, "_").replace(NORM_RE, "") || "_";
+  };
+  return `${PREFIX}count:v${params.version}:sv${params.sourceVersion}:${norm(params.source)}:${norm(params.category)}:${norm(params.query)}:${norm(params.location)}:${norm(params.skills)}:${params.remote === "true" ? "r" : "_"}:${norm(params.jobType)}:${norm(params.experience)}:${norm(params.datePosted)}:${norm(params.department)}:${norm(params.sortBy)}:${norm(params.order)}`;
+}
+
+/** Get cached count for a filter combination. Returns null on miss. */
+export async function getCachedCount(key: string): Promise<number | null> {
+  const redis = getRedisClient();
+  if (!redis) return null;
+  try {
+    const raw = await redis.get(key);
+    if (!raw) return null;
+    return JSON.parse(raw) as number;
+  } catch {
+    incMetric("redisError");
+    return null;
+  }
+}
+
+/** Store count for a filter combination. */
+export async function setCachedCount(key: string, count: number, ttlSeconds: number = DEFAULT_JOBS_CACHE_TTL_SECONDS): Promise<boolean> {
+  const redis = getRedisClient();
+  if (!redis) return false;
+  try {
+    await redis.set(key, JSON.stringify(count), "EX", ttlSeconds);
+    return true;
+  } catch {
+    incMetric("redisError");
+    return false;
+  }
+}
+
 // ─── Cache Entry Types ───────────────────────────────────────────────────────
 
 export interface JobsCacheEntry {
