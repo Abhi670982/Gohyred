@@ -19,6 +19,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { GohyredLogo } from '@/components/ui/gohyred-logo';
 import { cn } from '@/lib/utils';
+import { fetchUserPlanStatus, clearApiCache } from '@/lib/api-helper';
 
 type NavLink = {
   href?: string;
@@ -83,21 +84,19 @@ export default function Navbar({ hideLogoOnDesktop = false }: { hideLogoOnDeskto
       const cachedIsPro = sessionStorage.getItem('gohyred_is_pro') === 'true';
       if (cachedIsPro) setIsPro(true);
 
-      fetch('/api/user-plan/status')
-        .then(res => res.json())
-        .then(data => {
-          if (data?.status) {
-            const statusPro = data.status.isPro;
-            setIsPro(statusPro);
-            sessionStorage.setItem('gohyred_is_pro', String(statusPro));
-          }
-        })
-        .catch(() => {});
+      fetchUserPlanStatus().then(data => {
+        if (data?.status) {
+          const statusPro = data.status.isPro;
+          setIsPro(statusPro);
+          sessionStorage.setItem('gohyred_is_pro', String(statusPro));
+        }
+      }).catch(() => {});
     }
   }, [isLoggedIn]);
 
   const handleSignOut = async () => {
     if (typeof window !== 'undefined') {
+      clearApiCache();
       sessionStorage.clear();
     }
     await signOut();

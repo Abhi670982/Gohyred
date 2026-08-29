@@ -28,7 +28,7 @@ import Link from 'next/link';
 import { JobsErrorBoundary } from '@/components/error-boundary';
 import { UpgradeModal } from '@/components/pricing/UpgradeModal';
 import { AuthRequiredModal } from '@/components/auth-required-modal';
-import { fetchCurrentUser, fetchSavedJobs } from '@/lib/api-helper';
+import { fetchCurrentUser, fetchSavedJobs, fetchUserPlanStatus } from '@/lib/api-helper';
 
 // ─── Types & Config ───────────────────────────────────────────────────────────
 
@@ -323,15 +323,7 @@ export default function JobPortalsSection({
   const [showUpgradeModal, setShowUpgradeModal] = useState(false);
 
   useEffect(() => {
-    fetch('/api/user-plan/status')
-      .then((r) => {
-        if (!r.ok) return null;
-        return r.json();
-      })
-      .then((data) => {
-        // Subscription data loaded successfully
-      })
-      .catch(() => { });
+    fetchUserPlanStatus().catch(() => {});
   }, []);
 
   useEffect(() => {

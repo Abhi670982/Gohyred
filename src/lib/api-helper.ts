@@ -170,6 +170,18 @@ export function clearDashboardCache() {
 
 const CACHE_TTL = 120000; // 2 minutes (120 seconds) TTL for personalized profile, saved items, and applications
 const JOBS_CACHE_TTL = 30000; // 30 seconds TTL for jobs listing
+const USER_PLAN_CACHE_TTL = 300000; // 5 minutes for plan/subscription status (changes on upgrade/cancel)
+const USER_USAGE_CACHE_TTL = 120000; // 2 minutes for usage data (more volatile)
+
+// ─── Shared User Plan / Usage Caches ──────────────────────────────────────
+let userPlanStatusCache: { data: any; time: number } | null = null;
+let userPlanStatusPromise: Promise<any> | null = null;
+
+let userPlanCurrentCache: { data: any; time: number } | null = null;
+let userPlanCurrentPromise: Promise<any> | null = null;
+
+let userUsageCache: { data: any; time: number } | null = null;
+let userUsagePromise: Promise<any> | null = null;
 
 export function clearApiCache() {
   cachedUserPromise = null;
@@ -185,6 +197,130 @@ export function clearApiCache() {
   cachedJobs = [];
   lastJobsFetchTime = 0;
   clearDashboardCache();
+  // Clear shared plan/usage caches
+  userPlanStatusCache = null;
+  userPlanStatusPromise = null;
+  userPlanCurrentCache = null;
+  userPlanCurrentPromise = null;
+  userUsageCache = null;
+  userUsagePromise = null;
+}
+
+// ─── Shared User Plan / Usage Fetch Functions ──────────────────────────────
+// These replace ad-hoc raw fetch() calls across navbar, sidebar, jobs page,
+// portals section, pricing, resume, billing, and usage dashboard.
+// Promise dedup ensures one in-flight request per endpoint at a time.
+
+/**
+ * Shared fetch for /api/user-plan/status with promise dedup + TTL cache.
+ * Replaces 5+ independent raw fetch() calls across the app.
+ * Returns the raw JSON response (not unwrapped) so callers can access .status.isPro etc.
+ */
+export async function fetchUserPlanStatus(forceRefresh = false): Promise<any> {
+  const now = Date.now();
+  if (!forceRefresh && userPlanStatusCache && (now - userPlanStatusCache.time < USER_PLAN_CACHE_TTL)) {
+    return userPlanStatusCache.data;
+  }
+  if (!forceRefresh && userPlanStatusPromise) {
+    return userPlanStatusPromise;
+  }
+
+  userPlanStatusPromise = (async () => {
+    try {
+      const res = await fetch('/api/user-plan/status');
+      if (!res.ok) {
+        if (res.status === 401) return null;
+        throw new Error(`HTTP error! status: ${res.status}`);
+      }
+      const data = await res.json();
+      userPlanStatusCache = { data, time: Date.now() };
+      // Also persist isPro to sessionStorage for instant visual state on remount
+      if (data?.status) {
+        try {
+          sessionStorage.setItem('gohyred_is_pro', String(data.status.isPro));
+          sessionStorage.setItem('gohyred_user_plan_id', data.status.planId || 'free');
+        } catch {}
+      }
+      return data;
+    } catch (error) {
+      console.error('[Frontend API] Error fetching user plan status:', error);
+      return null;
+    } finally {
+      userPlanStatusPromise = null;
+    }
+  })();
+
+  return userPlanStatusPromise;
+}
+
+/**
+ * Shared fetch for /api/user-plan/current with promise dedup + TTL cache.
+ * Replaces 3+ independent raw fetch() calls in resume, billing, usage dashboard.
+ * Returns the raw JSON response so callers can access .data.planId etc.
+ */
+export async function fetchUserPlanCurrent(forceRefresh = false): Promise<any> {
+  const now = Date.now();
+  if (!forceRefresh && userPlanCurrentCache && (now - userPlanCurrentCache.time < USER_PLAN_CACHE_TTL)) {
+    return userPlanCurrentCache.data;
+  }
+  if (!forceRefresh && userPlanCurrentPromise) {
+    return userPlanCurrentPromise;
+  }
+
+  userPlanCurrentPromise = (async () => {
+    try {
+      const res = await fetch('/api/user-plan/current');
+      if (!res.ok) {
+        if (res.status === 401) return null;
+        throw new Error(`HTTP error! status: ${res.status}`);
+      }
+      const data = await res.json();
+      userPlanCurrentCache = { data, time: Date.now() };
+      return data;
+    } catch (error) {
+      console.error('[Frontend API] Error fetching user plan current:', error);
+      return null;
+    } finally {
+      userPlanCurrentPromise = null;
+    }
+  })();
+
+  return userPlanCurrentPromise;
+}
+
+/**
+ * Shared fetch for /api/user/usage with promise dedup + TTL cache.
+ * Usage data is more volatile so TTL is shorter (2 min).
+ * Returns the raw JSON response so callers can access .data etc.
+ */
+export async function fetchUserUsage(forceRefresh = false): Promise<any> {
+  const now = Date.now();
+  if (!forceRefresh && userUsageCache && (now - userUsageCache.time < USER_USAGE_CACHE_TTL)) {
+    return userUsageCache.data;
+  }
+  if (!forceRefresh && userUsagePromise) {
+    return userUsagePromise;
+  }
+
+  userUsagePromise = (async () => {
+    try {
+      const res = await fetch('/api/user/usage');
+      if (!res.ok) {
+        if (res.status === 401) return null;
+        throw new Error(`HTTP error! status: ${res.status}`);
+      }
+      const data = await res.json();
+      userUsageCache = { data, time: Date.now() };
+      return data;
+    } catch (error) {
+      console.error('[Frontend API] Error fetching user usage:', error);
+      return null;
+    } finally {
+      userUsagePromise = null;
+    }
+  })();
+
+  return userUsagePromise;
 }
 
 // ─── Error Handling & Parsing Utilities ────────────────────────────────────
