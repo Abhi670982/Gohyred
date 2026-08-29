@@ -180,6 +180,7 @@ model Job {
   @@index([source, sourceJobKey])
   @@index([canonicalUrlKey])
   @@index([department, isActive, createdAt(sort: Desc)])
+  @@index([isActive, sourceCategory, postedAtDate(sort: Desc)])
   @@map("jobs")
 }
 
