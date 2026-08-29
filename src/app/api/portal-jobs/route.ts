@@ -1,11 +1,74 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getOrCreateMongoUser } from "@/lib/auth-sync";
 import { prisma } from "@/lib/prisma";
 import { Prisma, JobType, ExperienceLevel, JobSourceCategory } from "@prisma/client";
 import { dedupeDbJobs } from "@/lib/job-identity";
 import { PORTAL_JOB_LIST_SELECT } from "@/lib/pipeline";
+import {
+  buildJobsCacheKey, getCachedJobs, setCachedJobs,
+  getJobsVersion, getSourceVersion,
+  trySingleFlightLock, releaseSingleFlightLock, waitForSingleFlight,
+  incMetric,
+  DEFAULT_JOBS_CACHE_TTL_SECONDS, HARD_EXPIRY_SECONDS,
+  type JobsCacheEntry,
+} from "@/lib/jobs-cache";
 
 export const dynamic = "force-dynamic";
+
+/** Portal counts cache — separate short-lived cache for tab badges */
+const PORTAL_COUNTS_KEY = "jobs:portal-counts";
+const PORTAL_COUNTS_TTL = 300; // 5 minutes
+
+interface PortalCountsEntry {
+  portalCounts: Record<string, number>;
+  createdAt: number;
+}
+
+async function getCachedPortalCounts(): Promise<PortalCountsEntry | null> {
+  const { getRedisClient } = await import("@/lib/queue");
+  const redis = getRedisClient();
+  if (!redis) return null;
+  try {
+    const raw = await redis.get(PORTAL_COUNTS_KEY);
+    if (!raw) return null;
+    return JSON.parse(raw) as PortalCountsEntry;
+  } catch { return null; }
+}
+
+async function setCachedPortalCounts(entry: PortalCountsEntry): Promise<void> {
+  const { getRedisClient } = await import("@/lib/queue");
+  const redis = getRedisClient();
+  if (!redis) return;
+  try {
+    await redis.set(PORTAL_COUNTS_KEY, JSON.stringify(entry), "EX", PORTAL_COUNTS_TTL);
+  } catch {}
+}
+
+/**
+ * Build a normalized cache key for portal-jobs queries.
+ * Source is always included — no collision between LinkedIn vs Indeed.
+ */
+function buildPortalCacheKey(params: {
+  version: string;
+  sourceVersion: string;
+  portal: string;
+  keyword: string;
+  location: string;
+  jobType: string;
+  experience: string;
+  remote: string;
+  datePosted: string;
+  skills: string;
+  page: number;
+  limit: number;
+}): string {
+  const NORM_RE = /[^a-z0-9_\-]/g;
+  const WS_RE = /\s+/g;
+  const norm = (s: string) => {
+    if (!s) return "_";
+    return s.toLowerCase().trim().replace(WS_RE, "_").replace(NORM_RE, "") || "_";
+  };
+  return `portal:v${params.version}:sv${params.sourceVersion}:${norm(params.portal)}:${norm(params.keyword)}:${norm(params.location)}:${norm(params.jobType)}:${norm(params.experience)}:${params.remote === "true" ? "r" : "_"}:${norm(params.datePosted)}:${norm(params.skills)}:p${params.page}:l${params.limit}`;
+}
 
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
@@ -22,254 +85,377 @@ export async function GET(req: NextRequest) {
   const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10));
   const limit = Math.max(1, Math.min(50, parseInt(searchParams.get("limit") || "20", 10)));
 
+  // ════════════════════════════════════════════════════════════════════
+  // CACHE-FIRST — check Redis BEFORE any auth or DB work.
+  // ════════════════════════════════════════════════════════════════════
+  const [globalVersion, portalsVersion] = await Promise.all([
+    getJobsVersion(),
+    getSourceVersion("portals"),
+  ]);
+
+  const cacheKey = buildPortalCacheKey({
+    version: globalVersion, sourceVersion: portalsVersion,
+    portal, keyword, location, jobType: jobTypeParam, experience: expParam,
+    remote: remoteParam, datePosted: datePostedParam, skills: skillsParam,
+    page, limit,
+  });
+
+  const cached = await getCachedJobs(cacheKey);
+  if (cached) {
+    const ageSec = (Date.now() - cached.createdAt) / 1000;
+    if (ageSec < DEFAULT_JOBS_CACHE_TTL_SECONDS) {
+      incMetric("hit");
+      console.log(`[portal-cache] key=${cacheKey.slice(0, 60)}.. hit=fresh portal=${portal} page=${page}`);
+
+      // Also serve cached portal counts if available
+      const countsEntry = await getCachedPortalCounts();
+      const portalCounts = countsEntry?.portalCounts || buildDefaultPortalCounts();
+
+      const resp = NextResponse.json({
+        success: true, portal, keyword, location, page, limit,
+        totalJobs: cached.total, totalPages: cached.totalPages,
+        portalCounts,
+        data: cached.data, jobs: cached.data,
+      });
+      resp.headers.set("Cache-Control", "public, max-age=300, stale-while-revalidate=600");
+      return resp;
+    }
+    if (ageSec < HARD_EXPIRY_SECONDS) {
+      incMetric("staleHit");
+      console.log(`[portal-cache] key=${cacheKey.slice(0, 60)}.. hit=stale portal=${portal} age=${Math.round(ageSec)}s`);
+
+      // Return stale + background refresh
+      firePortalBackgroundRefresh(cacheKey, async () => {
+        return fetchPortalJobsFromDB({ portal, keyword, location, jobTypeParam, expParam, remoteParam, datePostedParam, skillsParam, page, limit });
+      });
+
+      const countsEntry = await getCachedPortalCounts();
+      const portalCounts = countsEntry?.portalCounts || buildDefaultPortalCounts();
+
+      const resp = NextResponse.json({
+        success: true, portal, keyword, location, page, limit,
+        totalJobs: cached.total, totalPages: cached.totalPages,
+        portalCounts,
+        data: cached.data, jobs: cached.data,
+      });
+      resp.headers.set("Cache-Control", "public, max-age=0, stale-while-revalidate=600");
+      return resp;
+    }
+  }
+
+  // CACHE MISS — single-flight protected
+  incMetric("miss");
+  console.log(`[portal-cache] key=${cacheKey.slice(0, 60)}.. miss portal=${portal} page=${page}`);
+  const lockResult = await trySingleFlightLock(cacheKey);
+  if (!lockResult.acquired) {
+    const waited = await waitForSingleFlight(cacheKey, lockResult.lockKey);
+    if (waited) {
+      incMetric("hit");
+      const countsEntry = await getCachedPortalCounts();
+      const portalCounts = countsEntry?.portalCounts || buildDefaultPortalCounts();
+      const resp = NextResponse.json({
+        success: true, portal, keyword, location, page, limit,
+        totalJobs: waited.total, totalPages: waited.totalPages,
+        portalCounts,
+        data: waited.data, jobs: waited.data,
+      });
+      resp.headers.set("Cache-Control", "public, max-age=300, stale-while-revalidate=600");
+      return resp;
+    }
+  }
+
+  // Now we need auth for subscription gating
   try {
+    const { getOrCreateMongoUser } = await import("@/lib/auth-sync");
     const user = await getOrCreateMongoUser();
     let allowedSources: string[] | null = null;
     if (user) {
-      const userId = user._id;
       const { getPermittedJobSources } = await import("@/lib/subscription");
-      const permRes = await getPermittedJobSources(userId);
+      const permRes = await getPermittedJobSources(user._id);
       allowedSources = permRes.allowedSources;
     }
 
-    // 1. Portal Source Filter — STRICTLY live job portals. Company Career jobs
-    // (source='careers' / sourceCategory='COMPANY_CAREER') are NEVER allowed in
-    // this section, even though the subscription gate lists careers sources as
-    // permitted for other endpoints.
-    // DEDICATED_PORTALS: sources that have their own dedicated UI tabs.
-    // 'other' automatically captures any portal source NOT in this list,
-    // so new providers appear under Other without code changes.
-    const DEDICATED_PORTALS = ["linkedin", "indeed", "internshala", "wellfound", "naukri", "foundit", "glassdoor"];
-    // PORTAL_SOURCES: all sources valid for the portal section.
-    // Careers sources ('careers', 'company_career', etc.) are never included.
-    const PORTAL_SOURCES = [...DEDICATED_PORTALS, "jooble", "adzuna", "himalayas", "ziprecruiter"];
+    const result = await fetchPortalJobsFromDB({
+      portal, keyword, location, jobTypeParam, expParam, remoteParam,
+      datePostedParam, skillsParam, page, limit,
+      allowedSources,
+    });
 
-    /** Build source filter for 'other': portal sources NOT in dedicated set */
-    const otherSourceFilter: Prisma.JobWhereInput = {
-      AND: [
-        { source: { notIn: DEDICATED_PORTALS } },
-        { source: { in: PORTAL_SOURCES } },
-      ],
-    };
+    // Cache the result
+    await setCachedJobs(cacheKey, {
+      data: result.data,
+      total: result.totalJobs,
+      page,
+      totalPages: result.totalPages,
+      createdAt: Date.now(),
+    });
 
-    let portalCondition: Prisma.JobWhereInput = {};
-    if (allowedSources) {
-      // Intersect the user's permitted sources with the known portal list so
-      // careers sources ('careers', 'company_career', 'company_website') drop out.
-      const permittedPortals = allowedSources.filter((s) => PORTAL_SOURCES.includes(s));
-      if (portal === "other") {
-        portalCondition = otherSourceFilter;
-      } else if (portal !== "all" && PORTAL_SOURCES.includes(portal) && (permittedPortals.length === 0 || permittedPortals.includes(portal))) {
-        portalCondition = { source: portal };
-      } else {
-        portalCondition = { source: { in: permittedPortals.length > 0 ? permittedPortals : PORTAL_SOURCES } };
+    // Cache portal counts separately (short TTL)
+    if (result.portalCounts) {
+      await setCachedPortalCounts({
+        portalCounts: result.portalCounts,
+        createdAt: Date.now(),
+      });
+    }
+
+    const resp = NextResponse.json({
+      success: true, portal, keyword, location, page, limit,
+      totalJobs: result.totalJobs, totalPages: result.totalPages,
+      portalCounts: result.portalCounts || buildDefaultPortalCounts(),
+      data: result.data, jobs: result.data,
+    });
+    resp.headers.set("Cache-Control", "public, max-age=300, stale-while-revalidate=600");
+    return resp;
+  } finally {
+    await releaseSingleFlightLock(lockResult.lockKey);
+  }
+}
+
+// ─── Background refresh helper for portal cache ──────────────────────────────
+function firePortalBackgroundRefresh(
+  cacheKey: string,
+  fetchFn: () => Promise<{ data: any[]; totalJobs: number; totalPages: number; portalCounts?: Record<string, number> }>
+): void {
+  (async () => {
+    incMetric("refreshStarted");
+    const { acquired, lockKey } = await trySingleFlightLock(cacheKey);
+    if (!acquired) return;
+    try {
+      const result = await fetchFn();
+      await setCachedJobs(cacheKey, {
+        data: result.data,
+        total: result.totalJobs,
+        page: 0, // will be set by caller context if needed
+        totalPages: result.totalPages,
+        createdAt: Date.now(),
+      });
+      if (result.portalCounts) {
+        await setCachedPortalCounts({ portalCounts: result.portalCounts, createdAt: Date.now() });
       }
-    } else if (portal === "other") {
+      incMetric("refreshCompleted");
+    } catch {
+      incMetric("refreshFailed");
+    } finally {
+      await releaseSingleFlightLock(lockKey);
+    }
+  })();
+}
+
+function buildDefaultPortalCounts(): Record<string, number> {
+  return { all: 0, linkedin: 0, indeed: 0, naukri: 0, internshala: 0, foundit: 0, wellfound: 0, glassdoor: 0, other: 0 };
+}
+
+// ─── Core DB query logic (extracted for reuse in cache + background refresh) ──
+async function fetchPortalJobsFromDB(params: {
+  portal: string;
+  keyword: string;
+  location: string;
+  jobTypeParam: string;
+  expParam: string;
+  remoteParam: string;
+  datePostedParam: string;
+  skillsParam: string;
+  page: number;
+  limit: number;
+  allowedSources?: string[] | null;
+}): Promise<{
+  data: any[];
+  totalJobs: number;
+  totalPages: number;
+  portalCounts?: Record<string, number>;
+}> {
+  const { portal, keyword, location, jobTypeParam, expParam, remoteParam, datePostedParam, skillsParam, page, limit, allowedSources } = params;
+
+  const DEDICATED_PORTALS = ["linkedin", "indeed", "internshala", "wellfound", "naukri", "foundit", "glassdoor"];
+  const PORTAL_SOURCES = [...DEDICATED_PORTALS, "jooble", "adzuna", "himalayas", "ziprecruiter"];
+
+  const otherSourceFilter: Prisma.JobWhereInput = {
+    AND: [
+      { source: { notIn: DEDICATED_PORTALS } },
+      { source: { in: PORTAL_SOURCES } },
+    ],
+  };
+
+  let portalCondition: Prisma.JobWhereInput = {};
+  if (allowedSources) {
+    const permittedPortals = allowedSources.filter((s) => PORTAL_SOURCES.includes(s));
+    if (portal === "other") {
       portalCondition = otherSourceFilter;
-    } else if (portal !== "all") {
+    } else if (portal !== "all" && PORTAL_SOURCES.includes(portal) && (permittedPortals.length === 0 || permittedPortals.includes(portal))) {
       portalCondition = { source: portal };
     } else {
-      portalCondition = { source: { in: PORTAL_SOURCES } };
+      portalCondition = { source: { in: permittedPortals.length > 0 ? permittedPortals : PORTAL_SOURCES } };
     }
+  } else if (portal === "other") {
+    portalCondition = otherSourceFilter;
+  } else if (portal !== "all") {
+    portalCondition = { source: portal };
+  } else {
+    portalCondition = { source: { in: PORTAL_SOURCES } };
+  }
 
-    // STRICT: only the live job portal sources belong in this endpoint.
-    const categoryCondition: Prisma.JobWhereInput = {
-      source: portal === "other"
-        ? { notIn: DEDICATED_PORTALS }
-        : (portal !== "all" && PORTAL_SOURCES.includes(portal) ? portal : { in: PORTAL_SOURCES }),
-    };
+  const categoryCondition: Prisma.JobWhereInput = {
+    source: portal === "other"
+      ? { notIn: DEDICATED_PORTALS }
+      : (portal !== "all" && PORTAL_SOURCES.includes(portal) ? portal : { in: PORTAL_SOURCES }),
+  };
 
-    const { getActiveJobWhereClause } = await import("@/lib/job-freshness");
-    const baseWhere = getActiveJobWhereClause(portalCondition);
+  const { getActiveJobWhereClause } = await import("@/lib/job-freshness");
+  const baseWhere = getActiveJobWhereClause(portalCondition);
 
-    const andConditions: Prisma.JobWhereInput[] = [baseWhere, categoryCondition];
+  const andConditions: Prisma.JobWhereInput[] = [baseWhere, categoryCondition];
 
-    // 2. Keyword Filter
-    if (keyword.trim()) {
-      const q = keyword.trim();
-      andConditions.push({
-        OR: [
-          { title: { contains: q, mode: "insensitive" } },
-          { company: { contains: q, mode: "insensitive" } },
-          { description: { contains: q, mode: "insensitive" } },
-        ],
-      });
-    }
+  // Keyword Filter
+  if (keyword.trim()) {
+    const q = keyword.trim();
+    andConditions.push({
+      OR: [
+        { title: { contains: q, mode: "insensitive" } },
+        { company: { contains: q, mode: "insensitive" } },
+        { description: { contains: q, mode: "insensitive" } },
+      ],
+    });
+  }
 
-    // 3. Location Filter
-    if (location.trim() && location.trim().toLowerCase() !== "india") {
-      const loc = location.trim();
-      andConditions.push({
-        OR: [
-          { location: { contains: loc, mode: "insensitive" } },
-          { city: { contains: loc, mode: "insensitive" } },
-          { country: { contains: loc, mode: "insensitive" } },
-        ],
-      });
-    }
+  // Location Filter
+  if (location.trim() && location.trim().toLowerCase() !== "india") {
+    const loc = location.trim();
+    andConditions.push({
+      OR: [
+        { location: { contains: loc, mode: "insensitive" } },
+        { city: { contains: loc, mode: "insensitive" } },
+        { country: { contains: loc, mode: "insensitive" } },
+      ],
+    });
+  }
 
-    // 4. Job Type Filter
-    if (jobTypeParam.trim()) {
-      const types = jobTypeParam.split(",").map((t) => t.trim().toLowerCase());
-      const mappedTypes = types.map((t) => (t === "full-time" ? "full_time" : t === "part-time" ? "part_time" : t));
-      andConditions.push({
-        OR: [
-          { type: { in: mappedTypes as JobType[] } },
-          { jobType: { in: types } }
-        ],
-      });
-    }
+  // Job Type Filter
+  if (jobTypeParam.trim()) {
+    const types = jobTypeParam.split(",").map((t) => t.trim().toLowerCase());
+    const mappedTypes = types.map((t) => (t === "full-time" ? "full_time" : t === "part-time" ? "part_time" : t));
+    andConditions.push({
+      OR: [
+        { type: { in: mappedTypes as JobType[] } },
+        { jobType: { in: types } }
+      ],
+    });
+  }
 
-    // 5. Experience Level Filter
-    if (expParam.trim()) {
-      const levels = expParam.split(",").map((l) => l.trim().toLowerCase());
-      andConditions.push({
-        experienceLevel: { in: levels as ExperienceLevel[] },
-      });
-    }
+  // Experience Level Filter
+  if (expParam.trim()) {
+    const levels = expParam.split(",").map((l) => l.trim().toLowerCase());
+    andConditions.push({
+      experienceLevel: { in: levels as ExperienceLevel[] },
+    });
+  }
 
-    // 6. Remote Toggle
-    if (remoteParam === "true") {
-      andConditions.push({
-        OR: [
-          { isRemote: true },
-          { locationType: "remote" },
-          { location: { contains: "remote", mode: "insensitive" } },
-        ],
-      });
-    }
+  // Remote Toggle
+  if (remoteParam === "true") {
+    andConditions.push({
+      OR: [
+        { isRemote: true },
+        { locationType: "remote" },
+        { location: { contains: "remote", mode: "insensitive" } },
+      ],
+    });
+  }
 
-    // 7. Date Posted Filter
-    if (datePostedParam) {
-      const d = new Date();
-      if (datePostedParam === "24h") d.setHours(d.getHours() - 24);
-      else if (datePostedParam === "3d") d.setDate(d.getDate() - 3);
-      else if (datePostedParam === "7d") d.setDate(d.getDate() - 7);
-      andConditions.push({
-        postedAtDate: { gte: d },
-      });
-    }
+  // Date Posted Filter
+  if (datePostedParam) {
+    const d = new Date();
+    if (datePostedParam === "24h") d.setHours(d.getHours() - 24);
+    else if (datePostedParam === "3d") d.setDate(d.getDate() - 3);
+    else if (datePostedParam === "7d") d.setDate(d.getDate() - 7);
+    andConditions.push({ postedAtDate: { gte: d } });
+  }
 
-    // 7. Skill & Role Relevance Matching Filter
-    if (skillsParam.trim()) {
-      const skillList = skillsParam.split(",").map((s) => s.trim()).filter(Boolean);
-      if (skillList.length > 0) {
-        const skillVariations: string[] = [];
-        for (const s of skillList) {
-          skillVariations.push(s);
-          skillVariations.push(s.toLowerCase());
-          skillVariations.push(s.toUpperCase());
-          const cap = s.charAt(0).toUpperCase() + s.slice(1).toLowerCase();
-          skillVariations.push(cap);
-        }
-        const uniqueVariations = Array.from(new Set(skillVariations));
-
-        andConditions.push({
-          OR: [
-            ...skillList.map((s) => ({ matchedSkill: { equals: s, mode: "insensitive" as const } })),
-            { skills: { hasSome: uniqueVariations } },
-            ...skillList.map((s) => ({ title: { contains: s, mode: "insensitive" as const } })),
-          ],
-        });
+  // Skills filter
+  if (skillsParam.trim()) {
+    const skillList = skillsParam.split(",").map((s) => s.trim()).filter(Boolean);
+    if (skillList.length > 0) {
+      const skillVariations: string[] = [];
+      for (const s of skillList) {
+        skillVariations.push(s, s.toLowerCase(), s.toUpperCase());
+        skillVariations.push(s.charAt(0).toUpperCase() + s.slice(1).toLowerCase());
       }
+      const uniqueVariations = Array.from(new Set(skillVariations));
+      andConditions.push({
+        OR: [
+          ...skillList.map((s) => ({ matchedSkill: { equals: s, mode: "insensitive" as const } })),
+          { skills: { hasSome: uniqueVariations } },
+          ...skillList.map((s) => ({ title: { contains: s, mode: "insensitive" as const } })),
+        ],
+      });
     }
+  }
 
-    const finalWhereClause: Prisma.JobWhereInput = { AND: andConditions };
+  const finalWhereClause: Prisma.JobWhereInput = { AND: andConditions };
 
-    const [totalCount, dbJobs] = await Promise.all([
-      prisma.job.count({ where: finalWhereClause }),
-      prisma.job.findMany({
-        where: finalWhereClause,
-        select: PORTAL_JOB_LIST_SELECT,
-        // Real posting dates first; dateless (NULL) jobs last.
-        orderBy: [{ postedAtDate: "desc" }, { id: "desc" }],
-        skip: (page - 1) * limit,
-        take: limit,
-      }),
-    ]);
+  const [totalCount, dbJobs] = await Promise.all([
+    prisma.job.count({ where: finalWhereClause }),
+    prisma.job.findMany({
+      where: finalWhereClause,
+      select: PORTAL_JOB_LIST_SELECT,
+      orderBy: [{ postedAtDate: "desc" }, { id: "desc" }],
+      skip: (page - 1) * limit,
+      take: limit,
+    }),
+  ]);
 
-    // Defensive global dedup: even if a stray duplicate row existed, one card
-    // per canonical fingerprint is returned. (The DB-level partial unique index
-    // on active fingerprints makes duplicates impossible; this is the belt.)
-    const { unique: dedupedJobs } = dedupeDbJobs(dbJobs);
+  const { unique: dedupedJobs } = dedupeDbJobs(dbJobs);
 
-    const formattedJobs = dedupedJobs.map((j) => ({
-      id: j.id, // Database UUID for apply-gate compatibility
-      sourceId: j.sourceId || j.id,
-      source: j.source || "linkedin",
-      sourceUrl: j.sourceUrl || j.applyUrl || "",
-      applyUrl: j.applyUrl,
-      title: j.title,
-      company: j.company,
-      logo: j.companyLogo || null,
-      location: j.location,
-      isRemote: j.isRemote,
-      employmentType: j.type === "full_time" ? "full-time" : j.type === "part_time" ? "part-time" : (j.type as any),
-      experience: j.experienceLevel as any,
-      salary: j.salary,
-      salaryMin: j.salaryMin || null,
-      salaryMax: j.salaryMax || null,
-      postedDate: j.postedAtDate ? j.postedAtDate.toISOString() : "",
-      postedAtISO: j.postedAtDate ? j.postedAtDate.toISOString() : "",
-      skills: j.skills,
-    }));
+  const formattedJobs = dedupedJobs.map((j) => ({
+    id: j.id,
+    sourceId: j.sourceId || j.id,
+    source: j.source || "linkedin",
+    sourceUrl: j.sourceUrl || j.applyUrl || "",
+    applyUrl: j.applyUrl,
+    title: j.title,
+    company: j.company,
+    logo: j.companyLogo || null,
+    location: j.location,
+    isRemote: j.isRemote,
+    employmentType: j.type === "full_time" ? "full-time" : j.type === "part_time" ? "part-time" : (j.type as any),
+    experience: j.experienceLevel as any,
+    salary: j.salary,
+    salaryMin: j.salaryMin || null,
+    salaryMax: j.salaryMax || null,
+    postedDate: j.postedAtDate ? j.postedAtDate.toISOString() : "",
+    postedAtISO: j.postedAtDate ? j.postedAtDate.toISOString() : "",
+    skills: j.skills,
+  }));
 
-    // Calculate per-portal dataset counts for accurate tab badges
+  // Calculate per-portal tab counts (with caching)
+  let portalCounts: Record<string, number> | undefined;
+  const countsEntry = await getCachedPortalCounts();
+  if (countsEntry) {
+    portalCounts = countsEntry.portalCounts;
+  } else {
+    // Compute counts only when not cached
     const baseWhereNoPortal = getActiveJobWhereClause({ source: { in: PORTAL_SOURCES } });
     const countsBySource = await prisma.job.groupBy({
       by: ['source'],
-      where: {
-        AND: [baseWhereNoPortal, { source: { in: PORTAL_SOURCES } }],
-      },
+      where: { AND: [baseWhereNoPortal, { source: { in: PORTAL_SOURCES } }] },
       _count: { id: true },
     });
 
-    const portalCounts: Record<string, number> = {
-      all: 0,
-      linkedin: 0,
-      indeed: 0,
-      naukri: 0,
-      internshala: 0,
-      foundit: 0,
-      wellfound: 0,
-      glassdoor: 0,
-      other: 0,
-    };
-
+    const counts: Record<string, number> = buildDefaultPortalCounts();
     countsBySource.forEach((item) => {
       const src = (item.source || '').toLowerCase();
-      if (src in portalCounts && src !== 'other') {
-        // Dedicated portal: assign directly
-        portalCounts[src] = item._count.id;
+      if (src in counts && src !== 'other') {
+        counts[src] = item._count.id;
       } else {
-        // Any other portal source (jooble, adzuna, himalayas, ziprecruiter,
-        // or future providers) → Other tab
-        portalCounts.other += item._count.id;
+        counts.other += item._count.id;
       }
     });
-
-    portalCounts.all = Object.keys(portalCounts)
-      .filter((k) => k !== 'all')
-      .reduce((sum, key) => sum + portalCounts[key], 0);
-
-    return NextResponse.json({
-      success: true,
-      portal,
-      keyword,
-      location,
-      page,
-      limit,
-      totalJobs: totalCount,
-      totalPages: Math.ceil(totalCount / limit) || 1,
-      portalCounts,
-      data: formattedJobs,
-      jobs: formattedJobs,
-    });
-  } catch (error: any) {
-    console.error("[Portal Jobs API Error]:", error.message || error);
-    return NextResponse.json(
-      { success: false, error: error.message || "Failed to fetch portal jobs" },
-      { status: 500 }
-    );
+    counts.all = Object.keys(counts).filter((k) => k !== 'all').reduce((sum, key) => sum + counts[key], 0);
+    portalCounts = counts;
   }
+
+  return {
+    data: formattedJobs,
+    totalJobs: totalCount,
+    totalPages: Math.ceil(totalCount / limit) || 1,
+    portalCounts,
+  };
 }
