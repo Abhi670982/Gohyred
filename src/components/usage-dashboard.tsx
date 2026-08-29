@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { fetchUserPlanCurrent } from '@/lib/api-helper';
 import { Zap, BarChart3, TrendingUp, Crown } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
@@ -24,9 +25,8 @@ export function UsageDashboard({ userId }: { userId?: string }) {
   useEffect(() => {
     const fetchData = async () => {
       try {
-        // Fetch subscription
-        const subResponse = await fetch("/api/user-plan/current");
-        const subData = await subResponse.json();
+        // Fetch subscription (shared cached)
+        const subData = await fetchUserPlanCurrent();
         
         // Fetch usage
         let usageData = null;

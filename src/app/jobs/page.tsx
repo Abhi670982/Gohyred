@@ -36,6 +36,8 @@ import {
   fetchProfile,
   fetchSavedJobs,
   fetchApplications,
+  fetchUserPlanStatus,
+  fetchUserUsage,
   safeJsonResponse,
   DbUser,
   DbJob,
@@ -266,19 +268,13 @@ export default function JobsPage() {
     const cachedIsPro = sessionStorage.getItem('gohyred_is_pro') === 'true';
     if (cachedIsPro) setIsPro(true);
 
-    fetch('/api/user-plan/status')
-      .then((r) => {
-        if (!r.ok) return null;
-        return r.json();
-      })
-      .then((data) => {
-        if (data && (data.status?.isPro || data.isPro)) {
-          const statusPro = data.status?.isPro || data.isPro;
-          setIsPro(statusPro);
-          sessionStorage.setItem('gohyred_is_pro', String(statusPro));
-        }
-      })
-      .catch(() => { });
+    fetchUserPlanStatus().then(data => {
+      if (data && (data.status?.isPro || data.isPro)) {
+        const statusPro = data.status?.isPro || data.isPro;
+        setIsPro(statusPro);
+        sessionStorage.setItem('gohyred_is_pro', String(statusPro));
+      }
+    }).catch(() => {});
   }, []);
 
   // Fetch total jobs count from unified API endpoint (single source of truth)
@@ -617,7 +613,7 @@ export default function JobsPage() {
           fetchSavedJobs('me'),
           fetchApplications('me'),
           fetchProfile('me'),
-          fetch('/api/user/usage').then(r => r.json()).catch(() => null)
+          fetchUserUsage()
         ]);
 
         if (userRes.status === 'fulfilled' && userRes.value) {
