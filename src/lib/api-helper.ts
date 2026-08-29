@@ -138,6 +138,24 @@ let cachedUserPromise: Promise<DbUser | null> | null = null;
 let cachedUser: DbUser | null = null;
 let lastUserFetchTime = 0;
 
+/**
+ * Resolves the actual user ID to use as a cache key.
+ * This prevents cross-user leakage on passive session expiration (where 'me' would otherwise reuse stale data).
+ */
+function getResolveUserId(providedId?: string): string {
+  if (providedId && providedId !== 'me') return providedId;
+  if (typeof window !== 'undefined') {
+    const clerk = (window as any).Clerk;
+    if (clerk && clerk.user && clerk.user.id) {
+      return clerk.user.id;
+    }
+  }
+  if (cachedUser && cachedUser.clerkId) {
+    return cachedUser.clerkId;
+  }
+  return 'me';
+}
+
 const profileCache = new Map<string, { data: DbProfile | null; time: number }>();
 const profilePromiseCache = new Map<string, Promise<DbProfile | null>>();
 
@@ -173,15 +191,15 @@ const JOBS_CACHE_TTL = 30000; // 30 seconds TTL for jobs listing
 const USER_PLAN_CACHE_TTL = 300000; // 5 minutes for plan/subscription status (changes on upgrade/cancel)
 const USER_USAGE_CACHE_TTL = 120000; // 2 minutes for usage data (more volatile)
 
-// ─── Shared User Plan / Usage Caches ──────────────────────────────────────
-let userPlanStatusCache: { data: any; time: number } | null = null;
-let userPlanStatusPromise: Promise<any> | null = null;
+// ─── Shared User Plan / Usage Caches (User-Scoped) ──────────────────────────
+const userPlanStatusCache = new Map<string, { data: any; time: number }>();
+const userPlanStatusPromiseCache = new Map<string, Promise<any>>();
 
-let userPlanCurrentCache: { data: any; time: number } | null = null;
-let userPlanCurrentPromise: Promise<any> | null = null;
+const userPlanCurrentCache = new Map<string, { data: any; time: number }>();
+const userPlanCurrentPromiseCache = new Map<string, Promise<any>>();
 
-let userUsageCache: { data: any; time: number } | null = null;
-let userUsagePromise: Promise<any> | null = null;
+const userUsageCache = new Map<string, { data: any; time: number }>();
+const userUsagePromiseCache = new Map<string, Promise<any>>();
 
 export function clearApiCache() {
   cachedUserPromise = null;
@@ -198,12 +216,12 @@ export function clearApiCache() {
   lastJobsFetchTime = 0;
   clearDashboardCache();
   // Clear shared plan/usage caches
-  userPlanStatusCache = null;
-  userPlanStatusPromise = null;
-  userPlanCurrentCache = null;
-  userPlanCurrentPromise = null;
-  userUsageCache = null;
-  userUsagePromise = null;
+  userPlanStatusCache.clear();
+  userPlanStatusPromiseCache.clear();
+  userPlanCurrentCache.clear();
+  userPlanCurrentPromiseCache.clear();
+  userUsageCache.clear();
+  userUsagePromiseCache.clear();
 }
 
 // ─── Shared User Plan / Usage Fetch Functions ──────────────────────────────
@@ -216,24 +234,28 @@ export function clearApiCache() {
  * Replaces 5+ independent raw fetch() calls across the app.
  * Returns the raw JSON response (not unwrapped) so callers can access .status.isPro etc.
  */
-export async function fetchUserPlanStatus(forceRefresh = false): Promise<any> {
+export async function fetchUserPlanStatus(userId?: string, forceRefresh = false): Promise<any> {
+  const targetKey = getResolveUserId(userId);
   const now = Date.now();
-  if (!forceRefresh && userPlanStatusCache && (now - userPlanStatusCache.time < USER_PLAN_CACHE_TTL)) {
-    return userPlanStatusCache.data;
+  const cached = userPlanStatusCache.get(targetKey);
+  if (!forceRefresh && cached && (now - cached.time < USER_PLAN_CACHE_TTL)) {
+    return cached.data;
   }
-  if (!forceRefresh && userPlanStatusPromise) {
-    return userPlanStatusPromise;
+  let promise = userPlanStatusPromiseCache.get(targetKey);
+  if (!forceRefresh && promise) {
+    return promise;
   }
 
-  userPlanStatusPromise = (async () => {
+  promise = (async () => {
     try {
-      const res = await fetch('/api/user-plan/status');
+      const url = userId && userId !== 'me' ? `/api/user-plan/status?userId=${userId}` : '/api/user-plan/status';
+      const res = await fetch(url);
       if (!res.ok) {
         if (res.status === 401) return null;
         throw new Error(`HTTP error! status: ${res.status}`);
       }
       const data = await res.json();
-      userPlanStatusCache = { data, time: Date.now() };
+      userPlanStatusCache.set(targetKey, { data, time: Date.now() });
       // Also persist isPro to sessionStorage for instant visual state on remount
       if (data?.status) {
         try {
@@ -246,11 +268,12 @@ export async function fetchUserPlanStatus(forceRefresh = false): Promise<any> {
       console.error('[Frontend API] Error fetching user plan status:', error);
       return null;
     } finally {
-      userPlanStatusPromise = null;
+      userPlanStatusPromiseCache.delete(targetKey);
     }
   })();
 
-  return userPlanStatusPromise;
+  userPlanStatusPromiseCache.set(targetKey, promise);
+  return promise;
 }
 
 /**
@@ -258,34 +281,39 @@ export async function fetchUserPlanStatus(forceRefresh = false): Promise<any> {
  * Replaces 3+ independent raw fetch() calls in resume, billing, usage dashboard.
  * Returns the raw JSON response so callers can access .data.planId etc.
  */
-export async function fetchUserPlanCurrent(forceRefresh = false): Promise<any> {
+export async function fetchUserPlanCurrent(userId?: string, forceRefresh = false): Promise<any> {
+  const targetKey = getResolveUserId(userId);
   const now = Date.now();
-  if (!forceRefresh && userPlanCurrentCache && (now - userPlanCurrentCache.time < USER_PLAN_CACHE_TTL)) {
-    return userPlanCurrentCache.data;
+  const cached = userPlanCurrentCache.get(targetKey);
+  if (!forceRefresh && cached && (now - cached.time < USER_PLAN_CACHE_TTL)) {
+    return cached.data;
   }
-  if (!forceRefresh && userPlanCurrentPromise) {
-    return userPlanCurrentPromise;
+  let promise = userPlanCurrentPromiseCache.get(targetKey);
+  if (!forceRefresh && promise) {
+    return promise;
   }
 
-  userPlanCurrentPromise = (async () => {
+  promise = (async () => {
     try {
-      const res = await fetch('/api/user-plan/current');
+      const url = userId && userId !== 'me' ? `/api/user-plan/current?userId=${userId}` : '/api/user-plan/current';
+      const res = await fetch(url);
       if (!res.ok) {
         if (res.status === 401) return null;
         throw new Error(`HTTP error! status: ${res.status}`);
       }
       const data = await res.json();
-      userPlanCurrentCache = { data, time: Date.now() };
+      userPlanCurrentCache.set(targetKey, { data, time: Date.now() });
       return data;
     } catch (error) {
       console.error('[Frontend API] Error fetching user plan current:', error);
       return null;
     } finally {
-      userPlanCurrentPromise = null;
+      userPlanCurrentPromiseCache.delete(targetKey);
     }
   })();
 
-  return userPlanCurrentPromise;
+  userPlanCurrentPromiseCache.set(targetKey, promise);
+  return promise;
 }
 
 /**
@@ -293,34 +321,39 @@ export async function fetchUserPlanCurrent(forceRefresh = false): Promise<any> {
  * Usage data is more volatile so TTL is shorter (2 min).
  * Returns the raw JSON response so callers can access .data etc.
  */
-export async function fetchUserUsage(forceRefresh = false): Promise<any> {
+export async function fetchUserUsage(userId?: string, forceRefresh = false): Promise<any> {
+  const targetKey = getResolveUserId(userId);
   const now = Date.now();
-  if (!forceRefresh && userUsageCache && (now - userUsageCache.time < USER_USAGE_CACHE_TTL)) {
-    return userUsageCache.data;
+  const cached = userUsageCache.get(targetKey);
+  if (!forceRefresh && cached && (now - cached.time < USER_USAGE_CACHE_TTL)) {
+    return cached.data;
   }
-  if (!forceRefresh && userUsagePromise) {
-    return userUsagePromise;
+  let promise = userUsagePromiseCache.get(targetKey);
+  if (!forceRefresh && promise) {
+    return promise;
   }
 
-  userUsagePromise = (async () => {
+  promise = (async () => {
     try {
-      const res = await fetch('/api/user/usage');
+      const url = userId && userId !== 'me' ? `/api/user/usage?userId=${userId}` : '/api/user/usage';
+      const res = await fetch(url);
       if (!res.ok) {
         if (res.status === 401) return null;
         throw new Error(`HTTP error! status: ${res.status}`);
       }
       const data = await res.json();
-      userUsageCache = { data, time: Date.now() };
+      userUsageCache.set(targetKey, { data, time: Date.now() });
       return data;
     } catch (error) {
       console.error('[Frontend API] Error fetching user usage:', error);
       return null;
     } finally {
-      userUsagePromise = null;
+      userUsagePromiseCache.delete(targetKey);
     }
   })();
 
-  return userUsagePromise;
+  userUsagePromiseCache.set(targetKey, promise);
+  return promise;
 }
 
 // ─── Error Handling & Parsing Utilities ────────────────────────────────────
