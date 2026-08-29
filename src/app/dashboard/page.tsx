@@ -178,8 +178,9 @@ export default function DashboardPage() {
       loadActivity()
     ]).finally(() => setLoading(false));
 
-    // Revalidate stats on window focus/tab return for real-time accuracy
-    const handleFocus = () => { loadData(); };
+    // Revalidate on window focus/tab return — all functions have 30s client cache,
+    // so this only triggers network requests when the cache has expired.
+    const handleFocus = () => { loadData(); loadStats(); loadActivity(); };
     window.addEventListener('focus', handleFocus);
     return () => { window.removeEventListener('focus', handleFocus); };
   }, [router]);

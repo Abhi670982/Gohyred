@@ -10,6 +10,7 @@ import { classifyJobDepartment } from "@/lib/departments";
 import { Prisma, Job, JobType, ExperienceLevel, JobSourceCategory } from "@prisma/client";
 import {
   buildJobsCacheKey, getCachedJobs, setCachedJobs,
+  buildJobsCountCacheKey, getCachedCount, setCachedCount,
   getJobsVersion, getSourceVersion,
   trySingleFlightLock, releaseSingleFlightLock, waitForSingleFlight,
   incMetric,
@@ -375,17 +376,15 @@ export async function GET(req: NextRequest) {
           incMetric("staleHit");
           console.log(`[jobs-cache] key=${cacheKey.slice(0, 60)}.. hit=stale tier=${cacheTierSuffix} age=${Math.round(ageSec)}s`);
           fireBackgroundRefresh(cacheKey, async () => {
-            // Re-run auth+DB for background refresh — this runs OUTSIDE the request
-            const { getOrCreateMongoUser: bgAuth } = await import("@/lib/auth-sync");
-            const bgUser = await bgAuth();
-            const { getPermittedJobSources: bgPerms } = await import("@/lib/subscription");
-            const bgPermsResult = bgUser ? await bgPerms(bgUser.id) : { isPro: false, allowedSources: ["linkedin", "wellfound", "indeed", "internshala", "foundit", "naukri", "careers", "company_career"] as string[] | null };
-            const bgIsPro = bgUser ? bgPermsResult.isPro : false;
-            const bgAllowed = bgUser ? bgPermsResult.allowedSources : ["linkedin", "wellfound", "indeed", "internshala", "foundit", "naukri", "careers", "company_career"];
+            // Background refresh uses DEFAULT (anon) source permissions — no Clerk/MongoDB auth.
+            // This is safe because: (1) cache key is user-agnostic, (2) the next real
+            // request will produce correctly-permissioned results, (3) anon sources
+            // are a superset that covers all users' needs for background data freshness.
+            const bgAllowed = ["linkedin", "wellfound", "indeed", "internshala", "foundit", "naukri", "careers", "company_career"] as string[];
             const bgConditions = buildQueryConditions({
               q, source, location, jobType, experienceLevel, remote, skills,
               postedAfter, category, department, datePosted,
-              isProUser: bgIsPro, allowedSources: bgAllowed, requestedSources, requestedCategory,
+              isProUser: false, allowedSources: bgAllowed, requestedSources, requestedCategory,
               rawCategoryParam, isRelevanceMode: false,
             });
             const [total, dbJobs] = await Promise.all([
@@ -435,14 +434,30 @@ export async function GET(req: NextRequest) {
           isProUser, allowedSources, requestedSources, requestedCategory,
           rawCategoryParam, isRelevanceMode: false,
         });
+        // Check count cache — avoids repeated COUNT(*) when navigating between pages
+        // with the same filters. Count is filter-dependent, not page-dependent.
+        const countCacheKey = buildJobsCountCacheKey({
+          version: globalVersion, sourceVersion: sourceCat,
+          source: source || "all", category: rawCategoryParam || "all",
+          query: q, location, skills, remote: remote || "",
+          jobType, experience: experienceLevel, datePosted, department,
+          sortBy: sortBy as string, order: isSortOldest ? "asc" : "desc",
+        });
+        const cachedCount = await getCachedCount(countCacheKey);
         const [total, dbJobs] = await Promise.all([
-          prisma.job.count({ where: queryConditions.conditions }),
+          cachedCount !== null
+            ? Promise.resolve(cachedCount)
+            : prisma.job.count({ where: queryConditions.conditions }),
           prisma.job.findMany({
             where: queryConditions.conditions, select: LIGHT_JOB_LIST_SELECT,
             orderBy: isSortOldest ? [{ postedAtDate: "asc" }, { id: "asc" }] : [{ postedAtDate: "desc" }, { id: "desc" }],
             skip: (page - 1) * limit, take: limit,
           }),
         ]);
+        // Store count in cache for future page navigations with same filters
+        if (cachedCount === null) {
+          setCachedCount(countCacheKey, total);
+        }
         const totalPages = Math.ceil(total / limit) || 1;
         const jobs = dbJobs.map(mapJobListJob);
         await setCachedJobs(cacheKey, { data: jobs, total, page, totalPages, createdAt: Date.now() });

@@ -14,9 +14,9 @@ import {
 
 export const dynamic = "force-dynamic";
 
-/** Portal counts cache — separate short-lived cache for tab badges */
+/** Portal counts cache — separate cache for tab badge counts */
 const PORTAL_COUNTS_KEY = "jobs:portal-counts";
-const PORTAL_COUNTS_TTL = 300; // 5 minutes
+const PORTAL_COUNTS_TTL = 900; // 15 minutes — tab badges tolerate staleness; reduces groupBy frequency 3×
 
 interface PortalCountsEntry {
   portalCounts: Record<string, number>;
