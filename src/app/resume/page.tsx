@@ -145,7 +145,7 @@ export default function ResumePage() {
         setTempProfileData(result.data);
         setSelectedWorkflow('merge'); // default suggestion
         setShowWorkflowModal(true);
-        fetchUserPlanCurrent(true).then(d => {
+        fetchUserPlanCurrent(undefined, true).then(d => {
           if (d?.subscription) {
             if (d.subscription.planId) setPlanId(d.subscription.planId);
             if (d.subscription.usage?.resumeUploads) setUploadUsage(d.subscription.usage.resumeUploads);
@@ -167,7 +167,7 @@ export default function ResumePage() {
         setError(result.error || "You've reached today's free resume upload limit. Upgrade to Pro for more resume uploads every day.");
       } else {
         setError(result.error || 'Please upload a valid resume file.');
-        fetchUserPlanCurrent(true).then(d => {
+        fetchUserPlanCurrent(undefined, true).then(d => {
           if (d?.subscription) {
             if (d.subscription.planId) setPlanId(d.subscription.planId);
             if (d.subscription.usage?.resumeUploads) setUploadUsage(d.subscription.usage.resumeUploads);
@@ -176,7 +176,7 @@ export default function ResumePage() {
       }
     } catch (err: any) {
       setError(err.message || 'Please upload a valid resume file.');
-      fetchUserPlanCurrent(true).then(d => {
+      fetchUserPlanCurrent(undefined, true).then(d => {
         if (d?.subscription) {
           if (d.subscription.planId) setPlanId(d.subscription.planId);
           if (d.subscription.usage?.resumeUploads) setUploadUsage(d.subscription.usage.resumeUploads);
