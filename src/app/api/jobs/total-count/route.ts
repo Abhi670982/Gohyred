@@ -7,6 +7,10 @@ import { JobSourceCategory } from "@prisma/client";
 // queries from running on every dashboard load and every jobs page open.
 export const revalidate = 300; // 5 minutes — matches client-side JOBS_CACHE_TTL
 
+/** Redis cache key for total-count */
+const TOTAL_COUNT_CACHE_KEY = "jobs:total-count";
+const TOTAL_COUNT_CACHE_TTL = 300; // 5 minutes in seconds
+
 /**
  * GET /api/jobs/total-count
  * 
@@ -18,6 +22,20 @@ export const revalidate = 300; // 5 minutes — matches client-side JOBS_CACHE_T
  */
 export async function GET() {
   try {
+    // 1) Try Redis cache first
+    const { getRedisClient } = await import("@/lib/queue");
+    const redis = getRedisClient();
+
+    if (redis) {
+      try {
+        const cached = await redis.get(TOTAL_COUNT_CACHE_KEY);
+        if (cached) {
+          return NextResponse.json(JSON.parse(cached));
+        }
+      } catch {}
+    }
+
+    // 2) Cache miss — run COUNT queries
     const { getActiveJobWhereClause } = await import("@/lib/job-freshness");
     const activeJobClause = getActiveJobWhereClause();
 
@@ -50,7 +68,7 @@ export async function GET() {
 
     const totalCount = careersCount + portalCount;
 
-    return NextResponse.json({
+    const response = {
       success: true,
       totalCount,
       careersCount,
@@ -59,7 +77,16 @@ export async function GET() {
         companyCareers: careersCount,
         liveJobPortals: portalCount
       }
-    });
+    };
+
+    // 3) Store in Redis cache
+    if (redis) {
+      try {
+        await redis.set(TOTAL_COUNT_CACHE_KEY, JSON.stringify(response), "EX", TOTAL_COUNT_CACHE_TTL);
+      } catch {}
+    }
+
+    return NextResponse.json(response);
   } catch (error: unknown) {
     const errorMessage = error instanceof Error ? error.message : "Failed to fetch total job count";
     console.error("[Total Count API Error]:", errorMessage);

@@ -3,7 +3,7 @@
  * Prevents parameter injection, ReDoS, and invalid pagination.
  */
 
-const ALLOWED_SORT_FIELDS = ["postedAt", "salaryMin", "fetchedAt"] as const;
+const ALLOWED_SORT_FIELDS = ["postedAt", "salaryMin", "fetchedAt", "latest", "oldest", "relevance"] as const;
 type SortField = (typeof ALLOWED_SORT_FIELDS)[number];
 
 export interface ValidatedJobsQuery {
@@ -35,12 +35,15 @@ export function validateJobsQuery(
   const skills = (searchParams.get("skills") || "").slice(0, 500).trim();
 
   // Sort field — allowlist to prevent injection
+  // Legacy 'postedAt' maps to 'latest'; unrecognized values default to 'latest'.
   const rawSortBy = searchParams.get("sortBy") || "";
+  let normalizedSortBy: string = rawSortBy;
+  if (normalizedSortBy === 'postedAt') normalizedSortBy = 'latest';
   const sortBy: SortField = (ALLOWED_SORT_FIELDS as readonly string[]).includes(
-    rawSortBy
+    normalizedSortBy as SortField
   )
-    ? (rawSortBy as SortField)
-    : "postedAt";
+    ? (normalizedSortBy as SortField)
+    : "latest";
 
   // Sort order — binary choice only
   const order: "asc" | "desc" =
