@@ -2,6 +2,7 @@ import { Webhook } from "standardwebhooks";
 import { prisma } from "@/lib/prisma";
 import { syncSubscription } from "./subscriptionService";
 import { recordPayment } from "./paymentService";
+import { invalidateUserPlanCache } from "@/lib/cache-invalidation";
 
 export async function verifyAndProcessWebhook(
   rawBody: string,
@@ -136,6 +137,18 @@ export async function verifyAndProcessWebhook(
       where: { eventId },
       data: { processed: true },
     });
+
+    // Invalidate user plan cache so UI reflects updated subscription
+    try {
+      if (payload.data?.metadata?.clerkUserId) {
+        invalidateUserPlanCache(payload.data.metadata.clerkUserId);
+      }
+      if (payload.data?.customer?.email) {
+        invalidateUserPlanCache(undefined, payload.data.customer.email);
+      }
+    } catch (cacheErr: any) {
+      console.warn("[Webhook Service] Cache invalidation failed (non-critical):", cacheErr.message);
+    }
 
     return { success: true, processed: true };
   } catch (processError: any) {
