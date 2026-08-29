@@ -54,9 +54,10 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const environment = (process.env.DODO_ENVIRONMENT as 'test_mode' | 'live_mode') || 'test_mode';
     const client = new DodoPayments({
       bearerToken: apiKey,
-      environment: 'test_mode',
+      environment,
     });
 
     const origin = req.headers.get('origin') || 'http://localhost:3000';
