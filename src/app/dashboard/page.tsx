@@ -22,7 +22,7 @@ import {
 import { cn } from '@/lib/utils';
 import { useRouter } from 'next/navigation';
 import {
-  fetchDashboardData, fetchDashboardActivity, fetchDashboardStats,
+  fetchDashboardData,
   DbUser, DbProfile
 } from '@/lib/api-helper';
 
@@ -146,41 +146,25 @@ export default function DashboardPage() {
           setUsage(dash.usage || null);
           setMatchesCount(dash.totalCount || 0);
           setSubscription(dash.subscription || null);
+          if (dash.stats) setStats(dash.stats);
+          if (dash.recentActivities) setActivities(dash.recentActivities);
+          if (dash.chartData) setChartData(dash.chartData);
         } else {
           router.push('/sign-in');
         }
       } catch (error) {
         console.error("Dashboard Load Error", error);
         router.push('/sign-in');
+      } finally {
+        setLoading(false);
       }
     }
     
-    async function loadStats() {
-       const newStats = await fetchDashboardStats();
-       if (newStats) {
-         setStats(newStats);
-         if (newStats.monetization) setSubscription(newStats.monetization);
-       }
-    }
-    
-    async function loadActivity() {
-       const newActivity = await fetchDashboardActivity();
-       if (newActivity) {
-         setActivities(newActivity.recentActivities || []);
-         setChartData(newActivity.chartData || []);
-       }
-       setLoading(false);
-    }
-
-    Promise.allSettled([
-      loadData(),
-      loadStats(),
-      loadActivity()
-    ]).finally(() => setLoading(false));
+    loadData();
 
     // Revalidate on window focus/tab return — all functions have 30s client cache,
     // so this only triggers network requests when the cache has expired.
-    const handleFocus = () => { loadData(); loadStats(); loadActivity(); };
+    const handleFocus = () => { loadData(); };
     window.addEventListener('focus', handleFocus);
     return () => { window.removeEventListener('focus', handleFocus); };
   }, [router]);
@@ -211,8 +195,47 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        {/* Banner Skeleton */}
-        <Skeleton className="h-32 w-full rounded-2xl bg-muted/70 skeleton-shimmer" />
+        {/* Subscription Status Card Skeleton */}
+        <div className="card-premium p-5">
+          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+            <div className="flex items-center gap-3 flex-1 w-full">
+              <Skeleton className="w-10 h-10 rounded-xl bg-muted/70 skeleton-shimmer flex-shrink-0" />
+              <div className="space-y-2 flex-1">
+                <Skeleton className="h-4 w-32 rounded bg-muted/70 skeleton-shimmer" />
+                <Skeleton className="h-3 w-full max-w-[400px] rounded bg-muted/70 skeleton-shimmer" />
+              </div>
+            </div>
+            <div className="flex gap-2 flex-shrink-0">
+              <Skeleton className="h-8 w-28 rounded-xl bg-muted/70 skeleton-shimmer" />
+              <Skeleton className="h-8 w-28 rounded-xl bg-muted/70 skeleton-shimmer" />
+            </div>
+          </div>
+        </div>
+
+        {/* Live Usage Section Skeleton */}
+        <div className="space-y-4">
+          <div className="flex items-center justify-between">
+            <Skeleton className="h-5 w-32 rounded bg-muted/70 skeleton-shimmer" />
+            <Skeleton className="h-4 w-24 rounded bg-muted/70 skeleton-shimmer" />
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+            {Array.from({ length: 4 }).map((_, i) => (
+              <div key={i} className="card-premium p-5 space-y-3 border border-border/50">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Skeleton className="w-8 h-8 rounded-lg bg-muted/70 skeleton-shimmer" />
+                    <Skeleton className="h-4 w-24 rounded bg-muted/70 skeleton-shimmer" />
+                  </div>
+                </div>
+                <div className="space-y-2.5">
+                  <Skeleton className="h-7 w-20 rounded bg-muted/70 skeleton-shimmer" />
+                  <Skeleton className="h-2 w-full rounded-full bg-muted/70 skeleton-shimmer" />
+                  <Skeleton className="h-3 w-28 rounded bg-muted/70 skeleton-shimmer" />
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
 
         {/* Stats Grid Skeleton */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
