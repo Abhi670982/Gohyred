@@ -101,6 +101,7 @@ function mapJob(job: Partial<Job> | null) {
 
 import { verifyAdmin } from "@/lib/admin-auth";
 import { safeErrorResponse } from "@/lib/security";
+import { getActiveJobWhereClause } from "@/lib/job-freshness";
 
 // ─── POST - Create a Job (Admin Only) ──────────────────────────────────────
 export async function POST(req: NextRequest) {
@@ -280,7 +281,6 @@ function buildQueryConditions(params: {
   }
 
   // 12. Active jobs only
-  const { getActiveJobWhereClause } = require("@/lib/job-freshness");
   andConditions.push(getActiveJobWhereClause());
 
   return {
@@ -593,6 +593,15 @@ function fireBackgroundRefresh(
     if (!acquired) return;
     try {
       const result = await fetchFn();
+      // Safety: do NOT overwrite valid cache with empty results.
+      // A background refresh that returns 0 jobs likely indicates a transient
+      // DB issue, not that all jobs were actually deleted.
+      const oldCache = await getCachedJobs(cacheKey);
+      if (result.data.length === 0 && oldCache && oldCache.data.length > 0) {
+        incMetric("writeSkipped");
+        console.warn(`[jobs-cache] Background refresh returned 0 jobs for key=${cacheKey.slice(0, 60)}.. — preserving existing cache with ${oldCache.data.length} jobs`);
+        return;
+      }
       await setCachedJobs(cacheKey, { data: result.data, total: result.total, page: result.page, totalPages: result.totalPages, createdAt: Date.now() });
       incMetric("refreshCompleted");
     } catch {
