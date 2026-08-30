@@ -62,7 +62,7 @@ export async function ensurePlansExist() {
       features = ["AI Resume Builder", "Smart Matching", "Interview Prep"];
     } else if (pid === PlanId.pro_yearly) {
       name = "Pro Yearly";
-      price = 117900; // in paise (₹1,179)
+      price = 99900; // in paise (₹999)
       interval = BillingInterval.yearly;
       features = ["AI Resume Builder", "Smart Matching", "Interview Prep"];
     } else if (pid === PlanId.recruiter) {
