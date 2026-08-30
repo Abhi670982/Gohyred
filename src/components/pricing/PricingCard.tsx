@@ -115,12 +115,9 @@ export function PricingCard({ plan, interval, index = 0, currentPlanId }: Pricin
       return;
     }
 
-    // Pro Monthly & Pro Yearly: Open ProComingSoonModal instead of Dodo checkout
-    setComingSoonOpen(true);
-  };
-
-
-  return (
+    // Pro Monthly & Pro Yearly: Initiate Dodo checkout
+    initiateCheckout();
+  };  return (
     <motion.div
       initial={{ opacity: 0, y: 8 }}
       whileInView={{ opacity: 1, y: 0 }}

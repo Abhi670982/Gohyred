@@ -54,6 +54,13 @@ export async function isCareersDataStale(
 export async function checkAndEnqueueCareersRefresh(
   staleThresholdMs: number = CAREERS_REFRESH_STALE_MS
 ): Promise<{ refreshRequested: boolean; enqueued: boolean; reason: string }> {
+  // ── CRAWLER_ENABLED feature flag ──
+  const crawlerEnabled = (process.env.CRAWLER_ENABLED ?? "true").toLowerCase();
+  if (crawlerEnabled === "false" || crawlerEnabled === "0") {
+    console.log("[Careers Refresh] CRAWLER_ENABLED=false — Background refresh will NOT be enqueued.");
+    return { refreshRequested: false, enqueued: false, reason: "crawler_disabled" };
+  }
+
   try {
     const stale = await isCareersDataStale(staleThresholdMs);
     if (!stale) {

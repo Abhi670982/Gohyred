@@ -1,6 +1,29 @@
 import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
 import { NextResponse } from "next/server";
 
+// ── PRODUCTION CONTAINMENT: Block common bot/scanner paths ──────────────
+// These paths are targeted by automated scanners and waste Vercel function
+// invocations on 404 processing. Blocking them at the proxy saves edge compute.
+const BLOCKED_PATHS = new Set([
+  "/wp-admin",
+  "/wp-admin/install.php",
+  "/wp-login.php",
+  "/xmlrpc.php",
+  "/.env",
+  "/.env.local",
+  "/.env.production",
+  "/config.json",
+  "/composer.json",
+  "/debug/default/view",
+  "/elmah.axd",
+  "/.git/config",
+  "/.git/HEAD",
+  "/.gitignore",
+  "/vendor/phpunit",
+  "/vendor/composer",
+]);
+const BLOCKED_PREFIXES = ["/wp-admin/", "/wp-content/", "/wp-includes/"];
+
 const isPublicRoute = createRouteMatcher([
   "/",
   "/about",
@@ -60,6 +83,17 @@ const allowedOrigins = [
 ].filter(Boolean) as string[];
 
 export default clerkMiddleware(async (auth, request) => {
+  // ── PRODUCTION CONTAINMENT: Block bot/scanner paths early ──────────
+  const pathname = request.nextUrl.pathname;
+  if (BLOCKED_PATHS.has(pathname)) {
+    return new NextResponse(null, { status: 404 });
+  }
+  for (const prefix of BLOCKED_PREFIXES) {
+    if (pathname.startsWith(prefix)) {
+      return new NextResponse(null, { status: 404 });
+    }
+  }
+
   const origin = request.headers.get("origin");
 
   // Handle CORS preflight & origin check

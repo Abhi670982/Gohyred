@@ -15,7 +15,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { Skeleton } from '@/components/ui/skeleton';
 import { GohyredLogo } from '@/components/ui/gohyred-logo';
 import { cn } from '@/lib/utils';
-import { fetchCurrentUser, fetchSavedJobs, DbUser } from '@/lib/api-helper';
+import { fetchCurrentUser, fetchSavedJobs, fetchUserPlanStatus, DbUser } from '@/lib/api-helper';
 import { ProComingSoonModal } from '@/components/pricing/ProComingSoonModal';
 
 interface NavItem {
@@ -131,16 +131,13 @@ export default function Sidebar() {
         if (u) { setUser(u); sessionStorage.setItem('gohyred_user', JSON.stringify(u)); }
       }).catch(() => { });
 
-      fetch('/api/user-plan/status')
-        .then(res => res.json())
-        .then(data => {
-          if (data && data.status) {
-            const statusPro = data.status.isPro;
-            setIsPro(statusPro);
-            sessionStorage.setItem('gohyred_is_pro', String(statusPro));
-          }
-        })
-        .catch(() => {});
+      fetchUserPlanStatus().then(data => {
+        if (data && data.status) {
+          const statusPro = data.status.isPro;
+          setIsPro(statusPro);
+          sessionStorage.setItem('gohyred_is_pro', String(statusPro));
+        }
+      }).catch(() => {});
     };
 
     loadUserAndPlan();

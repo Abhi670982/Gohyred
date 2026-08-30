@@ -1,0 +1,428 @@
+/**
+ * Shared Server-Side Jobs Redis Cache
+ *
+ * Page/query-level caching for non-personalized Jobs listing results.
+ * - 6-hour TTL (DEFAULT_JOBS_CACHE_TTL)
+ * - Redis-native LRU eviction (no application-level key scanner)
+ * - MAX_JOBS_CACHE_ENTRY_BYTES size guard
+ * - Dataset versioning (jobsVersion) for bulk invalidation
+ * - Source-aware versioning (careers vs portals)
+ * - Stale-while-revalidate behavior
+ * - Distributed single-flight / stampede protection via Redis SETNX
+ * - Normalized cache keys (no user data)
+ * - Lightweight observability counters
+ */
+
+import { getRedisClient } from "./queue";
+
+// ─── Constants ───────────────────────────────────────────────────────────────
+
+/** 6 hours in seconds — intentional, not 5, not 10 */
+export const DEFAULT_JOBS_CACHE_TTL_SECONDS = 6 * 60 * 60; // 21600
+
+/** Stale window: how long after TTL a cached entry is still served immediately */
+export const STALE_WINDOW_SECONDS = 1 * 60 * 60; // 3600
+
+/** Hard expiry = TTL + stale window. After this, entry is treated as a miss. */
+export const HARD_EXPIRY_SECONDS = DEFAULT_JOBS_CACHE_TTL_SECONDS + STALE_WINDOW_SECONDS; // 25200
+
+/** Maximum serialized cache entry size: 512 KB */
+export const MAX_JOBS_CACHE_ENTRY_BYTES = 512 * 1024;
+
+/** Single-flight lock TTL in seconds */
+export const SINGLE_FLIGHT_LOCK_TTL = 30;
+
+/** Key prefix */
+const PREFIX = "jobs:";
+
+// ─── Observability Counters (in-memory, per-instance) ────────────────────────
+
+interface CacheMetrics {
+  hit: number;
+  miss: number;
+  staleHit: number;
+  refreshStarted: number;
+  refreshCompleted: number;
+  refreshFailed: number;
+  lockAcquired: number;
+  lockContended: number;
+  writeSkipped: number;
+  redisError: number;
+  totalRequests: number;
+}
+
+const metrics: CacheMetrics = {
+  hit: 0, miss: 0, staleHit: 0,
+  refreshStarted: 0, refreshCompleted: 0, refreshFailed: 0,
+  lockAcquired: 0, lockContended: 0,
+  writeSkipped: 0, redisError: 0, totalRequests: 0,
+};
+
+/** Increment a counter (fire-and-forget, never throws) */
+export function incMetric(name: keyof CacheMetrics): void {
+  try { metrics[name]++; } catch {}
+}
+
+/** Get a snapshot of current metrics (resets counters) */
+export function getAndResetMetrics(): CacheMetrics & { hitRate: string } {
+  const snapshot = { ...metrics };
+  const total = snapshot.hit + snapshot.miss + snapshot.staleHit;
+  snapshot.totalRequests = total;
+  const hitRate = total > 0 ? `${((snapshot.hit / total) * 100).toFixed(1)}%` : "n/a";
+  // Reset
+  metrics.hit = 0; metrics.miss = 0; metrics.staleHit = 0;
+  metrics.refreshStarted = 0; metrics.refreshCompleted = 0; metrics.refreshFailed = 0;
+  metrics.lockAcquired = 0; metrics.lockContended = 0;
+  metrics.writeSkipped = 0; metrics.redisError = 0; metrics.totalRequests = 0;
+  return { ...snapshot, hitRate };
+}
+
+// ─── Dataset Versioning ─────────────────────────────────────────────────────
+
+const VERSION_KEY = "jobs:version";
+const SOURCE_VERSION_KEY_PREFIX = "jobs:source-version:";
+
+export async function getJobsVersion(): Promise<string> {
+  const redis = getRedisClient();
+  if (!redis) return "0";
+  try {
+    const v = await redis.get(VERSION_KEY);
+    return v || "0";
+  } catch {
+    incMetric("redisError");
+    return "0";
+  }
+}
+
+export async function bumpJobsVersion(): Promise<string> {
+  const redis = getRedisClient();
+  if (!redis) return "0";
+  try {
+    const v = await redis.incr(VERSION_KEY);
+    return String(v);
+  } catch {
+    incMetric("redisError");
+    return "0";
+  }
+}
+
+export async function getSourceVersion(source: string): Promise<string> {
+  const redis = getRedisClient();
+  if (!redis) return "0";
+  try {
+    const v = await redis.get(`${SOURCE_VERSION_KEY_PREFIX}${source}`);
+    return v || "0";
+  } catch {
+    incMetric("redisError");
+    return "0";
+  }
+}
+
+export async function bumpSourceVersion(source: string): Promise<string> {
+  const redis = getRedisClient();
+  if (!redis) return "0";
+  try {
+    const v = await redis.incr(`${SOURCE_VERSION_KEY_PREFIX}${source}`);
+    return String(v);
+  } catch {
+    incMetric("redisError");
+    return "0";
+  }
+}
+
+// ─── Cache Key Normalization ─────────────────────────────────────────────────
+
+const NORM_RE = /[^a-z0-9_\-]/g;
+const WS_RE = /\s+/g;
+
+/**
+ * Build a normalized, deterministic cache key for a /api/jobs query.
+ * Equivalent queries produce identical keys. No user data included.
+ */
+export function buildJobsCacheKey(params: {
+  version: string;
+  sourceVersion: string;
+  source: string;
+  category: string;
+  query: string;
+  location: string;
+  skills: string;
+  remote: string;
+  jobType: string;
+  experience: string;
+  datePosted: string;
+  department: string;
+  sortBy: string;
+  order: string;
+  page: number;
+  limit: number;
+}): string {
+  // Lightweight normalization — regex is pre-compiled outside the function
+  const norm = (s: string) => {
+    if (!s) return "_";
+    return s.toLowerCase().trim().replace(WS_RE, "_").replace(NORM_RE, "") || "_";
+  };
+
+  return `${PREFIX}v${params.version}:sv${params.sourceVersion}:${norm(params.source)}:${norm(params.category)}:${norm(params.query)}:${norm(params.location)}:${norm(params.skills)}:${params.remote === "true" ? "r" : "_"}:${norm(params.jobType)}:${norm(params.experience)}:${norm(params.datePosted)}:${norm(params.department)}:${norm(params.sortBy)}:${norm(params.order)}:p${params.page}:l${params.limit}`;
+}
+
+/**
+ * Build a normalized cache key for COUNT-only caching (no page/limit/sort).
+ * This allows reusing the same count when the user navigates between pages
+ * or changes sort order with the same filters — the count is filter-dependent,
+ * NOT page-dependent and NOT sort-dependent.
+ */
+export function buildJobsCountCacheKey(params: {
+  version: string;
+  sourceVersion: string;
+  source: string;
+  category: string;
+  query: string;
+  location: string;
+  skills: string;
+  remote: string;
+  jobType: string;
+  experience: string;
+  datePosted: string;
+  department: string;
+  postedAfter?: string;
+}): string {
+  const norm = (s: string) => {
+    if (!s) return "_";
+    return s.toLowerCase().trim().replace(WS_RE, "_").replace(NORM_RE, "") || "_";
+  };
+  return `${PREFIX}count:v${params.version}:sv${params.sourceVersion}:${norm(params.source)}:${norm(params.category)}:${norm(params.query)}:${norm(params.location)}:${norm(params.skills)}:${params.remote === "true" ? "r" : "_"}:${norm(params.jobType)}:${norm(params.experience)}:${norm(params.datePosted)}:${norm(params.department)}:${norm(params.postedAfter || "")}`;
+}
+
+/** Get cached count for a filter combination. Returns null on miss. */
+export async function getCachedCount(key: string): Promise<number | null> {
+  const redis = getRedisClient();
+  if (!redis) return null;
+  try {
+    const raw = await redis.get(key);
+    if (!raw) return null;
+    return JSON.parse(raw) as number;
+  } catch {
+    incMetric("redisError");
+    return null;
+  }
+}
+
+/** Store count for a filter combination. */
+export async function setCachedCount(key: string, count: number, ttlSeconds: number = DEFAULT_JOBS_CACHE_TTL_SECONDS): Promise<boolean> {
+  const redis = getRedisClient();
+  if (!redis) return false;
+  try {
+    await redis.set(key, JSON.stringify(count), "EX", ttlSeconds);
+    return true;
+  } catch {
+    incMetric("redisError");
+    return false;
+  }
+}
+
+// ─── Cache Entry Types ───────────────────────────────────────────────────────
+
+export interface JobsCacheEntry {
+  data: any[];
+  total: number;
+  page: number;
+  totalPages: number;
+  createdAt: number;
+}
+
+// ─── Cache Read/Write ────────────────────────────────────────────────────────
+
+/**
+ * Get cached jobs result. Returns null on miss or Redis failure.
+ */
+export async function getCachedJobs(key: string): Promise<JobsCacheEntry | null> {
+  const redis = getRedisClient();
+  if (!redis) return null;
+
+  try {
+    const raw = await redis.get(key);
+    if (!raw) return null;
+    return JSON.parse(raw) as JobsCacheEntry;
+  } catch (err: any) {
+    incMetric("redisError");
+    console.warn(`[JobsCache] Read error:`, err.message);
+    return null;
+  }
+}
+
+/**
+ * Store jobs result in cache with TTL.
+ * Skips if serialized size exceeds MAX_JOBS_CACHE_ENTRY_BYTES.
+ * Returns true on success, false on skip or failure.
+ */
+export async function setCachedJobs(
+  key: string,
+  entry: JobsCacheEntry,
+  ttlSeconds: number = DEFAULT_JOBS_CACHE_TTL_SECONDS
+): Promise<boolean> {
+  const redis = getRedisClient();
+  if (!redis) return false;
+
+  try {
+    const serialized = JSON.stringify(entry);
+    const bytes = Buffer.byteLength(serialized, "utf8");
+
+    if (bytes > MAX_JOBS_CACHE_ENTRY_BYTES) {
+      incMetric("writeSkipped");
+      console.warn(`[JobsCache] Entry too large (${bytes} B), skipping`);
+      return false;
+    }
+
+    await redis.set(key, serialized, "EX", ttlSeconds);
+    return true;
+  } catch (err: any) {
+    incMetric("redisError");
+    console.warn(`[JobsCache] Write error:`, err.message);
+    return false;
+  }
+}
+
+// ─── Distributed Single-Flight / Stampede Protection ─────────────────────────
+
+/**
+ * Try to acquire a single-flight lock for a cache key.
+ * Uses Redis SETNX for atomic distributed locking.
+ *
+ * On success: returns { acquired: true } — caller should do DB refresh.
+ * On contention: returns { acquired: false } — caller should WAIT and re-read cache.
+ * On Redis failure: returns { acquired: true } — safe fallback to DB.
+ */
+export async function trySingleFlightLock(key: string): Promise<{ acquired: boolean; lockKey: string }> {
+  const redis = getRedisClient();
+  const lockKey = `${key}:lock`;
+
+  if (!redis) return { acquired: true, lockKey };
+
+  try {
+    const acquired = await redis.set(lockKey, "1", "EX", SINGLE_FLIGHT_LOCK_TTL, "NX");
+    if (acquired === "OK") {
+      incMetric("lockAcquired");
+      return { acquired: true, lockKey };
+    }
+    incMetric("lockContended");
+    return { acquired: false, lockKey };
+  } catch {
+    incMetric("redisError");
+    // Redis failure → safe fallback: let this instance do the DB query
+    return { acquired: true, lockKey };
+  }
+}
+
+/**
+ * Release a single-flight lock.
+ */
+export async function releaseSingleFlightLock(lockKey: string): Promise<void> {
+  const redis = getRedisClient();
+  if (!redis) return;
+  try {
+    await redis.del(lockKey);
+  } catch {}
+}
+
+/**
+ * Wait for a single-flight lock holder to finish by polling the cache key.
+ * Returns the cached entry if the lock holder populated it, or null on timeout.
+ *
+ * This prevents 100 concurrent MISS requests from all hitting the DB:
+ * - Request 1 acquires lock → does DB query → writes cache → releases lock
+ * - Requests 2-100 see lock → wait → re-read cache → get result
+ */
+export async function waitForSingleFlight(
+  key: string,
+  lockKey: string,
+  maxWaitMs: number = 25000
+): Promise<JobsCacheEntry | null> {
+  const redis = getRedisClient();
+  if (!redis) return null;
+
+  const start = Date.now();
+  const pollInterval = 100; // ms
+
+  while (Date.now() - start < maxWaitMs) {
+    // Check if lock is still held
+    const lockExists = await redis.exists(lockKey).catch(() => true);
+    if (!lockExists) {
+      // Lock released — try reading the cache
+      const entry = await getCachedJobs(key);
+      if (entry) return entry;
+      // Lock released but no cache entry — lock holder failed
+      return null;
+    }
+    // Wait before polling again
+    await new Promise((r) => setTimeout(r, pollInterval));
+  }
+
+  // Timeout — lock holder took too long, fall back
+  return null;
+}
+
+// ─── Pre-warming ─────────────────────────────────────────────────────────────
+
+/**
+ * Pre-warm a small set of valuable cache keys after a dataset refresh.
+ * Bounded: only warms Careers default page 1 + page 2.
+ */
+export async function prewarmJobsCache(
+  fetchFn: (params: Record<string, string>) => Promise<{ data: any[]; total: number; totalPages: number }>
+): Promise<{ warmed: number; skipped: number }> {
+  const version = await getJobsVersion();
+  const sourceVersion = await getSourceVersion("careers");
+
+  const warmupQueries = [
+    { source: "careers", category: "COMPANY_CAREER", sortBy: "latest", order: "desc", page: "1", limit: "20" },
+    { source: "careers", category: "COMPANY_CAREER", sortBy: "latest", order: "desc", page: "2", limit: "20" },
+  ];
+
+  let warmed = 0;
+  let skipped = 0;
+
+  for (const q of warmupQueries) {
+    const key = buildJobsCacheKey({
+      version, sourceVersion,
+      source: q.source, category: q.category,
+      query: "", location: "", skills: "", remote: "",
+      jobType: "", experience: "", datePosted: "", department: "",
+      sortBy: q.sortBy, order: q.order,
+      page: parseInt(q.page), limit: parseInt(q.limit),
+    });
+
+    const existing = await getCachedJobs(key);
+    if (existing) { skipped++; continue; }
+
+    try {
+      const result = await fetchFn(q);
+      const entry: JobsCacheEntry = {
+        data: result.data, total: result.total,
+        page: parseInt(q.page), totalPages: result.totalPages,
+        createdAt: Date.now(),
+      };
+      if (await setCachedJobs(key, entry)) warmed++;
+      else skipped++;
+    } catch {
+      skipped++;
+    }
+  }
+
+  return { warmed, skipped };
+}
+
+// ─── Cache Stats ─────────────────────────────────────────────────────────────
+
+export async function getJobsCacheStats(): Promise<{
+  version: string;
+  redisConnected: boolean;
+  metrics: CacheMetrics & { hitRate: string };
+}> {
+  const redis = getRedisClient();
+  return {
+    version: await getJobsVersion(),
+    redisConnected: !!redis,
+    metrics: getAndResetMetrics(),
+  };
+}

@@ -170,7 +170,7 @@ export function buildJobAlertEmail(
     const safeCompany = escapeHtml(job.company);
     const safeLocation = escapeHtml(job.location || "Remote");
     const safeSalary = job.salary ? escapeHtml(job.salary) : "";
-    const jobUrl = `${SITE_URL}/jobs/${job.id}`;
+    const jobUrl = `${SITE_URL}/shared-job/${job.id}`;
 
     const scoreColor =
       job.matchScore >= 85

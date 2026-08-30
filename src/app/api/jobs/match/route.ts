@@ -53,6 +53,20 @@ import { checkMatchSkillsEntitlement } from "@/lib/entitlements";
 
 export async function POST(req: NextRequest) {
   try {
+    // ── Feature flag guard — blocks ALL expensive work when disabled ──────
+    // Must execute BEFORE authentication or any database query.
+    // Set MATCH_MY_SKILLS_ENABLED=false in production while feature is disabled.
+    if (process.env.MATCH_MY_SKILLS_ENABLED === 'false') {
+      return NextResponse.json(
+        {
+          success: false,
+          disabled: true,
+          message: 'Match My Skills is temporarily unavailable.',
+        },
+        { status: 503 },
+      );
+    }
+
     const { user: mongoUser, errorResponse } = await requireAuthUser();
     if (errorResponse) return errorResponse;
 
@@ -129,10 +143,12 @@ export async function POST(req: NextRequest) {
     });
 
     const { getActiveJobWhereClause } = await import("@/lib/job-freshness");
+    const { MAX_SAFE_QUERY_LIMIT } = await import("@/lib/pipeline");
     const activeJobs = await prisma.job.findMany({
       where: getActiveJobWhereClause(),
       select: JOB_LIST_SELECT,
       orderBy: { postedAtDate: "desc" },
+      take: MAX_SAFE_QUERY_LIMIT,
     });
 
     // Server-side global dedup: one card per job regardless of source/URL.

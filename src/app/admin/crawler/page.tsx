@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import {
   Server,
   Play,
@@ -164,9 +164,22 @@ export default function AdminCrawlerMonitoringPage() {
     }
   };
 
+  // In-flight request guard: prevent overlapping fetches
+  const abortRef = useRef<AbortController | null>(null);
+  const inFlightRef = useRef(false);
+
   const fetchStats = useCallback(async () => {
+    // Skip if a request is already in flight
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
+
+    // Cancel any previous pending request
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     try {
-      const res = await fetch("/api/admin/crawler-stats");
+      const res = await fetch("/api/admin/crawler-stats", { signal: controller.signal });
       const json = await safeParseJson(res);
 
       if (json.success && json.data) {
@@ -181,22 +194,26 @@ export default function AdminCrawlerMonitoringPage() {
         setCheckpoints(json.data.checkpoints || []);
         setIdentityMetrics(json.data.identityMetrics || null);
       }
-    } catch (err) {
+    } catch (err: any) {
+      // Ignore aborted requests
+      if (err?.name === "AbortError") return;
       console.error("Failed to fetch crawler stats:", err);
     } finally {
+      inFlightRef.current = false;
       setLoading(false);
     }
   }, []);
 
   useEffect(() => {
     fetchStats();
+    return () => { abortRef.current?.abort(); };
   }, [fetchStats]);
 
   useEffect(() => {
     if (crawlerStatus === "RUNNING") {
       const timer = setInterval(() => {
         fetchStats();
-      }, 4000);
+      }, 15000);
       return () => clearInterval(timer);
     }
   }, [crawlerStatus, fetchStats]);

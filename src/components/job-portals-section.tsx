@@ -28,7 +28,7 @@ import Link from 'next/link';
 import { JobsErrorBoundary } from '@/components/error-boundary';
 import { UpgradeModal } from '@/components/pricing/UpgradeModal';
 import { AuthRequiredModal } from '@/components/auth-required-modal';
-import { fetchCurrentUser, fetchSavedJobs } from '@/lib/api-helper';
+import { fetchCurrentUser, fetchSavedJobs, fetchUserPlanStatus } from '@/lib/api-helper';
 
 // ─── Types & Config ───────────────────────────────────────────────────────────
 
@@ -251,6 +251,9 @@ interface JobPortalsSectionProps {
   viewMode: 'grid' | 'list';
   setViewMode: React.Dispatch<React.SetStateAction<'grid' | 'list'>>;
   combinedJobsCount?: number;
+  /** Pre-fetched user data from parent to avoid duplicate API calls. */
+  initialUser?: any;
+  initialSavedJobIds?: Set<string>;
   /** Client-side skill match mode — filter portal jobs by user skills. */
   skillMatchActive?: boolean;
   userSkills?: string[];
@@ -273,6 +276,8 @@ export default function JobPortalsSection({
   setFiltersCollapsed,
   viewMode,
   setViewMode,
+  initialUser,
+  initialSavedJobIds,
   skillMatchActive = false,
   userSkills = [],
   matchedPortalJobs,
@@ -323,15 +328,7 @@ export default function JobPortalsSection({
   const [showUpgradeModal, setShowUpgradeModal] = useState(false);
 
   useEffect(() => {
-    fetch('/api/user-plan/status')
-      .then((r) => {
-        if (!r.ok) return null;
-        return r.json();
-      })
-      .then((data) => {
-        // Subscription data loaded successfully
-      })
-      .catch(() => { });
+    fetchUserPlanStatus().catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -358,10 +355,16 @@ export default function JobPortalsSection({
   const [totalJobsCount, setTotalJobsCount] = useState<number>(0);
   const [portalTotalCounts, setPortalTotalCounts] = useState<Record<string, number>>({});
   const [portalTotalPages, setPortalTotalPages] = useState<Record<string, number>>({});
-  const [currentUser, setCurrentUser] = useState<any>(null);
-  const [savedJobIds, setSavedJobIds] = useState<Set<string>>(new Set());
+  const [currentUser, setCurrentUser] = useState<any>(initialUser ?? null);
+  const [savedJobIds, setSavedJobIds] = useState<Set<string>>(initialSavedJobIds ?? new Set());
 
   useEffect(() => {
+    // Use parent-provided data when available, otherwise fetch independently
+    if (initialUser) {
+      setCurrentUser(initialUser);
+      if (initialSavedJobIds) setSavedJobIds(initialSavedJobIds);
+      return;
+    }
     const loadUserData = async () => {
       const user = await fetchCurrentUser();
       if (user) {
@@ -372,7 +375,7 @@ export default function JobPortalsSection({
       }
     };
     loadUserData();
-  }, []);
+  }, [initialUser, initialSavedJobIds]);
 
   const hasExplicitInput = useMemo(() => Boolean(
     (keyword && keyword.trim()) ||

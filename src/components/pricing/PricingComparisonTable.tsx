@@ -25,13 +25,14 @@ import {
   TooltipProvider,
 } from '@/components/ui/tooltip';
 import { PricingBadge } from './PricingBadge';
-import { ProComingSoonModal } from './ProComingSoonModal';
 import { CurrencyToggle } from './CurrencyToggle';
 import { cn } from '@/lib/utils';
 import { COMPARISON_ROWS, PLANS, formatPrice, getPlanPrice } from '@/lib/plans';
 import { useCurrency } from '@/hooks/use-currency';
 import { useAuth } from '@clerk/nextjs';
 import { useRouter } from 'next/navigation';
+import { toast } from 'sonner';
+import { safeJsonResponse, formatUserError } from '@/lib/api-helper';
 
 interface PricingComparisonTableProps {
   currentPlanId?: string;
@@ -68,8 +69,7 @@ export function PricingComparisonTable({ currentPlanId, className }: PricingComp
   const { currency } = useCurrency();
   const { isSignedIn } = useAuth();
   const router = useRouter();
-  const [comingSoonOpen, setComingSoonOpen] = useState(false);
-  const [selectedPlanName, setSelectedPlanName] = useState<string>('Pro Plan');
+  const [checkoutLoading, setCheckoutLoading] = useState<string | null>(null);
   const [hoveredColumn, setHoveredColumn] = useState<ColumnKey>(null);
 
   const freePlan = PLANS.find((p) => p.id === 'free')!;
@@ -78,6 +78,40 @@ export function PricingComparisonTable({ currentPlanId, className }: PricingComp
 
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const categories = ['Job Discovery', 'Resume & AI', 'Productivity'];
+
+  const initiateCheckout = useCallback(async (interval: 'monthly' | 'yearly') => {
+    setCheckoutLoading(interval);
+    try {
+      const response = await fetch('/api/payments/create-checkout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ plan: interval }),
+      });
+
+      const data = await safeJsonResponse(response, 'Unable to start checkout. Please try again.');
+      if (!data.success) {
+        if (data.status === 401 || data.code === 'UNAUTHENTICATED' || data.error?.includes('sign in')) {
+          sessionStorage.setItem('pending_checkout_plan', interval);
+          toast.info('Please sign in or create an account to upgrade to Pro.');
+          router.push(`/sign-in?redirect_url=${encodeURIComponent('/pricing')}`);
+          return;
+        }
+        throw new Error(data.error || 'Unable to start checkout. Please try again.');
+      }
+
+      if (data.checkout_url) {
+        window.location.href = data.checkout_url;
+      } else {
+        throw new Error('Checkout URL was not returned by the payment gateway.');
+      }
+    } catch (err: any) {
+      console.error('[Upgrade Error]:', err);
+      const userMsg = formatUserError(err, 'Unable to start checkout. Please try again.');
+      toast.error(userMsg);
+    } finally {
+      setCheckoutLoading(null);
+    }
+  }, [router]);
 
   const handlePlanClick = useCallback(
     (planId: string) => {
@@ -88,11 +122,11 @@ export function PricingComparisonTable({ currentPlanId, className }: PricingComp
         return;
       }
 
-      const targetPlan = PLANS.find((p) => p.id === planId);
-      setSelectedPlanName(targetPlan?.name || 'Pro Plan');
-      setComingSoonOpen(true);
+      // Determine interval from planId and initiate Dodo checkout
+      const interval = planId === 'pro_yearly' ? 'yearly' : 'monthly';
+      initiateCheckout(interval);
     },
-    [currentPlanId, isSignedIn, router]
+    [currentPlanId, isSignedIn, router, initiateCheckout]
   );
 
   // High-contrast, theme-resilient cell renderer for both light and dark mode
@@ -170,11 +204,7 @@ export function PricingComparisonTable({ currentPlanId, className }: PricingComp
   return (
     <TooltipProvider delayDuration={150}>
       <section className={cn('py-8 sm:py-12 relative overflow-hidden', className)} id="comparison">
-        <ProComingSoonModal
-          open={comingSoonOpen}
-          onClose={() => setComingSoonOpen(false)}
-          planName={selectedPlanName}
-        />
+
 
         <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 relative z-10">
           {/* Header Title Section */}
@@ -256,11 +286,11 @@ export function PricingComparisonTable({ currentPlanId, className }: PricingComp
                   <Button
                     size="sm"
                     variant={currentPlanId === 'pro_monthly' ? 'secondary' : 'outline'}
-                    disabled={currentPlanId === 'pro_monthly'}
+                    disabled={currentPlanId === 'pro_monthly' || checkoutLoading !== null}
                     onClick={() => handlePlanClick('pro_monthly')}
                     className="w-full text-[9px] font-bold h-6 mt-1.5 px-0.5 rounded-md border-primary/30 text-primary"
                   >
-                    {currentPlanId === 'pro_monthly' ? 'Current' : 'Upgrade'}
+                    {checkoutLoading === 'monthly' ? '...' : currentPlanId === 'pro_monthly' ? 'Current' : 'Upgrade'}
                   </Button>
                 </div>
 
@@ -273,11 +303,11 @@ export function PricingComparisonTable({ currentPlanId, className }: PricingComp
                   </span>
                   <Button
                     size="sm"
-                    disabled={currentPlanId === 'pro_yearly'}
+                    disabled={currentPlanId === 'pro_yearly' || checkoutLoading !== null}
                     onClick={() => handlePlanClick('pro_yearly')}
                     className="w-full text-[9px] font-bold h-6 mt-1 px-0.5 rounded-md gradient-brand text-white border-0 shadow-2xs"
                   >
-                    {currentPlanId === 'pro_yearly' ? 'Current' : 'Upgrade'}
+                    {checkoutLoading === 'yearly' ? '...' : currentPlanId === 'pro_yearly' ? 'Current' : 'Upgrade'}
                   </Button>
                 </div>
               </div>
@@ -447,11 +477,11 @@ export function PricingComparisonTable({ currentPlanId, className }: PricingComp
                         <Button
                           variant={currentPlanId === 'pro_monthly' ? 'secondary' : 'outline'}
                           size="sm"
-                          disabled={currentPlanId === 'pro_monthly'}
+                          disabled={currentPlanId === 'pro_monthly' || checkoutLoading !== null}
                           onClick={() => handlePlanClick('pro_monthly')}
                           className="w-full max-w-[140px] rounded-xl text-xs sm:text-sm font-semibold h-9 border-primary/30 text-primary hover:bg-primary/10 transition-all px-3"
                         >
-                          {currentPlanId === 'pro_monthly' ? 'Current Plan' : 'Upgrade Monthly'}
+                          {checkoutLoading === 'monthly' ? 'Processing...' : currentPlanId === 'pro_monthly' ? 'Current Plan' : 'Upgrade Monthly'}
                         </Button>
                       </div>
                     </th>
@@ -492,11 +522,11 @@ export function PricingComparisonTable({ currentPlanId, className }: PricingComp
 
                         <Button
                           size="sm"
-                          disabled={currentPlanId === 'pro_yearly'}
+                          disabled={currentPlanId === 'pro_yearly' || checkoutLoading !== null}
                           onClick={() => handlePlanClick('pro_yearly')}
                           className="w-full max-w-[140px] rounded-xl text-xs sm:text-sm font-bold h-9 gradient-brand text-white border-0 shadow-xs hover:opacity-95 transition-all px-3"
                         >
-                          {currentPlanId === 'pro_yearly' ? 'Current Plan' : 'Upgrade Yearly'}
+                          {checkoutLoading === 'yearly' ? 'Processing...' : currentPlanId === 'pro_yearly' ? 'Current Plan' : 'Upgrade Yearly'}
                         </Button>
                       </div>
                     </th>

@@ -16,6 +16,7 @@ import { Label } from '@/components/ui/label';
 import {
   fetchCurrentUser,
   fetchProfile,
+  fetchUserPlanCurrent,
   updateProfile,
   uploadResume,
   parseResume,
@@ -69,7 +70,7 @@ export default function ResumePage() {
         // Fire ALL independent fetches in parallel instead of sequentially
         const [currentUser, planRes, profileData] = await Promise.all([
           fetchCurrentUser(),
-          fetch('/api/user-plan/current').then(r => r.json()).catch(() => null),
+          fetchUserPlanCurrent(),
           fetchProfile(), // backend knows the user securely, no need to wait for ID
           // Analyzer status is non-blocking — fire and forget
           fetch('/api/resume-analyzer/status')
@@ -144,7 +145,7 @@ export default function ResumePage() {
         setTempProfileData(result.data);
         setSelectedWorkflow('merge'); // default suggestion
         setShowWorkflowModal(true);
-        fetch('/api/user-plan/current').then(r => r.json()).then(d => {
+        fetchUserPlanCurrent(undefined, true).then(d => {
           if (d?.subscription) {
             if (d.subscription.planId) setPlanId(d.subscription.planId);
             if (d.subscription.usage?.resumeUploads) setUploadUsage(d.subscription.usage.resumeUploads);
@@ -166,7 +167,7 @@ export default function ResumePage() {
         setError(result.error || "You've reached today's free resume upload limit. Upgrade to Pro for more resume uploads every day.");
       } else {
         setError(result.error || 'Please upload a valid resume file.');
-        fetch('/api/user-plan/current').then(r => r.json()).then(d => {
+        fetchUserPlanCurrent(undefined, true).then(d => {
           if (d?.subscription) {
             if (d.subscription.planId) setPlanId(d.subscription.planId);
             if (d.subscription.usage?.resumeUploads) setUploadUsage(d.subscription.usage.resumeUploads);
@@ -175,7 +176,7 @@ export default function ResumePage() {
       }
     } catch (err: any) {
       setError(err.message || 'Please upload a valid resume file.');
-      fetch('/api/user-plan/current').then(r => r.json()).then(d => {
+      fetchUserPlanCurrent(undefined, true).then(d => {
         if (d?.subscription) {
           if (d.subscription.planId) setPlanId(d.subscription.planId);
           if (d.subscription.usage?.resumeUploads) setUploadUsage(d.subscription.usage.resumeUploads);
