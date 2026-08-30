@@ -308,10 +308,11 @@ export async function checkSavedJobEntitlement(userId: string): Promise<{
   used: number;
   limit: number | null;
 }> {
-  const sub = await getCurrentSubscription(userId);
+  const [sub, used] = await Promise.all([
+    getCurrentSubscription(userId),
+    prisma.savedJob.count({ where: { userId } }),
+  ]);
   const limits = getPlanLimits(sub.plan);
-
-  const used = await prisma.savedJob.count({ where: { userId } });
 
   if (limits.savedJobs == null) {
     return { allowed: true, used, limit: null };

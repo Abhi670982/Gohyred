@@ -104,25 +104,6 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const jobExists = await prisma.job.findUnique({ where: { id: jobId } });
-    if (!jobExists) {
-      return NextResponse.json(
-        { success: false, error: "Job not found" },
-        { status: 404 }
-      );
-    }
-
-    const existingSavedJob = await prisma.savedJob.findUnique({
-      where: { userId_jobId: { userId, jobId } }
-    });
-
-    if (existingSavedJob) {
-      return NextResponse.json(
-        { success: false, error: "Job is already saved" },
-        { status: 409 }
-      );
-    }
-
     // Free users are capped at 20 currently saved jobs. Pro users have no
     // restrictive limit. Backend-enforced so the UI cannot bypass it.
     const { checkSavedJobEntitlement } = await import("@/lib/entitlements");
@@ -142,21 +123,44 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const savedJob = await prisma.savedJob.create({
-      data: {
-        userId,
-        jobId,
-      },
-      include: {
-        user: true,
-        job: { select: SAVED_JOB_SELECT }
-      }
-    });
+    try {
+      const savedJob = await prisma.savedJob.create({
+        data: {
+          userId,
+          jobId,
+        },
+        select: {
+          id: true,
+          userId: true,
+          jobId: true,
+          savedAt: true,
+          createdAt: true,
+          updatedAt: true,
+          job: { select: SAVED_JOB_SELECT }
+        }
+      });
 
-    return NextResponse.json(
-      { success: true, data: mapSavedJob(savedJob) },
-      { status: 201 }
-    );
+      return NextResponse.json(
+        { success: true, data: mapSavedJob({ ...savedJob, user }) },
+        { status: 201 }
+      );
+    } catch (dbErr: unknown) {
+      if (dbErr instanceof Prisma.PrismaClientKnownRequestError) {
+        if (dbErr.code === "P2002") {
+          return NextResponse.json(
+            { success: false, error: "Job is already saved" },
+            { status: 409 }
+          );
+        }
+        if (dbErr.code === "P2003") {
+          return NextResponse.json(
+            { success: false, error: "Job not found" },
+            { status: 404 }
+          );
+        }
+      }
+      throw dbErr;
+    }
   } catch (error: unknown) {
     return safeErrorResponse(error, "Failed to save job");
   }
@@ -174,7 +178,15 @@ export async function GET(req: NextRequest) {
     if (id) {
       const savedJob = await prisma.savedJob.findUnique({
         where: { id },
-        include: { user: true, job: { select: SAVED_JOB_SELECT } }
+        select: {
+          id: true,
+          userId: true,
+          jobId: true,
+          savedAt: true,
+          createdAt: true,
+          updatedAt: true,
+          job: { select: SAVED_JOB_SELECT },
+        },
       });
 
       if (!savedJob) {
@@ -186,7 +198,7 @@ export async function GET(req: NextRequest) {
       const forbidden = verifyOwnership(savedJob.userId, user.id);
       if (forbidden) return forbidden;
 
-      return NextResponse.json({ success: true, data: mapSavedJob(savedJob) });
+      return NextResponse.json({ success: true, data: mapSavedJob({ ...savedJob, user }) });
     }
 
     // Only return saved jobs whose posting is STILL eligible (active & not
@@ -198,11 +210,22 @@ export async function GET(req: NextRequest) {
         userId: user.id,
         job: getActiveJobWhereClause(),
       },
-      include: { user: true, job: { select: SAVED_JOB_SELECT } },
-      orderBy: { savedAt: "desc" }
+      select: {
+        id: true,
+        userId: true,
+        jobId: true,
+        savedAt: true,
+        createdAt: true,
+        updatedAt: true,
+        job: { select: SAVED_JOB_SELECT },
+      },
+      orderBy: { savedAt: "desc" },
     });
 
-    return NextResponse.json({ success: true, data: savedJobs.map(mapSavedJob).filter(Boolean) });
+    return NextResponse.json({
+      success: true,
+      data: savedJobs.map((sj) => mapSavedJob({ ...sj, user })).filter(Boolean),
+    });
   } catch (error: unknown) {
     return safeErrorResponse(error, "Failed to fetch saved jobs");
   }

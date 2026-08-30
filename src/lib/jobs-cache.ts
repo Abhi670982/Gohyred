@@ -167,9 +167,10 @@ export function buildJobsCacheKey(params: {
 }
 
 /**
- * Build a normalized cache key for COUNT-only caching (no page/limit).
+ * Build a normalized cache key for COUNT-only caching (no page/limit/sort).
  * This allows reusing the same count when the user navigates between pages
- * with the same filters — the count is filter-dependent, not page-dependent.
+ * or changes sort order with the same filters — the count is filter-dependent,
+ * NOT page-dependent and NOT sort-dependent.
  */
 export function buildJobsCountCacheKey(params: {
   version: string;
@@ -184,14 +185,13 @@ export function buildJobsCountCacheKey(params: {
   experience: string;
   datePosted: string;
   department: string;
-  sortBy: string;
-  order: string;
+  postedAfter?: string;
 }): string {
   const norm = (s: string) => {
     if (!s) return "_";
     return s.toLowerCase().trim().replace(WS_RE, "_").replace(NORM_RE, "") || "_";
   };
-  return `${PREFIX}count:v${params.version}:sv${params.sourceVersion}:${norm(params.source)}:${norm(params.category)}:${norm(params.query)}:${norm(params.location)}:${norm(params.skills)}:${params.remote === "true" ? "r" : "_"}:${norm(params.jobType)}:${norm(params.experience)}:${norm(params.datePosted)}:${norm(params.department)}:${norm(params.sortBy)}:${norm(params.order)}`;
+  return `${PREFIX}count:v${params.version}:sv${params.sourceVersion}:${norm(params.source)}:${norm(params.category)}:${norm(params.query)}:${norm(params.location)}:${norm(params.skills)}:${params.remote === "true" ? "r" : "_"}:${norm(params.jobType)}:${norm(params.experience)}:${norm(params.datePosted)}:${norm(params.department)}:${norm(params.postedAfter || "")}`;
 }
 
 /** Get cached count for a filter combination. Returns null on miss. */
