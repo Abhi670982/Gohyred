@@ -8,7 +8,7 @@ import {
   Search, SlidersHorizontal, X, MapPin,
   LayoutGrid, List, Target,
   Building2, AlertTriangle, Check,
-  Activity, ArrowRight, ArrowLeft, Globe, Upload, FileText, Loader2
+  Activity, ArrowRight, ArrowLeft, Globe, Upload, FileText, Loader2, RefreshCw
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -233,6 +233,8 @@ export default function JobsPage() {
   const [matchedAllJobs, setMatchedAllJobs] = useState<any[]>([]); // ALL matched jobs from server-side /api/jobs/match
 
   const [filtersCollapsed, setFiltersCollapsed] = useState(false);
+  // API error state — distinguishes server errors from genuine zero-results
+  const [apiError, setApiError] = useState<string | null>(null);
 
   // Usage tracking and Modals
   const [showUpgradeModal, setShowUpgradeModal] = useState(false);
@@ -360,6 +362,7 @@ export default function JobsPage() {
     __ccLog('FETCH called | query:', searchParamsString, '| manual:', isManual, '| bg:', backgroundRefresh);
     if (!backgroundRefresh) {
       setIsSearching(true);
+      setApiError(null); // Clear any previous error on new request
       if (isManual) {
         setIsManualSearching(true);
       }
@@ -446,11 +449,16 @@ export default function JobsPage() {
         const effectiveQueryString = queryParams.toString();
         const res = await fetch(`/api/jobs?${effectiveQueryString}`, { signal: controller.signal });
         if (!res.ok) {
+          setJobs([]);
+          setTotalJobsCount(0);
+          setTotalPages(1);
+          setApiError('Jobs are temporarily unavailable. We\'re having trouble loading jobs right now. Please try again in a moment.');
           setFilterLoading(false);
           return;
         }
         const data = await safeJsonResponse(res, "We couldn't load jobs right now. Please try again.");
         if (data.success) {
+          setApiError(null);
           const fetchedJobs = data.data || [];
           setJobs(fetchedJobs);
           setTotalJobsCount(data.total || 0);
@@ -488,6 +496,12 @@ export default function JobsPage() {
           } else {
             jobsMemoryCache.delete(cacheKey);
           }
+        } else if (!data.success) {
+          // API returned success=false (non-500 error response)
+          setJobs([]);
+          setTotalJobsCount(0);
+          setTotalPages(1);
+          setApiError(data.error || 'Jobs are temporarily unavailable. Please try again in a moment.');
         } else if (data.code === 'FREE_SEARCH_LIMIT_REACHED') {
           setUpgradeInfo({
             title: "You've used today's free searches",
@@ -505,6 +519,10 @@ export default function JobsPage() {
         // Ignore aborted requests — a newer request has taken over
         if (err?.name === 'AbortError') return;
         console.error("Failed to fetch jobs from API:", err);
+        setJobs([]);
+        setTotalJobsCount(0);
+        setTotalPages(1);
+        setApiError('Jobs are temporarily unavailable. We\'re having trouble loading jobs right now. Please try again in a moment.');
       }
     })();
 
@@ -1509,6 +1527,19 @@ export default function JobsPage() {
                               Upload Resume
                             </Button>
                           </Link>
+                        </div>
+                      ) : apiError ? (
+                        <div className="col-span-full flex flex-col items-center justify-center py-20 text-center bg-card/10 border border-dashed border-red-500/20 rounded-3xl p-8 space-y-4">
+                          <div className="w-16 h-16 rounded-2xl bg-red-500/10 flex items-center justify-center mb-2">
+                            <AlertTriangle className="w-8 h-8 text-red-500" />
+                          </div>
+                          <div className="space-y-1">
+                            <h3 className="font-semibold text-base">Jobs are temporarily unavailable</h3>
+                            <p className="text-muted-foreground text-xs max-w-xs mx-auto">{apiError}</p>
+                          </div>
+                          <Button onClick={() => { setApiError(null); handleFilterChange(currentPage); }} variant="outline" className="rounded-xl text-xs h-9 gap-1.5">
+                            <RefreshCw className="w-3.5 h-3.5" /> Retry
+                          </Button>
                         </div>
                       ) : displayedJobs.length === 0 ? (
                         <div className="col-span-full flex flex-col items-center justify-center py-20 text-center bg-card/10 border border-dashed border-border/80 rounded-3xl p-8 space-y-4">
