@@ -6,6 +6,8 @@ import { X, Sparkles, Check, Lock, ArrowRight, ShieldCheck } from 'lucide-react'
 import { Button } from '@/components/ui/button';
 import { useRouter } from 'next/navigation';
 import { trackMonetizationEvent } from '@/lib/analytics';
+import { getPlanById, formatPrice, getPlanPrice } from '@/lib/plans';
+import { useCurrency } from '@/hooks/use-currency';
 
 interface PremiumPortalModalProps {
   open: boolean;
@@ -29,6 +31,11 @@ const PORTAL_BENEFITS = [
 
 export function PremiumPortalModal({ open, onClose, portalName }: PremiumPortalModalProps) {
   const router = useRouter();
+  const { currency } = useCurrency();
+  const proMonthly = getPlanById('pro_monthly');
+  const proYearly = getPlanById('pro_yearly');
+  const monthlyPriceDisplay = proMonthly ? formatPrice(getPlanPrice(proMonthly, 'monthly', currency), currency) : '₹99';
+  const yearlyPriceDisplay = proYearly ? formatPrice(getPlanPrice(proYearly, 'yearly', currency), currency) : '₹999';
 
   useEffect(() => {
     if (open) {
@@ -163,11 +170,11 @@ export function PremiumPortalModal({ open, onClose, portalName }: PremiumPortalM
                 {/* Price Display */}
                 <div className="text-center pt-1">
                   <div className="flex items-end justify-center gap-1">
-                    <span className="text-3xl font-extrabold text-foreground">₹117</span>
+                    <span className="text-3xl font-extrabold text-foreground">{monthlyPriceDisplay}</span>
                     <span className="text-xs text-muted-foreground mb-1">/month</span>
                   </div>
                   <p className="text-xs text-muted-foreground mt-0.5">
-                    or ₹1,179/year · Cancel anytime · Instant activation
+                    or {yearlyPriceDisplay}/year · Cancel anytime · Instant activation
                   </p>
                 </div>
 

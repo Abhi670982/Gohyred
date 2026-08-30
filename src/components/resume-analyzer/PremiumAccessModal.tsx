@@ -3,8 +3,13 @@
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, Sparkles, Check, Brain } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { useState, useEffect } from 'react';
-import { ProComingSoonModal } from '@/components/pricing/ProComingSoonModal';
+import { useState, useEffect, useCallback } from 'react';
+import { getPlanById, formatPrice, getPlanPrice } from '@/lib/plans';
+import { useCurrency } from '@/hooks/use-currency';
+import { useAuth } from '@clerk/nextjs';
+import { useRouter } from 'next/navigation';
+import { safeJsonResponse, formatUserError } from '@/lib/api-helper';
+import { toast } from 'sonner';
 
 interface PremiumAccessModalProps {
   open: boolean;
@@ -12,7 +17,46 @@ interface PremiumAccessModalProps {
 }
 
 export function PremiumAccessModal({ open, onClose }: PremiumAccessModalProps) {
-  const [comingSoonOpen, setComingSoonOpen] = useState(false);
+  const { currency } = useCurrency();
+  const { isSignedIn } = useAuth();
+  const router = useRouter();
+  const [loading, setLoading] = useState(false);
+
+  const proMonthly = getPlanById('pro_monthly');
+  const proYearly = getPlanById('pro_yearly');
+  const monthlyPriceDisplay = proMonthly ? formatPrice(getPlanPrice(proMonthly, 'monthly', currency), currency) : '₹99';
+  const yearlyPriceDisplay = proYearly ? formatPrice(getPlanPrice(proYearly, 'yearly', currency), currency) : '₹999';
+
+  const initiateCheckout = useCallback(async (interval: 'monthly' | 'yearly') => {
+    setLoading(true);
+    try {
+      const response = await fetch('/api/payments/create-checkout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ plan: interval }),
+      });
+      const data = await safeJsonResponse(response, 'Unable to start checkout. Please try again.');
+      if (!data.success) {
+        if (data.status === 401 || data.code === 'UNAUTHENTICATED' || data.error?.includes('sign in')) {
+          toast.info('Please sign in or create an account to upgrade to Pro.');
+          router.push(`/sign-in?redirect_url=${encodeURIComponent('/pricing')}`);
+          return;
+        }
+        throw new Error(data.error || 'Unable to start checkout. Please try again.');
+      }
+      if (data.checkout_url) {
+        window.location.href = data.checkout_url;
+      } else {
+        throw new Error('Checkout URL was not returned by the payment gateway.');
+      }
+    } catch (err: any) {
+      console.error('[Upgrade Error]:', err);
+      const userMsg = formatUserError(err, 'Unable to start checkout. Please try again.');
+      toast.error(userMsg);
+    } finally {
+      setLoading(false);
+    }
+  }, [router]);
 
   useEffect(() => {
     const handleKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
@@ -120,10 +164,10 @@ export function PremiumAccessModal({ open, onClose }: PremiumAccessModalProps) {
                   {/* Price */}
                   <div className="text-center mb-5">
                     <div className="flex items-end justify-center gap-1">
-                      <span className="text-3xl font-extrabold">₹117</span>
+                      <span className="text-3xl font-extrabold">{monthlyPriceDisplay}</span>
                       <span className="text-muted-foreground mb-1">/month</span>
                     </div>
-                    <p className="text-xs text-muted-foreground mt-0.5">or ₹1,179/year · Cancel anytime</p>
+                    <p className="text-xs text-muted-foreground mt-0.5">or {yearlyPriceDisplay}/year · Cancel anytime</p>
                   </div>
 
                   {/* CTAs */}
@@ -131,13 +175,14 @@ export function PremiumAccessModal({ open, onClose }: PremiumAccessModalProps) {
                     <Button
                       onClick={() => {
                         onClose();
-                        setComingSoonOpen(true);
+                        initiateCheckout('monthly');
                       }}
+                      disabled={loading}
                       className="w-full rounded-xl gradient-brand text-white border-0 font-semibold shadow-md hover:opacity-90 h-11"
                       id="analyzer-upgrade-cta"
                     >
                       <Sparkles className="w-4 h-4 mr-2" />
-                      Upgrade to Pro Now
+                      {loading ? 'Processing...' : 'Upgrade to Pro Now'}
                     </Button>
                   </div>
                 </div>
@@ -147,12 +192,6 @@ export function PremiumAccessModal({ open, onClose }: PremiumAccessModalProps) {
           </>
         )}
       </AnimatePresence>
-
-      <ProComingSoonModal
-        open={comingSoonOpen}
-        onClose={() => setComingSoonOpen(false)}
-        planName="Pro"
-      />
     </>
   );
 }

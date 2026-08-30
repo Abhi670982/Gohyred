@@ -183,8 +183,8 @@ export default function BlogClient({ initialPostId }: BlogClientProps) {
                           <tr className="border-b border-border/60 text-foreground font-extrabold uppercase text-[11px] tracking-wider">
                             <th className="py-2.5 px-3">Feature</th>
                             <th className="py-2.5 px-3">Free (₹0)</th>
-                            <th className="py-2.5 px-3">Pro Monthly (₹117/mo)</th>
-                            <th className="py-2.5 px-3">Pro Yearly (₹1,179/yr)</th>
+                            <th className="py-2.5 px-3">Pro Monthly (₹99/mo)</th>
+                            <th className="py-2.5 px-3">Pro Yearly (₹999/yr)</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-border/40 text-muted-foreground">
@@ -278,10 +278,10 @@ export default function BlogClient({ initialPostId }: BlogClientProps) {
                       Who Should Choose Pro Monthly?
                     </h2>
                     <p>
-                      The <strong>Pro Monthly</strong> plan (₹117/month + additional charges) is built for active job seekers who want higher daily limits, unlimited searches, unlimited Match My Skills, premium portal access, and AI features. If you are currently submitting applications regularly, Pro Monthly gives you the bandwidth and tools to move fast without long-term contracts.
+                      The <strong>Pro Monthly</strong> plan (₹99/month + additional charges) is built for active job seekers who want higher daily limits, unlimited searches, unlimited Match My Skills, premium portal access, and AI features. If you are currently submitting applications regularly, Pro Monthly gives you the bandwidth and tools to move fast without long-term contracts.
                     </p>
                     <div className="card-premium p-4 sm:p-5 bg-card/50 border-primary/20 space-y-2">
-                      <span className="text-xs font-extrabold uppercase tracking-wider text-primary block mb-2">Pro Monthly Overview (₹117/month + charges)</span>
+                      <span className="text-xs font-extrabold uppercase tracking-wider text-primary block mb-2">Pro Monthly Overview (₹99/month + charges)</span>
                       <ul className="space-y-1.5 text-xs sm:text-sm">
                         <li className="flex items-center gap-2">
                           <Check className="w-4 h-4 text-emerald-500 shrink-0" />
@@ -313,11 +313,11 @@ export default function BlogClient({ initialPostId }: BlogClientProps) {
                       Who Should Choose Pro Yearly?
                     </h2>
                     <p>
-                      The <strong>Pro Yearly</strong> plan (₹1,179/year + additional charges) is the <strong>best-value option</strong> for candidates who expect to use Gohyred consistently over a longer period. If you are continuously tracking high-growth roles, looking for contract projects, or advancing your career throughout the year, Pro Yearly delivers the highest available quotas and maximum annual savings.
+                      The <strong>Pro Yearly</strong> plan (₹999/year + additional charges) is the <strong>best-value option</strong> for candidates who expect to use Gohyred consistently over a longer period. If you are continuously tracking high-growth roles, looking for contract projects, or advancing your career throughout the year, Pro Yearly delivers the highest available quotas and maximum annual savings.
                     </p>
                     <div className="card-premium p-4 sm:p-5 bg-gradient-to-br from-primary/10 to-card border-primary/40 space-y-2">
                       <div className="flex items-center justify-between">
-                        <span className="text-xs font-extrabold uppercase tracking-wider text-primary block">Pro Yearly Overview (₹1,179/year + charges)</span>
+                        <span className="text-xs font-extrabold uppercase tracking-wider text-primary block">Pro Yearly Overview (₹999/year + charges)</span>
                         <Badge variant="pill" className="text-[10px] bg-primary text-primary-foreground font-extrabold px-2.5 py-0.5 uppercase">Best Value</Badge>
                       </div>
                       <ul className="space-y-1.5 text-xs sm:text-sm pt-1">

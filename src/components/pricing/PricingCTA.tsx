@@ -5,6 +5,8 @@ import { motion } from 'framer-motion';
 import { ArrowRight, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { getPlanById, formatPrice, getPlanPrice } from '@/lib/plans';
+import { useCurrency } from '@/hooks/use-currency';
 
 
 interface PricingCTAProps {
@@ -42,6 +44,11 @@ export function PricingCTA({ className, variant = 'default' }: PricingCTAProps) 
       </div>
     );
   }
+
+  const { currency } = useCurrency();
+  const proMonthly = getPlanById('pro_monthly');
+  const monthlyPrice = proMonthly ? formatPrice(getPlanPrice(proMonthly, 'monthly', currency), currency) : '$2.99';
+  const ariaPrice = currency === 'USD' ? `$2.99` : '₹99';
 
   return (
     <motion.section
@@ -85,9 +92,9 @@ export function PricingCTA({ className, variant = 'default' }: PricingCTAProps) 
             onClick={onUpgrade}
             size="lg"
             className="rounded-xl bg-white text-primary font-bold hover:bg-white/90 transition-all shadow-lg hover:shadow-xl min-w-[160px]"
-            aria-label="Upgrade to Pro — ₹117 per month"
+            aria-label={`Upgrade to Pro — ${ariaPrice} per month`}
           >
-            Upgrade to Pro — ₹117/mo
+            Upgrade to Pro — {monthlyPrice}/mo
           </Button>
 
         </div>

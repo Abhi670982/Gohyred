@@ -93,7 +93,7 @@ export const PLANS: PricingPlan[] = [
     name: 'Pro Yearly',
     description: 'Maximum value and access for long-term career growth.',
     monthlyPrice: null,
-    yearlyPrice: 1179,
+    yearlyPrice: 999,
     monthlyPriceUSD: null,
     yearlyPriceUSD: 99.99,
     badge: 'Most Popular',

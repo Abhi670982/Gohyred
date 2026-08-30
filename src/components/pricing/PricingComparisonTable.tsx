@@ -32,6 +32,7 @@ import { useCurrency } from '@/hooks/use-currency';
 import { useAuth } from '@clerk/nextjs';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
+import { safeJsonResponse, formatUserError } from '@/lib/api-helper';
 
 interface PricingComparisonTableProps {
   currentPlanId?: string;
@@ -87,17 +88,9 @@ export function PricingComparisonTable({ currentPlanId, className }: PricingComp
         body: JSON.stringify({ plan: interval }),
       });
 
-      const contentType = response.headers.get('content-type') || '';
-      let data: any;
-      if (contentType.includes('application/json')) {
-        data = await response.json();
-      } else {
-        const text = await response.text();
-        try { data = JSON.parse(text); } catch { data = { success: false, error: 'Unexpected response from server.' }; }
-      }
-
-      if (!response.ok || !data.success) {
-        if (response.status === 401 || data.code === 'UNAUTHENTICATED' || (data.error && data.error.includes('sign in'))) {
+      const data = await safeJsonResponse(response, 'Unable to start checkout. Please try again.');
+      if (!data.success) {
+        if (data.status === 401 || data.code === 'UNAUTHENTICATED' || data.error?.includes('sign in')) {
           sessionStorage.setItem('pending_checkout_plan', interval);
           toast.info('Please sign in or create an account to upgrade to Pro.');
           router.push(`/sign-in?redirect_url=${encodeURIComponent('/pricing')}`);
@@ -113,7 +106,8 @@ export function PricingComparisonTable({ currentPlanId, className }: PricingComp
       }
     } catch (err: any) {
       console.error('[Upgrade Error]:', err);
-      toast.error(err.message || 'Unable to start checkout. Please try again.');
+      const userMsg = formatUserError(err, 'Unable to start checkout. Please try again.');
+      toast.error(userMsg);
     } finally {
       setCheckoutLoading(null);
     }
