@@ -57,7 +57,7 @@ export async function ensurePlansExist() {
 
     if (pid === PlanId.pro_monthly) {
       name = "Pro Monthly";
-      price = 11700; // in paise (₹117)
+      price = 9900; // in paise (₹99)
       interval = BillingInterval.monthly;
       features = ["AI Resume Builder", "Smart Matching", "Interview Prep"];
     } else if (pid === PlanId.pro_yearly) {
