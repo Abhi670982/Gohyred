@@ -77,8 +77,14 @@ const DATE_POSTED = [
 // freshly opened tab always fetches fresh data.
 const JOBS_CACHE_PREFIX = 'gohyred_jobs_cache_';
 const JOBS_CACHE_TTL = 5 * 60 * 1000; // 5 minutes — fresh enough for browsing, long enough to prevent refetch on navigation
-type CachedJobsData = { jobs: DbJob[]; total: number; totalPages: number; timestamp: number };
+type CachedJobsData = { jobs: DbJob[]; total: number; totalPages: number; timestamp: number; serverVersion?: string; sourceVersion?: string };
 const jobsMemoryCache = new Map<string, CachedJobsData>();
+
+// ── Server version tracking (module scope — survives remounts) ─────────
+// The last-known server jobs version and source version from API responses.
+// Used to detect when the crawler has bumped versions, making client cache stale.
+let lastKnownServerVersion: string | null = null;
+let lastKnownSourceVersion: string | null = null;
 
 // In-flight /api/jobs requests per query string, so concurrent calls for the
 // same query (e.g. the optimistic fetch + the post-profile default fetch)
@@ -481,11 +487,17 @@ export default function JobsPage() {
           }
 
           if (data.data && data.data.length > 0) {
+            const respVersion = res.headers.get('X-Jobs-Version') || undefined;
+            const respSourceVersion = res.headers.get('X-Jobs-Source-Version') || undefined;
+            if (respVersion) lastKnownServerVersion = respVersion;
+            if (respSourceVersion) lastKnownSourceVersion = respSourceVersion;
             jobsMemoryCache.set(cacheKey, {
               jobs: data.data,
               total: data.total || 0,
               totalPages: data.totalPages || 1,
               timestamp: Date.now(),
+              serverVersion: respVersion,
+              sourceVersion: respSourceVersion,
             });
             // Persist the Careers cache key so a remount can restore instantly
             // without waiting for the fetch pipeline to build the key.
@@ -593,6 +605,33 @@ export default function JobsPage() {
           __ccLog('REMOUNT → no stored careers key in sessionStorage');
         }
 
+        // ── VERSION CHECK: Detect server-side crawler updates ───────────────
+        // Even when client cache is "fresh" (< 5 min TTL), the crawler may have
+        // bumped the server version. We do a lightweight version probe to detect
+        // this and invalidate stale client cache automatically.
+        let serverVersionMismatch = false;
+        if (careersCacheRestoredFresh && storedCareersKey) {
+          try {
+            const vRes = await fetch('/api/jobs?source=careers&sourceCategory=COMPANY_CAREER&sortBy=latest&order=desc&page=1&limit=1', { signal: AbortSignal.timeout(5000) });
+            const serverVer = vRes.headers.get('X-Jobs-Version');
+            const serverSrcVer = vRes.headers.get('X-Jobs-Source-Version');
+            if (serverVer && lastKnownServerVersion && serverVer !== lastKnownServerVersion) {
+              __ccLog('REMOUNT → VERSION MISMATCH: cached=', lastKnownServerVersion, 'server=', serverVer, '→ invalidating cache');
+              serverVersionMismatch = true;
+              jobsMemoryCache.delete(storedCareersKey);
+            } else if (serverSrcVer && lastKnownSourceVersion && serverSrcVer !== lastKnownSourceVersion) {
+              __ccLog('REMOUNT → SOURCE VERSION MISMATCH: cached=', lastKnownSourceVersion, 'server=', serverSrcVer, '→ invalidating cache');
+              serverVersionMismatch = true;
+              jobsMemoryCache.delete(storedCareersKey);
+            } else if (serverVer) {
+              lastKnownServerVersion = serverVer;
+              if (serverSrcVer) lastKnownSourceVersion = serverSrcVer;
+            }
+          } catch {
+            // Version probe failed — continue with cached data (safe fallback)
+          }
+        }
+
         // ── FIRE JOBS FETCH IMMEDIATELY (don't wait for auth) ──────────────
         // Jobs are public — render them ASAP. Auth/profile arrive later.
         // When the early cache check restored fresh data, we skip the
@@ -606,7 +645,14 @@ export default function JobsPage() {
           paramsForJobs.get('skills')
         );
         let jobsFetchPromise: Promise<void>;
-        if (careersCacheRestoredFresh) {
+        if (serverVersionMismatch) {
+          // Server version changed — must fetch fresh data
+          __ccLog('REMOUNT → VERSION CHANGED, fetching fresh data');
+          const freshQuery = hasExplicitFilters
+            ? normalizeJobsQueryString(paramsForJobs.toString())
+            : 'source=careers&sourceCategory=COMPANY_CAREER&sortBy=latest&order=desc&page=1&limit=20';
+          jobsFetchPromise = fetchFilteredJobs(freshQuery, false);
+        } else if (careersCacheRestoredFresh) {
           // Fresh cache restored — no API request needed.
           __ccLog('REMOUNT → SKIP fetch (fresh cache)');
           jobsFetchPromise = Promise.resolve();
