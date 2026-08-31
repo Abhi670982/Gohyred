@@ -20,7 +20,7 @@ export default function FeaturesSection() {
       <div className="max-w-6xl mx-auto">
         <div className="text-center max-w-2xl mx-auto mb-16">
           <Badge variant="pill" className="mb-4 px-4 py-1.5 text-xs font-semibold">
-            ✦ Platform Features
+            Platform Features
           </Badge>
           <h2 className="text-3xl md:text-4xl font-bold mb-4 text-balance" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
             Everything you need to land your dream job

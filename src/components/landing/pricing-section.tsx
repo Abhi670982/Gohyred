@@ -16,7 +16,7 @@ export default function PricingSection() {
       <div className="max-w-6xl mx-auto">
         <div className="text-center max-w-2xl mx-auto mb-12">
           <Badge variant="pill" className="mb-4 px-4 py-1.5 text-xs font-semibold">
-            ✦ Simple Pricing
+            Simple Pricing
           </Badge>
           <h2 className="text-3xl md:text-4xl font-bold mb-4" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
             Invest in your career growth
