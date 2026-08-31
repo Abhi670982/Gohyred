@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -16,7 +16,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { GohyredLogo } from '@/components/ui/gohyred-logo';
 import { cn } from '@/lib/utils';
 import { fetchCurrentUser, fetchSavedJobs, fetchUserPlanStatus, DbUser } from '@/lib/api-helper';
-import { ProComingSoonModal } from '@/components/pricing/ProComingSoonModal';
+
 
 interface NavItem {
   href: string;
@@ -112,7 +112,7 @@ export default function Sidebar() {
   const [user, setUser] = useState<DbUser | null>(null);
   const [savedCount, setSavedCount] = useState<number>(0);
   const [isPro, setIsPro] = useState<boolean>(false);
-  const [comingSoonOpen, setComingSoonOpen] = useState(false);
+
 
   useEffect(() => {
     // Safely read client-only storage after mount to avoid hydration mismatch
@@ -160,6 +160,8 @@ export default function Sidebar() {
     window.addEventListener('saved_jobs_updated', updateCount);
     return () => window.removeEventListener('saved_jobs_updated', updateCount);
   }, [user]);
+
+  const router = useRouter();
 
   const getInitials = () => {
     if (!user) return 'U';
@@ -214,7 +216,7 @@ export default function Sidebar() {
               </div>
               <Button
                 size="sm"
-                onClick={() => setComingSoonOpen(true)}
+                onClick={() => router.push('/pricing')}
                 className="w-full h-8 rounded-xl gradient-brand text-white border-0 font-semibold text-xs hover:opacity-90 shadow-sm transition-all mt-3 relative z-10"
               >
                 Upgrade to Pro
@@ -226,7 +228,7 @@ export default function Sidebar() {
               <TooltipTrigger asChild>
                 <button
                   type="button"
-                  onClick={() => setComingSoonOpen(true)}
+                  onClick={() => router.push('/pricing')}
                   className="w-10 h-10 mx-auto rounded-xl gradient-brand flex items-center justify-center text-white shadow-sm hover:opacity-90 transition-all block cursor-pointer"
                 >
                   <Sparkles className="w-4 h-4" />
@@ -240,11 +242,7 @@ export default function Sidebar() {
         </div>
       )}
 
-      <ProComingSoonModal
-        open={comingSoonOpen}
-        onClose={() => setComingSoonOpen(false)}
-        planName="Pro"
-      />
+
 
       {/* User Profile */}
       <div className={cn(
