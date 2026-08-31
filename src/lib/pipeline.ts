@@ -760,6 +760,7 @@ export async function runSourceSync(
                   data: {
                     title: unified.title,
                     company: unified.company,
+                    normalizedCompany: unified.company.toLowerCase().trim(),
                     companyLogo: unified.companyLogoUrl || unified.company.charAt(0),
                     companyColor: getCompanyColor(source),
                     location: unified.location || "Remote",
@@ -1001,6 +1002,7 @@ export async function runSourceSync(
               data: {
                 title: unified.title,
                 company: unified.company,
+                normalizedCompany: unified.company.toLowerCase().trim(),
                 companyLogo: unified.companyLogoUrl || unified.company.charAt(0),
                 companyColor: getCompanyColor(source),
                 location: unified.location || "Remote",

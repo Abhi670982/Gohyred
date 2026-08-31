@@ -153,6 +153,8 @@ model Job {
   /// Department classification (TECH, HR, FINANCE, etc.)
   /// Derived from category + title + skills via src/lib/departments.ts
   department       String?
+  /// Normalized company name for Startup Radar matching (lowercase, trimmed).
+  normalizedCompany String?
   activities       Activity[]
   applications     Application[]
   reports          Report[]
@@ -183,6 +185,8 @@ model Job {
   @@index([canonicalUrlKey])
   @@index([department, isActive, createdAt(sort: Desc)])
   @@index([isActive, sourceCategory, postedAtDate(sort: Desc)])
+  @@index([normalizedCompany])
+  @@index([normalizedCompany, isActive])
   @@map("jobs")
 }
 
@@ -991,6 +995,8 @@ model Startup {
   employeeCountRange String?
   verified           Boolean            @default(false)
   dataSource         StartupDataSource  @default(manual)
+  /// Precomputed count of active jobs matching this startup.
+  activeJobCount     Int                @default(0)
   createdAt          DateTime           @default(now())
   updatedAt          DateTime           @updatedAt
 

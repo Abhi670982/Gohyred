@@ -1,39 +1,64 @@
+/**
+ * Startup Radar Cache — Production-Grade
+ *
+ * Architecture:
+ *   L1: Server in-memory (per-process, sub-ms)
+ *   L2: Redis (shared across instances)
+ *
+ * Features:
+ *   - 6-hour freshness TTL
+ *   - Stale-while-revalidate (serve stale data while rebuilding)
+ *   - Single-flight rebuild protection (no stampede)
+ *   - Failed rebuild preserves last-known-good cache
+ */
+
 import { getRedisClient } from "../queue";
 
-const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes in milliseconds
-const CACHE_TTL_SECONDS = 300; // 5 minutes in seconds
-const STARTUP_RADAR_CACHE_KEY = "startup_radar:public_dataset:v1";
+// ── Configuration ──────────────────────────────────────────────────────────
 
-interface InMemoryCacheEntry<T> {
+/** Freshness window: serve cached data as "fresh" for 6 hours */
+const FRESH_TTL_MS = 6 * 60 * 60 * 1000;
+const FRESH_TTL_SECONDS = 6 * 60 * 60;
+
+/** Redis key for the public startup radar dataset */
+const CACHE_KEY = "startup_radar:public_dataset:v2";
+
+// ── In-Memory L1 Cache ─────────────────────────────────────────────────────
+
+interface CacheEntry<T> {
   data: T;
   cachedAt: number;
 }
 
-// In-Memory process cache for instant local response
-let inMemoryCache: InMemoryCacheEntry<any> | null = null;
+let memoryCache: CacheEntry<any> | null = null;
+
+// ── Rebuild Mutex ──────────────────────────────────────────────────────────
+
+/** Prevents concurrent rebuilds (single-flight pattern) */
+let rebuildPromise: Promise<any> | null = null;
+
+// ── Public API ─────────────────────────────────────────────────────────────
 
 /**
- * Retrieves the cached public Startup Radar dataset if age < 5 minutes.
- * Checks local in-memory cache first, then Redis if configured.
+ * Retrieve the cached public startup dataset.
+ * Returns the data if available (fresh or stale), null if no cache exists.
  */
 export async function getCachedPublicStartups<T>(): Promise<T | null> {
-  const now = Date.now();
-
-  // 1. Check in-memory process cache
-  if (inMemoryCache && (now - inMemoryCache.cachedAt) < CACHE_TTL_MS) {
-    return inMemoryCache.data as T;
+  // L1: In-memory (instant)
+  if (memoryCache) {
+    return memoryCache.data as T;
   }
 
-  // 2. Check Redis if available
+  // L2: Redis
   try {
     const redis = getRedisClient();
     if (redis) {
-      const cachedString = await redis.get(STARTUP_RADAR_CACHE_KEY);
-      if (cachedString) {
-        const parsed = JSON.parse(cachedString);
-        // Sync into local process cache for sub-millisecond local reads
-        inMemoryCache = { data: parsed, cachedAt: now };
-        return parsed as T;
+      const raw = await redis.get(CACHE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as CacheEntry<any>;
+        // Sync to L1
+        memoryCache = parsed;
+        return parsed.data as T;
       }
     }
   } catch (err: any) {
@@ -44,19 +69,36 @@ export async function getCachedPublicStartups<T>(): Promise<T | null> {
 }
 
 /**
- * Stores the public Startup Radar dataset in cache with a 5-minute maximum TTL.
+ * Check if the cached data is still fresh (< 6 hours old).
+ */
+export function isCacheFresh(): boolean {
+  if (!memoryCache) return false;
+  return Date.now() - memoryCache.cachedAt < FRESH_TTL_MS;
+}
+
+/**
+ * Get the cache age in minutes (for diagnostics).
+ */
+export function getCacheAgeMinutes(): number {
+  if (!memoryCache) return -1;
+  return Math.round((Date.now() - memoryCache.cachedAt) / 60000);
+}
+
+/**
+ * Store the public startup dataset in cache.
+ * Writes to both L1 (memory) and L2 (Redis).
  */
 export async function setCachedPublicStartups<T>(data: T): Promise<void> {
-  const now = Date.now();
+  const entry: CacheEntry<T> = { data, cachedAt: Date.now() };
 
-  // Set local process cache
-  inMemoryCache = { data, cachedAt: now };
+  // L1: In-memory
+  memoryCache = entry;
 
-  // Set Redis cache if available
+  // L2: Redis
   try {
     const redis = getRedisClient();
     if (redis) {
-      await redis.set(STARTUP_RADAR_CACHE_KEY, JSON.stringify(data), "EX", CACHE_TTL_SECONDS);
+      await redis.set(CACHE_KEY, JSON.stringify(entry), "EX", FRESH_TTL_SECONDS);
     }
   } catch (err: any) {
     console.warn("[Startup Radar Cache] Redis write error:", err?.message || err);
@@ -64,18 +106,113 @@ export async function setCachedPublicStartups<T>(data: T): Promise<void> {
 }
 
 /**
- * Invalidates the public Startup Radar dataset cache immediately.
- * Called when an admin approves or modifies public startup records.
+ * Invalidate all cache layers immediately.
+ * Called when admin modifies public startup records.
  */
 export async function invalidateStartupRadarCache(): Promise<void> {
-  inMemoryCache = null;
+  memoryCache = null;
+  rebuildPromise = null;
 
   try {
     const redis = getRedisClient();
     if (redis) {
-      await redis.del(STARTUP_RADAR_CACHE_KEY);
+      await redis.del(CACHE_KEY);
     }
   } catch (err: any) {
     console.warn("[Startup Radar Cache] Redis invalidate error:", err?.message || err);
   }
+}
+
+/**
+ * Get or rebuild the public startup dataset with single-flight protection.
+ *
+ * - If cache is fresh → return immediately (0 DB queries)
+ * - If cache is stale/missing → serve stale data + trigger background rebuild
+ * - If no cache exists → rebuild synchronously (first load)
+ * - Only ONE rebuild runs at a time (single-flight)
+ * - Failed rebuild preserves the existing valid cache
+ *
+ * @param rebuildFn - The function that rebuilds the dataset from DB
+ * @returns The cached or freshly built dataset
+ */
+export async function getOrRebuildPublicStartups<T>(
+  rebuildFn: () => Promise<T>
+): Promise<T | null> {
+  // Check if we have any cached data (fresh or stale)
+  const cached = await getCachedPublicStartups<T>();
+
+  // If cache is fresh, return immediately
+  if (cached && isCacheFresh()) {
+    return cached;
+  }
+
+  // If cache exists but is stale, serve stale data and trigger background rebuild
+  if (cached) {
+    triggerBackgroundRebuild(rebuildFn);
+    return cached;
+  }
+
+  // No cache at all — must rebuild synchronously (first load / cold start)
+  return await rebuildWithProtection(rebuildFn);
+}
+
+/**
+ * Trigger a non-blocking background rebuild.
+ * If a rebuild is already in progress, skip (single-flight).
+ */
+function triggerBackgroundRebuild(rebuildFn: () => Promise<any>): void {
+  if (rebuildPromise) return; // Already rebuilding
+
+  rebuildWithProtection(rebuildFn).catch(() => {
+    // Error already logged inside rebuildWithProtection
+  });
+}
+
+/**
+ * Execute a rebuild with single-flight protection.
+ * - Only one rebuild runs at a time
+ * - Failed rebuild preserves existing valid cache
+ * - Never overwrites a valid cache with empty/failed data
+ */
+async function rebuildWithProtection<T>(rebuildFn: () => Promise<T>): Promise<T | null> {
+  // If another rebuild is in progress, wait for it
+  if (rebuildPromise) {
+    try {
+      return await rebuildPromise;
+    } catch {
+      return await getCachedPublicStartups<T>();
+    }
+  }
+
+  // Start a new rebuild
+  rebuildPromise = (async () => {
+    try {
+      console.log("[Startup Radar Cache] Rebuilding dataset...");
+      const startTime = Date.now();
+      const data = await rebuildFn();
+
+      // Safety: never overwrite valid cache with empty data
+      if (!data || (Array.isArray(data) && data.length === 0)) {
+        const existing = await getCachedPublicStartups<T>();
+        if (existing && (Array.isArray(existing) ? existing.length > 0 : true)) {
+          console.warn("[Startup Radar Cache] Rebuild returned empty data — preserving existing cache");
+          return existing;
+        }
+      }
+
+      await setCachedPublicStartups(data);
+      const elapsed = Date.now() - startTime;
+      console.log(`[Startup Radar Cache] Rebuild complete in ${elapsed}ms`);
+      return data;
+    } catch (err: any) {
+      console.error("[Startup Radar Cache] Rebuild failed:", err?.message || err);
+      // Return stale cache if available
+      const stale = await getCachedPublicStartups<T>();
+      return stale;
+    } finally {
+      rebuildPromise = null;
+    }
+  })();
+
+  return rebuildPromise;
 }

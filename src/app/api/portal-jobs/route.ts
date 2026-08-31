@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { Prisma, JobType, ExperienceLevel, JobSourceCategory } from "@prisma/client";
 import { dedupeDbJobs } from "@/lib/job-identity";
-import { PORTAL_JOB_LIST_SELECT } from "@/lib/pipeline";
+import { LIGHT_JOB_LIST_SELECT as PORTAL_JOB_LIST_SELECT } from "@/lib/pipeline";
 import {
   buildJobsCacheKey, getCachedJobs, setCachedJobs,
   getJobsVersion, getSourceVersion,

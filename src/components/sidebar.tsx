@@ -28,6 +28,7 @@ interface NavItem {
 const navItems: NavItem[] = [
   { href: '/dashboard',         label: 'Dashboard',        icon: LayoutDashboard },
   { href: '/jobs',              label: 'Find Jobs',         icon: Briefcase },
+  { href: '/startup-radar',     label: 'Startup Radar',    icon: Map },
   { href: '/jobs/saved',        label: 'Saved Jobs',        icon: Bookmark },
   { href: '/resume',            label: 'Resume',            icon: FileText },
   { href: '/pricing',           label: 'Subscriptions',     icon: CreditCard },
@@ -109,14 +110,20 @@ function NavLink({ item, collapsed, pathname, onClick }: {
 export default function Sidebar() {
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
+  const isStartupRadar = pathname === '/startup-radar' || pathname.startsWith('/startup-radar/');
   const [user, setUser] = useState<DbUser | null>(null);
   const [savedCount, setSavedCount] = useState<number>(0);
   const [isPro, setIsPro] = useState<boolean>(false);
   const [comingSoonOpen, setComingSoonOpen] = useState(false);
 
   useEffect(() => {
-    // Safely read client-only storage after mount to avoid hydration mismatch
-    setCollapsed(localStorage.getItem('sidebar_collapsed') === 'true');
+    // Safely read client-only storage after mount to avoid hydration mismatch.
+    // On Startup Radar, always force collapsed for a map-first experience.
+    if (isStartupRadar) {
+      setCollapsed(true);
+    } else {
+      setCollapsed(localStorage.getItem('sidebar_collapsed') === 'true');
+    }
     const cachedUser = sessionStorage.getItem('gohyred_user');
     if (cachedUser) setUser(JSON.parse(cachedUser));
     const cachedCount = sessionStorage.getItem('gohyred_saved_count');
@@ -310,7 +317,9 @@ export default function Sidebar() {
           onClick={() => {
             const next = !collapsed;
             setCollapsed(next);
-            localStorage.setItem('sidebar_collapsed', String(next));
+            if (!isStartupRadar) {
+              localStorage.setItem('sidebar_collapsed', String(next));
+            }
           }}
           className="absolute -right-3 top-[72px] w-6 h-6 rounded-full bg-background border border-border shadow-md flex items-center justify-center hover:bg-accent hover:border-primary/30 transition-all z-20 touch-auto"
         >

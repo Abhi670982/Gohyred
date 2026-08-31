@@ -15,6 +15,8 @@
  *   Create new Startup records
  *           ↓
  *   (Optional) Geocode location
+ *           ↓
+ *   Compute activeJobCount
  */
 
 import { prisma } from "@/lib/prisma";
@@ -172,7 +174,7 @@ export async function ingestStartupsFromJobs(): Promise<{
         slugSuffix++;
       }
 
-      // Create startup with null coordinates initially
+      // Create startup with precomputed activeJobCount and null coordinates initially
       const startup = await prisma.startup.create({
         data: {
           name: company.name,
@@ -182,6 +184,7 @@ export async function ingestStartupsFromJobs(): Promise<{
           dataSource: "crawler",
           latitude: null,
           longitude: null,
+          activeJobCount: company.jobCount,
         },
       });
 
@@ -217,4 +220,59 @@ export async function ingestStartupsFromJobs(): Promise<{
 export async function isIngestionNeeded(): Promise<boolean> {
   const count = await prisma.startup.count();
   return count === 0;
+}
+
+/**
+ * Refresh activeJobCount for ALL startups.
+ * Called during batch ingestion or admin-triggered rebuild.
+ *
+ * Uses precomputed normalizedCompany on Job table for fast matching.
+ */
+export async function refreshAllActiveJobCounts(): Promise<{ updated: number }> {
+  const { getActiveJobWhereClause } = await import("@/lib/job-freshness");
+  const activeJobClause = getActiveJobWhereClause();
+
+  // Get all active jobs grouped by normalizedCompany
+  const activeJobs = await prisma.job.findMany({
+    where: activeJobClause,
+    select: { normalizedCompany: true },
+  });
+
+  const jobCountByCompany = new Map<string, number>();
+  for (const job of activeJobs) {
+    const key = job.normalizedCompany || "";
+    if (key) {
+      jobCountByCompany.set(key, (jobCountByCompany.get(key) || 0) + 1);
+    }
+  }
+
+  // Update all startups with precomputed counts
+  let updated = 0;
+  let offset = 0;
+  const BATCH = 500;
+
+  while (true) {
+    const startups = await prisma.startup.findMany({
+      take: BATCH,
+      skip: offset,
+      select: { id: true, name: true },
+    });
+
+    if (startups.length === 0) break;
+
+    for (const startup of startups) {
+      const nc = startup.name.toLowerCase().trim();
+      const count = jobCountByCompany.get(nc) || 0;
+      await prisma.startup.update({
+        where: { id: startup.id },
+        data: { activeJobCount: count },
+      });
+      updated++;
+    }
+
+    offset += startups.length;
+  }
+
+  console.log(`[Startup Radar] Refreshed activeJobCount for ${updated} startups`);
+  return { updated };
 }

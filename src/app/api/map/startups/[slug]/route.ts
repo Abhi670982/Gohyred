@@ -1,13 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getActiveJobWhereClause } from "@/lib/job-freshness";
 
 export const dynamic = "force-dynamic";
 
 /**
  * GET /api/map/startups/[slug]
  *
- * Returns a single startup by slug with its active job count.
+ * Returns a single startup by slug with precomputed active job count.
+ * Uses indexed queries only — no LIKE '%name%' scans.
  */
 export async function GET(
   _req: NextRequest,
@@ -25,6 +25,27 @@ export async function GET(
 
     const startup = await prisma.startup.findUnique({
       where: { slug },
+      select: {
+        id: true,
+        name: true,
+        slug: true,
+        logoUrl: true,
+        website: true,
+        domain: true,
+        description: true,
+        sector: true,
+        fundingStage: true,
+        location: true,
+        area: true,
+        city: true,
+        latitude: true,
+        longitude: true,
+        employeeCountRange: true,
+        verified: true,
+        dataSource: true,
+        activeJobCount: true,
+        createdAt: true,
+      },
     });
 
     if (!startup) {
@@ -34,44 +55,11 @@ export async function GET(
       );
     }
 
-    // Count active jobs matching this startup by company name
-    const activeJobClause = getActiveJobWhereClause();
-    const activeJobCount = await prisma.job.count({
-      where: {
-        AND: [
-          activeJobClause,
-          {
-            company: {
-              contains: startup.name,
-              mode: "insensitive",
-            },
-          },
-        ],
-      },
-    });
-
     return NextResponse.json({
       success: true,
       data: {
-        id: startup.id,
-        name: startup.name,
-        slug: startup.slug,
-        logoUrl: startup.logoUrl,
-        website: startup.website,
-        domain: startup.domain,
-        description: startup.description,
-        sector: startup.sector,
-        fundingStage: startup.fundingStage,
-        location: startup.location,
-        area: startup.area,
-        city: startup.city,
-        latitude: startup.latitude,
-        longitude: startup.longitude,
-        employeeCountRange: startup.employeeCountRange,
-        verified: startup.verified,
-        dataSource: startup.dataSource,
-        activeJobCount,
-        hiring: activeJobCount > 0,
+        ...startup,
+        hiring: startup.activeJobCount > 0,
         createdAt: startup.createdAt.toISOString(),
       },
     });

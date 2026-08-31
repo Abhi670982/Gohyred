@@ -43,6 +43,21 @@ interface ApiResponse {
 
 const DELHI_NCR_CENTER: [number, number] = [28.6139, 77.2090];
 
+/**
+ * Validate that startup coordinates are present and geographically plausible.
+ * Does NOT check region bounds — the API already filters by city text.
+ */
+function hasValidCoordinates(
+  startup: { latitude?: number | null; longitude?: number | null },
+): boolean {
+  const lat = startup.latitude;
+  const lng = startup.longitude;
+  if (lat == null || lng == null) return false;
+  // Must be numeric and within India's approximate bounds
+  return typeof lat === 'number' && typeof lng === 'number'
+    && lat >= 6 && lat <= 38 && lng >= 68 && lng <= 98;
+}
+
 /* ─── Page ──────────────────────────────────────────────────────────────── */
 
 export default function StartupRadarPage() {
@@ -81,10 +96,18 @@ export default function StartupRadarPage() {
 
   const debounceRef = useRef<NodeJS.Timeout | null>(null);
   const loadMoreRef = useRef<HTMLDivElement | null>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
 
   /* ─── Fetch ─────────────────────────────────────────────────────────────── */
 
   const fetchStartups = useCallback(async (page = 1, append = false) => {
+    // Abort any in-flight request (prevents stale data overwrite)
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+    }
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
     if (page === 1) {
       setLoading(true);
       setError(null);
@@ -101,11 +124,21 @@ export default function StartupRadarPage() {
         if (stage) params.set('fundingStage', stage);
       }
       if (selectedHiring === 'Hiring Now') params.set('hiring', 'true');
-      params.set('page', String(page));
-      params.set('limit', '20');
+      if (page === 1) {
+        // Initial load: fetch ALL startups (no pagination) so the map
+        // displays every eligible startup. Subsequent pages still paginate
+        // for sidebar/grid scrolling, but page-1 dataset mode is authoritative.
+        params.set('mode', 'dataset');
+      } else {
+        params.set('page', String(page));
+        params.set('limit', '20');
+      }
 
-      const res = await fetch(`/api/map/startups?${params}`);
+      const res = await fetch(`/api/map/startups?${params}`, { signal: controller.signal });
       const data: ApiResponse = await res.json();
+
+      // Ignore stale responses
+      if (controller.signal.aborted) return;
 
       if (data.success) {
         setStartups(prev => append ? [...prev, ...data.data] : data.data);
@@ -115,7 +148,8 @@ export default function StartupRadarPage() {
       } else {
         setError(data.error || 'Failed to load startups');
       }
-    } catch {
+    } catch (err: any) {
+      if (err?.name === 'AbortError') return; // Ignore aborted requests
       setError('Unable to load Startup Radar. Please try again.');
     } finally {
       setLoading(false);
@@ -165,10 +199,19 @@ export default function StartupRadarPage() {
 
   /* ─── Derived data ──────────────────────────────────────────────────────── */
 
+  // SINGLE SOURCE OF TRUTH: API already filters by city text.
+  // We only validate coordinates are present and plausible (India bounds).
+  // No region-bounds re-check — the API is the filter.
+
+  // Startups with valid coordinates (for map markers)
   const mapReadyStartups = useMemo(
-    () => startups.filter(s => s.latitude != null && s.longitude != null),
+    () => startups.filter(hasValidCoordinates),
     [startups]
   );
+
+  // All startups in the current API response (for list/grid/count)
+  // The API has already filtered by selectedArea city text.
+  const filteredAllStartups = startups;
 
   const hiringStartups = useMemo(
     () => startups.filter(s => s.hiring).sort((a, b) => b.activeJobCount - a.activeJobCount),
@@ -224,36 +267,36 @@ export default function StartupRadarPage() {
     <main className="flex-1 h-full min-h-0 flex flex-col overflow-hidden">
       {/* ─── Header ──────────────────────────────────────────────────────── */}
       <div className="flex-shrink-0 border-b border-border/60 bg-card/40 backdrop-blur-md">
-        <div className="max-w-[1600px] mx-auto px-4 py-3">
+        <div className="max-w-[1600px] mx-auto px-4 py-2">
           {/* Page Title & Search Bar Row */}
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-2">
             {/* Title & Subtitle */}
             <div className="min-w-0">
-              <h1 className="text-lg sm:text-xl font-bold truncate flex items-center gap-2" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
+              <h1 className="text-base sm:text-lg font-bold truncate flex items-center gap-1.5" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
                 <span className="text-foreground">Startup Radar</span>
-                <span className="text-muted-foreground">✨</span>
+                <span className="text-muted-foreground text-sm">✨</span>
               </h1>
-              <p className="text-xs text-muted-foreground mt-0.5">
+              <p className="text-[11px] text-muted-foreground mt-0.5 hidden md:block">
                 Discover startups in Delhi NCR and see who&apos;s hiring.
               </p>
             </div>
 
             {/* Search Bar & Primary Submit Action */}
-            <div className="w-full md:w-auto flex items-center gap-2.5">
-              <div className="relative group w-full md:w-72 lg:w-80">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
+            <div className="w-full md:w-auto flex items-center gap-2">
+              <div className="relative group w-full md:w-56 lg:w-64">
+                <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground group-focus-within:text-primary transition-colors" />
                 <Input
                   value={searchInput}
                   onChange={(e) => handleSearchChange(e.target.value)}
                   placeholder="Search startups, sectors, roles..."
-                  className="pl-10 pr-8 h-9.5 rounded-xl bg-muted/40 border-border/60 text-xs sm:text-sm focus-visible:ring-1 focus-visible:ring-primary/30 transition-all w-full"
+                  className="pl-8 pr-7 h-8 rounded-lg bg-muted/40 border-border/60 text-xs focus-visible:ring-1 focus-visible:ring-primary/30 transition-all w-full"
                 />
                 {searchInput ? (
-                  <button onClick={() => handleSearchChange('')} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground">
-                    <X className="w-3.5 h-3.5" />
+                  <button onClick={() => handleSearchChange('')} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground">
+                    <X className="w-3 h-3" />
                   </button>
                 ) : (
-                  <div className="hidden sm:block absolute right-3 top-1/2 -translate-y-1/2 text-[10px] font-medium text-muted-foreground/60 bg-background/50 border border-border/40 px-1.5 py-0.5 rounded">
+                  <div className="hidden sm:block absolute right-2.5 top-1/2 -translate-y-1/2 text-[9px] font-medium text-muted-foreground/60 bg-background/50 border border-border/40 px-1 py-0.5 rounded">
                     /
                   </div>
                 )}
@@ -263,9 +306,9 @@ export default function StartupRadarPage() {
               <Button
                 onClick={handleOpenSubmitModal}
                 size="sm"
-                className="h-9.5 px-3.5 rounded-xl text-xs font-semibold gap-1.5 flex-shrink-0 bg-primary text-primary-foreground shadow-sm hover:shadow transition-all"
+                className="h-8 px-3 rounded-lg text-xs font-semibold gap-1 flex-shrink-0 bg-primary text-primary-foreground shadow-sm hover:shadow transition-all"
               >
-                <Plus className="w-4 h-4" />
+                <Plus className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">Submit Startup</span>
                 <span className="sm:hidden">Submit</span>
               </Button>
@@ -273,7 +316,7 @@ export default function StartupRadarPage() {
           </div>
 
           {/* Filters Row */}
-          <div className="mt-3 flex items-center justify-between gap-3 min-w-0">
+          <div className="mt-1.5 flex items-center justify-between gap-2 min-w-0">
             <StartupFilters
               selectedArea={selectedArea}
               showExpanded={showFilters}
@@ -284,17 +327,17 @@ export default function StartupRadarPage() {
             />
 
             {/* View Toggle */}
-            <div className="flex items-center bg-muted/40 rounded-xl p-1 border border-border/60 ml-4 flex-shrink-0">
+            <div className="flex items-center bg-muted/40 rounded-lg p-0.5 border border-border/60 ml-3 flex-shrink-0">
               {(['map', 'grid'] as const).map(mode => (
                 <button
                   key={mode}
                   onClick={() => setViewMode(mode)}
                   className={cn(
-                    'flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all',
+                    'flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium transition-all',
                     viewMode === mode ? 'bg-primary/10 text-primary border border-primary/20 shadow-sm font-semibold' : 'text-muted-foreground hover:text-foreground transparent'
                   )}
                 >
-                  {mode === 'map' ? <Map className="w-3.5 h-3.5" /> : <LayoutGrid className="w-3.5 h-3.5" />}
+                  {mode === 'map' ? <Map className="w-3 h-3" /> : <LayoutGrid className="w-3 h-3" />}
                   {mode === 'map' ? 'Map' : 'Grid'}
                 </button>
               ))}
@@ -351,7 +394,7 @@ export default function StartupRadarPage() {
           {viewMode === 'grid' && !loading && !error && startups.length > 0 && (
             <div className="h-full overflow-y-auto scrollbar-thin p-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                {startups.map(startup => (
+                {filteredAllStartups.map(startup => (
                   <StartupCard
                     key={startup.id}
                     startup={startup}
@@ -397,7 +440,7 @@ export default function StartupRadarPage() {
               title="Open Startup Results"
             >
               <Building2 className="w-3.5 h-3.5 text-primary" />
-              <span>{startups.length} Startups</span>
+              <span>{filteredAllStartups.length} Startups</span>
               <ChevronLeft className="w-3.5 h-3.5 text-muted-foreground" />
             </button>
           )}
@@ -410,7 +453,7 @@ export default function StartupRadarPage() {
 
         {/* ─── Desktop Sidebar (hidden on mobile) ───────────────────────── */}
         <StartupSidebar
-          startups={startups}
+          startups={filteredAllStartups}
           selectedStartup={selectedStartup}
           onSelectStartup={handleSelectStartup}
           loading={loading}
@@ -430,7 +473,7 @@ export default function StartupRadarPage() {
             className="lg:hidden fixed bottom-20 left-1/2 -translate-x-1/2 z-[7000] flex items-center gap-2 px-4.5 py-3 rounded-full bg-primary text-primary-foreground shadow-2xl text-xs font-bold transition-all hover:scale-105 active:scale-95 border border-primary-foreground/20 backdrop-blur-md cursor-pointer pointer-events-auto"
           >
             <Building2 className="w-4 h-4" />
-            <span>{totalCount > 0 ? `${totalCount.toLocaleString()} Startups` : 'View Startups'}</span>
+            <span>{filteredAllStartups.length > 0 ? `${filteredAllStartups.length.toLocaleString()} Startups` : 'View Startups'}</span>
             <ChevronUp className="w-4 h-4" />
           </button>
         )}
@@ -448,7 +491,7 @@ export default function StartupRadarPage() {
               <div className="flex items-center gap-2">
                 <Building2 className="w-4 h-4 text-primary" />
                 <p className="text-sm font-bold text-foreground">
-                  {totalCount > 0 ? `${totalCount.toLocaleString()} startups` : 'Startups in Delhi NCR'}
+                  {filteredAllStartups.length > 0 ? `${filteredAllStartups.length.toLocaleString()} startups` : 'Startups in Delhi NCR'}
                 </p>
               </div>
               <button
@@ -461,7 +504,7 @@ export default function StartupRadarPage() {
 
             {/* Mobile startup list */}
             <div className="flex-1 overflow-y-auto scrollbar-thin p-3 space-y-2">
-              {startups.map(startup => (
+              {filteredAllStartups.map(startup => (
                 <StartupCard
                   key={startup.id}
                   startup={startup}

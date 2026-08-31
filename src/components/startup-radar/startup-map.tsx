@@ -6,6 +6,7 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import type { Startup } from './startup-card';
 import { cn } from '@/lib/utils';
+import { REGIONS } from '@/lib/startup-radar/constants';
 
 interface StartupMapProps {
   startups: Startup[];
@@ -25,8 +26,15 @@ L.Icon.Default.mergeOptions({
 });
 
 // Tile Layer URLs for dark and light themes
-const DARK_TILE_URL = 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png';
-const LIGHT_TILE_URL = 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png';
+// CARTO basemaps require a public API key (free, 5M tiles/month).
+// The key is intentionally exposed to the browser — this is CARTO's standard usage pattern.
+const CARTO_KEY = process.env.NEXT_PUBLIC_CARTO_API_KEY || '';
+const DARK_TILE_URL = `https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png${CARTO_KEY ? `?key=${CARTO_KEY}` : ''}`;
+const LIGHT_TILE_URL = `https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png${CARTO_KEY ? `?key=${CARTO_KEY}` : ''}`;
+
+// CARTO attribution (required by CARTO terms of service)
+const CARTO_ATTRIBUTION =
+  '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>';
 
 // ─── Marker Icon ────────────────────────────────────────────────────────────
 
@@ -160,7 +168,6 @@ export default function StartupMap({ startups, center, selectedStartup, onSelect
   const userInteractedRef = useRef(false);
   const flyToTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const prevSelectedIdRef = useRef<string | null>(null);
-  const initialFitDoneRef = useRef(false);
 
   const { resolvedTheme, theme } = useTheme();
   const isLight = (resolvedTheme || theme) === 'light';
@@ -180,8 +187,11 @@ export default function StartupMap({ startups, center, selectedStartup, onSelect
 
     const initialTileUrl = isLight ? LIGHT_TILE_URL : DARK_TILE_URL;
 
+    // Both styles are CARTO basemaps — require CARTO attribution per their ToS
+    const tileAttribution = CARTO_ATTRIBUTION;
+
     const tileLayer = L.tileLayer(initialTileUrl, {
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OSM</a> &copy; <a href="https://carto.com/">CARTO</a>',
+      attribution: tileAttribution,
       subdomains: 'abcd',
       maxZoom: 19,
     }).addTo(map);
@@ -244,6 +254,16 @@ export default function StartupMap({ startups, center, selectedStartup, onSelect
     if (tileLayerRef.current) {
       const targetUrl = isLight ? LIGHT_TILE_URL : DARK_TILE_URL;
       tileLayerRef.current.setUrl(targetUrl);
+      // Also update attribution to match the tile provider
+      tileLayerRef.current.options.attribution = CARTO_ATTRIBUTION;
+      // Update attribution control text without removing/recreating it
+      const map = mapInstanceRef.current;
+      if (map) {
+        const attrContainer = map.getContainer().querySelector('.leaflet-control-attribution');
+        if (attrContainer) {
+          attrContainer.innerHTML = CARTO_ATTRIBUTION;
+        }
+      }
     }
   }, [isLight]);
 
@@ -416,16 +436,17 @@ export default function StartupMap({ startups, center, selectedStartup, onSelect
     renderMarkers();
     map.on('zoomend', renderMarkers);
 
-    // Fit bounds on initial load only
-    if (!initialFitDoneRef.current && startups.length > 0) {
-      const bounds = L.latLngBounds(
-        startups
-          .filter(s => s.latitude != null && s.longitude != null)
-          .map(s => [s.latitude!, s.longitude!] as [number, number])
-      );
-      if (bounds.isValid()) {
-        map.fitBounds(bounds, { padding: [40, 40], maxZoom: 13 });
-        initialFitDoneRef.current = true;
+    // Fit bounds to show all markers when the filtered dataset changes.
+    // Only auto-fit if the user hasn't manually interacted with the map.
+    if (startups.length > 0 && !userInteractedRef.current) {
+      const coords = startups
+        .filter(s => s.latitude != null && s.longitude != null)
+        .map(s => [s.latitude!, s.longitude!] as [number, number]);
+      if (coords.length > 0) {
+        const bounds = L.latLngBounds(coords);
+        if (bounds.isValid()) {
+          map.fitBounds(bounds, { padding: [40, 40], maxZoom: 13 });
+        }
       }
     }
 
@@ -463,14 +484,20 @@ export default function StartupMap({ startups, center, selectedStartup, onSelect
     };
   }, [selectedStartup]);
 
+
+
   // Focus on Delhi NCR bounds
   const handleFocusDelhi = useCallback(() => {
     const map = mapInstanceRef.current;
     if (!map) return;
-    map.flyToBounds(
-      [[28.4, 76.8], [28.9, 77.6]] as L.LatLngBoundsExpression,
-      { padding: [40, 40], maxZoom: 12, duration: 0.8 }
-    );
+    const region = REGIONS['Delhi NCR'];
+    if (region) {
+      const [south, west, north, east] = region.bounds;
+      map.flyToBounds(
+        [[south, west], [north, east]] as L.LatLngBoundsExpression,
+        { padding: [40, 40], maxZoom: region.zoom, duration: 0.8 }
+      );
+    }
   }, []);
 
   return (
