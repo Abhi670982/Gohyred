@@ -174,7 +174,7 @@ export async function ingestStartupsFromJobs(): Promise<{
         slugSuffix++;
       }
 
-      // Create startup with precomputed activeJobCount and null coordinates initially
+      // Create startup with precomputed activeJobCount and null coordinates initially.
       const startup = await prisma.startup.create({
         data: {
           name: company.name,
@@ -238,9 +238,14 @@ export async function refreshAllActiveJobCounts(): Promise<{ updated: number }> 
     select: { normalizedCompany: true },
   });
 
+  // Build lookup: normalized company name → count of active jobs.
+  // We normalize job company names the same way we normalize startup names
+  // so the lookup is consistent.
   const jobCountByCompany = new Map<string, number>();
   for (const job of activeJobs) {
-    const key = job.normalizedCompany || "";
+    // Use normalizeCompanyName to get the canonical key, matching how
+    // discoverDelhiNcrCompanies() groups companies during ingestion.
+    const key = normalizeCompanyName(job.normalizedCompany);
     if (key) {
       jobCountByCompany.set(key, (jobCountByCompany.get(key) || 0) + 1);
     }
@@ -261,7 +266,9 @@ export async function refreshAllActiveJobCounts(): Promise<{ updated: number }> 
     if (startups.length === 0) break;
 
     for (const startup of startups) {
-      const nc = startup.name.toLowerCase().trim();
+      // Use normalizeCompanyName to match the same canonical key used
+      // when building jobCountByCompany above.
+      const nc = normalizeCompanyName(startup.name);
       const count = jobCountByCompany.get(nc) || 0;
       await prisma.startup.update({
         where: { id: startup.id },

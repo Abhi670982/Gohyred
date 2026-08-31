@@ -97,20 +97,24 @@ async function rebuildPublicDataset(): Promise<any[]> {
       },
     });
     if (fallback.length === 0) return [];
-    return fallback.map((s) => ({
-      ...s,
-      activeJobCount: s.activeJobCount,
-      hiring: s.activeJobCount > 0,
-      createdAt: s.createdAt.toISOString(),
-    }));
+    return fallback
+      .filter((s) => s.activeJobCount > 0)
+      .map((s) => ({
+        ...s,
+        activeJobCount: s.activeJobCount,
+        hiring: true,
+        createdAt: s.createdAt.toISOString(),
+      }));
   }
 
-  return startups.map((s) => ({
-    ...s,
-    activeJobCount: s.activeJobCount,
-    hiring: s.activeJobCount > 0,
-    createdAt: s.createdAt.toISOString(),
-  }));
+  return startups
+    .filter((s) => s.activeJobCount > 0)
+    .map((s) => ({
+      ...s,
+      activeJobCount: s.activeJobCount,
+      hiring: true,
+      createdAt: s.createdAt.toISOString(),
+    }));
 }
 
 /**
