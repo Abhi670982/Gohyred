@@ -99,12 +99,12 @@ export function AiLimitModal({
   );
 }
 
-import { ProComingSoonModal } from "@/components/pricing/ProComingSoonModal";
+import { useRouter } from "next/navigation";
 
 // Hook to handle AI limit errors from API responses
 export function useAiLimitHandler() {
   const [showModal, setShowModal] = useState(false);
-  const [comingSoonOpen, setComingSoonOpen] = useState(false);
+  const router = useRouter();
 
   const handleApiError = (error: any) => {
     if (error?.code === "AI_LIMIT_REACHED" || error?.message === "Daily AI limit reached.") {
@@ -116,7 +116,7 @@ export function useAiLimitHandler() {
 
   const handleUpgrade = () => {
     setShowModal(false);
-    setComingSoonOpen(true);
+    router.push('/pricing');
   };
 
   const handleUseOwnKey = () => {
@@ -137,11 +137,6 @@ export function useAiLimitHandler() {
           onOpenChange={setShowModal}
           onUpgrade={handleUpgrade}
           onUseOwnKey={handleUseOwnKey}
-        />
-        <ProComingSoonModal
-          open={comingSoonOpen}
-          onClose={() => setComingSoonOpen(false)}
-          planName="Pro"
         />
       </>
     ),

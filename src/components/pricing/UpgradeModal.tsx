@@ -5,10 +5,10 @@ import { X, Sparkles, Check } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { useState, useEffect } from 'react';
+import { useRouter } from 'next/navigation';
 import type { PlanId } from '@/types/subscription';
 import { PRO_PLAN_FEATURES, PLANS, calculateSavings, formatPrice, getPlanPrice } from '@/lib/plans';
 import { useCurrency } from '@/hooks/use-currency';
-import { ProComingSoonModal } from './ProComingSoonModal';
 
 interface UpgradeModalProps {
   open: boolean;
@@ -27,7 +27,7 @@ export function UpgradeModal({
   featureName = 'this feature',
 }: UpgradeModalProps) {
   const { currency } = useCurrency();
-  const [comingSoonOpen, setComingSoonOpen] = useState(false);
+  const router = useRouter();
 
   // Close on Escape key
   useEffect(() => {
@@ -46,7 +46,7 @@ export function UpgradeModal({
 
   const onUpgrade = () => {
     onClose();
-    setComingSoonOpen(true);
+    router.push('/pricing');
   };
   const highlightedFeatures = PRO_PLAN_FEATURES.slice(0, 5);
   const displayTitle = title || `Unlock ${featureName}`;
@@ -165,11 +165,7 @@ export function UpgradeModal({
         )}
       </AnimatePresence>
 
-      <ProComingSoonModal
-        open={comingSoonOpen}
-        onClose={() => setComingSoonOpen(false)}
-        planName="Pro"
-      />
+
     </>
   );
 }
