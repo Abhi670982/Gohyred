@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { motion } from 'framer-motion';
+import { motion, AnimatePresence } from 'framer-motion';
 import Link from 'next/link';
 import { useAuth } from '@clerk/nextjs';
 import { Button } from '@/components/ui/button';
@@ -14,8 +14,21 @@ import {
   ArrowRight,
   ChevronRight,
   BookOpen,
+  Search,
+  Share2,
+  Sparkles,
+  Zap,
+  Target,
+  FileText,
+  BarChart3,
+  SlidersHorizontal,
+  Layers,
+  HelpCircle,
+  TrendingUp,
+  Bookmark,
+  CheckCircle2,
 } from 'lucide-react';
-import { BLOG_POSTS, getBlogPost } from '@/lib/blog-data';
+import { BLOG_POSTS, getBlogPost, BlogPost } from '@/lib/blog-data';
 
 const LinkedinIcon = ({ className }: { className?: string }) => (
   <svg
@@ -58,14 +71,23 @@ export default function BlogClient({ initialPostId }: BlogClientProps) {
   const [selectedPostId, setSelectedPostId] = useState<string | null>(initialPostId || null);
   const [scrollProgress, setScrollProgress] = useState(0);
   const [copied, setCopied] = useState(false);
+  const [selectedCategory, setSelectedCategory] = useState<string>('All');
+  const [searchQuery, setSearchQuery] = useState<string>('');
+
+  // Keep selectedPostId in sync when initialPostId prop changes
+  useEffect(() => {
+    if (initialPostId) {
+      setSelectedPostId(initialPostId);
+    }
+  }, [initialPostId]);
 
   // Checklist State for Getting Started
   const [checklist, setChecklist] = useState([
-    { id: 1, text: "Upload your resume and let the AI build your profile — make sure it's current before you do.", checked: false },
-    { id: 2, text: 'Review your top matches, not just the first one that appears, and read a handful closely.', checked: false },
-    { id: 3, text: 'Save the roles that genuinely interest you rather than applying to everything indiscriminately.', checked: false },
-    { id: 4, text: 'Run the ATS optimizer on your resume before submitting to roles you care most about.', checked: false },
-    { id: 5, text: 'Check your dashboard weekly to see what your search behavior is actually telling you.', checked: false },
+    { id: 1, text: "Upload your resume and let AI generate your profile baseline.", checked: false },
+    { id: 2, text: 'Review top compatibility matches and inspect missing skill gaps.', checked: false },
+    { id: 3, text: 'Save high-priority roles to your pipeline before applying.', checked: false },
+    { id: 4, text: 'Run the ATS keyword optimizer before submitting tailored applications.', checked: false },
+    { id: 5, text: 'Review weekly search trends on your dashboard to optimize role targeting.', checked: false },
   ]);
 
   const toggleCheck = (id: number) => {
@@ -85,10 +107,10 @@ export default function BlogClient({ initialPostId }: BlogClientProps) {
     const handleScroll = () => {
       const totalScroll = document.documentElement.scrollHeight - window.innerHeight;
       if (totalScroll > 0) {
-        setScrollProgress((window.pageYOffset / totalScroll) * 100);
+        setScrollProgress((window.scrollY / totalScroll) * 100);
       }
     };
-    window.addEventListener('scroll', handleScroll);
+    window.addEventListener('scroll', handleScroll, { passive: true });
     return () => window.removeEventListener('scroll', handleScroll);
   }, [selectedPostId]);
 
@@ -103,6 +125,18 @@ export default function BlogClient({ initialPostId }: BlogClientProps) {
 
   const currentPost = selectedPostId ? getBlogPost(selectedPostId) : undefined;
 
+  // Filter blog posts on listing page
+  const categories = ['All', 'Pricing & Plans', 'Career Strategy'];
+  const filteredPosts = BLOG_POSTS.filter((post) => {
+    const matchesCategory = selectedCategory === 'All' || post.category === selectedCategory;
+    const matchesSearch =
+      searchQuery.trim() === '' ||
+      post.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      post.excerpt.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      post.category.toLowerCase().includes(searchQuery.toLowerCase());
+    return matchesCategory && matchesSearch;
+  });
+
   // ──────────────────────────────────────────────────────────
   // RENDER POST ARTICLE VIEW
   // ──────────────────────────────────────────────────────────
@@ -110,378 +144,532 @@ export default function BlogClient({ initialPostId }: BlogClientProps) {
     const isPricingPost = selectedPostId === 'free-vs-pro-pricing-guide';
 
     return (
-      <div className="min-h-screen pt-20 sm:pt-24 pb-20 bg-background relative selection:bg-primary/20">
+      <div className="min-h-screen pt-20 sm:pt-24 pb-24 bg-background relative selection:bg-primary/20">
         {/* Scroll Progress Bar */}
         <div
-          className="fixed top-0 left-0 h-1 bg-primary z-50 transition-all duration-100"
+          className="fixed top-0 left-0 h-1 bg-gradient-to-r from-primary to-purple-500 z-50 transition-all duration-100 ease-out"
           style={{ width: `${scrollProgress}%` }}
         />
 
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 animate-in fade-in slide-in-from-bottom-4 duration-300">
-          {/* Back to Blog List */}
-          <div className="mb-8">
-            <button
-              onClick={() => {
-                setSelectedPostId(null);
-                window.scrollTo(0, 0);
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          {/* Top Breadcrumbs & Back Navigation */}
+          <nav aria-label="Breadcrumb" className="mb-8 flex items-center justify-between">
+            <Link
+              href="/blog"
+              onClick={(e) => {
+                if (!initialPostId) {
+                  e.preventDefault();
+                  setSelectedPostId(null);
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }
               }}
-              className="inline-flex items-center gap-1.5 text-sm font-semibold text-muted-foreground hover:text-foreground transition-colors group cursor-pointer"
+              className="inline-flex items-center gap-2 text-sm font-semibold text-muted-foreground hover:text-foreground transition-colors group cursor-pointer"
             >
-              <ChevronRight className="w-4 h-4 rotate-180 group-hover:-translate-x-0.5 transition-transform" />
-              Back to Blogs
-            </button>
-          </div>
+              <ChevronRight className="w-4 h-4 rotate-180 group-hover:-translate-x-1 transition-transform" />
+              <span>Back to all articles</span>
+            </Link>
+
+            <div className="hidden sm:flex items-center gap-2 text-xs text-muted-foreground">
+              <span>Published {currentPost.date}</span>
+              <span>•</span>
+              <span>{currentPost.readTime}</span>
+            </div>
+          </nav>
 
           {/* ARTICLE HEADER */}
-          <header className="mb-10 border-b border-border/40 pb-8">
-            <Badge variant="pill" className="mb-4 px-4 py-1.5 text-xs font-semibold uppercase tracking-wider">
-              ✦ {currentPost.category}
-            </Badge>
+          <header className="mb-10 max-w-4xl pb-8 border-b border-border">
+            <div className="flex flex-wrap items-center gap-3 mb-4">
+              <Badge variant="pill" className="px-3.5 py-1 text-xs font-semibold uppercase tracking-wider bg-primary/10 text-primary border-primary/20">
+                {currentPost.category}
+              </Badge>
+              <span className="text-xs text-muted-foreground flex items-center gap-1 sm:hidden">
+                <Clock className="w-3.5 h-3.5" />
+                {currentPost.readTime}
+              </span>
+            </div>
 
-            <h1
-              className="text-3xl sm:text-4xl md:text-5xl font-extrabold tracking-tight text-foreground leading-tight mb-5"
-              style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}
-            >
+            <h1 className="text-3xl sm:text-4xl md:text-5xl font-extrabold tracking-tight text-foreground leading-[1.15] mb-5">
               {currentPost.title}
             </h1>
 
-            <p className="text-lg text-muted-foreground leading-relaxed">
+            <p className="text-base sm:text-lg text-muted-foreground leading-relaxed">
               {currentPost.subtitle}
             </p>
           </header>
 
           {/* TWO COLUMN GRID ON DESKTOP */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-start">
             {/* Left Column: Article Body (takes 8 cols) */}
-            <div className="lg:col-span-8 space-y-6 text-muted-foreground text-sm sm:text-base leading-relaxed">
+            <article className="lg:col-span-8 space-y-8 text-foreground/90 text-base sm:text-[17px] leading-relaxed">
               {isPricingPost ? (
                 <>
                   {/* INTRODUCTION */}
-                  <p>
-                    Every job seeker approaches their search with different goals, timelines, and daily application habits. A student or fresher looking for an entry-level opening might only check listings a couple of times a week. Conversely, an active candidate submitting applications daily needs maximum view limits and AI tools like <strong>Resume Analysis</strong> and <strong>ATS Score</strong> evaluations to stay competitive.
-                  </p>
-                  <p>
-                    At Gohyred, we designed our subscription tiers to align with these varying intensity levels. Whether you are comfortably exploring opportunities at zero cost or want unlimited job searches and advanced AI capabilities, there is a plan built for your needs.
-                  </p>
-                  <p>
-                    In this guide, we break down the exact features, quotas, and limits across <strong>Free</strong>, <strong>Pro Monthly</strong>, and <strong>Pro Yearly</strong> so you can make an informed decision and pick the best plan for your job search.
-                  </p>
+                  <div className="space-y-4 text-muted-foreground leading-relaxed">
+                    <p>
+                      Every job seeker approaches their search with different goals, timelines, and daily application habits. A student or fresher looking for an entry-level opening might only check listings a couple of times a week. Conversely, an active candidate submitting applications daily needs maximum view limits and AI tools like <strong className="text-foreground">Resume Analysis</strong> and <strong className="text-foreground">ATS Score</strong> evaluations to stay competitive.
+                    </p>
+                    <p>
+                      At Gohyred, we designed our subscription tiers to align with these varying intensity levels. Whether you are comfortably exploring opportunities at zero cost or want unlimited job searches and advanced AI capabilities, there is a plan built for your needs.
+                    </p>
+                    <p>
+                      In this guide, we break down the exact features, quotas, and limits across <strong className="text-foreground">Free</strong>, <strong className="text-foreground">Pro Monthly</strong>, and <strong className="text-foreground">Pro Yearly</strong> so you can make an informed decision and pick the best plan for your job search.
+                    </p>
+                  </div>
 
                   {/* QUICK PLAN COMPARISON SECTION */}
-                  <section className="pt-6 border-t border-border/40 space-y-4">
-                    <h2 className="text-xl sm:text-2xl font-bold text-foreground" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
-                      Quick Plan Comparison
-                    </h2>
-                    <p>
-                      Here is a clean, side-by-side overview of feature limits across all three Gohyred plans:
-                    </p>
+                  <section className="pt-8 border-t border-border space-y-5">
+                    <div className="space-y-2">
+                      <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
+                        Quick Plan Comparison
+                      </h2>
+                      <p className="text-muted-foreground text-sm sm:text-base">
+                        Here is a clean, side-by-side overview of feature limits across all three Gohyred plans:
+                      </p>
+                    </div>
 
-                    {/* Comparison Card Grid */}
-                    <div className="rounded-2xl border border-border/80 bg-card/60 backdrop-blur-md p-4 sm:p-6 overflow-x-auto shadow-sm my-4">
-                      <table className="w-full text-left text-xs sm:text-sm border-collapse min-w-[500px]">
-                        <thead>
-                          <tr className="border-b border-border/60 text-foreground font-extrabold uppercase text-[11px] tracking-wider">
-                            <th className="py-2.5 px-3">Feature</th>
-                            <th className="py-2.5 px-3">Free (₹0)</th>
-                            <th className="py-2.5 px-3">Pro Monthly (₹99/mo)</th>
-                            <th className="py-2.5 px-3">Pro Yearly (₹999/yr)</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-border/40 text-muted-foreground">
-                          <tr>
-                            <td className="py-2.5 px-3 font-semibold text-foreground">Job Openings Accessed</td>
-                            <td className="py-2.5 px-3">50 per day</td>
-                            <td className="py-2.5 px-3 text-primary font-bold">200 per day</td>
-                            <td className="py-2.5 px-3 text-primary font-bold">250 per day</td>
-                          </tr>
-                          <tr>
-                            <td className="py-2.5 px-3 font-semibold text-foreground">Job Searches</td>
-                            <td className="py-2.5 px-3">2 per day</td>
-                            <td className="py-2.5 px-3 text-emerald-500 font-bold">Unlimited</td>
-                            <td className="py-2.5 px-3 text-emerald-500 font-bold">Unlimited</td>
-                          </tr>
-                          <tr>
-                            <td className="py-2.5 px-3 font-semibold text-foreground">Match My Skills</td>
-                            <td className="py-2.5 px-3">2 per day</td>
-                            <td className="py-2.5 px-3 text-emerald-500 font-bold">Unlimited</td>
-                            <td className="py-2.5 px-3 text-emerald-500 font-bold">Unlimited</td>
-                          </tr>
-                          <tr>
-                            <td className="py-2.5 px-3 font-semibold text-foreground">Premium Job Portals</td>
-                            <td className="py-2.5 px-3 text-amber-500 font-medium">Gated</td>
-                            <td className="py-2.5 px-3 text-emerald-500 font-bold">Included</td>
-                            <td className="py-2.5 px-3 text-emerald-500 font-bold">Included</td>
-                          </tr>
-                          <tr>
-                            <td className="py-2.5 px-3 font-semibold text-foreground">Resume Uploads</td>
-                            <td className="py-2.5 px-3">2 per day</td>
-                            <td className="py-2.5 px-3">5 per day</td>
-                            <td className="py-2.5 px-3 text-primary font-bold">7 per day</td>
-                          </tr>
-                          <tr>
-                            <td className="py-2.5 px-3 font-semibold text-foreground">Resume Analysis</td>
-                            <td className="py-2.5 px-3 text-muted-foreground/60">— Not included</td>
-                            <td className="py-2.5 px-3 text-foreground font-semibold">3 per week</td>
-                            <td className="py-2.5 px-3 text-primary font-bold">5 per week</td>
-                          </tr>
-                          <tr>
-                            <td className="py-2.5 px-3 font-semibold text-foreground">ATS Score</td>
-                            <td className="py-2.5 px-3 text-muted-foreground/60">— Not included</td>
-                            <td className="py-2.5 px-3 text-foreground font-semibold">3 per week</td>
-                            <td className="py-2.5 px-3 text-primary font-bold">5 per week</td>
-                          </tr>
-                          <tr>
-                            <td className="py-2.5 px-3 font-semibold text-foreground">Saved Jobs</td>
-                            <td className="py-2.5 px-3">20 total</td>
-                            <td className="py-2.5 px-3 text-emerald-500 font-bold">Unlimited</td>
-                            <td className="py-2.5 px-3 text-emerald-500 font-bold">Unlimited</td>
-                          </tr>
-                        </tbody>
-                      </table>
+                    {/* Comparison Table */}
+                    <div className="rounded-2xl border border-border bg-card overflow-hidden shadow-sm my-6">
+                      <div className="overflow-x-auto scrollbar-thin">
+                        <table className="w-full text-left text-xs sm:text-sm border-collapse min-w-[540px]">
+                          <thead>
+                            <tr className="border-b border-border bg-muted/50 text-foreground font-bold uppercase text-[11px] tracking-wider">
+                              <th className="py-3 px-4 font-extrabold">Feature</th>
+                              <th className="py-3 px-4 font-extrabold">Free (₹0)</th>
+                              <th className="py-3 px-4 font-extrabold text-primary">Pro Monthly (₹99/mo)</th>
+                              <th className="py-3 px-4 font-extrabold text-primary">Pro Yearly (₹999/yr)</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-border text-muted-foreground">
+                            <tr className="hover:bg-muted/30 transition-colors">
+                              <td className="py-3.5 px-4 font-semibold text-foreground">Job Openings Accessed</td>
+                              <td className="py-3.5 px-4">50 per day</td>
+                              <td className="py-3.5 px-4 text-primary font-bold">200 per day</td>
+                              <td className="py-3.5 px-4 text-primary font-bold">250 per day</td>
+                            </tr>
+                            <tr className="hover:bg-muted/30 transition-colors">
+                              <td className="py-3.5 px-4 font-semibold text-foreground">Job Searches</td>
+                              <td className="py-3.5 px-4">2 per day</td>
+                              <td className="py-3.5 px-4 text-emerald-600 dark:text-emerald-400 font-bold">Unlimited</td>
+                              <td className="py-3.5 px-4 text-emerald-600 dark:text-emerald-400 font-bold">Unlimited</td>
+                            </tr>
+                            <tr className="hover:bg-muted/30 transition-colors">
+                              <td className="py-3.5 px-4 font-semibold text-foreground">Match My Skills</td>
+                              <td className="py-3.5 px-4">2 per day</td>
+                              <td className="py-3.5 px-4 text-emerald-600 dark:text-emerald-400 font-bold">Unlimited</td>
+                              <td className="py-3.5 px-4 text-emerald-600 dark:text-emerald-400 font-bold">Unlimited</td>
+                            </tr>
+                            <tr className="hover:bg-muted/30 transition-colors">
+                              <td className="py-3.5 px-4 font-semibold text-foreground">Resume Uploads</td>
+                              <td className="py-3.5 px-4">2 per day</td>
+                              <td className="py-3.5 px-4">5 per day</td>
+                              <td className="py-3.5 px-4 text-primary font-bold">7 per day</td>
+                            </tr>
+                            <tr className="hover:bg-muted/30 transition-colors">
+                              <td className="py-3.5 px-4 font-semibold text-foreground">Resume Analysis</td>
+                              <td className="py-3.5 px-4 text-muted-foreground/60">— Not included</td>
+                              <td className="py-3.5 px-4 text-foreground font-semibold">3 per week</td>
+                              <td className="py-3.5 px-4 text-primary font-bold">5 per week</td>
+                            </tr>
+                            <tr className="hover:bg-muted/30 transition-colors">
+                              <td className="py-3.5 px-4 font-semibold text-foreground">ATS Score</td>
+                              <td className="py-3.5 px-4 text-muted-foreground/60">— Not included</td>
+                              <td className="py-3.5 px-4 text-foreground font-semibold">3 per week</td>
+                              <td className="py-3.5 px-4 text-primary font-bold">5 per week</td>
+                            </tr>
+                            <tr className="hover:bg-muted/30 transition-colors">
+                              <td className="py-3.5 px-4 font-semibold text-foreground">Saved Jobs</td>
+                              <td className="py-3.5 px-4">20 total</td>
+                              <td className="py-3.5 px-4 text-emerald-600 dark:text-emerald-400 font-bold">Unlimited</td>
+                              <td className="py-3.5 px-4 text-emerald-600 dark:text-emerald-400 font-bold">Unlimited</td>
+                            </tr>
+                          </tbody>
+                        </table>
+                      </div>
                     </div>
                   </section>
 
                   {/* WHO SHOULD CHOOSE FREE */}
-                  <section className="pt-6 border-t border-border/40 space-y-4">
-                    <h2 className="text-xl sm:text-2xl font-bold text-foreground" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
+                  <section className="pt-8 border-t border-border space-y-4">
+                    <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
                       Who Should Choose the Free Plan?
                     </h2>
-                    <p>
-                      The <strong>Free</strong> plan is suitable for users who are exploring Gohyred or searching for jobs occasionally. If you are passively checking new openings or only applying to a few positions per month, Free gives you full access to core search features with zero financial obligation.
+                    <p className="text-muted-foreground leading-relaxed">
+                      The <strong className="text-foreground">Free</strong> plan is suitable for users who are exploring Gohyred or searching for jobs occasionally. If you are passively checking new openings or only applying to a few positions per month, Free gives you full access to core search features with zero financial obligation.
                     </p>
-                    <div className="card-premium p-4 sm:p-5 bg-card/50 border-border/70 space-y-2">
-                      <span className="text-xs font-extrabold uppercase tracking-wider text-foreground block mb-2">Free Plan Overview (₹0 forever)</span>
-                      <ul className="space-y-1.5 text-xs sm:text-sm">
-                        <li className="flex items-center gap-2">
-                          <Check className="w-4 h-4 text-emerald-500 shrink-0" />
-                          <span><strong>50 Job Openings accessed per day</strong> to browse newly aggregated postings.</span>
+
+                    <div className="p-5 sm:p-6 rounded-2xl border border-border bg-card shadow-sm space-y-3">
+                      <div className="flex items-center gap-2">
+                        <Badge variant="outline" className="text-xs font-bold uppercase tracking-wider">
+                          Free Plan Overview (₹0 forever)
+                        </Badge>
+                      </div>
+                      <ul className="space-y-2.5 text-sm text-foreground/85 pt-1">
+                        <li className="flex items-start gap-2.5">
+                          <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                          <span><strong className="text-foreground">50 Job Openings accessed per day</strong> to browse newly aggregated postings.</span>
                         </li>
-                        <li className="flex items-center gap-2">
-                          <Check className="w-4 h-4 text-emerald-500 shrink-0" />
-                          <span><strong>2 Job Searches per day</strong> to run targeted search queries.</span>
+                        <li className="flex items-start gap-2.5">
+                          <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                          <span><strong className="text-foreground">2 Job Searches per day</strong> to run targeted keyword queries.</span>
                         </li>
-                        <li className="flex items-center gap-2">
-                          <Check className="w-4 h-4 text-emerald-500 shrink-0" />
-                          <span><strong>2 Match My Skills uses per day</strong> to test role alignment.</span>
+                        <li className="flex items-start gap-2.5">
+                          <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                          <span><strong className="text-foreground">2 Match My Skills uses per day</strong> to test job compatibility.</span>
                         </li>
-                        <li className="flex items-center gap-2">
-                          <Check className="w-4 h-4 text-emerald-500 shrink-0" />
-                          <span><strong>2 Resume Uploads per day</strong> &amp; up to <strong>20 Saved Jobs</strong> total.</span>
+                        <li className="flex items-start gap-2.5">
+                          <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                          <span><strong className="text-foreground">2 Resume Uploads per day</strong> &amp; up to <strong className="text-foreground">20 Saved Jobs</strong> in your pipeline.</span>
                         </li>
                       </ul>
                     </div>
                   </section>
 
                   {/* WHO SHOULD CHOOSE PRO MONTHLY */}
-                  <section className="pt-6 border-t border-border/40 space-y-4">
-                    <h2 className="text-xl sm:text-2xl font-bold text-foreground" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
+                  <section className="pt-8 border-t border-border space-y-4">
+                    <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
                       Who Should Choose Pro Monthly?
                     </h2>
-                    <p>
-                      The <strong>Pro Monthly</strong> plan (₹99/month + additional charges) is built for active job seekers who want higher daily limits, unlimited searches, unlimited Match My Skills, premium portal access, and AI features. If you are currently submitting applications regularly, Pro Monthly gives you the bandwidth and tools to move fast without long-term contracts.
+                    <p className="text-muted-foreground leading-relaxed">
+                      The <strong className="text-foreground">Pro Monthly</strong> plan (₹99/month + additional charges) is built for active job seekers who want higher daily limits, unlimited searches, unlimited Match My Skills, enhanced view quotas, and AI features. If you are currently submitting applications regularly, Pro Monthly gives you the bandwidth and tools to move fast without long-term contracts.
                     </p>
-                    <div className="card-premium p-4 sm:p-5 bg-card/50 border-primary/20 space-y-2">
-                      <span className="text-xs font-extrabold uppercase tracking-wider text-primary block mb-2">Pro Monthly Overview (₹99/month + charges)</span>
-                      <ul className="space-y-1.5 text-xs sm:text-sm">
-                        <li className="flex items-center gap-2">
-                          <Check className="w-4 h-4 text-emerald-500 shrink-0" />
-                          <span><strong>200 Job Openings accessed per day</strong> for broad market coverage.</span>
+
+                    <div className="p-5 sm:p-6 rounded-2xl border border-primary/30 bg-primary/[0.03] dark:bg-primary/[0.06] shadow-sm space-y-3">
+                      <div className="flex items-center justify-between">
+                        <Badge variant="pill" className="text-xs font-bold uppercase tracking-wider bg-primary/10 text-primary border-primary/20">
+                          Pro Monthly Overview (₹99/month + charges)
+                        </Badge>
+                      </div>
+                      <ul className="space-y-2.5 text-sm text-foreground/85 pt-1">
+                        <li className="flex items-start gap-2.5">
+                          <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                          <span><strong className="text-foreground">200 Job Openings accessed per day</strong> for broad market coverage.</span>
                         </li>
-                        <li className="flex items-center gap-2">
-                          <Check className="w-4 h-4 text-emerald-500 shrink-0" />
-                          <span><strong>Unlimited Job Searches</strong> &amp; <strong>Unlimited Match My Skills</strong>.</span>
+                        <li className="flex items-start gap-2.5">
+                          <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                          <span><strong className="text-foreground">Unlimited Job Searches</strong> &amp; <strong className="text-foreground">Unlimited Match My Skills</strong>.</span>
                         </li>
-                        <li className="flex items-center gap-2">
-                          <Check className="w-4 h-4 text-emerald-500 shrink-0" />
-                          <span><strong>Premium Job Portals included</strong> for direct career page listings.</span>
+                        <li className="flex items-start gap-2.5">
+                          <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                          <span><strong className="text-foreground">3 Resume Analysis reports per week</strong> with AI skill extraction.</span>
                         </li>
-                        <li className="flex items-center gap-2">
-                          <Check className="w-4 h-4 text-emerald-500 shrink-0" />
-                          <span><strong>3 Resume Analysis per week</strong> &amp; <strong>3 ATS Scores per week</strong>.</span>
+                        <li className="flex items-start gap-2.5">
+                          <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                          <span><strong className="text-foreground">3 ATS Score evaluations per week</strong> to optimize resume keywords.</span>
                         </li>
-                        <li className="flex items-center gap-2">
-                          <Check className="w-4 h-4 text-emerald-500 shrink-0" />
-                          <span><strong>5 Resume Uploads per day</strong> &amp; <strong>Unlimited Saved Jobs</strong>.</span>
+                        <li className="flex items-start gap-2.5">
+                          <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                          <span><strong className="text-foreground">5 Resume Uploads per day</strong> &amp; <strong className="text-foreground">Unlimited Saved Jobs</strong>.</span>
                         </li>
                       </ul>
                     </div>
                   </section>
 
                   {/* WHO SHOULD CHOOSE PRO YEARLY */}
-                  <section className="pt-6 border-t border-border/40 space-y-4">
-                    <h2 className="text-xl sm:text-2xl font-bold text-foreground" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
+                  <section className="pt-8 border-t border-border space-y-4">
+                    <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
                       Who Should Choose Pro Yearly?
                     </h2>
-                    <p>
-                      The <strong>Pro Yearly</strong> plan (₹999/year + additional charges) is the <strong>best-value option</strong> for candidates who expect to use Gohyred consistently over a longer period. If you are continuously tracking high-growth roles, looking for contract projects, or advancing your career throughout the year, Pro Yearly delivers the highest available quotas and maximum annual savings.
+                    <p className="text-muted-foreground leading-relaxed">
+                      The <strong className="text-foreground">Pro Yearly</strong> plan (₹999/year + additional charges) is the <strong className="text-foreground">best-value option</strong> for candidates who expect to use Gohyred consistently over a longer period. If you are continuously tracking high-growth roles, looking for contract projects, or advancing your career throughout the year, Pro Yearly delivers the highest available quotas and maximum annual savings.
                     </p>
-                    <div className="card-premium p-4 sm:p-5 bg-gradient-to-br from-primary/10 to-card border-primary/40 space-y-2">
+
+                    <div className="p-5 sm:p-6 rounded-2xl border border-primary/40 bg-gradient-to-br from-primary/[0.08] via-card to-card dark:from-primary/[0.12] dark:via-card dark:to-card shadow-sm space-y-3">
                       <div className="flex items-center justify-between">
-                        <span className="text-xs font-extrabold uppercase tracking-wider text-primary block">Pro Yearly Overview (₹999/year + charges)</span>
-                        <Badge variant="pill" className="text-[10px] bg-primary text-primary-foreground font-extrabold px-2.5 py-0.5 uppercase">Best Value</Badge>
+                        <Badge variant="pill" className="text-xs font-bold uppercase tracking-wider bg-primary/10 text-primary border-primary/20">
+                          Pro Yearly Overview (₹999/year + charges)
+                        </Badge>
+                        <span className="text-[11px] font-extrabold uppercase text-emerald-600 dark:text-emerald-400 tracking-wider">
+                          Best Value
+                        </span>
                       </div>
-                      <ul className="space-y-1.5 text-xs sm:text-sm pt-1">
-                        <li className="flex items-center gap-2">
-                          <Check className="w-4 h-4 text-emerald-500 shrink-0" />
-                          <span><strong>250 Job Openings accessed per day</strong> for maximum market visibility.</span>
+                      <ul className="space-y-2.5 text-sm text-foreground/85 pt-1">
+                        <li className="flex items-start gap-2.5">
+                          <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                          <span><strong className="text-foreground">250 Job Openings accessed per day</strong> for maximum market visibility.</span>
                         </li>
-                        <li className="flex items-center gap-2">
-                          <Check className="w-4 h-4 text-emerald-500 shrink-0" />
-                          <span><strong>Unlimited Job Searches</strong> &amp; <strong>Unlimited Match My Skills</strong>.</span>
+                        <li className="flex items-start gap-2.5">
+                          <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                          <span><strong className="text-foreground">Unlimited Job Searches</strong> &amp; <strong className="text-foreground">Unlimited Match My Skills</strong>.</span>
                         </li>
-                        <li className="flex items-center gap-2">
-                          <Check className="w-4 h-4 text-emerald-500 shrink-0" />
-                          <span><strong>5 Resume Analysis per week</strong> &amp; <strong>5 ATS Scores per week</strong>.</span>
+                        <li className="flex items-start gap-2.5">
+                          <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                          <span><strong className="text-foreground">5 Resume Analysis reports per week</strong> &amp; <strong className="text-foreground">5 ATS Scores per week</strong>.</span>
                         </li>
-                        <li className="flex items-center gap-2">
-                          <Check className="w-4 h-4 text-emerald-500 shrink-0" />
-                          <span><strong>7 Resume Uploads per day</strong> &amp; <strong>Unlimited Saved Jobs</strong>.</span>
+                        <li className="flex items-start gap-2.5">
+                          <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                          <span><strong className="text-foreground">7 Resume Uploads per day</strong> &amp; <strong className="text-foreground">Unlimited Saved Jobs</strong>.</span>
                         </li>
                       </ul>
                     </div>
                   </section>
 
                   {/* FREE VS PRO: WHAT CHANGES */}
-                  <section className="pt-6 border-t border-border/40 space-y-4">
-                    <h2 className="text-xl sm:text-2xl font-bold text-foreground" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
-                      Free vs Pro: What Changes?
-                    </h2>
-                    <p>
-                      When you upgrade from Free to Pro, you unlock major enhancements across eight primary feature areas:
-                    </p>
+                  <section className="pt-8 border-t border-border space-y-5">
+                    <div className="space-y-2">
+                      <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
+                        Free vs Pro: What Changes?
+                      </h2>
+                      <p className="text-muted-foreground leading-relaxed">
+                        When you upgrade from Free to Pro, you unlock major enhancements across seven primary feature areas:
+                      </p>
+                    </div>
 
-                    <div className="space-y-3 pt-2">
-                      <div className="p-3.5 rounded-xl border border-border/70 bg-card/40 space-y-1">
-                        <h4 className="font-bold text-foreground text-sm sm:text-base">1. More Job Openings Access</h4>
-                        <p className="text-xs sm:text-sm text-muted-foreground">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-2">
+                      <div className="p-4 rounded-xl border border-border bg-card shadow-xs space-y-1.5 hover:border-border/80 transition-colors">
+                        <div className="flex items-center gap-2">
+                          <Layers className="w-4 h-4 text-primary shrink-0" />
+                          <h3 className="font-bold text-foreground text-sm sm:text-base">1. Expanded Job Openings Access</h3>
+                        </div>
+                        <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
                           Free caps daily viewing at 50 postings. Pro Monthly expands access to 200 per day, and Pro Yearly expands it to 250 per day so you never miss fresh listings.
                         </p>
                       </div>
 
-                      <div className="p-3.5 rounded-xl border border-border/70 bg-card/40 space-y-1">
-                        <h4 className="font-bold text-foreground text-sm sm:text-base">2. Unlimited Job Searches</h4>
-                        <p className="text-xs sm:text-sm text-muted-foreground">
+                      <div className="p-4 rounded-xl border border-border bg-card shadow-xs space-y-1.5 hover:border-border/80 transition-colors">
+                        <div className="flex items-center gap-2">
+                          <Search className="w-4 h-4 text-primary shrink-0" />
+                          <h3 className="font-bold text-foreground text-sm sm:text-base">2. Unlimited Job Searches</h3>
+                        </div>
+                        <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
                           Remove the 2 per day search limit on Free. Run unlimited queries across titles, locations, and skills as often as needed.
                         </p>
                       </div>
 
-                      <div className="p-3.5 rounded-xl border border-border/70 bg-card/40 space-y-1">
-                        <h4 className="font-bold text-foreground text-sm sm:text-base">3. Unlimited Match My Skills</h4>
-                        <p className="text-xs sm:text-sm text-muted-foreground">
-                          Free limits skill matching to 2 per day. Pro offers unlimited compatibility evaluations against any job posting.
+                      <div className="p-4 rounded-xl border border-border bg-card shadow-xs space-y-1.5 hover:border-border/80 transition-colors">
+                        <div className="flex items-center gap-2">
+                          <Sparkles className="w-4 h-4 text-primary shrink-0" />
+                          <h3 className="font-bold text-foreground text-sm sm:text-base">3. Unlimited Match My Skills</h3>
+                        </div>
+                        <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+                          Free limits skill matching to 2 per day. Pro offers unlimited compatibility evaluations against any job posting in real time.
                         </p>
                       </div>
 
-                      <div className="p-3.5 rounded-xl border border-border/70 bg-card/40 space-y-1">
-                        <h4 className="font-bold text-foreground text-sm sm:text-base">4. Premium Job Portals Access</h4>
-                        <p className="text-xs sm:text-sm text-muted-foreground">
-                          Direct career page listings and premium job portals gated on Free are fully accessible on both Pro plans.
+                      <div className="p-4 rounded-xl border border-border bg-card shadow-xs space-y-1.5 hover:border-border/80 transition-colors">
+                        <div className="flex items-center gap-2">
+                          <FileText className="w-4 h-4 text-primary shrink-0" />
+                          <h3 className="font-bold text-foreground text-sm sm:text-base">4. Higher Resume Upload Limits</h3>
+                        </div>
+                        <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+                          Increase daily resume uploads from 2/day on Free to 5/day on Pro Monthly and 7/day on Pro Yearly for multi-version tailoring.
                         </p>
                       </div>
 
-                      <div className="p-3.5 rounded-xl border border-border/70 bg-card/40 space-y-1">
-                        <h4 className="font-bold text-foreground text-sm sm:text-base">5. Higher Resume Upload Limits</h4>
-                        <p className="text-xs sm:text-sm text-muted-foreground">
-                          Increase daily resume uploads from 2/day on Free to 5/day on Pro Monthly and 7/day on Pro Yearly.
-                        </p>
-                      </div>
-
-                      <div className="p-3.5 rounded-xl border border-border/70 bg-card/40 space-y-1">
-                        <h4 className="font-bold text-foreground text-sm sm:text-base">6. Resume Analysis</h4>
-                        <p className="text-xs sm:text-sm text-muted-foreground">
+                      <div className="p-4 rounded-xl border border-border bg-card shadow-xs space-y-1.5 hover:border-border/80 transition-colors">
+                        <div className="flex items-center gap-2">
+                          <Zap className="w-4 h-4 text-primary shrink-0" />
+                          <h3 className="font-bold text-foreground text-sm sm:text-base">5. In-Depth Resume Analysis</h3>
+                        </div>
+                        <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
                           Not included on Free. Pro Monthly includes 3 Resume Analysis reports per week, and Pro Yearly includes 5 per week.
                         </p>
                       </div>
 
-                      <div className="p-3.5 rounded-xl border border-border/70 bg-card/40 space-y-1">
-                        <h4 className="font-bold text-foreground text-sm sm:text-base">7. ATS Score</h4>
-                        <p className="text-xs sm:text-sm text-muted-foreground">
+                      <div className="p-4 rounded-xl border border-border bg-card shadow-xs space-y-1.5 hover:border-border/80 transition-colors">
+                        <div className="flex items-center gap-2">
+                          <BarChart3 className="w-4 h-4 text-primary shrink-0" />
+                          <h3 className="font-bold text-foreground text-sm sm:text-base">6. Real-Time ATS Score</h3>
+                        </div>
+                        <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
                           Not included on Free. Pro Monthly includes 3 ATS Score evaluations per week, and Pro Yearly includes 5 per week to optimize resume keywords.
                         </p>
                       </div>
 
-                      <div className="p-3.5 rounded-xl border border-border/70 bg-card/40 space-y-1">
-                        <h4 className="font-bold text-foreground text-sm sm:text-base">8. Unlimited Saved Jobs</h4>
-                        <p className="text-xs sm:text-sm text-muted-foreground">
-                          Free limits saved roles to 20 total. Pro provides unlimited saved jobs so you can organize your full pipeline.
+                      <div className="p-4 rounded-xl border border-border bg-card shadow-xs space-y-1.5 hover:border-border/80 transition-colors sm:col-span-2">
+                        <div className="flex items-center gap-2">
+                          <Bookmark className="w-4 h-4 text-primary shrink-0" />
+                          <h3 className="font-bold text-foreground text-sm sm:text-base">7. Unlimited Saved Jobs &amp; Organization</h3>
+                        </div>
+                        <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+                          Free limits saved roles to 20 total. Pro provides unlimited saved jobs so you can organize your full pipeline from discovery to application.
                         </p>
                       </div>
                     </div>
                   </section>
 
                   {/* RECOMMENDATION SUMMARY */}
-                  <section className="pt-6 border-t border-border/40 space-y-4">
-                    <h2 className="text-xl sm:text-2xl font-bold text-foreground" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
+                  <section className="pt-8 border-t border-border space-y-4">
+                    <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
                       Which Gohyred Plan Should You Choose?
                     </h2>
-                    <div className="space-y-2 text-sm sm:text-base">
-                      <p>
-                        <strong>• Choose Free</strong> if you are exploring Gohyred or have occasional job-search needs.
-                      </p>
-                      <p>
-                        <strong>• Choose Pro Monthly</strong> if you are actively searching and want more flexibility, higher daily limits, and AI tools.
-                      </p>
-                      <p>
-                        <strong>• Choose Pro Yearly</strong> if you expect to use Gohyred consistently over a longer period and want the highest available limits at the best annual value.
-                      </p>
+                    <div className="space-y-3 text-sm sm:text-base text-muted-foreground leading-relaxed">
+                      <div className="p-4 rounded-xl border border-border bg-card">
+                        <p>
+                          <strong className="text-foreground">• Choose Free</strong> if you are exploring Gohyred or have occasional job-search needs with low application volume.
+                        </p>
+                      </div>
+                      <div className="p-4 rounded-xl border border-border bg-card">
+                        <p>
+                          <strong className="text-foreground">• Choose Pro Monthly</strong> if you are actively searching and want more flexibility, higher daily limits, and AI tools on a month-to-month basis.
+                        </p>
+                      </div>
+                      <div className="p-4 rounded-xl border border-border bg-card">
+                        <p>
+                          <strong className="text-foreground">• Choose Pro Yearly</strong> if you expect to use Gohyred consistently over a longer period and want the highest available limits at the best annual value.
+                        </p>
+                      </div>
                     </div>
                   </section>
                 </>
               ) : (
-                /* ORIGINAL ARTICLE CONTENT */
+                /* ONE SEARCH EVERY OPPORTUNITY ARTICLE */
                 <>
-                  <p>
-                    If you've job hunted in the last few years, you already know the routine. Open LinkedIn. Search. Scroll. Open a new tab for Indeed. Search again. Scroll again. Check Wellfound. Check ZipRecruiter. Check three company career pages because you heard they're hiring. Copy-paste your resume for the fifth time today, tweaking a line here and there, hoping it slips past whatever filter stands between you and a human recruiter.
-                  </p>
-
-                  <p>
-                    By the time you've done this for an hour, you've barely covered a fraction of the roles actually open to you — and you're exhausted before you've even applied to one.
-                  </p>
-
-                  <p>
-                    This is the problem Gohyred was built to solve. Not by adding another job board to your rotation, but by replacing the rotation entirely. Here's how to use it to actually change the way you search — not just search a little faster.
-                  </p>
-
-                  <section className="pt-6 border-t border-border/40 space-y-4">
-                    <h2 className="text-xl sm:text-2xl font-bold text-foreground" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
-                      The Real Problem Isn't a Lack of Jobs. It's Fragmentation.
-                    </h2>
+                  <div className="space-y-4 text-muted-foreground leading-relaxed">
                     <p>
-                      There is no shortage of open roles right now. The real issue is that they're scattered across dozens of platforms, each with its own login, its own search logic, and its own blind spots. Gohyred exists to close that gap by aggregating live listings from LinkedIn, Indeed, Wellfound, ZipRecruiter, Internshala, and company career pages into a single dashboard.
+                      If you've job hunted in the last few years, you already know the routine. Open LinkedIn. Search. Scroll. Open a new tab for Indeed. Search again. Scroll again. Check Wellfound. Check ZipRecruiter. Check three company career pages because you heard they're hiring. Copy-paste your resume for the fifth time today, tweaking a line here and there, hoping it slips past whatever filter stands between you and a human recruiter.
+                    </p>
+                    <p>
+                      By the time you've done this for an hour, you've barely covered a fraction of the roles actually open to you — and you're exhausted before you've even applied to one.
+                    </p>
+                    <p>
+                      This is the problem Gohyred was built to solve. Not by adding another job board to your rotation, but by replacing the rotation entirely. Here's how to use it to actually change the way you search — not just search a little faster.
+                    </p>
+                  </div>
+
+                  {/* SECTION 1 */}
+                  <section className="pt-8 border-t border-border space-y-4">
+                    <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
+                      1. The Real Problem Isn't a Lack of Jobs. It's Fragmentation.
+                    </h2>
+                    <p className="text-muted-foreground leading-relaxed">
+                      There is no shortage of open roles right now. The real issue is that they're scattered across dozens of platforms, each with its own login, its own search logic, and its own blind spots. A role might be posted on a company's career page and never make it to LinkedIn. Another might live exclusively on a niche board like Internshala or Wellfound. If you're only searching one or two sources, you're not seeing the market — you're seeing a sliver of it.
+                    </p>
+                    <div className="flex flex-wrap gap-2 pt-2">
+                      <span className="px-3 py-1 rounded-lg border border-border bg-muted/40 text-xs font-semibold text-foreground">LinkedIn</span>
+                      <span className="px-3 py-1 rounded-lg border border-border bg-muted/40 text-xs font-semibold text-foreground">Indeed</span>
+                      <span className="px-3 py-1 rounded-lg border border-border bg-muted/40 text-xs font-semibold text-foreground">Wellfound</span>
+                      <span className="px-3 py-1 rounded-lg border border-border bg-muted/40 text-xs font-semibold text-foreground">ZipRecruiter</span>
+                      <span className="px-3 py-1 rounded-lg border border-border bg-muted/40 text-xs font-semibold text-foreground">Internshala</span>
+                      <span className="px-3 py-1 rounded-lg border border-primary/30 bg-primary/10 text-primary text-xs font-bold">Company Career Pages</span>
+                    </div>
+                  </section>
+
+                  {/* SECTION 2 */}
+                  <section className="pt-8 border-t border-border space-y-4">
+                    <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
+                      2. Let AI Do the First Pass, So You Can Focus on the Close
+                    </h2>
+                    <p className="text-muted-foreground leading-relaxed">
+                      Most job seekers spend the majority of their time on the least valuable part of the process: figuring out which jobs are even worth applying to. Reading through descriptions, guessing whether your background is a fit, deciding if it's worth customizing your resume for this one or moving on. That's hours of cognitive load spent before you've written a single word of an application.
+                    </p>
+                    <div className="p-4 rounded-xl border-l-4 border-l-primary border border-border bg-card shadow-xs">
+                      <p className="text-sm italic text-foreground font-medium">
+                        &ldquo;Prioritize your energy on roles where your resume fits best naturally, requiring the least translation.&rdquo;
+                      </p>
+                    </div>
+                  </section>
+
+                  {/* SECTION 3 */}
+                  <section className="pt-8 border-t border-border space-y-4">
+                    <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
+                      3. Build a Profile That Reflects Your Actual Trajectory
+                    </h2>
+                    <p className="text-muted-foreground leading-relaxed">
+                      AI matching is only as good as the resume it's working from. A common mistake job seekers make is uploading an outdated or generic resume and expecting the system to compensate. Garbage in, garbage out still applies, even with AI in the loop.
+                    </p>
+                    <p className="text-muted-foreground leading-relaxed">
+                      This matters even more if you're pivoting industries or roles. If you're a marketer moving into product, or an engineer moving into data science, make sure your resume foregrounds the transferable skills and relevant projects — not just your most recent job title. The matching engine reads what's there, not what's implied.
+                    </p>
+                  </section>
+
+                  {/* SECTION 4 */}
+                  <section className="pt-8 border-t border-border space-y-4">
+                    <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
+                      4. Track, Don't Just Apply
+                    </h2>
+                    <p className="text-muted-foreground leading-relaxed">
+                      One of the most underused habits in any job search is keeping organized track of what you've already looked at, saved, and applied to. It sounds trivial until you're three weeks into a search and can't remember if you already applied to a role, or which version of your resume you sent where.
+                    </p>
+                    <p className="text-muted-foreground leading-relaxed">
+                      Use your dashboard analytics. If your metrics show you're viewing dozens of roles a week but applying to almost none, that's a signal — maybe your criteria are too restrictive, or you're browsing without committing. If you're applying broadly but not hearing back, it's time to optimize your resume rather than simply increasing search volume.
+                    </p>
+                  </section>
+
+                  {/* SECTION 5 */}
+                  <section className="pt-8 border-t border-border space-y-4">
+                    <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
+                      5. Optimize for the Machines Before the Humans
+                    </h2>
+                    <p className="text-muted-foreground leading-relaxed">
+                      Here's an uncomfortable truth about modern hiring: in most companies, your resume is read by an Applicant Tracking System (ATS) before it's ever read by a person. If your resume isn't formatted and worded in a way the ATS can parse correctly, a recruiter may never see it at all — regardless of how qualified you are.
+                    </p>
+                    <p className="text-muted-foreground leading-relaxed">
+                      A good habit: before applying to any role you're genuinely excited about, run your resume through the ATS optimizer against that specific listing. A quick keyword alignment can make the difference between your resume reaching a recruiter's desk and getting filtered out automatically.
+                    </p>
+                  </section>
+
+                  {/* SECTION 6 */}
+                  <section className="pt-8 border-t border-border space-y-4">
+                    <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
+                      6. Think in Systems, Not Applications
+                    </h2>
+                    <p className="text-muted-foreground leading-relaxed">
+                      The biggest shift Gohyred enables isn't a single feature — it's a mindset change. Most people treat job searching as a series of individual, disconnected applications: see a job, apply, repeat. That approach doesn't scale, and it burns you out fast.
+                    </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+                      <div className="p-3.5 rounded-xl border border-border bg-card text-xs sm:text-sm space-y-1">
+                        <span className="font-bold text-foreground block">1. Aggregated Discovery</span>
+                        <span className="text-muted-foreground">Unified feed across multiple boards and direct career pages.</span>
+                      </div>
+                      <div className="p-3.5 rounded-xl border border-border bg-card text-xs sm:text-sm space-y-1">
+                        <span className="font-bold text-foreground block">2. AI Compatibility</span>
+                        <span className="text-muted-foreground">Automated matching score based on extracted resume skills.</span>
+                      </div>
+                      <div className="p-3.5 rounded-xl border border-border bg-card text-xs sm:text-sm space-y-1">
+                        <span className="font-bold text-foreground block">3. Pipeline Tracking</span>
+                        <span className="text-muted-foreground">Structured saved jobs and application lifecycle management.</span>
+                      </div>
+                      <div className="p-3.5 rounded-xl border border-border bg-card text-xs sm:text-sm space-y-1">
+                        <span className="font-bold text-foreground block">4. ATS Optimization</span>
+                        <span className="text-muted-foreground">Keyword suggestions and scoring before final submission.</span>
+                      </div>
+                    </div>
+                  </section>
+
+                  {/* SECTION 7 */}
+                  <section className="pt-8 border-t border-border space-y-4">
+                    <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
+                      7. The Bottom Line
+                    </h2>
+                    <p className="text-muted-foreground leading-relaxed">
+                      A job search doesn't have to feel like a second job. The fragmentation, the repetitive searching, and the guesswork about fit aren't necessary hurdles. Gohyred brings the market back into one place and puts AI to work on the parts of the search that used to eat your time.
+                    </p>
+                    <p className="font-bold text-foreground text-base sm:text-lg">
+                      One search. Every opportunity. That's how modern job searching should work.
                     </p>
                   </section>
                 </>
               )}
-            </div>
+            </article>
 
-            {/* Right Column: Sidebar */}
-            <div className="lg:col-span-4 space-y-6">
+            {/* Right Column: Sticky Sidebar */}
+            <aside aria-label="Sidebar" className="lg:col-span-4 space-y-6 lg:sticky lg:top-28">
               {/* Author details box */}
-              <div className="card-premium p-6 bg-card border-border/80 shadow-sm space-y-4">
-                <span className="text-[10px] font-bold text-muted-foreground/80 uppercase tracking-wider block">Author</span>
+              <div className="p-5 rounded-2xl border border-border bg-card shadow-sm space-y-3">
+                <span className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider block">Author</span>
                 <div className="flex items-center gap-3">
                   <div className="w-10 h-10 rounded-full bg-primary/10 text-primary font-bold flex items-center justify-center border border-primary/20 shrink-0 text-sm">
                     {currentPost.author.avatar}
                   </div>
                   <div className="min-w-0">
-                    <p className="text-sm font-bold text-foreground truncate leading-none">{currentPost.author.name}</p>
-                    <p className="text-xs text-muted-foreground truncate mt-1 leading-none">{currentPost.author.role}</p>
+                    <p className="text-sm font-bold text-foreground truncate">{currentPost.author.name}</p>
+                    <p className="text-xs text-muted-foreground truncate mt-0.5">{currentPost.author.role}</p>
                   </div>
                 </div>
               </div>
 
               {/* Share Card */}
-              <div className="card-premium p-6 bg-card border-border/80 shadow-sm space-y-4">
-                <span className="text-[10px] font-bold text-muted-foreground/80 uppercase tracking-wider block">Share Article</span>
+              <div className="p-5 rounded-2xl border border-border bg-card shadow-sm space-y-3">
+                <span className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider block">Share Article</span>
                 <div className="flex items-center gap-2">
                   <button
                     onClick={handleCopyLink}
-                    className="flex-1 py-2 px-3 rounded-xl border border-border bg-muted/40 hover:bg-muted/80 text-muted-foreground hover:text-foreground text-xs font-semibold transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+                    className="flex-1 py-2 px-3 rounded-xl border border-border bg-muted/40 hover:bg-muted text-muted-foreground hover:text-foreground text-xs font-semibold transition-all flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     {copied ? (
                       <>
                         <Check className="w-3.5 h-3.5 text-emerald-500" />
-                        <span>Copied!</span>
+                        <span className="text-emerald-600 dark:text-emerald-400">Link Copied!</span>
                       </>
                     ) : (
                       <>
@@ -491,47 +679,49 @@ export default function BlogClient({ initialPostId }: BlogClientProps) {
                     )}
                   </button>
                   <a
-                    href="https://twitter.com"
+                    href="https://twitter.com/intent/tweet"
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="p-2 rounded-xl border border-border bg-muted/40 hover:bg-muted/80 text-muted-foreground hover:text-primary transition-all flex items-center justify-center"
+                    aria-label="Share on X (Twitter)"
+                    className="p-2 rounded-xl border border-border bg-muted/40 hover:bg-muted text-muted-foreground hover:text-primary transition-all flex items-center justify-center"
                   >
-                    <TwitterIcon className="w-3.5 h-3.5" />
+                    <TwitterIcon className="w-4 h-4" />
                   </a>
                   <a
-                    href="https://linkedin.com"
+                    href="https://www.linkedin.com/sharing/share-offsite/"
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="p-2 rounded-xl border border-border bg-muted/40 hover:bg-muted/80 text-muted-foreground hover:text-primary transition-all flex items-center justify-center"
+                    aria-label="Share on LinkedIn"
+                    className="p-2 rounded-xl border border-border bg-muted/40 hover:bg-muted text-muted-foreground hover:text-primary transition-all flex items-center justify-center"
                   >
-                    <LinkedinIcon className="w-3.5 h-3.5" />
+                    <LinkedinIcon className="w-4 h-4" />
                   </a>
                 </div>
               </div>
 
               {/* Checklist Card */}
-              <div className="card-premium p-6 bg-card border-border/80 shadow-sm space-y-4">
-                <span className="text-[10px] font-bold text-muted-foreground/80 uppercase tracking-wider block">Getting Started Checklist</span>
+              <div className="p-5 rounded-2xl border border-border bg-card shadow-sm space-y-3">
+                <span className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider block">Getting Started Checklist</span>
                 <div className="space-y-2">
                   {checklist.map((item) => (
                     <div
                       key={item.id}
                       onClick={() => toggleCheck(item.id)}
-                      className={`p-2.5 rounded-xl border transition-all duration-200 flex items-start gap-2.5 cursor-pointer select-none text-[11px] ${
+                      className={`p-2.5 rounded-xl border transition-all duration-200 flex items-start gap-2.5 cursor-pointer select-none text-xs ${
                         item.checked
-                          ? 'border-emerald-500/20 bg-emerald-500/[0.01] text-muted-foreground/70'
-                          : 'border-border bg-background hover:bg-muted/30 text-foreground'
+                          ? 'border-emerald-500/30 bg-emerald-500/[0.04] text-muted-foreground'
+                          : 'border-border bg-card hover:bg-muted/40 text-foreground'
                       }`}
                     >
-                      <div className={`mt-0.5 w-3 h-3 rounded border flex items-center justify-center transition-all duration-200 shrink-0 ${
+                      <div className={`mt-0.5 w-3.5 h-3.5 rounded border flex items-center justify-center transition-all duration-200 shrink-0 ${
                         item.checked
                           ? 'bg-emerald-500 border-emerald-500 text-white'
-                          : 'border-border/80 bg-background'
+                          : 'border-border bg-background'
                       }`}>
-                        {item.checked && <Check className="w-2 h-2 stroke-[3]" />}
+                        {item.checked && <Check className="w-2.5 h-2.5 stroke-[3]" />}
                       </div>
                       <div className="flex-1 min-w-0">
-                        <span className={item.checked ? 'line-through opacity-70' : 'font-medium'}>
+                        <span className={item.checked ? 'line-through opacity-75' : 'font-medium'}>
                           {item.text}
                         </span>
                       </div>
@@ -539,35 +729,63 @@ export default function BlogClient({ initialPostId }: BlogClientProps) {
                   ))}
                 </div>
               </div>
-            </div>
+            </aside>
           </div>
 
           {/* FOOTER CTA SECTION */}
-          <section className="mt-16 pt-12 border-t border-border/60 text-center">
-            <div className="card-premium p-6 sm:p-10 md:p-12 bg-gradient-to-br from-card to-primary/[0.01] border-primary/20 relative overflow-hidden shadow-xl">
-              <div className="absolute top-0 right-0 w-48 h-48 bg-primary/5 rounded-full blur-3xl" />
-              <div className="relative z-10 space-y-6">
-                <h3 className="text-2xl sm:text-3xl font-extrabold" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
-                  {isPricingPost ? 'Ready to Review All Pricing Features?' : 'Start Job Hunting Smarter Today'}
+          <section className="mt-16 pt-12 border-t border-border text-center">
+            <div className="p-8 sm:p-10 md:p-12 rounded-3xl bg-gradient-to-br from-card via-card to-primary/[0.04] border border-primary/20 relative overflow-hidden shadow-lg">
+              <div className="absolute top-0 right-0 w-64 h-64 bg-primary/5 rounded-full blur-3xl pointer-events-none" />
+              <div className="relative z-10 space-y-5 max-w-2xl mx-auto">
+                <Badge variant="pill" className="px-3.5 py-1 text-xs font-semibold uppercase tracking-wider bg-primary/10 text-primary border-primary/20">
+                  Supercharge Your Job Search
+                </Badge>
+                <h3 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-foreground">
+                  {isPricingPost ? 'Ready to Choose Your Plan?' : 'Start Job Hunting Smarter Today'}
                 </h3>
-                <p className="text-muted-foreground text-sm sm:text-base max-w-xl mx-auto leading-relaxed">
+                <p className="text-muted-foreground text-sm sm:text-base leading-relaxed">
                   {isPricingPost
-                    ? 'Review the complete side-by-side feature comparison table and pick the plan that best fits your job search.'
-                    : 'Aggregated live jobs, AI compatibility scores, automated tracking, and ATS optimization tools. Everything you need in one dashboard.'}
+                    ? 'Explore all features with Free or unlock maximum application quotas and AI resume tools with Pro.'
+                    : 'Aggregated live jobs, AI compatibility scores, automated tracking, and ATS optimization tools in one dashboard.'}
                 </p>
 
-                <div className="flex flex-col sm:flex-row gap-3 justify-center pt-2">
-                  <Link href="/pricing#comparison" className="w-full sm:w-auto">
-                    <Button size="lg" className="w-full sm:w-auto rounded-xl font-bold px-8 shadow-md cursor-pointer">
-                      Compare All Features
-                      <ArrowRight className="w-4 h-4 ml-2" />
-                    </Button>
-                  </Link>
-                  <Link href="/pricing" className="w-full sm:w-auto">
-                    <Button size="lg" variant="outline" className="w-full sm:w-auto rounded-xl font-semibold px-8 cursor-pointer">
-                      View Pricing Plans
-                    </Button>
-                  </Link>
+                <div className="flex flex-col sm:flex-row gap-3 justify-center pt-3">
+                  {isPricingPost ? (
+                    <>
+                      <Link href="/pricing" className="w-full sm:w-auto">
+                        <Button size="lg" className="w-full sm:w-auto rounded-xl font-bold px-8 shadow-md cursor-pointer">
+                          View Pricing Plans
+                          <ArrowRight className="w-4 h-4 ml-2" />
+                        </Button>
+                      </Link>
+                      <Link href="/pricing#comparison" className="w-full sm:w-auto">
+                        <Button size="lg" variant="outline" className="w-full sm:w-auto rounded-xl font-semibold px-8 cursor-pointer">
+                          Full Feature Matrix
+                        </Button>
+                      </Link>
+                    </>
+                  ) : isSignedIn ? (
+                    <Link href="/dashboard" className="w-full sm:w-auto">
+                      <Button size="lg" className="w-full sm:w-auto rounded-xl font-bold px-8 shadow-md cursor-pointer">
+                        Go to Dashboard
+                        <ArrowRight className="w-4 h-4 ml-2" />
+                      </Button>
+                    </Link>
+                  ) : (
+                    <>
+                      <Link href="/sign-up" prefetch={false} className="w-full sm:w-auto">
+                        <Button size="lg" className="w-full sm:w-auto rounded-xl font-bold px-8 shadow-md cursor-pointer">
+                          Get Started Free
+                          <ArrowRight className="w-4 h-4 ml-2" />
+                        </Button>
+                      </Link>
+                      <Link href="/jobs" prefetch={false} className="w-full sm:w-auto">
+                        <Button size="lg" variant="outline" className="w-full sm:w-auto rounded-xl font-semibold px-8 cursor-pointer">
+                          Browse Jobs
+                        </Button>
+                      </Link>
+                    </>
+                  )}
                 </div>
               </div>
             </div>
@@ -581,99 +799,163 @@ export default function BlogClient({ initialPostId }: BlogClientProps) {
   // RENDER BLOG LISTING VIEW
   // ────────────────────────────────────────────────────────────────────────
   return (
-    <div className="min-h-screen pt-20 sm:pt-24 pb-20 bg-background">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6">
-        {/* Header */}
-        <div className="text-center max-w-3xl mx-auto mb-12 animate-in fade-in slide-in-from-top-4 duration-300">
-          <Badge variant="pill" className="mb-4 px-4 py-1.5 text-xs font-semibold">
-            ✦ GOHYRED RESOURCES
+    <div className="min-h-screen pt-20 sm:pt-24 pb-24 bg-background">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        {/* Header Hero */}
+        <div className="text-center max-w-3xl mx-auto mb-12 sm:mb-14">
+          <Badge variant="pill" className="mb-4 px-4 py-1.5 text-xs font-semibold uppercase tracking-wider bg-primary/10 text-primary border-primary/20">
+            GOHYRED INSIGHTS &amp; GUIDES
           </Badge>
 
-          <h1
-            className="text-4xl sm:text-5xl font-extrabold mt-4 mb-6 tracking-tight text-foreground leading-tight"
-            style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}
-          >
+          <h1 className="text-3xl sm:text-4xl md:text-5xl font-extrabold tracking-tight text-foreground leading-[1.15] mb-5">
             Career Insights &amp; <span className="gradient-brand-text">AI Strategies</span>
           </h1>
 
-          <p className="text-muted-foreground text-lg leading-relaxed">
-            Stay ahead of the curve with expert guides on pricing plans, resume optimization, automated job matching, and career navigation strategies.
+          <p className="text-muted-foreground text-base sm:text-lg leading-relaxed">
+            Expert guides on plan comparisons, resume optimization, automated job matching, and modern career navigation strategies.
           </p>
         </div>
 
+        {/* Filter & Search Bar */}
+        <div className="max-w-5xl mx-auto mb-10 space-y-4">
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-4 p-2 rounded-2xl border border-border bg-card shadow-xs">
+            {/* Category Filter Pills */}
+            <div className="flex items-center gap-1.5 overflow-x-auto w-full sm:w-auto p-1 scrollbar-none">
+              {categories.map((cat) => (
+                <button
+                  key={cat}
+                  onClick={() => setSelectedCategory(cat)}
+                  className={`px-4 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
+                    selectedCategory === cat
+                      ? 'bg-primary text-primary-foreground shadow-xs'
+                      : 'text-muted-foreground hover:text-foreground hover:bg-muted/60'
+                  }`}
+                >
+                  {cat}
+                </button>
+              ))}
+            </div>
+
+            {/* Search Input */}
+            <div className="relative w-full sm:w-72">
+              <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
+              <input
+                type="text"
+                placeholder="Search articles..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="w-full pl-9 pr-4 py-2 rounded-xl border border-border bg-background text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/30 transition-all"
+              />
+            </div>
+          </div>
+        </div>
+
         {/* Blog Post List */}
-        <div className="max-w-5xl mx-auto space-y-8">
-          {BLOG_POSTS.map((post, idx) => (
-            <motion.div
-              key={post.id}
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.4, delay: idx * 0.1 }}
-              className="card-premium overflow-hidden shadow-sm flex flex-col md:flex-row items-stretch border border-border/80 dark:border-border/50 transition-all duration-300 group"
-            >
-              {/* Left Side: Post details */}
-              <div className="p-6 sm:p-8 flex flex-col justify-between flex-1">
-                <div>
-                  <div className="flex items-center gap-3 text-xs text-muted-foreground/60 font-semibold mb-3">
-                    <Badge variant="outline" className="text-[10px] uppercase font-bold py-0.5 px-2">
-                      {post.category}
-                    </Badge>
-                    <span className="flex items-center gap-1">
-                      <Calendar className="w-3.5 h-3.5" />
-                      {post.date}
-                    </span>
-                    <span>•</span>
-                    <span className="flex items-center gap-1">
-                      <Clock className="w-3.5 h-3.5" />
-                      {post.readTime}
-                    </span>
-                  </div>
-
-                  <h3
-                    className="text-xl sm:text-2xl font-extrabold mb-3 uppercase text-foreground dark:text-white group-hover:text-primary transition-colors duration-300 tracking-wide leading-tight cursor-pointer font-sans"
-                    onClick={() => {
-                      setSelectedPostId(post.id);
-                      window.scrollTo(0, 0);
-                    }}
-                  >
-                    {post.title}
-                  </h3>
-
-                  <p className="text-muted-foreground text-sm leading-relaxed mb-4">
-                    {post.excerpt}
-                  </p>
-                </div>
-
-                {/* Author information */}
-                <div className="flex items-center gap-2 pt-4 border-t border-border/30 mt-2">
-                  <div className="w-7 h-7 rounded-full bg-primary/10 text-primary text-[10px] font-bold flex items-center justify-center border border-primary/20 shrink-0">
-                    {post.author.avatar}
-                  </div>
-                  <div className="min-w-0">
-                    <p className="text-[11px] font-bold text-foreground truncate leading-none">{post.author.name}</p>
-                    <p className="text-[9px] text-muted-foreground truncate mt-0.5">{post.author.role}</p>
-                  </div>
-                </div>
-              </div>
-
-              {/* Right Side: Action Container Button */}
-              <div
+        <div className="max-w-5xl mx-auto space-y-6">
+          {filteredPosts.length === 0 ? (
+            <div className="text-center py-16 px-4 rounded-2xl border border-border bg-card space-y-3">
+              <BookOpen className="w-10 h-10 text-muted-foreground mx-auto opacity-50" />
+              <h3 className="text-lg font-bold text-foreground">No articles found</h3>
+              <p className="text-sm text-muted-foreground max-w-sm mx-auto">
+                No matching posts for &ldquo;{searchQuery}&rdquo;. Try selecting a different category or clearing your search.
+              </p>
+              <Button
+                variant="outline"
+                size="sm"
                 onClick={() => {
-                  setSelectedPostId(post.id);
-                  window.scrollTo(0, 0);
+                  setSelectedCategory('All');
+                  setSearchQuery('');
                 }}
-                className="md:w-[260px] min-h-[160px] md:min-h-auto border-t md:border-t-0 md:border-l border-border/80 bg-transparent hover:bg-muted/30 rounded-r-none md:rounded-r-2xl flex flex-col items-center justify-center p-6 text-center cursor-pointer transition-colors duration-300 shrink-0 group/btn"
+                className="rounded-xl mt-2 cursor-pointer"
               >
-                <div className="flex flex-col items-center gap-3">
-                  <BookOpen className="w-10 h-10 text-primary group-hover/btn:scale-110 transition-transform duration-300" />
-                  <span className="flex items-center gap-2 text-xs font-bold uppercase text-foreground tracking-wider group-hover/btn:text-primary transition-colors">
-                    READ ARTICLE
-                    <ArrowRight className="w-4 h-4" />
-                  </span>
+                Reset Filters
+              </Button>
+            </div>
+          ) : (
+            filteredPosts.map((post, idx) => (
+              <motion.article
+                key={post.id}
+                initial={{ opacity: 0, y: 16 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.35, delay: idx * 0.08 }}
+                className="rounded-2xl border border-border bg-card shadow-sm hover:shadow-md hover:border-primary/30 transition-all duration-300 flex flex-col md:flex-row items-stretch overflow-hidden group"
+              >
+                {/* Left: Article Details */}
+                <div className="p-6 sm:p-8 flex flex-col justify-between flex-1 space-y-4">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground font-semibold mb-3">
+                      <Badge variant="outline" className="text-[10px] uppercase font-bold py-0.5 px-2.5 border-border">
+                        {post.category}
+                      </Badge>
+                      <span className="flex items-center gap-1">
+                        <Calendar className="w-3.5 h-3.5" />
+                        {post.date}
+                      </span>
+                      <span>•</span>
+                      <span className="flex items-center gap-1">
+                        <Clock className="w-3.5 h-3.5" />
+                        {post.readTime}
+                      </span>
+                    </div>
+
+                    <Link
+                      href={`/blog/${post.slug}`}
+                      onClick={(e) => {
+                        if (!initialPostId) {
+                          e.preventDefault();
+                          setSelectedPostId(post.id);
+                          window.scrollTo({ top: 0, behavior: 'smooth' });
+                        }
+                      }}
+                      className="block group/title"
+                    >
+                      <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground group-hover/title:text-primary transition-colors leading-snug mb-3">
+                        {post.title}
+                      </h2>
+                    </Link>
+
+                    <p className="text-muted-foreground text-sm sm:text-[15px] leading-relaxed">
+                      {post.excerpt}
+                    </p>
+                  </div>
+
+                  {/* Author Info */}
+                  <div className="flex items-center gap-3 pt-4 border-t border-border">
+                    <div className="w-8 h-8 rounded-full bg-primary/10 text-primary text-[11px] font-bold flex items-center justify-center border border-primary/20 shrink-0">
+                      {post.author.avatar}
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-foreground truncate">{post.author.name}</p>
+                      <p className="text-[11px] text-muted-foreground truncate">{post.author.role}</p>
+                    </div>
+                  </div>
                 </div>
-              </div>
-            </motion.div>
-          ))}
+
+                {/* Right: Read Article Button Box */}
+                <Link
+                  href={`/blog/${post.slug}`}
+                  onClick={(e) => {
+                    if (!initialPostId) {
+                      e.preventDefault();
+                      setSelectedPostId(post.id);
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }
+                  }}
+                  className="md:w-[220px] border-t md:border-t-0 md:border-l border-border bg-muted/20 hover:bg-primary/[0.04] dark:hover:bg-primary/[0.08] flex flex-col items-center justify-center p-6 text-center transition-all duration-300 shrink-0 group/action"
+                >
+                  <div className="flex flex-col items-center gap-2.5">
+                    <div className="w-12 h-12 rounded-2xl bg-card border border-border flex items-center justify-center group-hover/action:border-primary/40 group-hover/action:scale-105 transition-all shadow-xs">
+                      <BookOpen className="w-5 h-5 text-primary" />
+                    </div>
+                    <span className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-foreground group-hover/action:text-primary transition-colors">
+                      Read Guide
+                      <ArrowRight className="w-3.5 h-3.5 group-hover/action:translate-x-1 transition-transform" />
+                    </span>
+                  </div>
+                </Link>
+              </motion.article>
+            ))
+          )}
         </div>
       </div>
     </div>
