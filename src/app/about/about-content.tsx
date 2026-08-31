@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import {
   Search,
@@ -91,7 +91,7 @@ export default function AboutContent() {
           </p>
           <div className="text-muted-foreground text-lg max-w-3xl mx-auto leading-relaxed text-center">
             <p>
-              Gohyred was built to solve a problem every job seeker knows too well: opportunities scattered across dozens of different websites, each with its own login, format, and search filters. We believe finding your next role shouldn't mean juggling ten browser tabs ΓÇö it should take one search.
+              Gohyred was built to solve a problem every job seeker knows too well: opportunities scattered across dozens of different websites, each with its own login, format, and search filters. We believe finding your next role shouldn't mean juggling ten browser tabs — it should take one search.
             </p>
           </div>
         </motion.div>
@@ -121,7 +121,7 @@ export default function AboutContent() {
                 </div>
                 <h3 className="text-xl font-bold mb-4" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>AI Resume Matching</h3>
                 <p className="text-muted-foreground leading-relaxed text-left">
-                  Using AI, Gohyred parses your resume the moment you upload it ΓÇö automatically extracting your skills, experience, and project history to build a complete professional profile. From there, our matching engine compares your profile against thousands of live openings and calculates a precise compatibility score for each one, so you know exactly where you stand before you apply.
+                  Using AI, Gohyred parses your resume the moment you upload it — automatically extracting your skills, experience, and project history to build a complete professional profile. From there, our matching engine compares your profile against thousands of live openings and calculates a precise compatibility score for each one, so you know exactly where you stand before you apply.
                 </p>
               </div>
             </div>
