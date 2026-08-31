@@ -10,6 +10,8 @@
     "build": "next build --webpack",
     "start": "next start",
     "lint": "eslint",
+    "crawl:startup-radar": "npx tsx scripts/run-startup-radar-crawl.ts",
+    "crawl:startup-radar:write": "npx tsx scripts/run-startup-radar-crawl.ts --write",
     "postinstall": "prisma generate"
   },
   "dependencies": {
