@@ -374,7 +374,7 @@ export async function GET(req: NextRequest) {
           incMetric("hit");
           if (tracker.enabled) console.log(`[jobs-cache] key=${cacheKey.slice(0, 60)}.. hit=fresh tier=${cacheTierSuffix} src=${source || 'all'} page=${page}`);
           const resp = NextResponse.json({ success: true, data: cached.data, total: cached.total, page: cached.page, totalPages: cached.totalPages });
-          resp.headers.set("Cache-Control", "public, max-age=300, stale-while-revalidate=600");
+          resp.headers.set("Cache-Control", "private, no-store");
           resp.headers.set("X-Jobs-Version", globalVersion);
           resp.headers.set("X-Jobs-Source-Version", sourceCat);
           return tracker.applyHeaders(resp);
@@ -422,7 +422,7 @@ export async function GET(req: NextRequest) {
             return { data: dbJobs.map(mapJobListJob), total, page, totalPages: Math.ceil(total / limit) || 1 };
           });
           const resp = NextResponse.json({ success: true, data: cached.data, total: cached.total, page: cached.page, totalPages: cached.totalPages });
-          resp.headers.set("Cache-Control", "public, max-age=0, stale-while-revalidate=600");
+          resp.headers.set("Cache-Control", "private, no-store");
           resp.headers.set("X-Jobs-Version", globalVersion);
           resp.headers.set("X-Jobs-Source-Version", sourceCat);
           return tracker.applyHeaders(resp);
@@ -439,7 +439,7 @@ export async function GET(req: NextRequest) {
         if (waited) {
           incMetric("hit");
           const resp = NextResponse.json({ success: true, data: waited.data, total: waited.total, page: waited.page, totalPages: waited.totalPages });
-          resp.headers.set("Cache-Control", "public, max-age=300, stale-while-revalidate=600");
+          resp.headers.set("Cache-Control", "private, no-store");
           resp.headers.set("X-Jobs-Version", globalVersion);
           resp.headers.set("X-Jobs-Source-Version", sourceCat);
           return tracker.applyHeaders(resp);
@@ -504,7 +504,7 @@ export async function GET(req: NextRequest) {
         tracker.incCacheOp(1);
 
         const resp = NextResponse.json({ success: true, data: jobs, total, page, totalPages });
-        resp.headers.set("Cache-Control", "public, max-age=300, stale-while-revalidate=600");
+        resp.headers.set("Cache-Control", "private, no-store");
         resp.headers.set("X-Jobs-Version", globalVersion);
         resp.headers.set("X-Jobs-Source-Version", sourceCat);
         return tracker.applyHeaders(resp);
