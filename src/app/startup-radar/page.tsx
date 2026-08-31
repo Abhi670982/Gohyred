@@ -267,56 +267,80 @@ export default function StartupRadarPage() {
     <main className="flex-1 h-full min-h-0 flex flex-col overflow-hidden">
       {/* ─── Header ──────────────────────────────────────────────────────── */}
       <div className="flex-shrink-0 border-b border-border/60 bg-card/40 backdrop-blur-md">
-        <div className="max-w-[1600px] mx-auto px-4 py-2">
-          {/* Page Title & Search Bar Row */}
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-2">
-            {/* Title & Subtitle */}
-            <div className="min-w-0">
-              <h1 className="text-base sm:text-lg font-bold truncate flex items-center gap-1.5" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
-                <span className="text-foreground">Startup Radar</span>
-                <span className="text-muted-foreground text-sm">✨</span>
-              </h1>
-              <p className="text-[11px] text-muted-foreground mt-0.5 hidden md:block">
-                Discover startups in Delhi NCR and see who&apos;s hiring.
-              </p>
+        <div className="max-w-[1600px] mx-auto px-3 py-1.5">
+          {/* Single compact row: Title + Filters + Search + Actions */}
+          <div className="flex items-center gap-2 min-w-0">
+            {/* Title */}
+            <h1 className="text-sm sm:text-base font-bold truncate flex-shrink-0" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
+              <span className="text-foreground">Startup Radar</span>
+            </h1>
+
+            {/* Filters (inline beside title) */}
+            <div className="hidden md:flex items-center gap-1 min-w-0 flex-shrink">
+              <StartupFilters
+                selectedArea={selectedArea}
+                showExpanded={showFilters}
+                hasActiveFilters={hasActiveFilters}
+                onAreaChange={(v) => handleFilterChange(setSelectedArea, v)}
+                onToggleExpanded={() => setShowFilters(!showFilters)}
+                onClearAll={clearFilters}
+              />
             </div>
 
-            {/* Search Bar & Primary Submit Action */}
-            <div className="w-full md:w-auto flex items-center gap-2">
-              <div className="relative group w-full md:w-56 lg:w-64">
-                <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground group-focus-within:text-primary transition-colors" />
-                <Input
-                  value={searchInput}
-                  onChange={(e) => handleSearchChange(e.target.value)}
-                  placeholder="Search startups, sectors, roles..."
-                  className="pl-8 pr-7 h-8 rounded-lg bg-muted/40 border-border/60 text-xs focus-visible:ring-1 focus-visible:ring-primary/30 transition-all w-full"
-                />
-                {searchInput ? (
-                  <button onClick={() => handleSearchChange('')} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground">
-                    <X className="w-3 h-3" />
-                  </button>
-                ) : (
-                  <div className="hidden sm:block absolute right-2.5 top-1/2 -translate-y-1/2 text-[9px] font-medium text-muted-foreground/60 bg-background/50 border border-border/40 px-1 py-0.5 rounded">
-                    /
-                  </div>
-                )}
-              </div>
+            {/* Spacer */}
+            <div className="flex-1" />
 
-              {/* Primary Action Button */}
-              <Button
-                onClick={handleOpenSubmitModal}
-                size="sm"
-                className="h-8 px-3 rounded-lg text-xs font-semibold gap-1 flex-shrink-0 bg-primary text-primary-foreground shadow-sm hover:shadow transition-all"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Submit Startup</span>
-                <span className="sm:hidden">Submit</span>
-              </Button>
+            {/* Search */}
+            <div className="relative group w-40 lg:w-48 flex-shrink-0">
+              <Search className="absolute left-2 top-1/2 -translate-y-1/2 w-3 h-3 text-muted-foreground group-focus-within:text-primary transition-colors" />
+              <Input
+                value={searchInput}
+                onChange={(e) => handleSearchChange(e.target.value)}
+                placeholder="Search..."
+                className="pl-7 pr-6 h-7 rounded-md bg-muted/40 border-border/60 text-[11px] focus-visible:ring-1 focus-visible:ring-primary/30 transition-all w-full"
+              />
+              {searchInput ? (
+                <button onClick={() => handleSearchChange('')} className="absolute right-1.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground">
+                  <X className="w-2.5 h-2.5" />
+                </button>
+              ) : (
+                <div className="hidden sm:block absolute right-1.5 top-1/2 -translate-y-1/2 text-[8px] font-medium text-muted-foreground/60 bg-background/50 border border-border/40 px-0.5 py-px rounded">
+                  /
+                </div>
+              )}
+            </div>
+
+            {/* Submit Startup */}
+            <Button
+              onClick={handleOpenSubmitModal}
+              size="sm"
+              className="h-7 px-2.5 rounded-md text-[11px] font-semibold gap-1 flex-shrink-0 bg-primary text-primary-foreground shadow-sm hover:shadow transition-all"
+            >
+              <Plus className="w-3 h-3" />
+              <span className="hidden sm:inline">Submit</span>
+              <span className="sm:hidden">+</span>
+            </Button>
+
+            {/* Map / Grid Toggle */}
+            <div className="flex items-center bg-muted/40 rounded-md p-px border border-border/60 flex-shrink-0">
+              {(['map', 'grid'] as const).map(mode => (
+                <button
+                  key={mode}
+                  onClick={() => setViewMode(mode)}
+                  className={cn(
+                    'flex items-center gap-0.5 px-2 py-0.5 rounded text-[10px] font-medium transition-all',
+                    viewMode === mode ? 'bg-primary/10 text-primary border border-primary/20 shadow-sm font-semibold' : 'text-muted-foreground hover:text-foreground transparent'
+                  )}
+                >
+                  {mode === 'map' ? <Map className="w-2.5 h-2.5" /> : <LayoutGrid className="w-2.5 h-2.5" />}
+                  {mode === 'map' ? 'Map' : 'Grid'}
+                </button>
+              ))}
             </div>
           </div>
 
-          {/* Filters Row */}
-          <div className="mt-1.5 flex items-center justify-between gap-2 min-w-0">
+          {/* Mobile filters row (shown only on small screens) */}
+          <div className="flex md:hidden items-center gap-2 mt-1 min-w-0">
             <StartupFilters
               selectedArea={selectedArea}
               showExpanded={showFilters}
@@ -325,23 +349,6 @@ export default function StartupRadarPage() {
               onToggleExpanded={() => setShowFilters(!showFilters)}
               onClearAll={clearFilters}
             />
-
-            {/* View Toggle */}
-            <div className="flex items-center bg-muted/40 rounded-lg p-0.5 border border-border/60 ml-3 flex-shrink-0">
-              {(['map', 'grid'] as const).map(mode => (
-                <button
-                  key={mode}
-                  onClick={() => setViewMode(mode)}
-                  className={cn(
-                    'flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium transition-all',
-                    viewMode === mode ? 'bg-primary/10 text-primary border border-primary/20 shadow-sm font-semibold' : 'text-muted-foreground hover:text-foreground transparent'
-                  )}
-                >
-                  {mode === 'map' ? <Map className="w-3 h-3" /> : <LayoutGrid className="w-3 h-3" />}
-                  {mode === 'map' ? 'Map' : 'Grid'}
-                </button>
-              ))}
-            </div>
           </div>
         </div>
       </div>

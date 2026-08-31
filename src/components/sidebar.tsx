@@ -100,7 +100,7 @@ function NavLink({ item, collapsed, pathname, onClick }: {
     return (
       <Tooltip delayDuration={0}>
         <TooltipTrigger asChild>{link}</TooltipTrigger>
-        <TooltipContent side="right" className="rounded-lg text-xs font-medium">{item.label}</TooltipContent>
+        <TooltipContent side="right" className="rounded-lg text-xs font-medium z-[9999]">{item.label}</TooltipContent>
       </Tooltip>
     );
   }
@@ -239,7 +239,7 @@ export default function Sidebar() {
                   <Sparkles className="w-4 h-4" />
                 </button>
               </TooltipTrigger>
-              <TooltipContent side="right" className="rounded-lg text-xs font-medium">
+              <TooltipContent side="right" className="rounded-lg text-xs font-medium z-[9999]">
                 Upgrade to Pro
               </TooltipContent>
             </Tooltip>
@@ -284,7 +284,7 @@ export default function Sidebar() {
                 </AnimatePresence>
               </Link>
             </TooltipTrigger>
-            {collapsed && <TooltipContent side="right" className="rounded-lg text-xs">{user.fullName}</TooltipContent>}
+            {collapsed && <TooltipContent side="right" className="rounded-lg text-xs z-[9999]">{user.fullName}</TooltipContent>}
           </Tooltip>
         ) : (
           <div className="flex items-center gap-3 flex-1">
