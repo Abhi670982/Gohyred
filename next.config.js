@@ -38,13 +38,14 @@ const nextConfig = {
   serverExternalPackages: ["pdf-parse", "mammoth", "puppeteer", "puppeteer-core"],
 
   async headers() {
+    const isDev = process.env.NODE_ENV !== 'production';
     return [
       {
         source: "/(.*)",
         headers: [
           {
             key: "Strict-Transport-Security",
-            value: "max-age=63072000; includeSubDomains; preload",
+            value: isDev ? "max-age=0" : "max-age=63072000; includeSubDomains; preload",
           },
           {
             key: "X-Content-Type-Options",
@@ -62,6 +63,24 @@ const nextConfig = {
             key: "Permissions-Policy",
             value: "camera=(), microphone=(), geolocation=()",
           },
+          ...(isDev ? [
+            {
+              key: "Cache-Control",
+              value: "no-store, no-cache, must-revalidate, proxy-revalidate",
+            },
+            {
+              key: "Pragma",
+              value: "no-cache",
+            },
+            {
+              key: "Expires",
+              value: "0",
+            },
+            {
+              key: "Surrogate-Control",
+              value: "no-store",
+            },
+          ] : []),
         ],
       },
       {
