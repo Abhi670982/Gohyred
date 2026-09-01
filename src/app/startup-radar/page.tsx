@@ -13,7 +13,7 @@ import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 
 import StartupCard from '@/components/startup-radar/startup-card';
-import StartupFilters, { ExpandedFilterBar, FUNDING_STAGE_MAP } from '@/components/startup-radar/startup-filters';
+import StartupFilters from '@/components/startup-radar/startup-filters';
 import StartupSidebar from '@/components/startup-radar/startup-sidebar';
 import StartupDetailPanel from '@/components/startup-radar/startup-detail-panel';
 import { MapLoadingOverlay, GridSkeleton } from '@/components/startup-radar/startup-loading';
@@ -68,12 +68,10 @@ export default function StartupRadarPage() {
   const [searchInput, setSearchInput] = useState('');
   const [activeSearch, setActiveSearch] = useState('');
   const [selectedArea, setSelectedArea] = useState('All Areas');
-  const [selectedSector, setSelectedSector] = useState('All Sectors');
-  const [selectedFunding, setSelectedFunding] = useState('All Stages');
   const [selectedHiring, setSelectedHiring] = useState('All Startups');
   const [totalCount, setTotalCount] = useState(0);
   const [selectedStartup, setSelectedStartup] = useState<Startup | null>(null);
-  const [showFilters, setShowFilters] = useState(false);
+
   const [showMobileList, setShowMobileList] = useState(false);
   const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(false);
 
@@ -159,31 +157,6 @@ export default function StartupRadarPage() {
       });
     }
 
-    // Sector filter
-    if (selectedSector !== 'All Sectors') {
-      if (selectedSector === 'Other') {
-        const explicitSectors = ['ai', 'saas', 'fintech', 'edtech', 'healthtech', 'e-commerce', 'ecommerce', 'mobility', 'developer tools'];
-        result = result.filter((s) => {
-          const sector = (s.sector || '').toLowerCase().trim();
-          return !sector || !explicitSectors.some(es => sector.includes(es));
-        });
-      } else {
-        const sectorLower = selectedSector.toLowerCase();
-        result = result.filter((s) => {
-          const sector = (s.sector || '').toLowerCase();
-          return sector.includes(sectorLower);
-        });
-      }
-    }
-
-    // Funding stage filter
-    if (selectedFunding !== 'All Stages') {
-      const stage = FUNDING_STAGE_MAP[selectedFunding];
-      if (stage) {
-        result = result.filter((s) => s.fundingStage === stage);
-      }
-    }
-
     // Hiring status filter — use precomputed activeJobCount
     if (selectedHiring === 'Hiring Now') {
       result = result.filter((s) => s.activeJobCount > 0);
@@ -203,7 +176,7 @@ export default function StartupRadarPage() {
     }
 
     return result;
-  }, [startups, selectedArea, selectedSector, selectedFunding, selectedHiring, activeSearch]);
+  }, [startups, selectedArea, selectedHiring, activeSearch]);
 
   /* ─── Search debounce ───────────────────────────────────────────────────── */
 
@@ -226,8 +199,6 @@ export default function StartupRadarPage() {
     setSearchInput('');
     setActiveSearch('');
     setSelectedArea('All Areas');
-    setSelectedSector('All Sectors');
-    setSelectedFunding('All Stages');
     setSelectedHiring('All Startups');
     setSelectedStartup(null);
   }, []);
@@ -235,8 +206,6 @@ export default function StartupRadarPage() {
   const hasActiveFilters = Boolean(
     activeSearch ||
     selectedArea !== 'All Areas' ||
-    selectedSector !== 'All Sectors' ||
-    selectedFunding !== 'All Stages' ||
     selectedHiring === 'Hiring Now'
   );
 
@@ -298,10 +267,10 @@ export default function StartupRadarPage() {
             <div className="hidden md:flex items-center gap-1 min-w-0 flex-shrink">
               <StartupFilters
                 selectedArea={selectedArea}
-                showExpanded={showFilters}
+                selectedHiring={selectedHiring}
                 hasActiveFilters={hasActiveFilters}
                 onAreaChange={(v) => handleFilterChange(setSelectedArea, v)}
-                onToggleExpanded={() => setShowFilters(!showFilters)}
+                onHiringChange={(v) => handleFilterChange(setSelectedHiring, v)}
                 onClearAll={clearFilters}
               />
             </div>
@@ -359,13 +328,13 @@ export default function StartupRadarPage() {
           </div>
 
           {/* Mobile filters row (shown only on small screens) */}
-          <div className="flex md:hidden items-center gap-2 mt-1 min-w-0">
+          <div className="flex md:hidden items-center gap-1.5 mt-1 min-w-0">
             <StartupFilters
               selectedArea={selectedArea}
-              showExpanded={showFilters}
+              selectedHiring={selectedHiring}
               hasActiveFilters={hasActiveFilters}
               onAreaChange={(v) => handleFilterChange(setSelectedArea, v)}
-              onToggleExpanded={() => setShowFilters(!showFilters)}
+              onHiringChange={(v) => handleFilterChange(setSelectedHiring, v)}
               onClearAll={clearFilters}
             />
           </div>
@@ -376,17 +345,7 @@ export default function StartupRadarPage() {
       <div className="flex-1 flex overflow-hidden min-h-0 relative">
         {/* ─── Map / Grid area ─────────────────────────────────────────── */}
         <div className="flex-1 relative min-w-0 min-h-0 overflow-hidden">
-          {/* ─── Expanded Filter Overlay (Overlays Map without shifting layout) ─── */}
-          {showFilters && (
-            <ExpandedFilterBar
-              selectedSector={selectedSector}
-              selectedFunding={selectedFunding}
-              selectedHiring={selectedHiring}
-              onSectorChange={(v) => handleFilterChange(setSelectedSector, v)}
-              onFundingChange={(v) => handleFilterChange(setSelectedFunding, v)}
-              onHiringChange={(v) => handleFilterChange(setSelectedHiring, v)}
-            />
-          )}
+
           {/* Loading */}
           {loading && (viewMode === 'grid' ? <GridSkeleton /> : <MapLoadingOverlay />)}
 
@@ -422,7 +381,7 @@ export default function StartupRadarPage() {
               selectedStartup={selectedStartup}
               onSelectStartup={handleMapMarkerClick}
               viewMode={viewMode}
-              showFilters={showFilters}
+              showFilters={false}
             />
           )}
 
