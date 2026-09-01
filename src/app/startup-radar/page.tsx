@@ -274,7 +274,9 @@ export default function StartupRadarPage() {
   return (
     <main className="flex-1 h-full min-h-0 flex flex-col overflow-hidden">
       {/* ─── Header ──────────────────────────────────────────────────────── */}
-      <div className="flex-shrink-0 border-b border-border/60 bg-card/40 backdrop-blur-md">
+      {/* z-[2000]: must exceed Leaflet's highest pane z-index (~1000) so
+          dropdowns/overlays render above map tiles and markers. */}
+      <div className="flex-shrink-0 border-b border-border/60 bg-card/40 backdrop-blur-md relative z-[2000]">
         <div className="max-w-[1600px] mx-auto px-3 py-1.5">
           {/* Single compact row: Title + Filters + Search + Actions */}
           <div className="flex items-center gap-2 min-w-0">

@@ -98,7 +98,8 @@ export default function LocationDropdown({ selectedArea, onAreaChange }: Locatio
             'absolute top-full left-0 mt-1 z-50 min-w-[160px]',
             'bg-card border border-border/80 rounded-xl shadow-lg',
             'py-1 animate-in fade-in-0 zoom-in-95',
-            '[animation-duration:150ms]'
+            '[animation-duration:150ms]',
+            'pointer-events-auto'
           )}
         >
           {AREAS.map(area => {
