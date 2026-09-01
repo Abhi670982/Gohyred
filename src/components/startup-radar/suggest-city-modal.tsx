@@ -87,6 +87,10 @@ export default function SuggestCityModal({ isOpen, onClose }: SuggestCityModalPr
               </p>
             </div>
 
+            <p className="text-[10px] text-muted-foreground leading-relaxed">
+              City requests are reviewed by the Gohyred team. Coverage will be added after review and approval.
+            </p>
+
             <div className="flex gap-2">
               <Button
                 type="button"

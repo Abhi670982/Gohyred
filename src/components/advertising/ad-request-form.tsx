@@ -234,6 +234,10 @@ export default function AdRequestForm({ open, onClose }: AdRequestFormProps) {
               </label>
 
               {error && <p className="text-[11px] text-red-500 font-medium">{error}</p>}
+
+              <p className="text-[10px] text-muted-foreground leading-relaxed">
+                Submit your request and the Gohyred team will review it and contact you regarding next steps.
+              </p>
             </div>
           )}
         </div>
