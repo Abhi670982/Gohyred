@@ -20,7 +20,7 @@ import { MapLoadingOverlay, GridSkeleton } from '@/components/startup-radar/star
 import { EmptyState, ErrorState } from '@/components/startup-radar/startup-empty';
 import { SubmitStartupModal } from '@/components/startup-radar/submit-startup-modal';
 import QuickQuestionsCard from '@/components/quick-questions-card';
-import PromoteCTA from '@/components/advertising/promote-cta';
+import RotatingAdCard from '@/components/advertising/rotating-ad-card';
 import GohyredLogo from '@/components/ui/gohyred-logo';
 import { useAuthGuard } from '@/hooks/use-auth-guard';
 import type { Startup } from '@/components/startup-radar/startup-card';
@@ -73,6 +73,7 @@ export default function StartupRadarPage() {
   const [selectedHiring, setSelectedHiring] = useState('All Startups');
   const [totalCount, setTotalCount] = useState(0);
   const [selectedStartup, setSelectedStartup] = useState<Startup | null>(null);
+  const [activeAds, setActiveAds] = useState<any[]>([]);
 
   const [showMobileList, setShowMobileList] = useState(false);
   const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(false);
@@ -135,6 +136,14 @@ export default function StartupRadarPage() {
   }, []);
 
   useEffect(() => { fetchStartups(); }, [fetchStartups]);
+
+  // Fetch active advertisements (non-blocking)
+  useEffect(() => {
+    fetch('/api/advertising/active')
+      .then((r) => r.json())
+      .then((d) => { if (d.success && Array.isArray(d.data)) setActiveAds(d.data); })
+      .catch(() => {});
+  }, []);
 
   /* ─── Client-side filtering pipeline ────────────────────────────────────── */
   // ALL filtering happens here — 0 DB queries, 0 API calls, 0 Redis calls.
@@ -427,10 +436,10 @@ export default function StartupRadarPage() {
             <QuickQuestionsCard page="startup-radar" />
           )}
 
-          {/* ─── Promote Your Startup CTA ──────────────────────────────── */}
+          {/* ─── Rotating Sponsored Ads ─────────────────────────────────── */}
           {!loading && !error && startups.length > 0 && (
             <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-[1000] pointer-events-auto hidden md:block">
-              <PromoteCTA variant="startup-radar" className="w-[260px]" />
+              <RotatingAdCard ads={activeAds} placement="startup-radar" className="w-[280px]" />
             </div>
           )}
         </div>
