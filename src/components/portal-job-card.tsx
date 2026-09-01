@@ -122,18 +122,72 @@ export default function PortalJobCard({
           <html>
             <head>
               <title>Redirecting to Job...</title>
+              <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
               <style>
-                html, body { height: 100%; margin: 0; padding: 0; }
-                body { font-family: system-ui, -apple-system, sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh; background: #09090b; color: #f4f4f5; text-align: center; box-sizing: border-box; padding: 24px; }
-                .content-wrapper { display: flex; flex-direction: column; align-items: center; justify-content: center; max-width: 480px; width: 100%; }
-                .loader { border: 3px solid #27272a; border-top: 3px solid #6366f1; border-radius: 50%; width: 42px; height: 42px; animation: spin 0.8s linear infinite; margin-bottom: 24px; }
-                @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
-                h2 { font-size: 1.35rem; font-weight: 600; margin: 0 0 12px; line-height: 1.4; letter-spacing: -0.01em; }
-                p { font-size: 0.9rem; color: #a1a1aa; margin: 0; line-height: 1.5; }
+                html, body {
+                  height: 100%;
+                  margin: 0;
+                  padding: 0;
+                  background-color: #0b0f19;
+                }
+                body {
+                  color: #f3f4f6;
+                  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+                  display: flex;
+                  flex-direction: column;
+                  justify-content: center;
+                  align-items: center;
+                  min-height: 100vh;
+                  box-sizing: border-box;
+                  text-align: center;
+                  padding: 24px;
+                }
+                .content-wrapper {
+                  display: flex;
+                  flex-direction: column;
+                  justify-content: center;
+                  align-items: center;
+                  max-width: 480px;
+                  width: 100%;
+                }
+                .loader {
+                  width: 48px;
+                  height: 48px;
+                  border: 4px solid rgba(255, 255, 255, 0.1);
+                  border-left-color: #6366f1;
+                  border-radius: 50%;
+                  animation: spin 0.8s linear infinite;
+                  margin-bottom: 24px;
+                }
+                @keyframes spin {
+                  to { transform: rotate(360deg); }
+                }
+                h2 {
+                  margin: 0 0 12px;
+                  font-size: 1.35rem;
+                  font-weight: 600;
+                  line-height: 1.4;
+                  letter-spacing: -0.01em;
+                }
+                p {
+                  margin: 0;
+                  font-size: 0.9rem;
+                  color: #9ca3af;
+                  line-height: 1.5;
+                }
                 @media (max-width: 640px) {
-                  h2 { font-size: 1.2rem; }
-                  p { font-size: 0.85rem; }
-                  .loader { width: 36px; height: 36px; border-width: 3px; margin-bottom: 20px; }
+                  h2 {
+                    font-size: 1.2rem;
+                  }
+                  p {
+                    font-size: 0.85rem;
+                  }
+                  .loader {
+                    width: 42px;
+                    height: 42px;
+                    border-width: 3.5px;
+                    margin-bottom: 20px;
+                  }
                 }
               </style>
             </head>
