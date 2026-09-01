@@ -43,9 +43,9 @@ async function triggerIngestionIfNeeded(): Promise<void> {
  * NO request-time startup × jobs matching.
  */
 async function rebuildPublicDataset(): Promise<any[]> {
-  // Fetch verified startups (with precomputed activeJobCount)
+  // Fetch verified startups or crawler-discovered startups (with precomputed activeJobCount)
   const startups = await prisma.startup.findMany({
-    where: { verified: true },
+    where: { OR: [{ verified: true }, { dataSource: "crawler" }] },
     orderBy: { createdAt: "desc" },
     select: {
       id: true,

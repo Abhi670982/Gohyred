@@ -37,6 +37,7 @@ import {
 } from "../src/lib/startup-radar/company-classifier";
 import { geocodeLocation, validateCoordinates } from "../src/lib/startup-radar/geocoder";
 import { getActiveJobWhereClause } from "../src/lib/job-freshness";
+import { persistPortalJobs } from "../src/lib/portal-jobs-persist";
 import { invalidateStartupRadarCache } from "../src/lib/startup-radar/cache";
 
 // ── CLI Arguments ─────────────────────────────────────────────────────────
@@ -189,6 +190,31 @@ async function runJobSpyCrawl(): Promise<CrawlStats> {
 
       stats.totalFetched += metadata.total_raw_fetched || 0;
       stats.accepted += jobs.length;
+
+      if (!isDryRun && jobs.length > 0) {
+        const mappedJobs = jobs.map((raw: any) => ({
+          title: raw.title,
+          company: raw.company,
+          location: raw.location,
+          source: raw.site || "indeed",
+          sourceId: raw.id ? String(raw.id) : null,
+          applyUrl: raw.job_url_direct || raw.job_url,
+          sourceUrl: raw.job_url,
+          postedAtDate: raw.date_posted ? new Date(raw.date_posted) : null,
+          description: raw.description,
+          skills: raw.skills,
+          isRemote: !!raw.is_remote,
+          jobType: raw.job_type,
+        }));
+
+        try {
+          const metrics = await persistPortalJobs(mappedJobs);
+          stats.newRecords += metrics.jobsInserted;
+          stats.duplicates += metrics.duplicatesSkipped + metrics.jobsSkippedKnown;
+        } catch (persistErr: any) {
+          console.warn(`[Crawl Warning] Persistence error: ${persistErr.message}`);
+        }
+      }
     } catch (err: any) {
       stats.errors.push(`Config ${i + 1}: parse error: ${err.message}`);
     } finally {
@@ -383,13 +409,13 @@ async function upsertStartupRecords(
   let geocoded = 0;
   let errors = 0;
 
+  // Move the query OUTSIDE the loop to prevent N+1 queries
+  const allStartups = await prisma.startup.findMany({
+    select: { id: true, name: true, latitude: true, longitude: true, activeJobCount: true, logoUrl: true },
+  });
+
   for (const company of companies) {
     try {
-      // Check if startup already exists
-      const allStartups = await prisma.startup.findMany({
-        select: { id: true, name: true, latitude: true, longitude: true, activeJobCount: true },
-      });
-
       const existing = allStartups.find((s) => {
         const sn = normalizeCompanyName(s.name);
         return sn === company.normalizedName;
@@ -397,15 +423,27 @@ async function upsertStartupRecords(
 
       if (existing) {
         // Update activeJobCount and logo if missing
-        if (existing.activeJobCount !== company.jobCount || (!existing.latitude && company.logoUrl)) {
+        const needsUpdate = existing.activeJobCount !== company.jobCount || (company.logoUrl && !existing.logoUrl);
+        const needsGeocode = !existing.latitude && !skipGeocode && company.locations.length > 0;
+
+        if (needsUpdate || needsGeocode) {
           if (!dryRun) {
+            const updateData: any = { activeJobCount: company.jobCount };
+            if (company.logoUrl && !existing.logoUrl) updateData.logoUrl = company.logoUrl;
+
+            if (needsGeocode) {
+              const city = inferCity(company.locations) || "Delhi NCR";
+              const geoResult = await geocodeLocation(company.locations[0], city);
+              if (geoResult && validateCoordinates(geoResult.latitude, geoResult.longitude)) {
+                updateData.latitude = geoResult.latitude;
+                updateData.longitude = geoResult.longitude;
+                geocoded++;
+              }
+            }
+
             await prisma.startup.update({
               where: { id: existing.id },
-              data: {
-                activeJobCount: company.jobCount,
-                ...(company.logoUrl && !existing.latitude ? {} : {}),
-                ...(company.logoUrl ? { logoUrl: company.logoUrl } : {}),
-              },
+              data: updateData,
             });
           }
           updated++;
@@ -414,7 +452,7 @@ async function upsertStartupRecords(
       }
 
       // Create new startup
-      const city = inferCity(company.locations);
+      const city = inferCity(company.locations) || "Delhi NCR";
       const baseSlug = createSlug(company.name);
       let slug = baseSlug;
       let slugSuffix = 1;

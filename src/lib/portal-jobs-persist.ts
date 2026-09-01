@@ -11,6 +11,7 @@ import {
 } from "@/lib/job-identity";
 import { identityColumnsAvailable } from "@/lib/identity-support";
 import { classifyJobDepartment } from "@/lib/departments";
+import { normalizeCompanyName } from "@/lib/startup-radar/company-normalizer";
 
 export interface PersistMetrics {
   jobsDiscovered: number;
@@ -241,6 +242,7 @@ export async function persistPortalJobs(
             fetchedAt: new Date(),
             // Backfill department on re-crawl if currently null
             department: existing?.department || classifyJobDepartment(job.title, job.skills || [], job.category),
+            normalizedCompany: normalizeCompanyName(job.company),
           };
 
           // Identity columns are written only when the migration is applied.
@@ -314,6 +316,7 @@ export async function persistPortalJobs(
                 skills: job.skills || [],
                 description: job.description || "",
                 department: classifyJobDepartment(job.title, job.skills || [], job.category),
+                normalizedCompany: normalizeCompanyName(job.company),
                 isActive: true,
                 matchScore,
                 fetchedAt: new Date(),
