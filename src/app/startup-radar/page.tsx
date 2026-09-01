@@ -71,14 +71,12 @@ export default function StartupRadarPage() {
   const [selectedSector, setSelectedSector] = useState('All Sectors');
   const [selectedFunding, setSelectedFunding] = useState('All Stages');
   const [selectedHiring, setSelectedHiring] = useState('All Startups');
-  const [currentPage, setCurrentPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(1);
   const [totalCount, setTotalCount] = useState(0);
   const [selectedStartup, setSelectedStartup] = useState<Startup | null>(null);
   const [showFilters, setShowFilters] = useState(false);
   const [showMobileList, setShowMobileList] = useState(false);
   const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(false);
-  const [loadingMore, setLoadingMore] = useState(false);
+
   const [isSubmitModalOpen, setIsSubmitModalOpen] = useState(false);
 
   const { requireAuth, user } = useAuthGuard();
@@ -95,12 +93,12 @@ export default function StartupRadarPage() {
   useEffect(() => setMounted(true), []);
 
   const debounceRef = useRef<NodeJS.Timeout | null>(null);
-  const loadMoreRef = useRef<HTMLDivElement | null>(null);
+
   const abortControllerRef = useRef<AbortController | null>(null);
 
   /* ─── Fetch ─────────────────────────────────────────────────────────────── */
 
-  const fetchStartups = useCallback(async (page = 1, append = false) => {
+  const fetchStartups = useCallback(async () => {
     // Abort any in-flight request (prevents stale data overwrite)
     if (abortControllerRef.current) {
       abortControllerRef.current.abort();
@@ -108,31 +106,13 @@ export default function StartupRadarPage() {
     const controller = new AbortController();
     abortControllerRef.current = controller;
 
-    if (page === 1) {
-      setLoading(true);
-      setError(null);
-    } else {
-      setLoadingMore(true);
-    }
+    setLoading(true);
+    setError(null);
     try {
+      // Always fetch the COMPLETE dataset (no filter params).
+      // All filtering happens client-side for 0 API calls on filter click.
       const params = new URLSearchParams();
-      if (activeSearch) params.set('search', activeSearch);
-      if (selectedArea !== 'All Areas') params.set('area', selectedArea);
-      if (selectedSector !== 'All Sectors') params.set('sector', selectedSector);
-      if (selectedFunding !== 'All Stages') {
-        const stage = FUNDING_STAGE_MAP[selectedFunding];
-        if (stage) params.set('fundingStage', stage);
-      }
-      if (selectedHiring === 'Hiring Now') params.set('hiring', 'true');
-      if (page === 1) {
-        // Initial load: fetch ALL startups (no pagination) so the map
-        // displays every eligible startup. Subsequent pages still paginate
-        // for sidebar/grid scrolling, but page-1 dataset mode is authoritative.
-        params.set('mode', 'dataset');
-      } else {
-        params.set('page', String(page));
-        params.set('limit', '20');
-      }
+      params.set('mode', 'dataset');
 
       const res = await fetch(`/api/map/startups?${params}`, { signal: controller.signal });
       const data: ApiResponse = await res.json();
@@ -141,10 +121,8 @@ export default function StartupRadarPage() {
       if (controller.signal.aborted) return;
 
       if (data.success) {
-        setStartups(prev => append ? [...prev, ...data.data] : data.data);
-        setTotalPages(data.pagination.totalPages);
+        setStartups(data.data);
         setTotalCount(data.pagination.totalCount);
-        setCurrentPage(data.pagination.page);
       } else {
         setError(data.error || 'Failed to load startups');
       }
@@ -153,11 +131,79 @@ export default function StartupRadarPage() {
       setError('Unable to load Startup Radar. Please try again.');
     } finally {
       setLoading(false);
-      setLoadingMore(false);
     }
-  }, [activeSearch, selectedArea, selectedSector, selectedFunding, selectedHiring]);
+  }, []);
 
-  useEffect(() => { fetchStartups(1); }, [fetchStartups]);
+  useEffect(() => { fetchStartups(); }, [fetchStartups]);
+
+  /* ─── Client-side filtering pipeline ────────────────────────────────────── */
+  // ALL filtering happens here — 0 DB queries, 0 API calls, 0 Redis calls.
+  // The complete dataset is already loaded in `startups` state.
+
+  const filteredStartups = useMemo(() => {
+    let result = startups;
+
+    // Location filter — handle NCR naming variations
+    if (selectedArea !== 'All Areas') {
+      const areaLower = selectedArea.toLowerCase();
+      result = result.filter((s) => {
+        const city = (s.city || '').toLowerCase();
+        const area = (s.area || '').toLowerCase();
+        // Direct match
+        if (city.includes(areaLower) || area.includes(areaLower)) return true;
+        // NCR naming variations
+        if (areaLower === 'gurugram' && (city.includes('gurgaon') || area.includes('gurgaon'))) return true;
+        if (areaLower === 'delhi' && (city.includes('new delhi') || area.includes('new delhi'))) return true;
+        if (areaLower === 'noida' && (city.includes('greater noida') || area.includes('greater noida'))) return true;
+        return false;
+      });
+    }
+
+    // Sector filter
+    if (selectedSector !== 'All Sectors') {
+      if (selectedSector === 'Other') {
+        const explicitSectors = ['ai', 'saas', 'fintech', 'edtech', 'healthtech', 'e-commerce', 'ecommerce', 'mobility', 'developer tools'];
+        result = result.filter((s) => {
+          const sector = (s.sector || '').toLowerCase().trim();
+          return !sector || !explicitSectors.some(es => sector.includes(es));
+        });
+      } else {
+        const sectorLower = selectedSector.toLowerCase();
+        result = result.filter((s) => {
+          const sector = (s.sector || '').toLowerCase();
+          return sector.includes(sectorLower);
+        });
+      }
+    }
+
+    // Funding stage filter
+    if (selectedFunding !== 'All Stages') {
+      const stage = FUNDING_STAGE_MAP[selectedFunding];
+      if (stage) {
+        result = result.filter((s) => s.fundingStage === stage);
+      }
+    }
+
+    // Hiring status filter — use precomputed activeJobCount
+    if (selectedHiring === 'Hiring Now') {
+      result = result.filter((s) => s.activeJobCount > 0);
+    }
+
+    // Search filter — client-side, normalized lowercase
+    if (activeSearch) {
+      const searchLower = activeSearch.toLowerCase().trim();
+      result = result.filter((s) => {
+        const name = (s.name || '').toLowerCase();
+        const desc = (s.description || '').toLowerCase();
+        const sector = (s.sector || '').toLowerCase();
+        const area = (s.area || '').toLowerCase();
+        const city = (s.city || '').toLowerCase();
+        return name.includes(searchLower) || desc.includes(searchLower) || sector.includes(searchLower) || area.includes(searchLower) || city.includes(searchLower);
+      });
+    }
+
+    return result;
+  }, [startups, selectedArea, selectedSector, selectedFunding, selectedHiring, activeSearch]);
 
   /* ─── Search debounce ───────────────────────────────────────────────────── */
 
@@ -166,7 +212,6 @@ export default function StartupRadarPage() {
     if (debounceRef.current) clearTimeout(debounceRef.current);
     debounceRef.current = setTimeout(() => {
       setActiveSearch(value);
-      setCurrentPage(1);
     }, 400);
   }, []);
 
@@ -174,7 +219,6 @@ export default function StartupRadarPage() {
 
   const handleFilterChange = useCallback((setter: (v: string) => void, value: string) => {
     setter(value);
-    setCurrentPage(1);
     setSelectedStartup(null);
   }, []);
 
@@ -185,7 +229,6 @@ export default function StartupRadarPage() {
     setSelectedSector('All Sectors');
     setSelectedFunding('All Stages');
     setSelectedHiring('All Startups');
-    setCurrentPage(1);
     setSelectedStartup(null);
   }, []);
 
@@ -199,23 +242,19 @@ export default function StartupRadarPage() {
 
   /* ─── Derived data ──────────────────────────────────────────────────────── */
 
-  // SINGLE SOURCE OF TRUTH: API already filters by city text.
-  // We only validate coordinates are present and plausible (India bounds).
-  // No region-bounds re-check — the API is the filter.
+  // ALL filtering is done by `filteredStartups` above.
+  // Map, Grid, Sidebar, Count all use the same filtered dataset.
 
-  // Startups with valid coordinates (for map markers)
+  // Startups with valid coordinates (for map markers) — derived from filtered
   const mapReadyStartups = useMemo(
-    () => startups.filter(hasValidCoordinates),
-    [startups]
+    () => filteredStartups.filter(hasValidCoordinates),
+    [filteredStartups]
   );
 
-  // All startups in the current API response (for list/grid/count)
-  // The API has already filtered by selectedArea city text.
-  const filteredAllStartups = startups;
-
+  // Hiring startups — derived from filtered (for sidebar Job Pulse)
   const hiringStartups = useMemo(
-    () => startups.filter(s => s.hiring).sort((a, b) => b.activeJobCount - a.activeJobCount),
-    [startups]
+    () => filteredStartups.filter(s => s.activeJobCount > 0).sort((a, b) => b.activeJobCount - a.activeJobCount),
+    [filteredStartups]
   );
 
   /* ─── Selection sync ────────────────────────────────────────────────────── */
@@ -238,28 +277,8 @@ export default function StartupRadarPage() {
     setShowMobileList(false);
   }, []);
 
-  /* ─── Infinite scroll ───────────────────────────────────────────────────── */
-
-  const hasMore = useMemo(() => currentPage < totalPages, [currentPage, totalPages]);
-
-  const loadMore = useCallback(() => {
-    if (loadingMore || !hasMore) return;
-    fetchStartups(currentPage + 1, true);
-  }, [loadingMore, hasMore, currentPage, fetchStartups]);
-
-  useEffect(() => {
-    const node = loadMoreRef.current;
-    if (!node || !hasMore) return;
-
-    const observer = new IntersectionObserver(
-      entries => {
-        if (entries[0]?.isIntersecting) loadMore();
-      },
-      { threshold: 0.1 }
-    );
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [hasMore, loadMore]);
+  /* ─── No infinite scroll needed — complete dataset loaded on mount ────── */
+  const hasMore = false;
 
   /* ─── Render ────────────────────────────────────────────────────────────── */
 
@@ -374,19 +393,29 @@ export default function StartupRadarPage() {
           {/* Error */}
           {error && !loading && (
             <div className="absolute inset-0 z-10 flex items-center justify-center pointer-events-auto">
-              <ErrorState message={error} onRetry={() => fetchStartups(1)} />
+              <ErrorState message={error} onRetry={() => fetchStartups()} />
             </div>
           )}
 
-          {/* Empty */}
+          {/* Empty: no data at all */}
           {!loading && !error && startups.length === 0 && (
             <div className="absolute inset-0 z-10 flex items-center justify-center pointer-events-auto">
-              <EmptyState hasFilters={hasActiveFilters} onClearFilters={clearFilters} />
+              <EmptyState hasFilters={false} onClearFilters={clearFilters} />
+            </div>
+          )}
+
+          {/* Empty: filters produced zero results */}
+          {!loading && !error && startups.length > 0 && filteredStartups.length === 0 && (
+            <div className="absolute inset-0 z-10 flex items-center justify-center pointer-events-auto">
+              <div className="text-center space-y-3">
+                <p className="text-sm text-muted-foreground">No startups match your filters.</p>
+                <Button variant="outline" size="sm" onClick={clearFilters} className="rounded-xl text-xs">Clear Filters</Button>
+              </div>
             </div>
           )}
 
           {/* Map view */}
-          {viewMode === 'map' && !loading && !error && startups.length > 0 && (
+          {viewMode === 'map' && !loading && !error && filteredStartups.length > 0 && (
             <StartupMap
               startups={mapReadyStartups}
               center={DELHI_NCR_CENTER}
@@ -398,10 +427,10 @@ export default function StartupRadarPage() {
           )}
 
           {/* Grid view */}
-          {viewMode === 'grid' && !loading && !error && startups.length > 0 && (
+          {viewMode === 'grid' && !loading && !error && filteredStartups.length > 0 && (
             <div className="h-full overflow-y-auto scrollbar-thin p-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                {filteredAllStartups.map(startup => (
+                {filteredStartups.map(startup => (
                   <StartupCard
                     key={startup.id}
                     startup={startup}
@@ -411,31 +440,6 @@ export default function StartupRadarPage() {
                   />
                 ))}
               </div>
-
-              {/* Pagination / Load more (grid view) */}
-              {totalPages > 1 && (
-                <div className="flex items-center justify-center gap-3 mt-6 pb-6">
-                  <Button
-                    variant="outline" size="sm"
-                    className="rounded-xl text-xs"
-                    disabled={currentPage <= 1}
-                    onClick={() => fetchStartups(currentPage - 1)}
-                  >
-                    Previous
-                  </Button>
-                  <span className="text-xs text-muted-foreground font-medium">
-                    Page {currentPage} of {totalPages}
-                  </span>
-                  <Button
-                    variant="outline" size="sm"
-                    className="rounded-xl text-xs"
-                    disabled={currentPage >= totalPages}
-                    onClick={() => fetchStartups(currentPage + 1)}
-                  >
-                    Next
-                  </Button>
-                </div>
-              )}
             </div>
           )}
 
@@ -447,7 +451,7 @@ export default function StartupRadarPage() {
               title="Open Startup Results"
             >
               <Building2 className="w-3.5 h-3.5 text-primary" />
-              <span>{filteredAllStartups.length} Startups</span>
+              <span>{filteredStartups.length} Startups</span>
               <ChevronLeft className="w-3.5 h-3.5 text-muted-foreground" />
             </button>
           )}
@@ -460,14 +464,11 @@ export default function StartupRadarPage() {
 
         {/* ─── Desktop Sidebar (hidden on mobile) ───────────────────────── */}
         <StartupSidebar
-          startups={filteredAllStartups}
+          startups={filteredStartups}
           selectedStartup={selectedStartup}
           onSelectStartup={handleSelectStartup}
           loading={loading}
           hiringStartups={hiringStartups}
-          hasMore={hasMore}
-          loadingMore={loadingMore}
-          onLoadMore={loadMore}
           isOpen={desktopSidebarOpen}
           onToggle={() => setDesktopSidebarOpen(!desktopSidebarOpen)}
           onOpenSubmitModal={handleOpenSubmitModal}
@@ -480,7 +481,7 @@ export default function StartupRadarPage() {
             className="lg:hidden fixed bottom-20 left-1/2 -translate-x-1/2 z-[7000] flex items-center gap-2 px-4.5 py-3 rounded-full bg-primary text-primary-foreground shadow-2xl text-xs font-bold transition-all hover:scale-105 active:scale-95 border border-primary-foreground/20 backdrop-blur-md cursor-pointer pointer-events-auto"
           >
             <Building2 className="w-4 h-4" />
-            <span>{filteredAllStartups.length > 0 ? `${filteredAllStartups.length.toLocaleString()} Startups` : 'View Startups'}</span>
+            <span>{filteredStartups.length > 0 ? `${filteredStartups.length.toLocaleString()} Startups` : 'View Startups'}</span>
             <ChevronUp className="w-4 h-4" />
           </button>
         )}
@@ -498,7 +499,7 @@ export default function StartupRadarPage() {
               <div className="flex items-center gap-2">
                 <Building2 className="w-4 h-4 text-primary" />
                 <p className="text-sm font-bold text-foreground">
-                  {filteredAllStartups.length > 0 ? `${filteredAllStartups.length.toLocaleString()} startups` : 'Startups in Delhi NCR'}
+                  {filteredStartups.length > 0 ? `${filteredStartups.length.toLocaleString()} startups` : 'Startups in Delhi NCR'}
                 </p>
               </div>
               <button
@@ -511,7 +512,7 @@ export default function StartupRadarPage() {
 
             {/* Mobile startup list */}
             <div className="flex-1 overflow-y-auto scrollbar-thin p-3 space-y-2">
-              {filteredAllStartups.map(startup => (
+              {filteredStartups.map(startup => (
                 <StartupCard
                   key={startup.id}
                   startup={startup}
@@ -520,15 +521,6 @@ export default function StartupRadarPage() {
                   variant="sidebar"
                 />
               ))}
-
-              {/* Infinite scroll sentinel */}
-              {hasMore && (
-                <div ref={loadMoreRef} className="py-4 flex justify-center">
-                  {loadingMore && (
-                    <Loader2 className="w-5 h-5 text-primary animate-spin" />
-                  )}
-                </div>
-              )}
             </div>
           </div>
         )}
