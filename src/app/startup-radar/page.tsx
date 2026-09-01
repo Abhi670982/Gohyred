@@ -19,7 +19,7 @@ import StartupDetailPanel from '@/components/startup-radar/startup-detail-panel'
 import { MapLoadingOverlay, GridSkeleton } from '@/components/startup-radar/startup-loading';
 import { EmptyState, ErrorState } from '@/components/startup-radar/startup-empty';
 import { SubmitStartupModal } from '@/components/startup-radar/submit-startup-modal';
-import MapFeedback from '@/components/startup-radar/map-feedback';
+import QuickQuestionsCard from '@/components/quick-questions-card';
 import GohyredLogo from '@/components/ui/gohyred-logo';
 import { useAuthGuard } from '@/hooks/use-auth-guard';
 import type { Startup } from '@/components/startup-radar/startup-card';
@@ -423,7 +423,7 @@ export default function StartupRadarPage() {
 
           {/* ─── Quick Questions Feedback ─────────────────────────────── */}
           {!loading && !error && startups.length > 0 && (
-            <MapFeedback />
+            <QuickQuestionsCard page="startup-radar" />
           )}
         </div>
 

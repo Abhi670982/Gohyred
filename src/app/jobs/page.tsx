@@ -46,7 +46,7 @@ import {
   DbApplication
 } from '@/lib/api-helper';
 import { ResumePromptModal } from '@/components/resume-prompt-modal';
-import QuickQuestionsFeedback from '@/components/jobs/quick-questions-feedback';
+import QuickQuestionsCard from '@/components/quick-questions-card';
 
 
 const EXPERIENCE_LEVELS = [
@@ -1753,7 +1753,7 @@ export default function JobsPage() {
       <ResumePromptModal open={showResumeModal} onOpenChange={setShowResumeModal} />
 
       {/* Quick Questions Feedback */}
-      <QuickQuestionsFeedback source="jobs" />
+      <QuickQuestionsCard page="jobs" />
 
     </>
   );
