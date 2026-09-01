@@ -51,6 +51,23 @@ export const BLOG_POSTS: BlogPost[] = [
     metaTitle: 'One Search, Every Opportunity | Gohyred Blog',
     metaDescription: 'Learn how Gohyred unifies job searches from LinkedIn, Indeed, Wellfound, ZipRecruiter, and company career pages with AI resume parsing.',
   },
+  {
+    id: 'gohyred-vs-linkedin-naukri-indeed-internshala',
+    slug: 'gohyred-vs-linkedin-naukri-indeed-internshala',
+    title: 'Gohyred vs. LinkedIn, Naukri, Indeed & Internshala: Which One Actually Gets You Hired?',
+    subtitle: 'A practical, no-fluff comparison of India\'s most-used job platforms — and why "one search" is starting to beat "ten tabs."',
+    excerpt: 'This post breaks down how the major job portals actually compare on discovery, matching, resume optimization, and tracking — and where Gohyred fits into that picture.',
+    category: 'Career Strategy',
+    readTime: '7 min read',
+    date: 'September 1, 2026',
+    author: {
+      name: 'Gohyred Team',
+      role: 'Product & Engineering',
+      avatar: 'GT',
+    },
+    metaTitle: 'Gohyred vs. LinkedIn, Naukri, Indeed & Internshala',
+    metaDescription: 'A practical comparison of major job portals in India and how Gohyred\'s AI-first aggregator model works.',
+  },
 ];
 
 export function getBlogPost(slug: string): BlogPost | undefined {
