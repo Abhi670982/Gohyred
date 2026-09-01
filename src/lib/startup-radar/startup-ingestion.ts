@@ -104,14 +104,44 @@ async function discoverDelhiNcrCompanies(): Promise<DiscoveredCompany[]> {
 /**
  * Check if a company name already has a Startup record.
  */
-async function existingStartupExists(normalizedName: string): Promise<boolean> {
+/**
+ * Cache of existing startup normalized names (loaded once per ingestion run).
+ * Avoids N+1 queries — one SELECT for all startup names, then in-memory lookup.
+ */
+let _startupNameCache: Map<string, string> | null = null;
+
+async function getStartupNameCache(): Promise<Map<string, string>> {
+  if (_startupNameCache) return _startupNameCache;
   const allStartups = await prisma.startup.findMany({
     select: { name: true },
   });
-  return allStartups.some((s) => {
+  _startupNameCache = new Map();
+  for (const s of allStartups) {
     const sn = normalizeCompanyName(s.name);
-    return sn === normalizedName || sn.includes(normalizedName) || normalizedName.includes(sn);
-  });
+    if (sn) _startupNameCache.set(sn, s.name);
+  }
+  return _startupNameCache;
+}
+
+/** Clear the startup name cache (call after creating new startups). */
+function clearStartupNameCache(): void {
+  _startupNameCache = null;
+}
+
+/**
+ * Check if a company name already has a Startup record.
+ * Uses a cached Map for O(1) lookup instead of N+1 queries.
+ */
+async function existingStartupExists(normalizedName: string): Promise<boolean> {
+  const cache = await getStartupNameCache();
+  if (cache.has(normalizedName)) return true;
+  // Fuzzy match: check substring containment for edge cases
+  for (const [cachedName] of cache) {
+    if (cachedName.includes(normalizedName) || normalizedName.includes(cachedName)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -150,6 +180,8 @@ export async function ingestStartupsFromJobs(): Promise<{
   errors: number;
 }> {
   const companies = await discoverDelhiNcrCompanies();
+  // Reset cache for this ingestion run
+  clearStartupNameCache();
   let created = 0;
   let skipped = 0;
   let geocoded = 0;
@@ -189,6 +221,8 @@ export async function ingestStartupsFromJobs(): Promise<{
       });
 
       created++;
+      // Invalidate cache so subsequent checks see the new startup
+      clearStartupNameCache();
 
       // Try to geocode using the first location
       if (company.locations.length > 0) {
