@@ -73,7 +73,7 @@ export default function PromoteCTA({ variant, className }: PromoteCTAProps) {
               Want your company in front of job seekers?
             </h3>
             <p className="text-xs text-muted-foreground leading-relaxed mb-3 max-w-lg">
-              Promote your company on Gohyred and reach thousands of professionals actively exploring opportunities worldwide.
+              Promote your company on Gohyred and reach thousands of professionals actively exploring opportunities.
             </p>
             <Button
               onClick={() => setFormOpen(true)}

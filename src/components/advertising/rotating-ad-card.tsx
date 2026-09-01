@@ -197,7 +197,7 @@ export default function RotatingAdCard({
               Want your company in front of job seekers?
             </h3>
             <p className="text-xs text-muted-foreground leading-relaxed mb-3 max-w-lg">
-              Promote your company on Gohyred and reach thousands of professionals actively exploring opportunities in Delhi NCR.
+              Promote your company on Gohyred and reach thousands of professionals actively exploring opportunities.
             </p>
             <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-primary">
               Promote Your Company <ArrowRight className="w-3 h-3" />
