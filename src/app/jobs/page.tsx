@@ -47,6 +47,7 @@ import {
 } from '@/lib/api-helper';
 import { ResumePromptModal } from '@/components/resume-prompt-modal';
 import QuickQuestionsCard from '@/components/quick-questions-card';
+import PromoteCTA from '@/components/advertising/promote-cta';
 
 
 const EXPERIENCE_LEVELS = [
@@ -1754,6 +1755,11 @@ export default function JobsPage() {
 
       {/* Quick Questions Feedback */}
       <QuickQuestionsCard page="jobs" />
+
+      {/* Promote Your Company CTA */}
+      <div className="fixed bottom-20 left-4 z-[1000] pointer-events-auto hidden lg:block">
+        <PromoteCTA variant="jobs" className="w-[220px]" />
+      </div>
 
     </>
   );

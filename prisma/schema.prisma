@@ -30,6 +30,7 @@ model User {
   parsingLogs          ResumeParsingLog[]
   savedJobs            SavedJob[]
   savedStartups        SavedStartup[]
+  advertisingRequests  AdvertisingRequest[]
   startupSubmissions   StartupSubmission[]
   subscription         Subscription?
   crawlState           UserCrawlState?
@@ -1059,5 +1060,58 @@ model StartupSubmission {
   @@index([website])
   @@index([userId])
   @@map("startup_submissions")
+}
+
+model AdvertisingRequest {
+  id              String             @id @default(uuid())
+  userId          String?
+
+  // Company info
+  companyName     String
+  companyWebsite  String
+  companyEmail    String
+  companyPhone    String?
+  logoUrl         String?
+  description     String
+  industry        String?
+  location        String?
+  linkedinUrl     String?
+
+  // Ad content
+  adTitle         String
+  adDescription   String
+  ctaText         String?
+  destinationUrl  String
+  bannerUrl       String?
+
+  // Campaign
+  placement       String             @default("both") // "startup-radar" | "jobs" | "both"
+  startDate       DateTime
+  endDate         DateTime
+
+  // Status
+  status          AdStatus           @default(PENDING)
+  adminNotes      String?
+
+  // Timestamps
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+  approvedAt      DateTime?
+  rejectedAt      DateTime?
+
+  user            User?              @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([status])
+  @@index([createdAt])
+  @@index([status, startDate, endDate])
+  @@map("advertising_requests")
+}
+
+enum AdStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  EXPIRED
+  CANCELLED
 }
 

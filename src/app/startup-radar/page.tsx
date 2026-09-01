@@ -20,6 +20,7 @@ import { MapLoadingOverlay, GridSkeleton } from '@/components/startup-radar/star
 import { EmptyState, ErrorState } from '@/components/startup-radar/startup-empty';
 import { SubmitStartupModal } from '@/components/startup-radar/submit-startup-modal';
 import QuickQuestionsCard from '@/components/quick-questions-card';
+import PromoteCTA from '@/components/advertising/promote-cta';
 import GohyredLogo from '@/components/ui/gohyred-logo';
 import { useAuthGuard } from '@/hooks/use-auth-guard';
 import type { Startup } from '@/components/startup-radar/startup-card';
@@ -424,6 +425,13 @@ export default function StartupRadarPage() {
           {/* ─── Quick Questions Feedback ─────────────────────────────── */}
           {!loading && !error && startups.length > 0 && (
             <QuickQuestionsCard page="startup-radar" />
+          )}
+
+          {/* ─── Promote Your Startup CTA ──────────────────────────────── */}
+          {!loading && !error && startups.length > 0 && (
+            <div className="absolute bottom-4 left-4 z-[1000] pointer-events-auto hidden lg:block">
+              <PromoteCTA variant="startup-radar" className="w-[240px]" />
+            </div>
           )}
         </div>
 
