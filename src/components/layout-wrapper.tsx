@@ -55,15 +55,15 @@ export default function LayoutWrapper({ children }: { children: React.ReactNode 
     );
   }
 
-  // Check if current route is startup radar
-  const isStartupRadar = pathname === '/startup-radar' || pathname.startsWith('/startup-radar/');
+  // Check if current route is startup radar map (NOT company profile pages)
+  const isStartupRadarMap = pathname === '/startup-radar';
 
   return (
     <div className="flex h-screen w-full overflow-hidden bg-background">
       <Sidebar />
       <div className="flex-1 flex flex-col min-w-0 h-screen relative">
         <Navbar hideLogoOnDesktop={true} />
-        <main className={cn("flex-1 flex flex-col min-h-0 pb-16 lg:pb-0", isStartupRadar ? "overflow-hidden" : "overflow-y-auto")}>
+        <main className={cn("flex-1 flex flex-col min-h-0 pb-16 lg:pb-0", isStartupRadarMap ? "overflow-hidden" : "overflow-y-auto")}>
           {children}
         </main>
         <MobileBottomNav />

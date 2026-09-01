@@ -230,13 +230,13 @@ export default function StartupDetailPage() {
   if (loading) {
     return (
       <main className="min-h-screen bg-background">
-        <div className="max-w-5xl mx-auto px-4 py-8">
+        <div className="max-w-4xl mx-auto px-4 py-8">
           <div className="animate-pulse space-y-6">
             <div className="h-8 w-48 bg-muted rounded-xl" />
-            <div className="h-48 bg-muted/50 rounded-2xl" />
-            <div className="space-y-4">
+            <div className="h-40 bg-muted/50 rounded-2xl" />
+            <div className="space-y-3">
               {[1, 2, 3].map(i => (
-                <div key={i} className="h-24 bg-muted/30 rounded-xl" />
+                <div key={i} className="h-20 bg-muted/30 rounded-xl" />
               ))}
             </div>
           </div>
@@ -273,9 +273,9 @@ export default function StartupDetailPage() {
     <main className="min-h-screen bg-background">
       {/* Back Nav */}
       <div className="border-b border-border/60 bg-card/40 backdrop-blur-md sticky top-0 z-10">
-        <div className="max-w-5xl mx-auto px-4 py-3">
+        <div className="max-w-4xl mx-auto px-4 py-2.5">
           <Link href="/startup-radar">
-            <Button variant="ghost" size="sm" className="h-8 px-2.5 rounded-xl text-xs gap-1.5 text-muted-foreground hover:text-foreground -ml-2">
+            <Button variant="ghost" size="sm" className="h-7 px-2 rounded-lg text-xs gap-1.5 text-muted-foreground hover:text-foreground -ml-2">
               <ArrowLeft className="w-3.5 h-3.5" />
               Back to Startup Radar
             </Button>
@@ -283,10 +283,10 @@ export default function StartupDetailPage() {
         </div>
       </div>
 
-      <div className="max-w-5xl mx-auto px-4 py-6 space-y-6">
+      <div className="max-w-4xl mx-auto px-4 py-5 space-y-5">
         {/* ─── Profile Header ──────────────────────────────────────────── */}
-        <div className="card-premium p-6">
-          <div className="flex flex-col sm:flex-row gap-5">
+        <div className="card-premium p-5">
+          <div className="flex flex-col sm:flex-row gap-4">
             {/* Logo */}
             <StartupLogo
               logoUrl={startup.logoUrl}
@@ -294,87 +294,87 @@ export default function StartupDetailPage() {
               website={startup.website}
               name={startup.name}
               size="xl"
-              className="border border-border/40 rounded-2xl"
+              className="border border-border/40 rounded-2xl flex-shrink-0"
             />
 
             {/* Info */}
             <div className="flex-1 min-w-0">
-              <div className="flex items-center gap-2 mb-1">
-                <h1 className="text-2xl font-bold text-foreground" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
+              <div className="flex items-center gap-2 mb-0.5">
+                <h1 className="text-xl sm:text-2xl font-bold text-foreground tracking-tight">
                   {startup.name}
                 </h1>
                 {startup.verified && (
-                  <Badge className="text-[10px] rounded-full bg-primary/10 text-primary border-primary/20 gap-1 px-2 py-0">
-                    <Check className="w-3 h-3" />
+                  <Badge className="text-[9px] rounded-full bg-primary/10 text-primary border-primary/20 gap-0.5 px-1.5 py-0">
+                    <Check className="w-2.5 h-2.5" />
                     Verified
                   </Badge>
                 )}
               </div>
 
-              <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground mb-3">
+              <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground mb-2.5">
                 {startup.sector && (
                   <span className="flex items-center gap-1">
-                    <Briefcase className="w-3.5 h-3.5" />
+                    <Briefcase className="w-3 h-3" />
                     {startup.sector}
                   </span>
                 )}
                 {startup.fundingStage && startup.fundingStage !== 'unknown' && (
-                  <Badge variant="secondary" className="text-xs rounded-full">
+                  <Badge variant="secondary" className="text-[10px] rounded-full px-1.5 py-0">
                     {formatFundingStage(startup.fundingStage)}
                   </Badge>
                 )}
                 <span className="flex items-center gap-1">
-                  <MapPin className="w-3.5 h-3.5" />
+                  <MapPin className="w-3 h-3" />
                   {startup.area || startup.location || startup.city || 'Delhi NCR'}
                 </span>
                 {startup.employeeCountRange && (
-                  <span className="text-xs">{startup.employeeCountRange} employees</span>
+                  <span className="text-[10px]">{startup.employeeCountRange} employees</span>
                 )}
               </div>
 
               {startup.description && (
-                <p className="text-sm text-muted-foreground leading-relaxed mb-4 max-w-2xl">
+                <p className="text-xs text-muted-foreground leading-relaxed mb-3 max-w-2xl">
                   {startup.description}
                 </p>
               )}
 
               {/* Action buttons */}
-              <div className="flex flex-wrap items-center gap-3">
+              <div className="flex flex-wrap items-center gap-2">
                 {startup.hiring ? (
-                  <Badge className="text-sm rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20 gap-1.5 px-3 py-1">
-                    <Zap className="w-3.5 h-3.5" />
+                  <Badge className="text-xs rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20 gap-1 px-2 py-0.5">
+                    <Zap className="w-3 h-3" />
                     {startup.activeJobCount} Open {startup.activeJobCount === 1 ? 'Position' : 'Positions'}
                   </Badge>
                 ) : (
-                  <span className="text-sm text-muted-foreground">No open positions</span>
+                  <span className="text-xs text-muted-foreground">No open positions</span>
                 )}
 
                 <button
                   onClick={handleSaveToggle}
                   disabled={saveLoading}
                   className={cn(
-                    'flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border transition-all',
+                    'flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-medium border transition-all',
                     isSaved
                       ? 'bg-primary/10 text-primary border-primary/30'
                       : 'bg-muted/40 text-muted-foreground border-border/60 hover:bg-muted hover:text-foreground'
                   )}
                 >
                   {saveLoading ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <Loader2 className="w-3 h-3 animate-spin" />
                   ) : isSaved ? (
-                    <BookmarkCheck className="w-3.5 h-3.5" />
+                    <BookmarkCheck className="w-3 h-3" />
                   ) : (
-                    <Bookmark className="w-3.5 h-3.5" />
+                    <Bookmark className="w-3 h-3" />
                   )}
-                  {!isLoaded ? '...' : isSaved ? 'Saved' : 'Save Company'}
+                  {!isLoaded ? '...' : isSaved ? 'Saved' : 'Save'}
                 </button>
 
                 {startup.website && (
                   <a href={startup.website} target="_blank" rel="noopener noreferrer">
-                    <Button variant="outline" size="sm" className="h-8 px-3 text-xs rounded-full gap-1.5">
-                      <Globe className="w-3.5 h-3.5" />
-                      Visit Website
-                      <ExternalLink className="w-3 h-3" />
+                    <Button variant="outline" size="sm" className="h-7 px-2.5 text-[10px] rounded-lg gap-1">
+                      <Globe className="w-3 h-3" />
+                      Website
+                      <ExternalLink className="w-2.5 h-2.5" />
                     </Button>
                   </a>
                 )}
@@ -385,13 +385,13 @@ export default function StartupDetailPage() {
 
         {/* ─── Open Positions ──────────────────────────────────────────── */}
         <div>
-          <div className="flex items-center gap-2 mb-4">
-            <Briefcase className="w-5 h-5 text-primary" />
-            <h2 className="text-lg font-bold text-foreground" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
+          <div className="flex items-center gap-2 mb-3">
+            <Briefcase className="w-4 h-4 text-primary" />
+            <h2 className="text-base font-bold text-foreground">
               Open Positions
             </h2>
             {jobPagination.totalCount > 0 && (
-              <Badge variant="secondary" className="text-xs rounded-full">
+              <Badge variant="secondary" className="text-[10px] rounded-full px-1.5 py-0">
                 {jobPagination.totalCount}
               </Badge>
             )}
@@ -411,71 +411,71 @@ export default function StartupDetailPage() {
             </div>
           ) : (
             <>
-              <div className="space-y-3">
+              <div className="space-y-2">
                 {jobs.map(job => (
-                  <div key={job.id} className="card-premium p-4 hover:border-border/80 transition-all group">
-                    <div className="flex items-start justify-between gap-4">
-                      <div className="flex items-start gap-3 min-w-0 flex-1">
-                        <div className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 overflow-hidden" style={{ backgroundColor: `${job.companyColor}15` }}>
+                  <div key={job.id} className="card-premium p-3.5 hover:border-border/80 transition-all group">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                        <div className="w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0 overflow-hidden" style={{ backgroundColor: `${job.companyColor}15` }}>
                           {job.companyLogo ? (
                             <img src={job.companyLogo} alt={job.company} className="w-full h-full object-cover" />
                           ) : (
-                            <Building2 className="w-5 h-5" style={{ color: job.companyColor }} />
+                            <Building2 className="w-4 h-4" style={{ color: job.companyColor }} />
                           )}
                         </div>
                         <div className="min-w-0 flex-1">
-                          <h3 className="text-sm font-bold text-foreground group-hover:text-primary transition-colors truncate">
+                          <h3 className="text-sm font-semibold text-foreground group-hover:text-primary transition-colors truncate leading-tight">
                             {job.title}
                           </h3>
-                          <p className="text-xs text-muted-foreground truncate">
+                          <p className="text-[11px] text-muted-foreground truncate mt-0.5">
                             {job.company}
                             {job.location && ` · ${job.location}`}
                           </p>
-                          <div className="flex flex-wrap items-center gap-2 mt-1.5">
-                            <Badge variant="secondary" className="text-[10px] rounded-full">
+                          <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                            <Badge variant="secondary" className="text-[9px] rounded-full px-1.5 py-0">
                               {formatJobType(job.type)}
                             </Badge>
                             {job.experience && (
-                              <Badge variant="secondary" className="text-[10px] rounded-full">
+                              <Badge variant="secondary" className="text-[9px] rounded-full px-1.5 py-0">
                                 {job.experience}
                               </Badge>
                             )}
-                            <span className="text-[10px] text-muted-foreground">
+                            <span className="text-[9px] text-muted-foreground">
                               {getLocationTypeIcon(job.locationType)}
                             </span>
                             {job.source && (
-                              <Badge className={cn('text-[10px] rounded-full border', getSourceBadgeColor(job.source))}>
+                              <Badge className={cn('text-[9px] rounded-full border px-1.5 py-0', getSourceBadgeColor(job.source))}>
                                 {job.source}
                               </Badge>
                             )}
                           </div>
                           {job.skills.length > 0 && (
-                            <div className="flex flex-wrap gap-1 mt-2">
-                              {job.skills.slice(0, 5).map(skill => (
-                                <Badge key={skill} variant="outline" className="text-[9px] rounded-full px-1.5 py-0">
+                            <div className="flex flex-wrap gap-1 mt-1.5">
+                              {job.skills.slice(0, 4).map(skill => (
+                                <Badge key={skill} variant="outline" className="text-[8px] rounded-full px-1.5 py-0">
                                   {skill}
                                 </Badge>
                               ))}
-                              {job.skills.length > 5 && (
-                                <span className="text-[9px] text-muted-foreground">+{job.skills.length - 5}</span>
+                              {job.skills.length > 4 && (
+                                <span className="text-[8px] text-muted-foreground">+{job.skills.length - 4}</span>
                               )}
                             </div>
                           )}
                         </div>
                       </div>
 
-                      <div className="flex flex-col items-end gap-2 flex-shrink-0">
-                        <span className="text-[10px] text-muted-foreground flex items-center gap-1">
-                          <Clock className="w-3 h-3" />
+                      <div className="flex flex-col items-end gap-1.5 flex-shrink-0">
+                        <span className="text-[9px] text-muted-foreground flex items-center gap-0.5">
+                          <Clock className="w-2.5 h-2.5" />
                           {formatRelativeTime(job.postedAtDate)}
                         </span>
                         <Button
                           size="sm"
-                          className="h-7 px-3 text-[11px] rounded-full gradient-brand text-white border-0 gap-1"
+                          className="h-6 px-2.5 text-[10px] rounded-lg gradient-brand text-white border-0 gap-1"
                           onClick={() => openJob(job.applyUrl || job.sourceUrl, job.source || undefined)}
                         >
                           Apply
-                          <ExternalLink className="w-3 h-3" />
+                          <ExternalLink className="w-2.5 h-2.5" />
                         </Button>
                       </div>
                     </div>
@@ -485,27 +485,27 @@ export default function StartupDetailPage() {
 
               {/* Pagination */}
               {jobPagination.totalPages > 1 && (
-                <div className="flex items-center justify-center gap-3 mt-4">
+                <div className="flex items-center justify-center gap-2 mt-3">
                   <Button
                     variant="outline" size="sm"
-                    className="h-8 px-3 text-xs rounded-xl gap-1"
+                    className="h-7 px-2.5 text-[10px] rounded-lg gap-1"
                     disabled={jobPagination.page <= 1}
                     onClick={() => fetchJobs(jobPagination.page - 1)}
                   >
-                    <ChevronLeft className="w-3.5 h-3.5" />
+                    <ChevronLeft className="w-3 h-3" />
                     Prev
                   </Button>
-                  <span className="text-xs text-muted-foreground">
-                    Page {jobPagination.page} of {jobPagination.totalPages}
+                  <span className="text-[10px] text-muted-foreground">
+                    {jobPagination.page} / {jobPagination.totalPages}
                   </span>
                   <Button
                     variant="outline" size="sm"
-                    className="h-8 px-3 text-xs rounded-xl gap-1"
+                    className="h-7 px-2.5 text-[10px] rounded-lg gap-1"
                     disabled={jobPagination.page >= jobPagination.totalPages}
                     onClick={() => fetchJobs(jobPagination.page + 1)}
                   >
                     Next
-                    <ChevronRight className="w-3.5 h-3.5" />
+                    <ChevronRight className="w-3 h-3" />
                   </Button>
                 </div>
               )}
@@ -514,13 +514,13 @@ export default function StartupDetailPage() {
         </div>
 
         {/* ─── Job Pulse ───────────────────────────────────────────────── */}
-        <div className="pb-12">
-          <div className="flex items-center gap-2 mb-4">
-            <Zap className="w-5 h-5 text-primary" />
-            <h2 className="text-lg font-bold text-foreground" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
+        <div className="pb-8">
+          <div className="flex items-center gap-2 mb-3">
+            <Zap className="w-4 h-4 text-primary" />
+            <h2 className="text-base font-bold text-foreground">
               Job Pulse
             </h2>
-            <span className="text-xs text-muted-foreground">Recent from Delhi NCR startups</span>
+            <span className="text-[10px] text-muted-foreground">Recent from Delhi NCR startups</span>
           </div>
 
           {pulseLoading ? (
@@ -535,48 +535,48 @@ export default function StartupDetailPage() {
               <p className="text-xs text-muted-foreground">No recent startup jobs found</p>
             </div>
           ) : (
-            <div className="space-y-2">
+            <div className="space-y-1.5">
               {pulseJobs.map(job => (
-                <div key={job.id} className="card-premium p-3 hover:border-border/80 transition-all group">
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-3 min-w-0 flex-1">
-                      <div className="w-8 h-8 rounded-lg bg-primary/10 flex items-center justify-center flex-shrink-0 overflow-hidden">
+                <div key={job.id} className="card-premium p-2.5 hover:border-border/80 transition-all group">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0 flex-1">
+                      <div className="w-7 h-7 rounded-md bg-primary/10 flex items-center justify-center flex-shrink-0 overflow-hidden">
                         {job.startup?.logoUrl ? (
                           <img src={job.startup.logoUrl} alt={job.company} className="w-full h-full object-cover" />
                         ) : job.companyLogo ? (
                           <img src={job.companyLogo} alt={job.company} className="w-full h-full object-cover" />
                         ) : (
-                          <Building2 className="w-4 h-4 text-primary" />
+                          <Building2 className="w-3.5 h-3.5 text-primary" />
                         )}
                       </div>
                       <div className="min-w-0 flex-1">
-                        <h4 className="text-xs font-semibold text-foreground truncate group-hover:text-primary transition-colors">
+                        <h4 className="text-[11px] font-semibold text-foreground truncate group-hover:text-primary transition-colors">
                           {job.title}
                         </h4>
-                        <p className="text-[10px] text-muted-foreground truncate">
+                        <p className="text-[9px] text-muted-foreground truncate">
                           {job.company}
                           {job.location && ` · ${job.location}`}
                           {job.startup?.sector && ` · ${job.startup.sector}`}
                         </p>
                       </div>
                     </div>
-                    <div className="flex items-center gap-2 flex-shrink-0">
+                    <div className="flex items-center gap-1.5 flex-shrink-0">
                       {job.source && (
-                        <Badge className={cn('text-[9px] rounded-full border px-1.5 py-0', getSourceBadgeColor(job.source))}>
+                        <Badge className={cn('text-[8px] rounded-full border px-1 py-0', getSourceBadgeColor(job.source))}>
                           {job.source}
                         </Badge>
                       )}
-                      <span className="text-[10px] text-muted-foreground whitespace-nowrap">
+                      <span className="text-[9px] text-muted-foreground whitespace-nowrap">
                         {formatRelativeTime(job.postedAtDate)}
                       </span>
                       <Button
                         size="sm"
                         variant="outline"
-                        className="h-6 px-2 text-[10px] rounded-full gap-1 opacity-0 group-hover:opacity-100 transition-opacity"
+                        className="h-5 px-1.5 text-[9px] rounded-md gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity"
                         onClick={() => openJob(job.applyUrl || job.sourceUrl, job.source || undefined)}
                       >
                         Apply
-                        <ExternalLink className="w-2.5 h-2.5" />
+                        <ExternalLink className="w-2 h-2" />
                       </Button>
                     </div>
                   </div>
