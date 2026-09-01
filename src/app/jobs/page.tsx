@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
 import Link from 'next/link';
@@ -1564,16 +1564,22 @@ export default function JobsPage() {
                             </div>
                           )}
                           {displayedJobsSlice.map((job: any, i: number) => (
-                            <JobCard
-                              key={job._id}
-                              job={job}
-                              index={i}
-                              userId={user?._id}
-                              initialIsSaved={savedJobIds.has(job._id)}
-                              initialIsApplied={appliedJobIds.has(job._id)}
-                              onSavedToggle={handleSavedToggle}
-                              onLimitReached={handleLimitReached}
-                            />
+                            <React.Fragment key={job._id}>
+                              <JobCard
+                                job={job}
+                                index={i}
+                                userId={user?._id}
+                                initialIsSaved={savedJobIds.has(job._id)}
+                                initialIsApplied={appliedJobIds.has(job._id)}
+                                onSavedToggle={handleSavedToggle}
+                                onLimitReached={handleLimitReached}
+                              />
+                              {i === 4 && displayedJobsSlice.length > 5 && (
+                                <div className="w-full">
+                                  <PromoteCTA variant="jobs" />
+                                </div>
+                              )}
+                            </React.Fragment>
                           ))}
                         </>
                       )}
@@ -1756,10 +1762,7 @@ export default function JobsPage() {
       {/* Quick Questions Feedback */}
       <QuickQuestionsCard page="jobs" />
 
-      {/* Promote Your Company CTA */}
-      <div className="fixed bottom-20 left-4 z-[1000] pointer-events-auto hidden lg:block">
-        <PromoteCTA variant="jobs" className="w-[220px]" />
-      </div>
+
 
     </>
   );

@@ -429,8 +429,8 @@ export default function StartupRadarPage() {
 
           {/* ─── Promote Your Startup CTA ──────────────────────────────── */}
           {!loading && !error && startups.length > 0 && (
-            <div className="absolute bottom-4 left-4 z-[1000] pointer-events-auto hidden lg:block">
-              <PromoteCTA variant="startup-radar" className="w-[240px]" />
+            <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-[1000] pointer-events-auto hidden md:block">
+              <PromoteCTA variant="startup-radar" className="w-[260px]" />
             </div>
           )}
         </div>
