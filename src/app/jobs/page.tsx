@@ -1587,6 +1587,11 @@ export default function JobsPage() {
                                   <RotatingAdCard ads={activeAds} placement="jobs" />
                                 </div>
                               )}
+                              {i === 10 && displayedJobsSlice.length > 15 && (
+                                <div className="w-full">
+                                  <RotatingAdCard ads={activeAds} placement="jobs" />
+                                </div>
+                              )}
                             </React.Fragment>
                           ))}
                         </>
