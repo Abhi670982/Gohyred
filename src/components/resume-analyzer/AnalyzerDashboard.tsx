@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-  RefreshCw, Sparkles, BarChart3, Target, FileText, Star, Briefcase, ShieldCheck,
+  RefreshCw, BarChart3, Target, FileText, Star, Briefcase, ShieldCheck,
   ChevronDown, ChevronUp, Copy, Check
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -135,7 +135,7 @@ export function AnalyzerDashboard({ report, cached, onReanalyze, reanalyzing, on
       {/* Coach Tab Selectors */}
       <div className="flex border-b border-border gap-1 flex-shrink-0 overflow-x-auto scrollbar-thin">
         {[
-          { id: 'coach',     label: 'Recruiter Dashboard', icon: Sparkles },
+          { id: 'coach',     label: 'Recruiter Dashboard', icon: BarChart3 },
           { id: 'scores',    label: 'Detailed Scores', icon: BarChart3 },
           { id: 'experience',label: 'Experience & Projects', icon: Briefcase },
           { id: 'keywords',  label: 'ATS Keywords', icon: Target },
@@ -223,7 +223,7 @@ export function AnalyzerDashboard({ report, cached, onReanalyze, reanalyzing, on
                 <div className="card-premium p-5 sm:p-6 bg-gradient-to-br from-emerald-500/5 via-card to-card border-emerald-500/30 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-500/20 pb-3">
                     <div className="flex items-center gap-2">
-                      <Sparkles className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+                      <Check className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
                       <span className="text-xs sm:text-sm font-black uppercase tracking-wider text-emerald-600 dark:text-emerald-400">#1 Highest ROI Fix for Shortlisting</span>
                     </div>
                     <span className="px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-xs font-black border border-emerald-500/30">

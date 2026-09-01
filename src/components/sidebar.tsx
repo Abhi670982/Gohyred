@@ -6,7 +6,7 @@ import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   LayoutDashboard, Briefcase, FileText, Settings,
-  ChevronLeft, ChevronRight, Bookmark, HelpCircle, Sparkles, CreditCard, Map
+  ChevronLeft, ChevronRight, Bookmark, HelpCircle, Zap, CreditCard, Map
 } from 'lucide-react';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
@@ -205,7 +205,7 @@ export default function Sidebar() {
             <div className="p-3.5 rounded-2xl bg-gradient-to-br from-primary/15 via-purple-500/10 to-indigo-500/15 border border-primary/20 shadow-sm relative overflow-hidden group">
               <div className="flex items-start gap-2.5 relative z-10">
                 <div className="w-8 h-8 rounded-xl gradient-brand flex items-center justify-center text-white flex-shrink-0 shadow-sm">
-                  <Sparkles className="w-4 h-4" />
+                  <Zap className="w-4 h-4" />
                 </div>
                 <div className="flex-1 min-w-0">
                   <h4 className="text-xs font-bold font-sans tracking-tight text-foreground flex items-center gap-1">
@@ -225,7 +225,6 @@ export default function Sidebar() {
                 className="w-full h-8 rounded-xl gradient-brand text-white border-0 font-semibold text-xs hover:opacity-90 shadow-sm transition-all mt-3 relative z-10"
               >
                 Upgrade to Pro
-                <Sparkles className="w-3 h-3 ml-1" />
               </Button>
             </div>
           ) : (
@@ -236,7 +235,7 @@ export default function Sidebar() {
                   onClick={() => setComingSoonOpen(true)}
                   className="w-10 h-10 mx-auto rounded-xl gradient-brand flex items-center justify-center text-white shadow-sm hover:opacity-90 transition-all block cursor-pointer"
                 >
-                  <Sparkles className="w-4 h-4" />
+                  <Zap className="w-4 h-4" />
                 </button>
               </TooltipTrigger>
               <TooltipContent side="right" className="rounded-lg text-xs font-medium z-[9999]">

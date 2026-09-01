@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Sparkles, ArrowRight, Building2, Star } from 'lucide-react';
+import { ArrowRight, Building2, Star } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import AdRequestForm from './ad-request-form';
@@ -30,9 +30,6 @@ export default function PromoteCTA({ variant, className }: PromoteCTAProps) {
           )}
         >
           <div className="flex items-center gap-2 mb-1">
-            <div className="w-5 h-5 rounded-md bg-primary/10 flex items-center justify-center flex-shrink-0">
-              <Sparkles className="w-3 h-3 text-primary" />
-            </div>
             <p className="text-[10px] font-bold text-foreground uppercase tracking-wider">
               Promote Your Startup
             </p>

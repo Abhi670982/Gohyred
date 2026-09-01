@@ -1,5 +1,5 @@
 import React from 'react';
-import { Sparkles, ShieldCheck } from 'lucide-react';
+import { Zap, ShieldCheck } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 interface SubscriptionBadgeProps {
@@ -19,7 +19,7 @@ export function SubscriptionBadge({ planId, className }: SubscriptionBadgeProps)
           className
         )}
       >
-        <Sparkles className="w-3.5 h-3.5 animate-pulse text-amber-500" />
+        <Zap className="w-3.5 h-3.5 animate-pulse text-amber-500" />
         Pro Member
       </span>
     );

@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Lock, Sparkles } from 'lucide-react';
+import { Lock } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { UpgradeModal } from './UpgradeModal';
 import { cn } from '@/lib/utils';
@@ -52,7 +52,7 @@ export function LockedFeatureCard({
 
         {/* Icon */}
         <div className="relative z-10 w-14 h-14 rounded-2xl bg-muted flex items-center justify-center">
-          {icon ?? <Sparkles className="w-6 h-6 text-muted-foreground" aria-hidden="true" />}
+          {icon ?? <Lock className="w-6 h-6 text-muted-foreground" aria-hidden="true" />}
           {/* Lock badge */}
           <span className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-background border border-border flex items-center justify-center">
             <Lock className="w-2.5 h-2.5 text-muted-foreground" aria-hidden="true" />
@@ -71,7 +71,7 @@ export function LockedFeatureCard({
           className="relative z-10 rounded-xl gradient-brand text-white border-0 text-xs font-semibold hover:opacity-90 shadow-sm"
           aria-label={`Unlock ${featureName ?? title} with Pro plan`}
         >
-          <Sparkles className="w-3 h-3 mr-1.5" aria-hidden="true" />
+          
           Unlock with Pro
         </Button>
       </div>

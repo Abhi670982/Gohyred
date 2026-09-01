@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Sparkles, Check, RefreshCcw } from 'lucide-react';
+import { Zap, Check, RefreshCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { ProComingSoonModal } from '@/components/pricing/ProComingSoonModal';
@@ -53,7 +53,7 @@ export function UpgradeToProCard({
         <div className="relative z-10">
           <div className="flex items-start gap-4">
             <div className="w-11 h-11 rounded-2xl gradient-brand flex items-center justify-center text-white shadow-md flex-shrink-0">
-              <Sparkles className="w-5 h-5" aria-hidden="true" />
+              <Zap className="w-5 h-5" aria-hidden="true" />
             </div>
             <div className="space-y-1 min-w-0">
               <h3 className="text-base sm:text-lg font-bold leading-snug">{title}</h3>
@@ -78,7 +78,7 @@ export function UpgradeToProCard({
               onClick={() => setComingSoonOpen(true)}
               className="w-full sm:w-auto rounded-xl gradient-brand text-white border-0 font-semibold h-10 px-6 shadow-md hover:opacity-90 sm:flex-none"
             >
-              <Sparkles className="w-4 h-4 mr-1.5" aria-hidden="true" />
+              
               Upgrade to Pro
             </Button>
             {resetHint && (

@@ -12,7 +12,7 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
-import { FileText, LogIn, Sparkles } from 'lucide-react';
+import { FileText, LogIn, Check } from 'lucide-react';
 
 export type MatchMySkillsRequirementReason =
   | 'logged-out'
@@ -73,7 +73,7 @@ export function MatchMySkillsRequirementModal({
       },
       secondaryButtonText: 'Cancel',
       secondaryAction: onClose,
-      icon: Sparkles,
+      icon: Check,
     },
   };
 

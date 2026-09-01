@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, Sparkles, CheckCircle2, Clock, Bell } from 'lucide-react';
+import { X, CheckCircle2, Clock, Bell } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
@@ -167,7 +167,7 @@ export function ProComingSoonModal({
                     {isWaitlisted ? (
                       <CheckCircle2 className="w-6 h-6 text-white" aria-hidden="true" />
                     ) : (
-                      <Sparkles className="w-6 h-6 text-white" aria-hidden="true" />
+                      <CheckCircle2 className="w-6 h-6 text-white" aria-hidden="true" />
                     )}
                   </div>
 
@@ -212,7 +212,7 @@ export function ProComingSoonModal({
                         disabled={submitting}
                         className="w-full rounded-xl gradient-brand text-white border-0 font-semibold shadow-md hover:opacity-90 h-11 text-sm btn-press"
                       >
-                        <Sparkles className="w-4 h-4 mr-2" aria-hidden="true" />
+                        
                         {submitting ? "Joining..." : "Join the Waitlist"}
                       </Button>
 

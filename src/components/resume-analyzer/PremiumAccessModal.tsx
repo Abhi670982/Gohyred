@@ -1,7 +1,7 @@
 'use client';
 
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, Sparkles, Check, Brain } from 'lucide-react';
+import { X, Check, Brain } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useState, useEffect, useCallback } from 'react';
 import { getPlanById, formatPrice, getPlanPrice } from '@/lib/plans';
@@ -129,7 +129,7 @@ export function PremiumAccessModal({ open, onClose }: PremiumAccessModalProps) {
                   <div className="rounded-xl border border-primary/25 bg-gradient-to-br from-primary/8 via-primary/4 to-transparent p-4 mb-6">
                     <div className="flex items-center gap-2 mb-3">
                       <div className="w-5 h-5 rounded-full gradient-brand flex items-center justify-center">
-                        <Sparkles className="w-3 h-3 text-white" />
+                        <Check className="w-3 h-3 text-white" />
                       </div>
                       <span className="text-xs font-bold text-primary uppercase tracking-wider">Included with Pro</span>
                     </div>
@@ -181,7 +181,7 @@ export function PremiumAccessModal({ open, onClose }: PremiumAccessModalProps) {
                       className="w-full rounded-xl gradient-brand text-white border-0 font-semibold shadow-md hover:opacity-90 h-11"
                       id="analyzer-upgrade-cta"
                     >
-                      <Sparkles className="w-4 h-4 mr-2" />
+                      
                       {loading ? 'Processing...' : 'Upgrade to Pro Now'}
                     </Button>
                   </div>

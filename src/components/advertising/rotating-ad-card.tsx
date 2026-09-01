@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { ExternalLink, Building2, Sparkles, ArrowRight, Star } from 'lucide-react';
+import { ExternalLink, Building2, ArrowRight, Star } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -170,9 +170,6 @@ export default function RotatingAdCard({
       {placement === 'startup-radar' ? (
         <>
           <div className="flex items-center gap-1.5 mb-1.5">
-            <div className="w-5 h-5 rounded-md bg-primary/10 flex items-center justify-center flex-shrink-0">
-              <Sparkles className="w-3 h-3 text-primary" />
-            </div>
             <p className="text-[10px] font-bold text-foreground uppercase tracking-wider">
               Promote Your Startup
             </p>

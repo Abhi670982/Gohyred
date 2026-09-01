@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { motion } from 'framer-motion';
-import { ArrowRight, Sparkles } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { getPlanById, formatPrice, getPlanPrice } from '@/lib/plans';
@@ -33,7 +33,7 @@ export function PricingCTA({ className, variant = 'default' }: PricingCTAProps) 
           className="rounded-xl gradient-brand text-white border-0 font-semibold shadow-md hover:opacity-90"
           aria-label="Upgrade to Pro plan"
         >
-          <Sparkles className="w-4 h-4 mr-2" />
+          
           Upgrade to Pro
         </Button>
         <Link href="/pricing">
@@ -69,7 +69,7 @@ export function PricingCTA({ className, variant = 'default' }: PricingCTAProps) 
 
       <div className="relative z-10 max-w-2xl mx-auto">
         <div className="inline-flex items-center gap-2 bg-white/15 px-3.5 py-1.5 rounded-full text-xs font-semibold mb-6">
-          <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+          
           Start your Pro journey today
         </div>
 

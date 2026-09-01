@@ -2,7 +2,7 @@
 
 import { useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, Sparkles, Check, Lock, ArrowRight, ShieldCheck } from 'lucide-react';
+import { X, Check, Lock, ArrowRight, ShieldCheck } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useRouter } from 'next/navigation';
 import { trackMonetizationEvent } from '@/lib/analytics';
@@ -185,7 +185,7 @@ export function PremiumPortalModal({ open, onClose, portalName }: PremiumPortalM
                     className="w-full rounded-xl gradient-brand text-white border-0 font-bold shadow-lg hover:opacity-90 h-11 text-sm gap-2"
                     id="portal-modal-upgrade-btn"
                   >
-                    <Sparkles className="w-4 h-4" />
+                    <Check className="w-4 h-4" />
                     Upgrade to Premium
                     <ArrowRight className="w-4 h-4 ml-auto" />
                   </Button>
