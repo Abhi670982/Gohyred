@@ -33,7 +33,7 @@ export default function LayoutWrapper({ children }: { children: React.ReactNode 
 
   // Check if current route is a public content page (about, blog, legal)
   // These should render a normal navbar without the dashboard sidebar, even if logged in.
-  const isPublicContentRoute = ['/about', '/blog', '/privacy-policy', '/terms-of-service', '/cookie-policy', '/gdpr-compliance', '/refund-policy', '/contact'].some(
+  const isPublicContentRoute = ['/about', '/features', '/blog', '/privacy-policy', '/terms-of-service', '/cookie-policy', '/gdpr-compliance', '/refund-policy', '/contact'].some(
     (path) => pathname === path || pathname.startsWith(path + '/')
   );
 
