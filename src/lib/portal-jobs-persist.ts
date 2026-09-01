@@ -380,6 +380,28 @@ export async function persistPortalJobs(
     }
   }
 
+  // ── STARTUP RADAR ENRICHMENT (post-persistence, non-blocking) ────
+  // Sync startup records from the newly persisted job batch.
+  // Runs AFTER all job transactions complete — if enrichment fails,
+  // jobs are already safe in DB. Never couples job persistence to
+  // optional startup enrichment.
+  if (jobsInserted > 0 || jobsUpdated > 0) {
+    try {
+      const { syncStartupsFromJobBatch } = await import("./startup-radar/batch-enrichment");
+      const enrichedJobs = jobs.filter(j => j && j.title && j.company);
+      const enrichmentResult = await syncStartupsFromJobBatch(enrichedJobs);
+      if (enrichmentResult.startupsCreated > 0 || enrichmentResult.startupsUpdated > 0) {
+        console.log(
+          `[Persist] Startup Radar enrichment: ${enrichmentResult.startupsCreated} created, ` +
+          `${enrichmentResult.startupsUpdated} updated, ${enrichmentResult.geocoded} geocoded`
+        );
+      }
+    } catch (enrichErr: any) {
+      // NON-FATAL: startup enrichment failure must never lose persisted jobs
+      console.warn(`[Persist] Startup Radar enrichment failed (jobs are safe):`, enrichErr.message);
+    }
+  }
+
   return {
     jobsDiscovered: jobs.length,
     jobsInserted,
