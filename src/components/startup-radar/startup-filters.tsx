@@ -1,10 +1,8 @@
 'use client';
 
-import { Filter } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import LocationDropdown from './location-dropdown';
 import { cn } from '@/lib/utils';
 
-const AREAS = ['All Areas', 'Delhi', 'Gurugram', 'Noida', 'Faridabad', 'Ghaziabad'];
 const HIRING_FILTERS = ['All Startups', 'Hiring Now'];
 
 interface StartupFiltersProps {
@@ -26,20 +24,10 @@ export default function StartupFilters({
 }: StartupFiltersProps) {
   return (
     <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-thin max-w-full min-w-0 flex-1">
-      {AREAS.slice(1).map(area => (
-        <button
-          key={area}
-          onClick={() => onAreaChange(selectedArea === area ? 'All Areas' : area)}
-          className={cn(
-            'flex-shrink-0 px-3 py-1.5 rounded-xl text-xs font-medium border transition-all',
-            selectedArea === area
-              ? 'bg-primary/10 text-primary border-primary/30 shadow-xs'
-              : 'border-border/60 bg-card/50 text-muted-foreground hover:border-border hover:text-foreground'
-          )}
-        >
-          {area}
-        </button>
-      ))}
+      <LocationDropdown
+        selectedArea={selectedArea}
+        onAreaChange={onAreaChange}
+      />
 
       {/* Separator */}
       <div className="w-px h-4 bg-border/60 flex-shrink-0 mx-0.5" />

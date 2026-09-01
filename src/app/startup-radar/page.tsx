@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { UserButton } from '@clerk/nextjs';
 import { useTheme } from 'next-themes';
 import {
-  Search, Map, LayoutGrid, ArrowLeft, X, Loader2, ChevronUp, ChevronLeft, Building2, Moon, Sun, Plus
+  Search, Map, LayoutGrid, ArrowLeft, X, Loader2, ChevronUp, ChevronLeft, Building2, Moon, Sun, Plus, MapPin, Rocket
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -19,6 +19,7 @@ import StartupDetailPanel from '@/components/startup-radar/startup-detail-panel'
 import { MapLoadingOverlay, GridSkeleton } from '@/components/startup-radar/startup-loading';
 import { EmptyState, ErrorState } from '@/components/startup-radar/startup-empty';
 import { SubmitStartupModal } from '@/components/startup-radar/submit-startup-modal';
+import SuggestCityModal from '@/components/startup-radar/suggest-city-modal';
 import QuickQuestionsCard from '@/components/quick-questions-card';
 import RotatingAdCard from '@/components/advertising/rotating-ad-card';
 import GohyredLogo from '@/components/ui/gohyred-logo';
@@ -79,6 +80,7 @@ export default function StartupRadarPage() {
   const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(false);
 
   const [isSubmitModalOpen, setIsSubmitModalOpen] = useState(false);
+  const [isCityModalOpen, setIsCityModalOpen] = useState(false);
 
   const { requireAuth, user } = useAuthGuard();
 
@@ -86,6 +88,13 @@ export default function StartupRadarPage() {
     requireAuth(
       () => setIsSubmitModalOpen(true),
       "Please sign in or create an account to submit your startup."
+    );
+  }, [requireAuth]);
+
+  const handleOpenCityModal = useCallback(() => {
+    requireAuth(
+      () => setIsCityModalOpen(true),
+      "Please sign in or create an account to suggest a city."
     );
   }, [requireAuth]);
 
@@ -309,15 +318,29 @@ export default function StartupRadarPage() {
               )}
             </div>
 
-            {/* Submit Startup */}
+            {/* Suggest a City — secondary/outline */}
+            <Button
+              onClick={handleOpenCityModal}
+              size="sm"
+              variant="outline"
+              className="h-7 px-2.5 rounded-md text-[11px] font-medium gap-1 flex-shrink-0 border-border/60 text-muted-foreground hover:text-foreground hover:border-border transition-all"
+              title="Suggest a city for Startup Radar"
+            >
+              <MapPin className="w-3 h-3" />
+              <span className="hidden lg:inline">Suggest City</span>
+              <span className="lg:hidden">City</span>
+            </Button>
+
+            {/* Submit Startup — primary filled CTA */}
             <Button
               onClick={handleOpenSubmitModal}
               size="sm"
               className="h-7 px-2.5 rounded-md text-[11px] font-semibold gap-1 flex-shrink-0 bg-primary text-primary-foreground shadow-sm hover:shadow transition-all"
+              title="Submit your startup to Startup Radar"
             >
-              <Plus className="w-3 h-3" />
-              <span className="hidden sm:inline">Submit</span>
-              <span className="sm:hidden">+</span>
+              <Rocket className="w-3 h-3" />
+              <span className="hidden sm:inline">Submit Startup</span>
+              <span className="sm:hidden">Submit</span>
             </Button>
 
             {/* Map / Grid Toggle */}
@@ -513,6 +536,12 @@ export default function StartupRadarPage() {
         isOpen={isSubmitModalOpen}
         onClose={() => setIsSubmitModalOpen(false)}
         userEmail={user?.primaryEmailAddress?.emailAddress || user?.emailAddresses?.[0]?.emailAddress || ''}
+      />
+
+      {/* Suggest City Modal */}
+      <SuggestCityModal
+        isOpen={isCityModalOpen}
+        onClose={() => setIsCityModalOpen(false)}
       />
     </main>
   );
