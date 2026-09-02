@@ -15,6 +15,7 @@ interface PricingCTAProps {
 }
 
 export function PricingCTA({ className, variant = 'default' }: PricingCTAProps) {
+  const { currency } = useCurrency();
   const onUpgrade = () => {
     const plansSection = document.getElementById('plans');
     if (plansSection) {
@@ -45,7 +46,6 @@ export function PricingCTA({ className, variant = 'default' }: PricingCTAProps) 
     );
   }
 
-  const { currency } = useCurrency();
   const proMonthly = getPlanById('pro_monthly');
   const monthlyPrice = proMonthly ? formatPrice(getPlanPrice(proMonthly, 'monthly', currency), currency) : '$2.99';
   const ariaPrice = currency === 'USD' ? `$2.99` : '₹99';
