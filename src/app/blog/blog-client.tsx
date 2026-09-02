@@ -145,7 +145,7 @@ export default function BlogClient({ initialPostId }: BlogClientProps) {
     const isComparisonPost = selectedPostId === 'gohyred-vs-linkedin-naukri-indeed-internshala';
 
     return (
-      <div className="min-h-screen pt-20 sm:pt-24 pb-24 bg-background relative selection:bg-primary/20">
+      <div className="min-h-screen pt-12 pb-24 bg-background relative selection:bg-primary/20">
         {/* Scroll Progress Bar */}
         <div
           className="fixed top-0 left-0 h-1 bg-gradient-to-r from-primary to-purple-500 z-50 transition-all duration-100 ease-out"
@@ -959,7 +959,7 @@ export default function BlogClient({ initialPostId }: BlogClientProps) {
   // RENDER BLOG LISTING VIEW
   // ────────────────────────────────────────────────────────────────────────
   return (
-    <div className="min-h-screen pt-20 sm:pt-24 pb-24 bg-background">
+    <div className="min-h-screen pt-12 pb-24 bg-background">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         {/* Header Hero */}
         <div className="text-center max-w-3xl mx-auto mb-12 sm:mb-14">
