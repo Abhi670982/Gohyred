@@ -6,7 +6,7 @@ import Link from 'next/link';
 
 export default function VirtualJobTrackingPage() {
   return (
-    <div className="min-h-screen pt-24 pb-16 bg-background">
+    <div className="min-h-screen pt-8 pb-16 bg-background">
       <div className="max-w-6xl mx-auto px-4 sm:px-6">
         <motion.div
           initial={{ opacity: 0, y: 20 }}

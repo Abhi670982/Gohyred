@@ -1,4 +1,5 @@
 import { Metadata } from 'next';
+import Link from 'next/link';
 
 export const metadata: Metadata = {
   title: 'Refund Policy | Gohyred',
@@ -7,7 +8,7 @@ export const metadata: Metadata = {
 
 export default function RefundPolicyPage() {
   return (
-    <div className="min-h-screen pt-24 pb-16">
+    <div className="min-h-screen pt-8 pb-16">
       <div className="max-w-4xl mx-auto px-4 sm:px-6">
         <div className="bg-card/30 backdrop-blur-sm border border-border/50 rounded-3xl p-8 sm:p-12">
           <h1 className="text-4xl font-bold mb-6" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
@@ -32,7 +33,7 @@ export default function RefundPolicyPage() {
             <section>
               <h2 className="text-2xl font-semibold text-foreground mb-4">Requesting a Refund</h2>
               <p className="text-muted-foreground">
-                To request a refund, please contact our support team at support@gohyred.com with your account details and the reason for the refund request. We will notify you of the approval or rejection of your refund within 3-5 business days.
+                To request a refund, please contact our support team via our <Link href="/contact" className="text-primary hover:underline font-medium">Contact Us</Link> with your account details and the reason for the refund request. We will notify you of the approval or rejection of your refund within 3-5 business days.
               </p>
             </section>
           </div>

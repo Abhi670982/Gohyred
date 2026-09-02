@@ -6,7 +6,7 @@ import Link from 'next/link';
 
 export default function DashboardAnalyticsPage() {
   return (
-    <div className="min-h-screen pt-24 pb-16 bg-background">
+    <div className="min-h-screen pt-8 pb-16 bg-background">
       <div className="max-w-6xl mx-auto px-4 sm:px-6">
         <motion.div
           initial={{ opacity: 0, y: 20 }}
@@ -27,10 +27,10 @@ export default function DashboardAnalyticsPage() {
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-8 mb-20">
           {[
-            { icon: TrendingUp, title: 'Conversion Rates', desc: 'See your success rate from application to interview to offer.' },
-            { icon: LineChart, title: 'Activity Trends', desc: 'Track your application volume over time to maintain consistency.' },
-            { icon: PieChart, title: 'Source Effectiveness', desc: 'Identify which job boards and platforms yield the best results for you.' },
-            { icon: BarChart3, title: 'Response Times', desc: 'Analyze how long companies typically take to get back to you.' },
+            { icon: PieChart, title: 'Plan Usage Tracking', desc: 'Monitor your daily limits for job accesses, searches, and resume uploads in real-time.' },
+            { icon: LineChart, title: 'Activity Trends', desc: 'Visualize your job view activity over the week to maintain consistent search momentum.' },
+            { icon: TrendingUp, title: 'Resume Intelligence', desc: 'Gain insights into your profile with AI-detected domains, active skills, and suggested roles.' },
+            { icon: BarChart3, title: 'Quick Access Stats', desc: 'Instantly view available jobs, your saved roles, and total visited openings at a glance.' },
           ].map((feature, i) => (
             <motion.div
               key={i}

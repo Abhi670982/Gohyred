@@ -22,8 +22,7 @@ export const ABOUT_STATS: StatItem[] = [
 ];
 
 export const BEYOND_SEARCH: CardItem[] = [
-  { icon: History,   title: 'Virtual Job Tracking',    description: 'Track jobs, applications, and follow-ups in one organized, always-current place.', href: '/features/virtual-job-tracking' },
-  { icon: BarChart3, title: 'Dashboard Analytics',     description: 'Understand your job search activity and progress through clear, visual insights.', href: '/features/dashboard-analytics' },
+  { icon: BarChart3, title: 'Dashboard Analytics',     description: 'Track your plan usage, monitor job view activity, and gain insights with AI resume intelligence.', href: '/features/dashboard-analytics' },
   { icon: FileCheck, title: 'AI Resume Optimization',  description: 'Improve your resume with AI-powered recommendations and ATS-focused guidance.', href: '/features/ai-resume-optimization' },
 ];
 
