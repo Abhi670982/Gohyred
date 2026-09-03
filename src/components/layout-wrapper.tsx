@@ -8,6 +8,7 @@ import { useEffect } from 'react';
 import { trackGAEvent } from '@/lib/analytics';
 
 const Sidebar = dynamic(() => import('@/components/sidebar'), { ssr: false });
+const Footer = dynamic(() => import('@/components/footer'), { ssr: true });
 
 export default function LayoutWrapper({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -49,9 +50,10 @@ export default function LayoutWrapper({ children }: { children: React.ReactNode 
     return (
       <div className="flex flex-col min-h-screen bg-background">
         <Navbar />
-        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6">
+        <main className={`flex-1 w-full ${isPublicContentRoute ? '' : 'max-w-7xl mx-auto px-4 sm:px-6 py-6'}`}>
           {children}
         </main>
+        {isPublicContentRoute && <Footer />}
       </div>
     );
   }

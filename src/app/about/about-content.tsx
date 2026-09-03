@@ -317,7 +317,7 @@ export default function AboutContent() {
               </div>
               <div className="flex-1 flex flex-col items-center justify-center py-4 md:py-0 text-center w-full">
                 <span className="text-4xl md:text-5xl font-bold text-foreground mb-2 tracking-tight">50+</span>
-                <span className="text-sm md:text-base text-muted-foreground font-medium">Departments</span>
+                <span className="text-sm md:text-base text-muted-foreground font-medium">Job Types</span>
               </div>
               <div className="flex-1 flex flex-col items-center justify-center py-4 md:py-0 text-center w-full">
                 <span className="text-4xl md:text-5xl font-bold text-foreground mb-2 tracking-tight">1000+</span>

@@ -123,18 +123,18 @@ export default function PricingSuccessPage() {
           transition={{ duration: 0.25, delay: 0.06 }}
           className="flex flex-col sm:flex-row gap-3 justify-center"
         >
-          <Link href="/dashboard" className="w-full sm:w-auto">
-            <Button className="w-full rounded-xl gradient-brand text-white border-0 shadow-md font-semibold gap-2 min-w-[160px]">
+          <Button asChild className="w-full sm:w-auto rounded-xl gradient-brand text-white border-0 shadow-md font-semibold gap-2 min-w-[160px]">
+            <Link href="/dashboard" className="w-full sm:w-auto flex items-center justify-center">
               <LayoutDashboard className="w-4 h-4" />
               {confirmed ? 'Go to Dashboard' : 'Go to Dashboard'}
-            </Button>
-          </Link>
-          <Link href="/" className="w-full sm:w-auto">
-            <Button variant="outline" className="w-full rounded-xl font-semibold gap-2 min-w-[160px]">
+            </Link>
+          </Button>
+          <Button asChild variant="outline" className="w-full sm:w-auto rounded-xl font-semibold gap-2 min-w-[160px]">
+            <Link href="/" className="w-full sm:w-auto flex items-center justify-center">
               <Home className="w-4 h-4" />
               Back to Home
-            </Button>
-          </Link>
+            </Link>
+          </Button>
         </motion.div>
 
         {/* Footer help note */}
@@ -144,10 +144,10 @@ export default function PricingSuccessPage() {
           transition={{ delay: 0.12, duration: 0.2 }}
           className="text-xs text-muted-foreground pt-4"
         >
-          Need help? Contact us at{' '}
-          <a href="mailto:support@gohyred.ai" className="text-primary hover:underline">
-            support@gohyred.ai
-          </a>
+          Need help? Reach out via{' '}
+          <Link href="/contact" className="text-primary hover:underline">
+            Contact Us
+          </Link>
         </motion.p>
       </div>
     </main>
