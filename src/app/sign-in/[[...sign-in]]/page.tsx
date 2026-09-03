@@ -199,16 +199,24 @@ export default function CustomSignInPage() {
       return;
     }
 
-    // New device trust or MFA required — need a verification code
-    if (signIn.status === 'needs_client_trust' || signIn.status === 'needs_second_factor') {
+    // Email verification required or New device trust / MFA required
+    if (signIn.status === 'needs_first_factor' || signIn.status === 'needs_client_trust' || signIn.status === 'needs_second_factor') {
       // Try to send an email verification code first
       try {
-        await signIn.mfa.sendEmailCode();
+        if (signIn.status === 'needs_first_factor') {
+          await signIn.emailCode.sendCode();
+        } else {
+          await signIn.mfa.sendEmailCode();
+        }
         setVerificationMethod('email');
       } catch {
         // If email code isn't available, try phone
         try {
-          await signIn.mfa.sendPhoneCode();
+          if (signIn.status === 'needs_first_factor') {
+            await signIn.phoneCode.sendCode();
+          } else {
+            await signIn.mfa.sendPhoneCode();
+          }
           setVerificationMethod('phone');
         } catch {
           // Fallback to TOTP (authenticator app) — user enters code from app
@@ -325,9 +333,13 @@ export default function CustomSignInPage() {
       if (verificationMethod === 'totp') {
         verifyResult = await signIn.mfa.verifyTOTP({ code: verificationCode });
       } else if (verificationMethod === 'phone') {
-        verifyResult = await signIn.mfa.verifyPhoneCode({ code: verificationCode });
+        verifyResult = signIn.status === 'needs_first_factor'
+          ? await signIn.phoneCode.verifyCode({ code: verificationCode })
+          : await signIn.mfa.verifyPhoneCode({ code: verificationCode });
       } else {
-        verifyResult = await signIn.mfa.verifyEmailCode({ code: verificationCode });
+        verifyResult = signIn.status === 'needs_first_factor'
+          ? await signIn.emailCode.verifyCode({ code: verificationCode })
+          : await signIn.mfa.verifyEmailCode({ code: verificationCode });
       }
 
       if (verifyResult?.error) {
@@ -355,12 +367,20 @@ export default function CustomSignInPage() {
     setError('');
     try {
       if (verificationMethod === 'phone') {
-        await signIn.mfa.sendPhoneCode();
+        if (signIn.status === 'needs_first_factor') {
+          await signIn.phoneCode.sendCode();
+        } else {
+          await signIn.mfa.sendPhoneCode();
+        }
       } else if (verificationMethod === 'email') {
-        await signIn.mfa.sendEmailCode();
+        if (signIn.status === 'needs_first_factor') {
+          await signIn.emailCode.sendCode();
+        } else {
+          await signIn.mfa.sendEmailCode();
+        }
       }
     } catch {
-      setError('Failed to resend code. Please try again.');
+      setError('Failed to resend verification code. Please try again.');
     }
   };
 

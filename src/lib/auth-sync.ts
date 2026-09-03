@@ -38,6 +38,13 @@ export const getOrCreateMongoUser = cache(async () => {
         return null;
       }
 
+      // Enforce email verification: User must have at least one verified email address
+      const isVerified = clerkUser.emailAddresses.some((e) => e.verification?.status === 'verified');
+      if (!isVerified) {
+        console.warn(`[Auth Sync] Refusing to sync unverified user clerkId: ${clerkId}`);
+        return null;
+      }
+
       // Determine the name
       let fullName = "";
       if (clerkUser.firstName || clerkUser.lastName) {

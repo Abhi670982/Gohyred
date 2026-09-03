@@ -4,7 +4,6 @@ import { usePathname } from 'next/navigation';
 import { useUser } from '@clerk/nextjs';
 import dynamic from 'next/dynamic';
 import Navbar from '@/components/navbar';
-
 import { useEffect } from 'react';
 import { trackGAEvent } from '@/lib/analytics';
 
@@ -31,7 +30,7 @@ export default function LayoutWrapper({ children }: { children: React.ReactNode 
     (path) => pathname === path || (path !== '/' && pathname.startsWith(path + '/'))
   );
 
-  // Check if current route is a public content page (about, blog, legal)
+  // Check if current route is a public content page (about, blog, legal, contact)
   // These should render a normal navbar without the dashboard sidebar, even if logged in.
   const isPublicContentRoute = ['/about', '/features', '/blog', '/privacy-policy', '/terms-of-service', '/cookie-policy', '/gdpr-compliance', '/refund-policy', '/contact'].some(
     (path) => pathname === path || pathname.startsWith(path + '/')
@@ -41,8 +40,12 @@ export default function LayoutWrapper({ children }: { children: React.ReactNode 
     return <>{children}</>;
   }
 
-  // If user is not logged in, OR if it's a public content route, render standalone layout without sidebar
-  if ((isLoaded && !isSignedIn) || isPublicContentRoute) {
+  // ── PREVENT CLERK AUTH LAYOUT FLICKER / CLS ──────────────────────────────
+  // If authentication state is still loading (!isLoaded) OR user is NOT signed in,
+  // OR if this is a public content route, render the stable public standalone shell.
+  // This eliminates layout flipping where an unauthenticated visitor temporarily
+  // flashes the dashboard sidebar before Clerk initializes.
+  if (!isLoaded || !isSignedIn || isPublicContentRoute) {
     return (
       <div className="flex flex-col min-h-screen bg-background">
         <Navbar />
@@ -53,6 +56,7 @@ export default function LayoutWrapper({ children }: { children: React.ReactNode 
     );
   }
 
+  // Authenticated Dashboard Layout (only rendered once auth is confirmed loaded and signed in)
   return (
     <div className="flex h-screen w-full overflow-hidden bg-background">
       <Sidebar />

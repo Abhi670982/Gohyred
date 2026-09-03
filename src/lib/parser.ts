@@ -1,6 +1,7 @@
 import pdf from "pdf-parse";
 import mammoth from "mammoth";
 import { generateAIMultimodalText } from "./ai-client";
+import { getGeminiApiKey } from "./gemini";
 
 const PARSE_TIMEOUT_MS = 15000;
 
@@ -49,9 +50,9 @@ export async function parsePdf(buffer: Buffer): Promise<string> {
   // pdf-parse returned empty or insufficient text (< 100 chars) — attempt Gemini OCR fallback
   console.log(`[Parser] pdf-parse extracted insufficient text (${extractedText.length} chars). Attempting Gemini multimodal OCR fallback...`);
 
-  const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_GEMINI_API_KEY;
+  const apiKey = getGeminiApiKey();
   if (!apiKey) {
-    console.warn("[Parser] Gemini OCR fallback skipped: Neither GEMINI_API_KEY nor GOOGLE_GEMINI_API_KEY environment variable is configured.");
+    console.warn("[Parser] Gemini OCR fallback skipped: GEMINI_API_KEY environment variable is not configured.");
     if (parseError) {
       if (parseError?.message?.includes("timed out")) throw parseError;
       throw new Error("Failed to parse PDF document. Please verify the file is not corrupted.");
@@ -122,4 +123,3 @@ export async function parseDocx(buffer: Buffer): Promise<string> {
     throw new Error("Failed to parse DOCX document. Please verify the file is not corrupted.");
   }
 }
-

@@ -79,6 +79,7 @@ export default function CustomSignUpPage() {
   const [verifyingLoading, setVerifyingLoading] = useState(false);
   const [verifyingError, setVerifyingError] = useState('');
   const [resendMessage, setResendMessage] = useState('');
+  const [resendCooldown, setResendCooldown] = useState(0);
 
   // Live Password Requirements evaluation
   const reqMinLen = password.length >= 8;
@@ -87,6 +88,15 @@ export default function CustomSignUpPage() {
   const reqNum = /[0-9]/.test(password);
   const reqSpecial = /[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?]/.test(password);
   const isPasswordValid = reqMinLen && reqUpper && reqLower && reqNum && reqSpecial;
+
+  // Resend cooldown timer
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const interval = setInterval(() => {
+      setResendCooldown((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [resendCooldown]);
 
   // Redirect if already signed in
   useEffect(() => {
@@ -142,6 +152,8 @@ export default function CustomSignUpPage() {
     setLoading(true);
 
     try {
+      console.log('[Clerk SignUp] Initiating sign-up for:', email.trim());
+
       const { error: signUpErr } = await signUp.password({
         emailAddress: email.trim(),
         password: password,
@@ -150,38 +162,55 @@ export default function CustomSignUpPage() {
       });
 
       if (signUpErr) {
+        console.error('[Clerk SignUp Error] signUp.password failed:', {
+          code: (signUpErr as any)?.errors?.[0]?.code || (signUpErr as any)?.code,
+          message: (signUpErr as any)?.errors?.[0]?.message || (signUpErr as any)?.message,
+          longMessage: (signUpErr as any)?.errors?.[0]?.longMessage,
+          paramName: (signUpErr as any)?.errors?.[0]?.meta?.paramName,
+        });
         setError(mapSignUpError(signUpErr));
         setLoading(false);
         return;
       }
 
-      if (signUp.status === 'complete') {
-        sessionStorage.setItem('auth_action', 'sign_up');
-        sessionStorage.setItem('auth_method', 'email');
-        await signUp.finalize({
-          navigate: ({ decorateUrl }) => {
-            const url = decorateUrl(dynamicRedirect);
-            if (url.startsWith('http')) {
-              window.location.href = url;
-            } else {
-              router.push(url);
+      console.log('[Clerk SignUp] signUp.password succeeded. Current status:', signUp.status, 'unverifiedFields:', signUp.unverifiedFields);
+
+      // ── MANDATORY EMAIL VERIFICATION ─────────────────────────────────
+      // If email verification is needed, ensure the code is sent
+      if (signUp.status === 'missing_requirements' || (signUp.unverifiedFields && signUp.unverifiedFields.includes('email_address'))) {
+        const emailVerifStatus = signUp.verifications?.emailAddress?.status;
+        console.log('[Clerk SignUp] emailAddress verification status:', emailVerifStatus);
+
+        // If verification code was not already dispatched automatically by Clerk, send it
+        if (emailVerifStatus !== 'unverified') {
+          console.log('[Clerk SignUp] Dispatching verification code...');
+          const { error: sendErr } = await signUp.verifications.sendEmailCode();
+          if (sendErr) {
+            console.error('[Clerk SignUp Error] sendEmailCode failed:', sendErr);
+            const sendErrCode = (sendErr as any)?.errors?.[0]?.code || (sendErr as any)?.code || '';
+            if (!sendErrCode.includes('already_sent')) {
+              setError(mapSignUpError(sendErr) || 'Account created, but failed to send verification email. Please try signing in.');
+              setLoading(false);
+              return;
             }
-          },
-        });
-      } else if (signUp.status === 'missing_requirements') {
-        // Send email code verification
-        const { error: sendErr } = await signUp.verifications.sendEmailCode();
-        if (sendErr) {
-          setError(mapSignUpError(sendErr));
-          setLoading(false);
-          return;
+          }
         }
         setVerifying(true);
+        setResendCooldown(60);
+      } else if (signUp.status === 'complete') {
+        console.log('[Clerk SignUp] Status is complete; enforcing mandatory email verification code...');
+        const { error: sendErr } = await signUp.verifications.sendEmailCode();
+        if (sendErr) {
+          console.warn('[Clerk SignUp] sendEmailCode on complete returned:', sendErr);
+        }
+        setVerifying(true);
+        setResendCooldown(60);
       } else {
-        setError('Something went wrong. Please try again later.');
+        setVerifying(true);
+        setResendCooldown(60);
       }
     } catch (err: any) {
-      console.error('Email sign-up error:', err);
+      console.error('[Clerk SignUp Exception]:', err);
       setError(mapSignUpError(err));
     } finally {
       setLoading(false);
@@ -197,15 +226,23 @@ export default function CustomSignUpPage() {
     setResendMessage('');
 
     try {
+      console.log('[Clerk SignUp] Verifying code...');
       const { error: verifyErr } = await signUp.verifications.verifyEmailCode({
-        code: code,
+        code: code.trim(),
       });
 
       if (verifyErr) {
-        setVerifyingError(mapSignUpError(verifyErr));
+        console.error('[Clerk SignUp Error] verifyEmailCode failed:', {
+          code: (verifyErr as any)?.errors?.[0]?.code || (verifyErr as any)?.code,
+          message: (verifyErr as any)?.errors?.[0]?.message || (verifyErr as any)?.message,
+          longMessage: (verifyErr as any)?.errors?.[0]?.longMessage,
+        });
+        setVerifyingError(mapSignUpError(verifyErr) || 'Invalid verification code. Please check and try again.');
         setVerifyingLoading(false);
         return;
       }
+
+      console.log('[Clerk SignUp] verifyEmailCode succeeded. New status:', signUp.status);
 
       if (signUp.status === 'complete') {
         sessionStorage.setItem('auth_action', 'sign_up');
@@ -221,10 +258,10 @@ export default function CustomSignUpPage() {
           },
         });
       } else {
-        setVerifyingError('Something went wrong. Please try again later.');
+        setVerifyingError('Verification incomplete. Please complete email verification to continue.');
       }
     } catch (err: any) {
-      console.error('Verification error:', err);
+      console.error('[Clerk SignUp Exception] Verification error:', err);
       setVerifyingError(mapSignUpError(err));
     } finally {
       setVerifyingLoading(false);
@@ -232,19 +269,22 @@ export default function CustomSignUpPage() {
   };
 
   const handleResendCode = async () => {
-    if (!signUp) return;
+    if (!signUp || resendCooldown > 0) return;
     setResendMessage('');
     setVerifyingError('');
 
     try {
+      console.log('[Clerk SignUp] Resending verification code...');
       const { error: resendErr } = await signUp.verifications.sendEmailCode();
       if (resendErr) {
-        setVerifyingError(mapSignUpError(resendErr));
+        console.error('[Clerk SignUp Error] resend code failed:', resendErr);
+        setVerifyingError(mapSignUpError(resendErr) || 'Unable to resend verification code. Please try again.');
         return;
       }
-      setResendMessage('A new verification code has been sent.');
+      setResendMessage('A fresh verification code has been sent to your email.');
+      setResendCooldown(60);
     } catch (err: any) {
-      console.error('Resend code error:', err);
+      console.error('[Clerk SignUp Exception] Resend error:', err);
       setVerifyingError(mapSignUpError(err));
     }
   };
@@ -502,6 +542,9 @@ export default function CustomSignUpPage() {
                   )}
                 </div>
 
+                {/* Required for custom sign-up flows when Clerk Smart CAPTCHA/bot protection is enabled */}
+                <div id="clerk-captcha" className="my-1 empty:hidden" />
+
                 <Button
                   type="submit"
                   className="w-full h-8.5 xl:h-9 rounded-xl gradient-brand text-white border-0 font-semibold text-xs xl:text-sm hover:opacity-90 shadow-md hover:shadow-lg transition-all mt-0.5"
@@ -524,32 +567,38 @@ export default function CustomSignUpPage() {
               </p>
             </>
           ) : (
-            // Phase 2: OTP Verification
+            // Phase 2: Mandatory Email Verification
             <>
               <div className="mb-4 xl:mb-5">
+                <div className="p-3 mb-3.5 rounded-xl bg-primary/10 border border-primary/20 text-primary text-xs flex items-start gap-2.5 shadow-sm animate-fade-in">
+                  <CheckCircle2 className="w-4 h-4 mt-0.5 flex-shrink-0 text-primary" />
+                  <span className="leading-relaxed">
+                    <strong>Account created!</strong> Please check your email and click the verification link or enter the verification code below to verify your account.
+                  </span>
+                </div>
                 <h1 className="text-2xl xl:text-3xl font-bold mb-1 font-sans">Verify your email</h1>
                 <p className="text-xs text-muted-foreground">
-                  We sent a 6-digit verification code to <span className="font-semibold text-foreground">{email}</span>. Please enter it below.
+                  We sent a 6-digit verification code to <span className="font-semibold text-foreground">{email}</span>. An unverified account cannot access protected areas until verified.
                 </p>
               </div>
 
               {verifyingError && (
-                <div className="p-2 mb-3 rounded-xl bg-destructive/10 border border-destructive/20 text-destructive text-xs flex items-start gap-2 animate-shake">
+                <div className="p-2.5 mb-3 rounded-xl bg-destructive/10 border border-destructive/20 text-destructive text-xs flex items-start gap-2 animate-shake">
                   <AlertCircle className="w-4 h-4 mt-0.5 flex-shrink-0" />
                   <span>{verifyingError}</span>
                 </div>
               )}
 
               {resendMessage && (
-                <div className="p-2 mb-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 text-xs flex items-start gap-2">
+                <div className="p-2.5 mb-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 text-xs flex items-start gap-2">
                   <CheckCircle2 className="w-4 h-4 mt-0.5 flex-shrink-0" />
                   <span>{resendMessage}</span>
                 </div>
               )}
 
-              <form onSubmit={handleVerify} className="space-y-3">
+              <form onSubmit={handleVerify} className="space-y-3.5">
                 <div className="space-y-1">
-                  <Label htmlFor="code" className="text-xs">Verification Code</Label>
+                  <Label htmlFor="code" className="text-xs font-semibold">6-Digit Verification Code</Label>
                   <Input
                     id="code"
                     type="text"
@@ -558,8 +607,9 @@ export default function CustomSignUpPage() {
                     maxLength={6}
                     placeholder="123456"
                     value={code}
+                    autoFocus
                     onChange={(e) => setCode(e.target.value.replace(/[^0-9]/g, ''))}
-                    className="text-center text-lg tracking-widest rounded-xl h-9 xl:h-9.5 border-border focus-visible:ring-primary focus-visible:border-primary font-mono font-semibold"
+                    className="text-center text-lg tracking-[0.25em] rounded-xl h-10 xl:h-10.5 border-border focus-visible:ring-primary focus-visible:border-primary font-mono font-semibold"
                     required
                     disabled={verifyingLoading}
                   />
@@ -567,28 +617,28 @@ export default function CustomSignUpPage() {
 
                 <Button
                   type="submit"
-                  className="w-full h-8.5 xl:h-9 rounded-xl gradient-brand text-white border-0 font-semibold text-xs xl:text-sm hover:opacity-90 shadow-md hover:shadow-lg transition-all"
+                  className="w-full h-9 xl:h-9.5 rounded-xl gradient-brand text-white border-0 font-semibold text-xs xl:text-sm hover:opacity-90 shadow-md hover:shadow-lg transition-all"
                   disabled={verifyingLoading || code.length < 6}
                 >
                   {verifyingLoading ? (
                     <div className="w-4 h-4 rounded-full border-2 border-white border-t-transparent animate-spin" />
                   ) : (
                     <>
-                      Verify Code
+                      Verify & Activate Account
                       <ArrowRight className="w-3.5 h-3.5 xl:w-4 xl:h-4 ml-2" />
                     </>
                   )}
                 </Button>
               </form>
 
-              <div className="flex flex-col gap-2 mt-5">
+              <div className="flex flex-col gap-2 mt-5 text-center">
                 <button
                   type="button"
                   onClick={handleResendCode}
-                  className="text-xs font-semibold text-primary hover:underline focus:outline-none"
-                  disabled={verifyingLoading}
+                  className="text-xs font-semibold text-primary hover:underline focus:outline-none disabled:opacity-50 disabled:no-underline cursor-pointer"
+                  disabled={verifyingLoading || resendCooldown > 0}
                 >
-                  I need a new code
+                  {resendCooldown > 0 ? `Resend verification code in ${resendCooldown}s` : 'Resend verification email'}
                 </button>
 
                 <button
@@ -600,6 +650,13 @@ export default function CustomSignUpPage() {
                   <ArrowLeft className="w-3.5 h-3.5" />
                   Back to Sign Up
                 </button>
+
+                <p className="text-center text-xs text-muted-foreground mt-2 border-t border-border/50 pt-3">
+                  Already verified?{' '}
+                  <Link href="/sign-in" className="text-primary font-semibold hover:underline">
+                    Sign in
+                  </Link>
+                </p>
               </div>
             </>
           )}

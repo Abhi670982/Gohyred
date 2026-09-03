@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
+import { generateSafeFallbackSvg, SAFE_SVG_HEADERS } from "@/lib/svg-sanitizer";
+import { safeFetchImage } from "@/lib/ssrf";
 
 export const dynamic = "force-dynamic";
 
@@ -7,23 +9,13 @@ export async function GET(req: NextRequest) {
   const imageUrl = searchParams.get("url");
   const company = searchParams.get("company") || "Job";
   const color = searchParams.get("color") || "#6366f1";
-  const firstLetter = company.charAt(0).toUpperCase() || "J";
 
-  // Helper to return a beautiful fallback SVG as status 200
+  // Helper to return an XSS-safe fallback SVG as status 200
   const getFallbackSvgResponse = () => {
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100">
-      <rect width="100%" height="100%" fill="${color}"/>
-      <text x="50%" y="54%" font-family="system-ui, -apple-system, sans-serif" font-weight="bold" font-size="44" fill="#ffffff" dominant-baseline="middle" text-anchor="middle">${firstLetter}</text>
-    </svg>`;
-
+    const svg = generateSafeFallbackSvg(company, color);
     return new NextResponse(svg, {
       status: 200,
-      headers: {
-        "Content-Type": "image/svg+xml",
-        "Cache-Control": "public, max-age=2592000, s-maxage=2592000, stale-while-revalidate=86400",
-        "Cross-Origin-Resource-Policy": "cross-origin",
-        "Access-Control-Allow-Origin": "*",
-      },
+      headers: SAFE_SVG_HEADERS,
     });
   };
 
@@ -31,58 +23,27 @@ export async function GET(req: NextRequest) {
     return getFallbackSvgResponse();
   }
 
-  // Validate URL format
-  let parsedUrl: URL;
   try {
-    parsedUrl = new URL(imageUrl);
-  } catch {
-    return getFallbackSvgResponse();
-  }
+    // Fetch image server-side with SSRF protection, manual redirect safety, and size limits
+    const result = await safeFetchImage(imageUrl);
 
-  // Only allow http/https
-  if (!["http:", "https:"].includes(parsedUrl.protocol)) {
-    return getFallbackSvgResponse();
-  }
-
-  try {
-    // Fetch image server-side — no CORP restriction on server-to-server requests
-    const res = await fetch(imageUrl, {
-      headers: {
-        "User-Agent":
-          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-        Accept: "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
-      },
-      // 5-second timeout
-      signal: AbortSignal.timeout(5000),
-    });
-
-    if (!res.ok) {
-      console.warn(`[Image Proxy] Upstream returned status ${res.status} for ${imageUrl}. Serving SVG fallback.`);
+    if (!result.success || !result.buffer) {
       return getFallbackSvgResponse();
     }
 
-    const contentType = res.headers.get("content-type") || "image/png";
-    // Only proxy image content types
-    if (!contentType.startsWith("image/")) {
-      return getFallbackSvgResponse();
-    }
-
-    const buffer = await res.arrayBuffer();
-
-    return new NextResponse(buffer, {
+    return new NextResponse(result.buffer as any, {
       status: 200,
       headers: {
-        "Content-Type": contentType,
-        // Cache for 30 days on client, 30 days on CDN (logos rarely change)
+        "Content-Type": result.contentType || "image/png",
+        // Cache for 30 days on client, 30 days on CDN
         "Cache-Control": "public, max-age=2592000, s-maxage=2592000, stale-while-revalidate=86400",
-        // Allow cross-origin embedding
         "Cross-Origin-Resource-Policy": "cross-origin",
         "Access-Control-Allow-Origin": "*",
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'",
       },
     });
   } catch (err: any) {
-    console.error("[Image Proxy] Error fetching image, serving SVG fallback:", err?.message || err);
     return getFallbackSvgResponse();
   }
 }
-
