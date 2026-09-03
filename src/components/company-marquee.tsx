@@ -1,6 +1,7 @@
 'use client';
 
 import { motion } from 'framer-motion';
+import Image from 'next/image';
 
 const companies = [
   { name: 'Accenture', domain: 'accenture.com', color: '#A100FF' },
@@ -51,9 +52,11 @@ export function CompanyMarquee() {
               key={i}
               className="flex items-center gap-3 mx-12 transition-all duration-300 opacity-80 hover:opacity-100 hover:scale-105"
             >
-              <img
+              <Image
                 src={company.logoUrl || `https://www.google.com/s2/favicons?domain=${company.domain}&sz=128`}
                 alt={company.name}
+                width={32}
+                height={32}
                 className="w-8 h-8 object-contain"
                 onError={(e) => {
                   e.currentTarget.onerror = null;

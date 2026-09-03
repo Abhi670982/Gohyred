@@ -1,4 +1,5 @@
 import { Metadata } from 'next';
+import Link from 'next/link';
 
 export const metadata: Metadata = {
   title: 'GDPR Compliance | Gohyred',
@@ -55,7 +56,13 @@ export default function GDPRCompliancePage() {
 
             <section>
               <h2 className="text-2xl font-semibold text-foreground mb-4">5. Contacting Our Data Protection Officer (DPO)</h2>
-              <p>We have appointed a Data Protection Officer (DPO) to oversee compliance with this privacy notice. If you have any questions about this privacy notice or how we handle your personal data, please contact our DPO at dpo@gohyred.com.</p>
+              <p>
+                We have appointed a Data Protection Officer (DPO) to oversee compliance with this privacy notice. If you have any questions about this privacy notice or how we handle your personal data, please contact our DPO via{' '}
+                <Link href="/contact" className="text-primary hover:underline font-medium">
+                  Contact Us
+                </Link>
+                .
+              </p>
             </section>
           </div>
         </div>

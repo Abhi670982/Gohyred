@@ -33,7 +33,7 @@ export default function RefundPolicyPage() {
             <section>
               <h2 className="text-2xl font-semibold text-foreground mb-4">Requesting a Refund</h2>
               <p className="text-muted-foreground">
-                To request a refund, please contact our support team via our <Link href="/contact" className="text-primary hover:underline font-medium">Contact Us</Link> with your account details and the reason for the refund request. We will notify you of the approval or rejection of your refund within 3-5 business days.
+                To request a refund, please contact our support team via <Link href="/contact" className="text-primary hover:underline font-medium">Contact Us</Link> with your account details and the reason for the refund request. We will notify you of the approval or rejection of your refund within 3-5 business days.
               </p>
             </section>
           </div>

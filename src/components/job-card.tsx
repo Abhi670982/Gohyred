@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { motion } from 'framer-motion';
 import { useRouter } from 'next/navigation';
+import Image from 'next/image';
 import {
   MapPin, Clock, Zap, Building2,
   Wifi, Home, Users
@@ -308,9 +309,11 @@ export default function JobCard({
               style={{ backgroundColor: job.companyColor || '#6366f1' }}
             >
               {job.companyLogo && (job.companyLogo.startsWith('http') || job.companyLogo.includes('/')) ? (
-                <img
+                <Image
                   src={`/api/proxy-image?url=${encodeURIComponent(job.companyLogo)}&company=${encodeURIComponent(job.company)}&color=${encodeURIComponent(job.companyColor || '#6366f1')}`}
                   alt={job.company}
+                  width={44}
+                  height={44}
                   className="w-full h-full object-cover"
                   onError={(e) => { e.currentTarget.style.display = 'none'; }}
                 />
