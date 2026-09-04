@@ -2,6 +2,7 @@ import { BasePortalAdapter, PortalFetchQuery, PortalUnifiedJob } from "./base-ad
 import { crawlIndeedViaApify } from "@/lib/apify-runner";
 import { extractSkills } from "@/lib/skills-extractor";
 import { resolvePostedDate, extractQueryParamId, stableFallbackId } from "../utils/job-normalize";
+import { classifyEmploymentType } from "@/lib/utils/classifyEmploymentType";
 
 function validateExternalUrl(urlStr: string | null | undefined): string | null {
   if (!urlStr || typeof urlStr !== "string") return null;
@@ -89,6 +90,12 @@ export class IndeedPortalAdapter extends BasePortalAdapter {
 
     const applyUrl = raw.applyUrl || raw.url || "https://in.indeed.com";
 
+    const empRes = classifyEmploymentType({
+      title,
+      rawType: raw.employmentType || raw.jobType || raw.schedule_type,
+      source: this.source,
+    });
+
     return {
       sourceId,
       source: this.source,
@@ -99,8 +106,8 @@ export class IndeedPortalAdapter extends BasePortalAdapter {
       logo: validateExternalUrl(raw.thumbnail) || null,
       location,
       isRemote,
-      employmentType: "full-time",
-      experience: title.toLowerCase().includes("senior") ? "senior" : "mid",
+      employmentType: empRes.standardType,
+      experience: empRes.standardType === "internship" ? "entry" : (title.toLowerCase().includes("senior") ? "senior" : "mid"),
       salary: raw.salary || "Not disclosed",
       salaryMin: null,
       salaryMax: null,

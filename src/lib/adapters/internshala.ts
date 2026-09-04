@@ -1,6 +1,7 @@
 import { SourceAdapter, FetchQuery, UnifiedJob } from "./types";
 import { extractSkills } from "@/lib/skills-extractor";
 import crypto from "crypto";
+import { classifyEmploymentType } from "../utils/classifyEmploymentType";
 
 export class InternshalaAdapter implements SourceAdapter {
   source = "internshala" as const;
@@ -212,12 +213,14 @@ export class InternshalaAdapter implements SourceAdapter {
       location.toLowerCase().includes("work from home") ||
       location.toLowerCase().includes("wfh");
 
-    let jobType: "full-time" | "part-time" | "contract" | "internship" | "freelance" | null = "internship";
-    if (raw.applyUrl && raw.applyUrl.toLowerCase().includes("/job/")) {
-      jobType = "full-time";
-    }
+    const empRes = classifyEmploymentType({
+      title,
+      rawType: raw.applyUrl && raw.applyUrl.toLowerCase().includes("/job/") ? "full-time" : "internship",
+      source: this.source,
+    });
+    const jobType = empRes.standardType;
 
-    const experienceLevel = "entry" as const;
+    const experienceLevel = (jobType === "internship" ? "entry" : "mid") as any;
 
     let postedAt: Date | null = new Date();
     const rawPosted = (raw.postedText || "").toLowerCase();

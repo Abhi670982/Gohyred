@@ -5,6 +5,7 @@ import type {
   ProviderFetchParams,
   ProviderPageResult,
 } from "../core/types";
+import { classifyEmploymentType } from "@/lib/utils/classifyEmploymentType";
 
 /**
  * Glassdoor Provider — Multi-Strategy
@@ -177,11 +178,7 @@ export class GlassdoorProvider extends BasePlaywrightProvider {
   }
 
   private detectType(title: string): string {
-    const lower = title.toLowerCase();
-    if (lower.includes("intern")) return "internship";
-    if (lower.includes("part")) return "part-time";
-    if (lower.includes("contract")) return "contract";
-    return "full-time";
+    return classifyEmploymentType({ title, source: "glassdoor" }).standardType;
   }
 
   private isRemote(location: string | null, title: string): boolean {

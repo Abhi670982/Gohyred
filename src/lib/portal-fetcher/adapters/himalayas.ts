@@ -2,6 +2,7 @@ import { BasePortalAdapter, PortalFetchQuery, PortalUnifiedJob } from "./base-ad
 import { extractSkills } from "@/lib/skills-extractor";
 import { resolvePostedDate, stableFallbackId } from "../utils/job-normalize";
 import { routeJobSource } from "../utils/source-router";
+import { classifyEmploymentType } from "@/lib/utils/classifyEmploymentType";
 
 export class HimalayasPortalAdapter extends BasePortalAdapter {
   readonly source = "himalayas" as const;
@@ -68,6 +69,12 @@ export class HimalayasPortalAdapter extends BasePortalAdapter {
       salaryText = `₹${Math.round(salaryMin / 100000)}L+`;
     }
 
+    const empRes = classifyEmploymentType({
+      title,
+      rawType: raw.employmentType || raw.jobType,
+      source: targetSource,
+    });
+
     return {
       sourceId,
       source: targetSource,
@@ -78,8 +85,8 @@ export class HimalayasPortalAdapter extends BasePortalAdapter {
       logo: raw.companyLogo || raw.company?.logo || null,
       location,
       isRemote,
-      employmentType: "full-time",
-      experience: title.toLowerCase().includes("senior") ? "senior" : "mid",
+      employmentType: empRes.standardType,
+      experience: empRes.standardType === "internship" ? "entry" : (title.toLowerCase().includes("senior") ? "senior" : "mid"),
       salary: salaryText,
       salaryMin,
       salaryMax,

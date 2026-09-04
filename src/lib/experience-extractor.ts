@@ -32,7 +32,7 @@ export function extractExperienceRequirements(
     lowerTitle.includes("entry-level") ||
     lowerTitle.includes("graduate") ||
     lowerTitle.includes("campus") ||
-    lowerTitle.includes("intern")
+    /\b(intern|interns|internship|internships|trainee)\b/i.test(lowerTitle)
   ) {
     isFresherExplicit = true;
   }

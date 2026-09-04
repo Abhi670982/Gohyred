@@ -1,4 +1,5 @@
 import { ExperienceExtractionResult } from "./experience-extractor";
+import { classifyEmploymentType } from "./utils/classifyEmploymentType";
 
 export type CareerStage =
   | "Internship"
@@ -22,7 +23,7 @@ export function classifyCareerStage(
 
   // 1. Internship check (Highest precedence for explicit intern titles)
   if (
-    lowerTitle.includes("intern") ||
+    classifyEmploymentType({ title }).standardType === "internship" ||
     lowerDesc.includes("internship program")
   ) {
     return "Internship";

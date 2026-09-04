@@ -3,6 +3,7 @@ import { crawlFounditViaApify } from "@/lib/apify-runner";
 import { fetchWithBrightDataProxy, inspectHtmlForAntiBot } from "@/lib/brightdata-proxy";
 import { extractSkills } from "@/lib/skills-extractor";
 import { resolvePostedDate, stableFallbackId } from "../utils/job-normalize";
+import { classifyEmploymentType } from "@/lib/utils/classifyEmploymentType";
 
 export class FounditPortalAdapter extends BasePortalAdapter {
   readonly source = "foundit" as const;
@@ -130,6 +131,12 @@ export class FounditPortalAdapter extends BasePortalAdapter {
     // REAL posting date — never defaults to crawl time.
     const { date: postedAt, isDateless } = resolvePostedDate(raw);
 
+    const empRes = classifyEmploymentType({
+      title,
+      rawType: raw.employmentType || raw.jobType,
+      source: this.source,
+    });
+
     return {
       sourceId,
       source: this.source,
@@ -140,8 +147,8 @@ export class FounditPortalAdapter extends BasePortalAdapter {
       logo: null,
       location,
       isRemote,
-      employmentType: "full-time",
-      experience: title.toLowerCase().includes("senior") ? "senior" : "mid",
+      employmentType: empRes.standardType,
+      experience: empRes.standardType === "internship" ? "entry" : (title.toLowerCase().includes("senior") ? "senior" : "mid"),
       salary: raw.salary || "Not disclosed",
       salaryMin: null,
       salaryMax: null,

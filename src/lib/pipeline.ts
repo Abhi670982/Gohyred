@@ -1,5 +1,5 @@
 import { prisma } from "./prisma";
-import { JobSourceCategory } from "@prisma/client";
+import { JobSourceCategory, JobType } from "@prisma/client";
 import { classifySourceCategory } from "./source-category";
 import { JobSource } from "./adapters/types";
 import { WellfoundAdapter } from "./adapters/wellfound";
@@ -15,6 +15,13 @@ import { reconcileSourceJobs } from "./job-reconciliation";
 import { identityColumnsAvailable } from "./identity-support";
 import { computeFeatured } from "./featured-detect";
 import { classifyJobDepartment } from "./departments";
+import { classifyEmploymentType } from "./utils/classifyEmploymentType";
+import {
+  calculateQueryRelevance,
+  calculateFinalRelevance,
+  ParsedQueryIntent,
+  parseQueryIntent,
+} from "./taxonomy";
 
 
 // Helper to clean HTML from descriptions
@@ -176,6 +183,7 @@ export async function queryCareersJobs(params: {
   remote?: boolean;
   datePosted?: string;
   postedAfter?: string;
+  parsedIntent?: ParsedQueryIntent | null;
 }): Promise<{
   jobs: any[];
   totalFound: number;
@@ -190,6 +198,7 @@ export async function queryCareersJobs(params: {
   const page = Math.max(1, params.page || 1);
   const limit = Math.min(Math.max(1, params.limit || DEFAULT_RESULT_TARGET), MAX_RESULT_TARGET);
   const sortMode = params.sortMode ?? 'latest';
+  const effectiveIntent = params.parsedIntent ?? (params.q ? parseQueryIntent(params.q) : null);
 
   const { getActiveJobWhereClause } = await import("./job-freshness");
 
@@ -235,10 +244,7 @@ export async function queryCareersJobs(params: {
     // unnecessary here; skip it for speed.
     const pageJobs = dbJobs;
 
-    // Calculate suitability scores for this page's jobs only.
-    // Note: LIGHT_JOB_LIST_SELECT excludes description/requirements for egress
-    // optimization, so we cast to any — calculateCandidateSuitability handles
-    // undefined gracefully (falls back to "" / []).
+    // Calculate suitability & relevance scores for this page's jobs only.
     const scoredPageJobs = pageJobs.map((job) => {
       const j = job as any;
       const suitability = calculateCandidateSuitability(
@@ -256,15 +262,13 @@ export async function queryCareersJobs(params: {
         }
       );
 
-      const baseScore = suitability.baseRelevanceScore;
-      const score = baseScore > 0
-        ? baseScore
-        : techRoleFallbackScore(job.title, normalizedUserSkills.length > 0);
+      const queryRel = calculateQueryRelevance(j, effectiveIntent);
+      const finalRel = calculateFinalRelevance(queryRel, suitability.suitabilityScore);
 
       return {
         ...job,
-        matchScore: score,
-        userMatchScore: score,
+        matchScore: finalRel.finalScore,
+        userMatchScore: finalRel.finalScore,
         suitabilityScore: suitability.suitabilityScore,
         rankingMetadata: suitability.metadata,
       };
@@ -305,7 +309,7 @@ export async function queryCareersJobs(params: {
   // one card per canonical fingerprint is guaranteed before scoring/pagination.
   const { unique: dedupedCandidates } = dedupeDbJobs(candidateJobs);
 
-  // Calculate dynamic user-specific suitability score
+  // Calculate dynamic query-aware relevance score + user profile suitability
   const scoredCandidates = dedupedCandidates.map((job) => {
     const suitability = calculateCandidateSuitability(
       {
@@ -322,18 +326,13 @@ export async function queryCareersJobs(params: {
       }
     );
 
-    const baseScore = suitability.baseRelevanceScore;
-    // Fall back to a broad tech-role title match when the crawl didn't tag
-    // skills, so engineering roles surface instead of unrelated 0% jobs.
-    const score =
-      baseScore > 0
-        ? baseScore
-        : techRoleFallbackScore(job.title, normalizedUserSkills.length > 0);
+    const queryRel = calculateQueryRelevance(job, effectiveIntent);
+    const finalRel = calculateFinalRelevance(queryRel, suitability.suitabilityScore);
 
     return {
       ...job,
-      matchScore: score,
-      userMatchScore: score,
+      matchScore: finalRel.finalScore,
+      userMatchScore: finalRel.finalScore,
       suitabilityScore: suitability.suitabilityScore,
       rankingMetadata: suitability.metadata,
     };
@@ -756,14 +755,13 @@ export async function runSourceSync(
                     ? `₹${Math.round(unified.salaryMin / 100000)}L – ₹${Math.round(unified.salaryMax / 100000)}L`
                     : "Not disclosed";
 
-                let pgType = "full_time";
-                if (unified.jobType === "full-time") pgType = "full_time";
-                else if (unified.jobType === "part-time") pgType = "part_time";
-                else if (
-                  ["contract", "internship", "freelance"].includes(unified.jobType || "")
-                ) {
-                  pgType = unified.jobType || "full_time";
-                }
+                const empClassification = classifyEmploymentType({
+                  title: unified.title,
+                  rawType: unified.jobType || unified.employmentType,
+                  source,
+                });
+                const pgType = empClassification.prismaType as JobType;
+                const pgJobType = empClassification.prismaJobType;
 
                 const newJob = await prisma.job.create({
                   data: {
@@ -776,7 +774,7 @@ export async function runSourceSync(
                     experience: experienceString,
                     experienceLevel: (unified.experienceLevel || "mid") as any,
                     type: pgType as any,
-                    jobType: unified.jobType,
+                    jobType: pgJobType,
                     skills: unified.skills,
                     matchScore: calculatedScore,
                     // REAL source posting date — null (dateless) instead of crawl time

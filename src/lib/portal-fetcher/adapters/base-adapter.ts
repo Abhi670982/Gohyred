@@ -11,6 +11,8 @@ export interface PortalFetchQuery {
   logger?: Logger;
 }
 
+import type { StandardEmploymentType } from "@/lib/utils/classifyEmploymentType";
+
 export interface PortalUnifiedJob {
   sourceId: string;
   id?: string;
@@ -24,7 +26,7 @@ export interface PortalUnifiedJob {
   companyLogo?: string | null;
   location: string | null;
   isRemote: boolean;
-  employmentType: "full-time" | "part-time" | "contract" | "internship" | "freelance" | null;
+  employmentType: StandardEmploymentType | null;
   experience: "entry" | "mid" | "senior" | "lead" | null;
   experienceLevel?: "entry" | "mid" | "senior" | "lead" | null;
   salary: string | null;

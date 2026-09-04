@@ -1,6 +1,7 @@
 import { SourceAdapter, FetchQuery, UnifiedJob } from "./types";
 import { extractSkills } from "@/lib/skills-extractor";
 import crypto from "crypto";
+import { classifyEmploymentType } from "../utils/classifyEmploymentType";
 
 export class WellfoundAdapter implements SourceAdapter {
   source = "wellfound" as const;
@@ -303,20 +304,20 @@ export class WellfoundAdapter implements SourceAdapter {
     const isRemote = raw.remote === true || location.toLowerCase().includes("remote");
 
     // Normalize job type
-    let jobType: "full-time" | "part-time" | "contract" | "internship" | "freelance" | null = null;
-    const rawType = (raw.jobType || "").toLowerCase();
-    if (rawType.includes("full")) jobType = "full-time";
-    else if (rawType.includes("part")) jobType = "part-time";
-    else if (rawType.includes("contract")) jobType = "contract";
-    else if (rawType.includes("intern")) jobType = "internship";
-    else if (rawType.includes("free") || rawType.includes("gig")) jobType = "freelance";
+    const empRes = classifyEmploymentType({
+      title,
+      rawType: raw.jobType,
+      source: this.source,
+    });
+    const jobType = empRes.standardType;
 
     // Experience Level heuristics
     let experienceLevel: "entry" | "mid" | "senior" | "lead" | null = null;
     const textToSearch = (title + " " + description).toLowerCase();
-    if (textToSearch.includes("senior") || textToSearch.includes("sr.")) experienceLevel = "senior";
+    if (jobType === "internship") experienceLevel = "entry";
+    else if (textToSearch.includes("senior") || textToSearch.includes("sr.")) experienceLevel = "senior";
     else if (textToSearch.includes("lead") || textToSearch.includes("principal")) experienceLevel = "lead";
-    else if (textToSearch.includes("junior") || textToSearch.includes("entry") || textToSearch.includes("intern")) experienceLevel = "entry";
+    else if (textToSearch.includes("junior") || textToSearch.includes("entry") || /\b(intern|interns|internship)\b/i.test(textToSearch)) experienceLevel = "entry";
     else experienceLevel = "mid";
 
     // HTML stripping from description

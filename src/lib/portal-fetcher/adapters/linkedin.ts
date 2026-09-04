@@ -3,6 +3,7 @@ import { crawlLinkedInViaApify } from "@/lib/apify-runner";
 import { fetchWithBrightDataProxy } from "@/lib/brightdata-proxy";
 import { extractSkills } from "@/lib/skills-extractor";
 import { resolvePostedDate, extractLinkedInJobId, stableFallbackId } from "../utils/job-normalize";
+import { classifyEmploymentType } from "@/lib/utils/classifyEmploymentType";
 
 export class LinkedInPortalAdapter extends BasePortalAdapter {
   readonly source = "linkedin" as const;
@@ -141,6 +142,12 @@ export class LinkedInPortalAdapter extends BasePortalAdapter {
     // REAL posting date — never defaults to crawl time.
     const { date: postedAt, isDateless } = resolvePostedDate(raw);
 
+    const empRes = classifyEmploymentType({
+      title,
+      rawType: raw.jobType || raw.employmentType,
+      source: this.source,
+    });
+
     return {
       sourceId,
       source: this.source,
@@ -151,8 +158,9 @@ export class LinkedInPortalAdapter extends BasePortalAdapter {
       logo: null,
       location,
       isRemote,
-      employmentType: (raw.jobType || "full-time") as any,
+      employmentType: empRes.standardType,
       experience:
+        empRes.standardType === "internship" ? "entry" :
         title.toLowerCase().includes("senior") ? "senior" :
         title.toLowerCase().includes("lead") ? "lead" :
         title.toLowerCase().includes("junior") ? "entry" : "mid",

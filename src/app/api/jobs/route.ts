@@ -18,6 +18,13 @@ import {
   incMetric,
   DEFAULT_JOBS_CACHE_TTL_SECONDS, HARD_EXPIRY_SECONDS,
 } from "@/lib/jobs-cache";
+import {
+  parseQueryIntent,
+  ParsedQueryIntent,
+  calculateQueryRelevance,
+  calculateFinalRelevance,
+  SEARCH_INTENT_STOP_WORDS,
+} from "@/lib/taxonomy";
 
 export const dynamic = "force-dynamic";
 
@@ -145,26 +152,93 @@ function buildQueryConditions(params: {
   isProUser: boolean; allowedSources: string[] | null; requestedSources: string[];
   requestedCategory: JobSourceCategory | null; rawCategoryParam: string;
   isRelevanceMode: boolean;
+  parsedIntent?: ParsedQueryIntent;
 }): { conditions: Prisma.JobWhereInput; datePosted: string } {
   const {
     q, source, location, jobType, experienceLevel, remote, skills,
     postedAfter, category, department, datePosted: datePostedParam,
     isProUser, allowedSources, requestedSources, requestedCategory,
-    rawCategoryParam, isRelevanceMode,
+    rawCategoryParam, isRelevanceMode, parsedIntent,
   } = params;
 
   const andConditions: Prisma.JobWhereInput[] = [];
   const PORTAL_SOURCES = Array.from(KNOWN_JOB_PORTAL_PROVIDERS);
 
-  // 1. Full-text search
+  // 1. Full-text search augmented with deterministic query intent
   if (q) {
-    andConditions.push({
-      OR: [
-        { title: { contains: q, mode: "insensitive" } },
-        { company: { contains: q, mode: "insensitive" } },
-        { description: { contains: q, mode: "insensitive" } },
-      ],
-    });
+    const textOrConditions: Prisma.JobWhereInput[] = [
+      { title: { contains: q, mode: "insensitive" } },
+      { company: { contains: q, mode: "insensitive" } },
+      { description: { contains: q, mode: "insensitive" } },
+    ];
+
+    const occupations =
+      parsedIntent?.occupations && parsedIntent.occupations.length > 0
+        ? parsedIntent.occupations
+        : parsedIntent?.occupation
+        ? [parsedIntent.occupation]
+        : [];
+
+    for (const occ of occupations) {
+      textOrConditions.push({
+        title: { contains: occ.canonicalTitle, mode: "insensitive" },
+      });
+      if (occ.name !== occ.canonicalTitle) {
+        textOrConditions.push({
+          title: { contains: occ.name, mode: "insensitive" },
+        });
+      }
+    }
+
+    if (occupations.length === 0 && parsedIntent?.profession?.departmentCode) {
+      textOrConditions.push({
+        department: parsedIntent.profession.departmentCode,
+      });
+    }
+
+    if (parsedIntent?.skills && parsedIntent.skills.length > 0) {
+      const skillVariations: string[] = [];
+      for (const s of parsedIntent.skills) {
+        skillVariations.push(s, s.toLowerCase(), s.toUpperCase());
+        skillVariations.push(s.charAt(0).toUpperCase() + s.slice(1).toLowerCase());
+      }
+      textOrConditions.push({
+        skills: { hasSome: Array.from(new Set(skillVariations)) },
+      });
+    }
+
+    // Strict multi-token AND intersection for non-stopword tokens (e.g. "terraform devops")
+    const searchTokens = q
+      .toLowerCase()
+      .replace(/[|/•·–—,;:()[\]\\-]/g, " ")
+      .split(/\s+/)
+      .map((t) => t.trim())
+      .filter((t) => t.length > 1 && !SEARCH_INTENT_STOP_WORDS.has(t));
+
+    if (searchTokens.length > 1) {
+      const tokenAndConditions: Prisma.JobWhereInput[] = searchTokens.map((token) => {
+        const tokenVariations = [token, token.toUpperCase(), token.charAt(0).toUpperCase() + token.slice(1)];
+        return {
+          OR: [
+            { title: { contains: token, mode: "insensitive" } },
+            { description: { contains: token, mode: "insensitive" } },
+            { skills: { hasSome: tokenVariations } },
+          ],
+        };
+      });
+
+      textOrConditions.push({ AND: tokenAndConditions });
+    } else if (searchTokens.length === 1 && searchTokens[0] !== q.trim().toLowerCase()) {
+      const token = searchTokens[0];
+      const tokenVariations = [token, token.toUpperCase(), token.charAt(0).toUpperCase() + token.slice(1)];
+      textOrConditions.push(
+        { title: { contains: token, mode: "insensitive" } },
+        { description: { contains: token, mode: "insensitive" } },
+        { skills: { hasSome: tokenVariations } }
+      );
+    }
+
+    andConditions.push({ OR: textOrConditions });
   }
 
   // 2. Source-category separation
@@ -311,6 +385,7 @@ export async function GET(req: NextRequest) {
     // ── Parse & validate ───────────────────────────────────────────────
     const validated = validateJobsQuery(searchParams);
     const q = validated.q || searchParams.get("q") || "";
+    const parsedIntent = q ? parseQueryIntent(q) : undefined;
     const source = searchParams.get("source") || "";
     const location = validated.location || searchParams.get("location") || "";
     const jobType = searchParams.get("jobType") || "";
@@ -393,6 +468,7 @@ export async function GET(req: NextRequest) {
               postedAfter, category, department, datePosted,
               isProUser: false, allowedSources: bgAllowed, requestedSources, requestedCategory,
               rawCategoryParam, isRelevanceMode: false,
+              parsedIntent,
             });
 
             const bgCountCacheKey = buildJobsCountCacheKey({
@@ -462,6 +538,7 @@ export async function GET(req: NextRequest) {
           postedAfter, category, department, datePosted,
           isProUser, allowedSources, requestedSources, requestedCategory,
           rawCategoryParam, isRelevanceMode: false,
+          parsedIntent,
         });
 
         // Check count cache — avoids repeated COUNT(*) when navigating between pages
@@ -594,6 +671,7 @@ export async function GET(req: NextRequest) {
       postedAfter, category, department, datePosted,
       isProUser, allowedSources, requestedSources, requestedCategory,
       rawCategoryParam, isRelevanceMode,
+      parsedIntent,
     });
     const allCandidateJobs = await tracker.time("relevance_candidate_query", () => prisma.job.findMany({
       where: queryConditions.conditions, select: JOB_LIST_SELECT,
@@ -611,8 +689,20 @@ export async function GET(req: NextRequest) {
           { title: job.title, company: job.company, skills: job.skills, description: job.description, requirements: job.requirements, postedAtDate: job.postedAtDate },
           { userSkills: userResumeSkills }
         );
-        const baseScore = suitability.baseRelevanceScore;
-        return { ...job, matchScore: baseScore > 0 ? baseScore : techRoleFallbackScore(job.title, userResumeSkills.length > 0), suitabilityScore: suitability.suitabilityScore };
+        const queryRel = calculateQueryRelevance(job, parsedIntent);
+        const finalRel = calculateFinalRelevance(queryRel, suitability.suitabilityScore);
+
+        return {
+          ...job,
+          matchScore: finalRel.finalScore,
+          userMatchScore: finalRel.finalScore,
+          suitabilityScore: suitability.suitabilityScore,
+          rankingMetadata: {
+            ...suitability.metadata,
+            queryRelevanceScore: queryRel.queryRelevanceScore,
+            occupationTier: queryRel.breakdown.occupationTier,
+          },
+        };
       });
     });
 
