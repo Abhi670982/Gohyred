@@ -892,9 +892,10 @@ export default function JobsPage() {
 
   // Derive authoritative resume and explicit filter status
   const profileSkills = profile?.skills?.map((s: any) => typeof s === 'string' ? s : s.name) || [];
-  const isLoggedOut = !profileLoading && !user;
+  // Unauthenticated users can view and search all jobs; auth is required when applying
+  const isLoggedOut = false; 
   const hasResume = Boolean(profile?.resumeUrl || profile?.resumeText || profileSkills.length > 0);
-  const isRestricted = isLoggedOut;
+  const isRestricted = false;
   const hasExplicitInput = Boolean(
     queryInput.trim() ||
     locationInput.trim() ||
