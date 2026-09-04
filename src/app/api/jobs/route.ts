@@ -292,7 +292,7 @@ function buildQueryConditions(params: {
 
 // ─── GET - Read Jobs ───────────────────────────────────────────────────────
 export async function GET(req: NextRequest) {
-  const tracker = new JobsDiagnosticsTracker(req);
+  const tracker = new JobsDiagnosticsTracker("/api/jobs", req);
   try {
     const { searchParams } = new URL(req.url);
     const id = searchParams.get("id");
