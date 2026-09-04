@@ -27,13 +27,14 @@ export default function LayoutWrapper({ children }: { children: React.ReactNode 
   }, [isLoaded, isSignedIn]);
 
   // Check if current route is a landing/auth page (no sidebar/navbar wrapper)
-  const isPortalRoute = !['/sign-in', '/sign-up', '/onboarding', '/auth', '/test-upload', '/', '/admin', '/pricing'].some(
+  // /sso-callback is a transient Clerk redirect page — exclude it from the shell wrapper.
+  const isPortalRoute = !['/sign-in', '/sign-up', '/onboarding', '/auth', '/sso-callback', '/test-upload', '/', '/admin', '/pricing'].some(
     (path) => pathname === path || (path !== '/' && pathname.startsWith(path + '/'))
   );
 
-  // Check if current route is a public content page (about, blog, legal, contact)
+  // Check if current route is a public content page (about, blog, legal, contact, company, shared-job)
   // These should render a normal navbar without the dashboard sidebar, even if logged in.
-  const isPublicContentRoute = ['/about', '/features', '/blog', '/privacy-policy', '/terms-of-service', '/cookie-policy', '/gdpr-compliance', '/refund-policy', '/contact'].some(
+  const isPublicContentRoute = ['/about', '/features', '/blog', '/privacy-policy', '/terms-of-service', '/cookie-policy', '/gdpr-compliance', '/refund-policy', '/contact', '/company', '/shared-job'].some(
     (path) => pathname === path || pathname.startsWith(path + '/')
   );
 
@@ -53,7 +54,7 @@ export default function LayoutWrapper({ children }: { children: React.ReactNode 
         <main className={`flex-1 w-full ${isPublicContentRoute ? '' : 'max-w-7xl mx-auto px-4 sm:px-6 py-6'}`}>
           {children}
         </main>
-        {isPublicContentRoute && <Footer />}
+        <Footer />
       </div>
     );
   }
@@ -67,6 +68,7 @@ export default function LayoutWrapper({ children }: { children: React.ReactNode 
         <main className="flex-1 flex flex-col">
           {children}
         </main>
+        <Footer />
       </div>
     </div>
   );

@@ -15,163 +15,265 @@ import {
 
 const DiagramContent = () => (
   <>
-    {/* Radial glow */}
-    <div className="absolute inset-0 pointer-events-none rounded-3xl"
+    {/* Radial ambient glow */}
+    <div
+      className="absolute inset-0 pointer-events-none rounded-3xl"
       style={{
-        background: 'radial-gradient(ellipse 70% 60% at 55% 50%, rgba(59,130,246,0.07) 0%, transparent 70%)',
+        background:
+          'radial-gradient(ellipse 70% 60% at 52% 50%, rgba(59,130,246,0.08) 0%, transparent 70%)',
         zIndex: 0,
       }}
     />
 
-    {/* ── SVG dashed connector paths ── */}
+    {/* SVG connector paths */}
     <svg className="absolute inset-0 w-full h-full pointer-events-none" style={{ zIndex: 1 }}>
-      {/* Job Boards → Central card */}
-      <path d="M 105 58 C 120 100, 145 130, 160 165"
-        fill="none" stroke="rgba(99,140,255,0.35)" strokeWidth="1.5" strokeDasharray="6 5"
+      <path d="M 178 72 C 210 115, 238 148, 252 168"
+        fill="none" stroke="rgba(99,140,255,0.38)" strokeWidth="1.5" strokeDasharray="5 4"
         style={{ animation: 'dashMove 2.8s linear infinite' }} />
-      {/* AI Resume Score → Central card */}
-      <path d="M 430 60 C 410 100, 370 135, 340 165"
-        fill="none" stroke="rgba(99,140,255,0.35)" strokeWidth="1.5" strokeDasharray="6 5"
+      <path d="M 295 82 C 290 112, 286 140, 282 168"
+        fill="none" stroke="rgba(99,140,255,0.38)" strokeWidth="1.5" strokeDasharray="5 4"
         style={{ animation: 'dashMove 2.8s linear infinite reverse' }} />
-      {/* Company Pages → Central card */}
-      <path d="M 460 130 C 440 155, 400 165, 370 180"
-        fill="none" stroke="rgba(99,140,255,0.25)" strokeWidth="1.5" strokeDasharray="6 5"
+      <path d="M 388 76 C 362 115, 340 145, 325 168"
+        fill="none" stroke="rgba(99,140,255,0.30)" strokeWidth="1.5" strokeDasharray="5 4"
         style={{ animation: 'dashMove 3s linear infinite' }} />
-
-      {/* Central card → Referral Network */}
-      <path d="M 230 310 C 230 345, 235 370, 245 395"
-        fill="none" stroke="rgba(99,140,255,0.30)" strokeWidth="1.5" strokeDasharray="6 5"
-        style={{ animation: 'dashMove 2.8s linear infinite' }} />
-      {/* Central card → Matching Jobs (formerly Applications) */}
-      <path d="M 310 310 C 360 340, 420 365, 450 385"
-        fill="none" stroke="rgba(99,140,255,0.25)" strokeWidth="1.5" strokeDasharray="6 5"
-        style={{ animation: 'dashMove 3.2s linear infinite' }} />
-      {/* Central card → Skills Match */}
-      <path d="M 120 310 C 100 340, 80 370, 75 395"
-        fill="none" stroke="rgba(99,140,255,0.25)" strokeWidth="1.5" strokeDasharray="6 5"
-        style={{ animation: 'dashMove 2.9s linear infinite reverse' }} />
+      <path d="M 148 224 C 175 220, 205 216, 235 214"
+        fill="none" stroke="rgba(99,140,255,0.35)" strokeWidth="1.5" strokeDasharray="5 4"
+        style={{ animation: 'dashMove 2.6s linear infinite reverse' }} />
+      <path d="M 415 214 C 432 215, 444 218, 458 218"
+        fill="none" stroke="rgba(99,140,255,0.30)" strokeWidth="1.5" strokeDasharray="5 4"
+        style={{ animation: 'dashMove 3.1s linear infinite' }} />
+      <path d="M 258 295 C 238 325, 210 350, 178 368"
+        fill="none" stroke="rgba(99,140,255,0.28)" strokeWidth="1.5" strokeDasharray="5 4"
+        style={{ animation: 'dashMove 2.9s linear infinite' }} />
+      <path d="M 318 295 C 338 325, 358 348, 378 365"
+        fill="none" stroke="rgba(99,140,255,0.25)" strokeWidth="1.5" strokeDasharray="5 4"
+        style={{ animation: 'dashMove 3.2s linear infinite reverse' }} />
     </svg>
 
-    {/* ── Job Boards pill — top-left ── */}
-    <motion.div className="absolute" style={{ top: 30, left: 20, zIndex: 3 }}
+    {/* 1. Jobs from everywhere — top-left */}
+    <motion.div className="absolute" style={{ top: 18, left: 10, zIndex: 3 }}
       initial={{ opacity: 0, y: -12 }}
-      animate={{ opacity: 1, y: [0, -6, 0] }}
+      animate={{ opacity: 1, y: [0, -5, 0] }}
       transition={{ opacity: { duration: 0.5, delay: 0.1 }, y: { duration: 4, repeat: Infinity, ease: 'easeInOut' } }}
     >
-      <div className="flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-medium
-                      bg-card border border-border/60 text-muted-foreground shadow-lg">
-        <svg width="12" height="12" viewBox="0 0 10 10" fill="none">
-          <rect x="0.5" y="0.5" width="3.5" height="3.5" rx="0.5" fill="currentColor" opacity="0.6" />
-          <rect x="5.5" y="0.5" width="3.5" height="3.5" rx="0.5" fill="currentColor" opacity="0.6" />
-          <rect x="0.5" y="5.5" width="3.5" height="3.5" rx="0.5" fill="currentColor" opacity="0.6" />
-          <rect x="5.5" y="5.5" width="3.5" height="3.5" rx="0.5" fill="currentColor" opacity="0.6" />
-        </svg>
-        Job Boards
+      <div className="bg-card border border-border/60 rounded-2xl px-3 py-2.5 shadow-xl" style={{ minWidth: 176 }}>
+        <div className="flex items-center gap-1.5 mb-2">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="#3b82f6"><path d="M13 2L4.5 13.5H11L10 22L20.5 10.5H14L13 2Z" /></svg>
+          <span className="text-[11px] font-semibold text-foreground">Jobs from everywhere</span>
+        </div>
+        <div className="flex items-center gap-1.5 mb-2">
+          <div className="w-6 h-6 rounded-md flex items-center justify-center" style={{ background: '#0077b5' }}>
+            <span className="text-white text-[8px] font-extrabold">in</span>
+          </div>
+          <div className="w-6 h-6 rounded-full flex items-center justify-center" style={{ background: '#003a9b' }}>
+            <span className="text-white text-[9px] font-bold">i</span>
+          </div>
+          <div className="w-6 h-6 rounded-full flex items-center justify-center" style={{ background: '#ff7555' }}>
+            <span className="text-white text-[8px] font-bold">N</span>
+          </div>
+          <div className="w-6 h-6 rounded-full flex items-center justify-center" style={{ background: '#e84393' }}>
+            <span className="text-white text-[8px] font-bold">F</span>
+          </div>
+          <div className="w-6 h-6 rounded-full bg-muted border border-border/60 flex items-center justify-center">
+            <span className="text-muted-foreground text-[10px] font-bold">+</span>
+          </div>
+        </div>
+        <p className="text-[9px] text-muted-foreground">Multiple platforms. One search.</p>
       </div>
     </motion.div>
 
-    {/* ── AI Resume Score — top-right ── */}
-    <motion.div className="absolute" style={{ top: 20, right: 20, zIndex: 3 }}
-      initial={{ opacity: 0, x: 16 }}
-      animate={{ opacity: 1, y: [0, -7, 0] }}
+    {/* 2. AI Resume Score — top-center */}
+    <motion.div className="absolute" style={{ top: 10, left: 208, zIndex: 3 }}
+      initial={{ opacity: 0, y: -12 }}
+      animate={{ opacity: 1, y: [0, -6, 0] }}
       transition={{ opacity: { duration: 0.6, delay: 0.3 }, y: { duration: 4.5, repeat: Infinity, ease: 'easeInOut', delay: 0.5 } }}
     >
-      <div className="bg-card border border-border/60 rounded-xl px-4 py-3 shadow-xl" style={{ minWidth: 130 }}>
-        <p className="text-[10px] text-muted-foreground font-medium mb-1">AI Resume Score</p>
-        <p className="text-xl font-bold">
-          <span className="text-primary">{DIAGRAM_STATS.aiResumeScore}</span>
-          <span className="text-muted-foreground text-sm font-normal">/100</span>
-        </p>
+      <div className="bg-card border border-border/60 rounded-2xl px-3 py-2.5 shadow-xl" style={{ minWidth: 158 }}>
+        <div className="flex items-center gap-1.5 mb-1">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#3b82f6" strokeWidth="2">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14,2 14,8 20,8" />
+          </svg>
+          <span className="text-[10px] font-semibold text-foreground">AI Resume Score</span>
+        </div>
+        <div className="flex items-end gap-2 mb-1">
+          <p className="text-[22px] font-extrabold leading-none text-foreground">
+            <span className="text-primary">{DIAGRAM_STATS.aiResumeScore}</span>
+            <span className="text-muted-foreground text-sm font-normal">/100</span>
+          </p>
+          <span className="mb-0.5 px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-green-500/15 text-green-500 border border-green-500/25">+8 pts</span>
+        </div>
+        <p className="text-[9px] text-muted-foreground">Get personalized suggestions</p>
       </div>
     </motion.div>
 
-    {/* ── Company Pages pill — right side ── */}
-    <motion.div className="absolute" style={{ top: 108, right: 28, zIndex: 3 }}
+    {/* 3. Company Careers — top-right */}
+    <motion.div className="absolute" style={{ top: 16, right: 8, zIndex: 3 }}
       initial={{ opacity: 0, x: 14 }}
       animate={{ opacity: 1, y: [0, -5, 0] }}
       transition={{ opacity: { duration: 0.5, delay: 0.4 }, y: { duration: 5, repeat: Infinity, ease: 'easeInOut', delay: 1 } }}
     >
-      <div className="flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-medium
-                      bg-card border border-border/60 text-muted-foreground shadow-lg">
-        <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
-          <path d="M6 1L2 4v7h3V8h2v3h3V4L6 1z" stroke="currentColor" strokeWidth="1" strokeLinejoin="round" opacity="0.7" />
-        </svg>
-        Company Pages
+      <div className="bg-card border border-border/60 rounded-2xl px-3 py-2.5 shadow-xl" style={{ minWidth: 168 }}>
+        <div className="flex items-center gap-1.5 mb-2">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#3b82f6" strokeWidth="2">
+            <rect x="3" y="3" width="18" height="18" rx="2" /><path d="M9 3v18M15 3v18M3 9h18M3 15h18" />
+          </svg>
+          <span className="text-[11px] font-semibold text-foreground">Company Careers</span>
+        </div>
+        <div className="flex items-center gap-1.5 mb-2">
+          <div className="w-6 h-6 rounded-md flex items-center justify-center" style={{ background: '#ff9900' }}>
+            <span className="text-white text-[9px] font-extrabold">a</span>
+          </div>
+          <div className="w-6 h-6 rounded-md bg-white border border-gray-200 flex items-center justify-center">
+            <svg width="13" height="13" viewBox="0 0 24 24">
+              <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"/>
+              <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/>
+              <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l3.66-2.84z" fill="#FBBC05"/>
+              <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335"/>
+            </svg>
+          </div>
+          <div className="w-6 h-6 rounded-md bg-white border border-gray-200 flex items-center justify-center overflow-hidden">
+            <svg width="13" height="13" viewBox="0 0 21 21">
+              <rect x="1" y="1" width="9" height="9" fill="#f25022" /><rect x="11" y="1" width="9" height="9" fill="#7fba00" />
+              <rect x="1" y="11" width="9" height="9" fill="#00a4ef" /><rect x="11" y="11" width="9" height="9" fill="#ffb900" />
+            </svg>
+          </div>
+          <div className="w-6 h-6 rounded-full bg-muted border border-border/60 flex items-center justify-center">
+            <span className="text-muted-foreground text-[10px] font-bold">+</span>
+          </div>
+        </div>
+        <p className="text-[9px] text-muted-foreground">Direct from company career pages</p>
       </div>
     </motion.div>
 
-    {/* ── Central search card — center of canvas ── */}
-    <motion.div className="absolute" style={{ top: 160, left: 24, width: 300, zIndex: 4 }}
-      initial={{ opacity: 0, scale: 0.92, y: 14 }}
+    {/* 4. Remote Opportunities — left-middle */}
+    <motion.div className="absolute" style={{ top: 185, left: 6, zIndex: 3 }}
+      initial={{ opacity: 0, x: -14 }}
+      animate={{ opacity: 1, y: [0, 6, 0] }}
+      transition={{ opacity: { duration: 0.5, delay: 0.5 }, y: { duration: 5.5, repeat: Infinity, ease: 'easeInOut', delay: 0.8 } }}
+    >
+      <div className="bg-card border border-border/60 rounded-2xl px-3 py-2.5 shadow-xl" style={{ minWidth: 140 }}>
+        <div className="flex items-center gap-1.5 mb-1">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#3b82f6" strokeWidth="2">
+            <path d="M5 12.55a11 11 0 0 1 14.08 0" /><path d="M1.42 9a16 16 0 0 1 21.16 0" />
+            <path d="M8.53 16.11a6 6 0 0 1 6.95 0" /><circle cx="12" cy="20" r="1" fill="#3b82f6" />
+          </svg>
+          <span className="text-[11px] font-semibold text-foreground">Remote Opportunities</span>
+        </div>
+        <p className="text-[22px] font-extrabold text-foreground leading-tight mb-0.5">10,000+</p>
+        <p className="text-[9px] text-muted-foreground">Work from anywhere</p>
+      </div>
+    </motion.div>
+
+    {/* 5. GOHYRED AI — centre card */}
+    <motion.div className="absolute" style={{ top: 158, left: 148, width: 268, zIndex: 4 }}
+      initial={{ opacity: 0, scale: 0.93, y: 12 }}
       animate={{ opacity: 1, scale: 1, y: 0 }}
       transition={{ duration: 0.7, delay: 0.2, ease: [0.22, 1, 0.36, 1] }}
     >
-      <div className="bg-card border border-border/70 rounded-2xl p-5 shadow-2xl">
-        <p className="text-[9px] font-bold tracking-[0.18em] text-muted-foreground uppercase mb-3">
-          Gohyred Search
-        </p>
-        <div className="flex items-center gap-2 bg-muted/40 dark:bg-white/5 rounded-xl px-3 py-2 mb-3 border border-border/40">
+      <div className="bg-card border border-primary/50 rounded-2xl p-4 shadow-2xl relative overflow-hidden"
+        style={{ boxShadow: '0 0 22px rgba(59,130,246,0.14)' }}>
+        <motion.div className="absolute inset-0 rounded-2xl pointer-events-none"
+          animate={{ opacity: [0, 0.55, 0] }}
+          transition={{ duration: 3.5, repeat: Infinity, ease: 'easeInOut' }}
+          style={{ background: 'radial-gradient(ellipse 80% 60% at 50% 50%, rgba(59,130,246,0.12) 0%, transparent 70%)' }}
+        />
+        <div className="flex items-center justify-between mb-2.5 relative z-10">
+          <div className="flex items-center gap-1.5">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="#3b82f6">
+              <path d="M12 2l2.09 6.26L20 10l-5.91 3.74L16.18 20 12 16.27 7.82 20l2.09-6.26L4 10l5.91-1.74z" />
+            </svg>
+            <span className="text-[11px] font-extrabold tracking-wide text-foreground uppercase">Gohyred AI</span>
+          </div>
+          <span className="text-[8px] text-muted-foreground leading-tight text-right">One Search.<br />More Opportunities.</span>
+        </div>
+        <div className="flex items-center gap-2 bg-muted/40 dark:bg-white/5 rounded-xl px-3 py-2 mb-2.5 border border-border/40 relative z-10">
           <Search className="w-3.5 h-3.5 text-muted-foreground flex-shrink-0" />
-          <span className="text-sm text-muted-foreground">{DIAGRAM_SEARCH.query}</span>
+          <span className="text-[11px] text-muted-foreground flex-1 truncate">{DIAGRAM_SEARCH.query}</span>
+          <div className="w-5 h-5 rounded-full bg-primary flex items-center justify-center flex-shrink-0">
+            <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="3">
+              <path d="M5 12h14M12 5l7 7-7 7" />
+            </svg>
+          </div>
         </div>
-        <div className="flex gap-2">
-          {DIAGRAM_SEARCH.filters.map((label, index) => {
-            const delay = 0.7 + index * 0.15;
-            return (
-              <motion.span key={label}
-                className="px-3 py-1 rounded-full text-xs font-semibold bg-primary/15 text-primary border border-primary/25"
-                initial={{ opacity: 0, scale: 0.7 }}
-                animate={{ opacity: 1, scale: 1 }}
-                transition={{ duration: 0.35, delay, ease: 'backOut' }}
-              >
-                {label}
-              </motion.span>
-            );
-          })}
+        <div className="flex gap-1.5 flex-wrap relative z-10">
+          {DIAGRAM_SEARCH.filters.map((label) => (
+            <span key={label} className="px-2 py-0.5 rounded-full text-[9px] font-medium text-primary border border-primary/40 bg-primary/5">
+              {label}
+            </span>
+          ))}
         </div>
       </div>
     </motion.div>
 
-    {/* ── Skills Match — bottom-left ── */}
-    <motion.div className="absolute" style={{ bottom: 68, left: 24, zIndex: 3 }}
-      initial={{ opacity: 0, x: -16 }}
-      animate={{ opacity: 1, y: [0, 7, 0] }}
-      transition={{ opacity: { duration: 0.6, delay: 0.7 }, y: { duration: 4.8, repeat: Infinity, ease: 'easeInOut', delay: 0.8 } }}
+    {/* 6. Startup Radar — right-middle */}
+    <motion.div className="absolute" style={{ top: 176, right: 6, zIndex: 3 }}
+      initial={{ opacity: 0, x: 14 }}
+      animate={{ opacity: 1, y: [0, -5, 0] }}
+      transition={{ opacity: { duration: 0.5, delay: 0.6 }, y: { duration: 4.8, repeat: Infinity, ease: 'easeInOut', delay: 1.2 } }}
     >
-      <div className="bg-card border border-border/60 rounded-xl px-4 py-3 shadow-xl" style={{ minWidth: 100 }}>
-        <p className="text-[10px] text-muted-foreground font-medium mb-1">Skills Match</p>
-        <p className="text-2xl font-extrabold text-foreground">{DIAGRAM_STATS.skillsMatch}</p>
+      <div className="bg-card border border-border/60 rounded-2xl px-3 py-2.5 shadow-xl" style={{ minWidth: 148 }}>
+        <div className="flex items-center gap-1.5 mb-1">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#22c55e" strokeWidth="2">
+            <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" /><circle cx="12" cy="10" r="3" />
+          </svg>
+          <span className="text-[11px] font-semibold text-foreground">Startup Radar</span>
+        </div>
+        <p className="text-[20px] font-extrabold text-foreground leading-tight mb-1">
+          183 <span className="text-sm font-semibold text-muted-foreground">Startups</span>
+        </p>
+        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[9px] font-bold bg-primary/10 text-primary border border-primary/25 mb-1.5">
+          42 Actively Hiring
+        </span>
+        <p className="text-[9px] text-muted-foreground leading-tight">Discover high-growth startups near you.</p>
       </div>
     </motion.div>
 
-    {/* ── Referral Network — bottom-center ── */}
-    <motion.div className="absolute" style={{ bottom: 28, left: 190, zIndex: 3 }}
+    {/* 7. Skills Match — bottom-left */}
+    <motion.div className="absolute" style={{ bottom: 10, left: 8, zIndex: 3 }}
       initial={{ opacity: 0, y: 14 }}
-      animate={{ opacity: 1, y: [0, 6, 0] }}
-      transition={{ opacity: { duration: 0.5, delay: 0.5 }, y: { duration: 4.2, repeat: Infinity, ease: 'easeInOut', delay: 1.4 } }}
+      animate={{ opacity: 1, y: [0, 5, 0] }}
+      transition={{ opacity: { duration: 0.5, delay: 0.7 }, y: { duration: 5, repeat: Infinity, ease: 'easeInOut', delay: 0.6 } }}
     >
-      <div className="flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-medium
-                      bg-card border border-border/60 text-muted-foreground shadow-lg">
-        <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
-          <circle cx="6" cy="3.5" r="1.8" stroke="currentColor" strokeWidth="1" opacity="0.7" />
-          <circle cx="2" cy="9" r="1.4" stroke="currentColor" strokeWidth="1" opacity="0.7" />
-          <circle cx="10" cy="9" r="1.4" stroke="currentColor" strokeWidth="1" opacity="0.7" />
-          <line x1="4.3" y1="5.2" x2="2.8" y2="7.6" stroke="currentColor" strokeWidth="1" opacity="0.7" />
-          <line x1="7.7" y1="5.2" x2="9.2" y2="7.6" stroke="currentColor" strokeWidth="1" opacity="0.7" />
-        </svg>
-        Referral Network
+      <div className="bg-card border border-border/60 rounded-2xl px-3 py-2.5 shadow-xl" style={{ minWidth: 158 }}>
+        <div className="flex items-center gap-1.5 mb-1">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#3b82f6" strokeWidth="2">
+            <circle cx="12" cy="12" r="10" /><circle cx="12" cy="12" r="6" /><circle cx="12" cy="12" r="2" fill="#3b82f6" />
+          </svg>
+          <span className="text-[11px] font-semibold text-foreground">Skills Match</span>
+        </div>
+        <p className="text-[22px] font-extrabold text-foreground leading-none mb-2">{DIAGRAM_STATS.skillsMatch}</p>
+        <div className="space-y-0.5 mb-1.5">
+          {['React', 'Node.js', 'System Design', 'Problem Solving'].map((skill) => (
+            <div key={skill} className="flex items-center justify-between gap-4">
+              <span className="text-[9px] text-muted-foreground">{skill}</span>
+              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#22c55e" strokeWidth="3">
+                <polyline points="20 6 9 17 4 12" />
+              </svg>
+            </div>
+          ))}
+        </div>
+        <p className="text-[9px] text-green-500 font-semibold">{"You're a strong match!"}</p>
       </div>
     </motion.div>
 
-    {/* ── Matching Jobs — bottom-right ── */}
-    <motion.div className="absolute" style={{ bottom: 68, right: 20, zIndex: 3 }}
-      initial={{ opacity: 0, x: 16 }}
-      animate={{ opacity: 1, y: [0, 8, 0] }}
-      transition={{ opacity: { duration: 0.6, delay: 0.8 }, y: { duration: 5.8, repeat: Infinity, ease: 'easeInOut', delay: 1.1 } }}
+    {/* 8. AI-Matched Jobs — bottom-right */}
+    <motion.div className="absolute" style={{ bottom: 18, right: 8, zIndex: 3 }}
+      initial={{ opacity: 0, y: 14 }}
+      animate={{ opacity: 1, y: [0, 7, 0] }}
+      transition={{ opacity: { duration: 0.5, delay: 0.8 }, y: { duration: 5.5, repeat: Infinity, ease: 'easeInOut', delay: 1.0 } }}
     >
-      <div className="bg-card border border-border/60 rounded-xl px-4 py-3 shadow-xl" style={{ minWidth: 115 }}>
-        <p className="text-[10px] text-muted-foreground font-medium mb-1">Matching Jobs</p>
-        <p className="text-2xl font-extrabold text-foreground">{DIAGRAM_STATS.matchingJobs}</p>
+      <div className="bg-card border border-border/60 rounded-2xl px-3 py-2.5 shadow-xl" style={{ minWidth: 148 }}>
+        <div className="flex items-center gap-1.5 mb-1">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#3b82f6" strokeWidth="2">
+            <rect x="2" y="7" width="20" height="14" rx="2" /><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2" />
+          </svg>
+          <span className="text-[11px] font-semibold text-foreground">AI-Matched Jobs</span>
+        </div>
+        <div className="flex items-end gap-2 mb-1">
+          <p className="text-[22px] font-extrabold text-foreground leading-none">{DIAGRAM_STATS.matchingJobs}</p>
+          <span className="mb-0.5 px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-green-500/15 text-green-500 border border-green-500/25">↑ 12%</span>
+        </div>
+        <p className="text-[9px] text-muted-foreground">Fresh opportunities daily</p>
       </div>
     </motion.div>
   </>
@@ -257,11 +359,11 @@ export default function AboutContent() {
               {/* Mobile Diagram */}
               <div className="lg:hidden w-full flex justify-center mb-10 overflow-hidden">
                 {/* Wrapper sized appropriately for the scaled content */}
-                <div className="relative w-[308px] h-[264px] sm:w-[448px] sm:h-[384px] flex-shrink-0">
+                <div className="relative w-[308px] h-[278px] sm:w-[448px] sm:h-[404px] flex-shrink-0">
                   {/* Fixed 560x480 container, centered and scaled */}
                   <div 
-                    className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 scale-[0.55] sm:scale-[0.8]"
-                    style={{ width: '560px', height: '480px' }}
+                    className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 scale-[0.616] sm:scale-[0.896]"
+                    style={{ width: '500px', height: '440px' }}
                   >
                     <DiagramContent />
                   </div>
@@ -291,8 +393,8 @@ export default function AboutContent() {
 
             {/* Right: interactive search diagram */}
             <div className="flex-1 min-w-0 hidden lg:flex items-center justify-end xl:pr-4">
-              {/* Fixed 560×480 diagram canvas — centered in the right column */}
-              <div className="relative" style={{ width: '560px', height: '480px', flexShrink: 0 }}>
+              {/* Compact 420×380 diagram canvas — centered in the right column */}
+              <div className="relative" style={{ width: '500px', height: '440px', flexShrink: 0 }}>
                 <DiagramContent />
               </div>
             </div>
@@ -308,7 +410,7 @@ export default function AboutContent() {
           >
             <div className="flex flex-col md:flex-row items-center justify-between p-8 md:p-10 divide-y md:divide-y-0 md:divide-x divide-border/40">
               <div className="flex-1 flex flex-col items-center justify-center py-4 md:py-0 text-center w-full">
-                <span className="text-4xl md:text-5xl font-bold text-foreground mb-2 tracking-tight">Top</span>
+                <span className="text-4xl md:text-5xl font-bold text-foreground mb-2 tracking-tight">8K+</span>
                 <span className="text-sm md:text-base text-muted-foreground font-medium">Companies</span>
               </div>
               <div className="flex-1 flex flex-col items-center justify-center py-4 md:py-0 text-center w-full">
@@ -316,12 +418,12 @@ export default function AboutContent() {
                 <span className="text-sm md:text-base text-muted-foreground font-medium">Jobs</span>
               </div>
               <div className="flex-1 flex flex-col items-center justify-center py-4 md:py-0 text-center w-full">
-                <span className="text-4xl md:text-5xl font-bold text-foreground mb-2 tracking-tight">50+</span>
-                <span className="text-sm md:text-base text-muted-foreground font-medium">Job Types</span>
+                <span className="text-4xl md:text-5xl font-bold text-foreground mb-2 tracking-tight">10+</span>
+                <span className="text-sm md:text-base text-muted-foreground font-medium">Job Sources</span>
               </div>
               <div className="flex-1 flex flex-col items-center justify-center py-4 md:py-0 text-center w-full">
-                <span className="text-4xl md:text-5xl font-bold text-foreground mb-2 tracking-tight">1000+</span>
-                <span className="text-sm md:text-base text-muted-foreground font-medium">Users</span>
+                <span className="text-4xl md:text-5xl font-bold text-foreground mb-2 tracking-tight">500+</span>
+                <span className="text-sm md:text-base text-muted-foreground font-medium">Startups</span>
               </div>
             </div>
           </motion.div>
