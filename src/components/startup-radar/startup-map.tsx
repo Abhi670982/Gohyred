@@ -148,71 +148,70 @@ function createMarkerIcon(
   });
 }
 
-// ─── Subtle Geographic Separation ───────────────────────────────────────────
+// ─── Separation Logic ───────────────────────────────────────────────────────
 //
-// Only applied when two or more markers in a group are so close on screen
-// (< OVERLAP_PX pixels apart) that they would visually overlap. The offset is
-// a tiny linear stagger — NOT a circle, NOT a fan, NOT spiderfy.
+// Two thresholds govern when separation is applied:
 //
-// Design rules:
-//   • Max offset per marker: MAX_OFFSET_PX in either axis (never a large spread)
-//   • Arrangement: horizontal row for 2–3 markers, 2-row stagger for 4+
-//   • Result: markers stay within a few pixels of their real geographic position
-//   • If markers are already visually distinguishable, offset is exactly [0,0]
+//   OVERLAP_PX (4)     — markers are genuinely overlapping; apply the minimum
+//                        stagger to make them distinguishable.
+//
+//   READABLE_PX (34)   — markers are close but not touching; a cluster click
+//                        just zoomed in and they're still within one marker-
+//                        diameter of each other. Spread them enough so every
+//                        startup is clearly visible and individually tappable.
+//
+// The spread for READABLE_PX uses SPREAD_STEP_PX spacing between adjacent
+// markers — enough room to read each logo/initials without looking cluttered.
+//
+// Layout: same stagger-grid as the tight case, just wider spacing.
+// Result: no circles, no fans, markers stay close to their real area.
 
-const OVERLAP_PX = 4;      // screen-pixel distance below which two markers overlap
-const MAX_OFFSET_PX = 6;   // maximum pixel shift per marker in any single axis
+const OVERLAP_PX     = 4;   // below this → tight 6px stagger
+const READABLE_PX    = 34;  // below this → readable 50px stagger (post-zoom)
+const SPREAD_STEP_PX = 50;  // spacing used when spreading for readability
 
 /**
- * Returns a [dx, dy] pixel offset for a marker at `index` within a group
- * whose members are too close to distinguish (< OVERLAP_PX apart on screen).
+ * Returns a [dx, dy] pixel offset for marker at `index` in a group of `total`,
+ * using `step` pixels between adjacent positions.
  *
- * Layout strategy:
- *   2 markers  → [-step, 0]  [+step, 0]           (horizontal pair)
- *   3 markers  → [-2*step,0] [0,0] [+2*step,0]     (horizontal row)
- *   4 markers  → 2×2 grid
- *   N markers  → ceil(N/2) columns, 2 rows
+ * Layout (identical logic for both tight and spread cases, only step differs):
+ *   total=2  → [-step/2, 0]  [+step/2, 0]
+ *   total=3  → [-step, 0]  [0, 0]  [+step, 0]
+ *   total=4+ → 2-row stagger grid with `step` column spacing
  *
- * step = MAX_OFFSET_PX (6px). No marker ever moves more than ~6px from its
- * true screen position.
+ * No circles. No fans. Markers move only horizontally/vertically.
  */
-function getSubtleOffset(index: number, total: number): [number, number] {
+function getGridOffset(index: number, total: number, step: number): [number, number] {
   if (total <= 1) return [0, 0];
 
-  const step = MAX_OFFSET_PX;
-
   if (total === 2) {
-    // Side-by-side: [-6, 0] and [+6, 0]
-    return index === 0 ? [-step, 0] : [step, 0];
+    return index === 0 ? [-step / 2, 0] : [step / 2, 0];
   }
 
   if (total === 3) {
-    // Three in a row: [-6,0] [0,0] [+6,0]
     return [(index - 1) * step, 0];
   }
 
   // 4+ markers: 2-row stagger
-  // Row 0 holds even indices (0,2,4,...), row 1 holds odd (1,3,5,...)
-  // Columns are offset between rows to avoid vertical stacking
-  const row = index % 2;                       // 0 = top row, 1 = bottom row
-  const col = Math.floor(index / 2);
+  const row      = index % 2;
+  const col      = Math.floor(index / 2);
   const totalCols = Math.ceil(total / 2);
-
-  // Center the row around x=0
-  const xCenter = ((totalCols - 1) / 2) * step;
-  const x = col * step - xCenter + (row === 1 ? step / 2 : 0);  // stagger row 1 by half-step
-  const y = (row - 0.5) * step;  // row 0 → -step/2 = -3px, row 1 → +step/2 = +3px
+  const xCenter  = ((totalCols - 1) / 2) * step;
+  const x        = col * step - xCenter + (row === 1 ? step / 2 : 0);
+  const y        = (row - 0.5) * step;
 
   return [x, y];
 }
 
 /**
- * Given the current map zoom and a group of markers (all sharing the same
- * pixel cluster), compute per-marker [dx, dy] pixel offsets.
+ * Computes per-marker [dx, dy] pixel offsets for a group whose members all
+ * mapped to the same pixel cluster at the current zoom level.
  *
- * Returns [0, 0] for every marker if any pair is already more than OVERLAP_PX
- * apart on screen — meaning natural geographic separation is already visible
- * and no artificial offset is needed.
+ * Decision tree:
+ *   • min pair distance ≥ READABLE_PX  → no offset (already individually visible)
+ *   • min pair distance ≥ OVERLAP_PX   → spread with SPREAD_STEP_PX so every
+ *                                         marker is clearly readable
+ *   • min pair distance < OVERLAP_PX   → tight 6px stagger (truly overlapping)
  */
 function computeGroupOffsets(
   map: L.Map,
@@ -220,27 +219,32 @@ function computeGroupOffsets(
 ): Array<[number, number]> {
   if (group.length <= 1) return [[0, 0]];
 
-  // Check whether any pair is already separated enough to be visually distinct.
-  // If so, render everyone at their true position.
-  const pts = group.map(s => map.latLngToContainerPoint([s.latitude, s.longitude]));
+  const pts = group.map(s =>
+    map.latLngToContainerPoint([s.latitude, s.longitude]),
+  );
 
   let minDist = Infinity;
   for (let i = 0; i < pts.length; i++) {
     for (let j = i + 1; j < pts.length; j++) {
       const dx = pts[i].x - pts[j].x;
       const dy = pts[i].y - pts[j].y;
-      const d = Math.sqrt(dx * dx + dy * dy);
+      const d  = Math.sqrt(dx * dx + dy * dy);
       if (d < minDist) minDist = d;
     }
   }
 
-  // Already visually distinguishable — use true coordinates
-  if (minDist >= OVERLAP_PX) {
-    return group.map(() => [0, 0]);
+  // Already individually readable — render at true geographic positions
+  if (minDist >= READABLE_PX) {
+    return group.map((): [number, number] => [0, 0]);
   }
 
-  // Markers are nearly overlapping — apply minimal linear stagger
-  return group.map((_, i) => getSubtleOffset(i, group.length));
+  // Close but not touching — spread with comfortable readable spacing
+  if (minDist >= OVERLAP_PX) {
+    return group.map((_, i) => getGridOffset(i, group.length, SPREAD_STEP_PX));
+  }
+
+  // Truly overlapping — tight 6px stagger
+  return group.map((_, i) => getGridOffset(i, group.length, 6));
 }
 
 // ─── Exact-Same-Coordinate Detection ────────────────────────────────────────
@@ -659,11 +663,12 @@ export default function StartupMap({ startups, center, selectedStartup, onSelect
           );
           marker.on('click', () => {
             userInteractedRef.current = true;
-            // Zoom +3 (was +2): gives the map more room to let geographic
-            // separation become naturally visible before any offset is applied.
+            // Zoom +2: gets the cluster area into view; the renderMarkers
+            // zoomend handler then applies the readable spread so every
+            // startup is individually visible after the zoom lands.
             map.flyTo(
               [primary.latitude!, primary.longitude!],
-              map.getZoom() + 3,
+              map.getZoom() + 2,
               { duration: 0.5 },
             );
           });
@@ -671,12 +676,13 @@ export default function StartupMap({ startups, center, selectedStartup, onSelect
 
         } else {
           // ── Individual markers ─────────────────────────────────────────
-          // For groups of >1, compute whether any subtle offset is needed.
-          // computeGroupOffsets returns [0,0] for every member when they are
-          // already visually distinguishable — so true geo coords are used.
-          // When markers do genuinely overlap (< OVERLAP_PX apart), a tiny
-          // linear stagger (max MAX_OFFSET_PX = 6px) is applied instead of
-          // the old 20px circular spiderfy.
+          // computeGroupOffsets decides the right spread based on how
+          // close markers are on screen after the current zoom level:
+          //   • ≥ READABLE_PX (34px) apart → no offset, true geo positions
+          //   • ≥ OVERLAP_PX  ( 4px) apart → SPREAD_STEP_PX (50px) stagger
+          //                                   so every startup is readable
+          //   • < OVERLAP_PX            → tight 6px stagger (truly overlapping)
+          // No circles, no fans. All offsets are horizontal/vertical grid.
           const offsets = group.length > 1
             ? computeGroupOffsets(
                 map,
