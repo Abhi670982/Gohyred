@@ -30,22 +30,22 @@ const DiagramContent = () => (
       <path d="M 178 72 C 210 115, 238 148, 252 168"
         fill="none" stroke="rgba(99,140,255,0.38)" strokeWidth="1.5" strokeDasharray="5 4"
         style={{ animation: 'dashMove 2.8s linear infinite' }} />
-      <path d="M 295 82 C 290 112, 286 140, 282 168"
+      <path d="M 295 82 C 290 112, 286 140, 274 168"
         fill="none" stroke="rgba(99,140,255,0.38)" strokeWidth="1.5" strokeDasharray="5 4"
         style={{ animation: 'dashMove 2.8s linear infinite reverse' }} />
-      <path d="M 388 76 C 362 115, 340 145, 325 168"
+      <path d="M 388 76 C 362 115, 340 145, 310 168"
         fill="none" stroke="rgba(99,140,255,0.30)" strokeWidth="1.5" strokeDasharray="5 4"
         style={{ animation: 'dashMove 3s linear infinite' }} />
-      <path d="M 148 224 C 175 220, 205 216, 235 214"
+      <path d="M 148 224 C 165 220, 195 216, 220 214"
         fill="none" stroke="rgba(99,140,255,0.35)" strokeWidth="1.5" strokeDasharray="5 4"
         style={{ animation: 'dashMove 2.6s linear infinite reverse' }} />
-      <path d="M 415 214 C 432 215, 444 218, 458 218"
+      <path d="M 378 214 C 392 215, 408 218, 432 218"
         fill="none" stroke="rgba(99,140,255,0.30)" strokeWidth="1.5" strokeDasharray="5 4"
         style={{ animation: 'dashMove 3.1s linear infinite' }} />
-      <path d="M 258 295 C 238 325, 210 350, 178 368"
+      <path d="M 240 295 C 220 325, 198 350, 172 368"
         fill="none" stroke="rgba(99,140,255,0.28)" strokeWidth="1.5" strokeDasharray="5 4"
         style={{ animation: 'dashMove 2.9s linear infinite' }} />
-      <path d="M 318 295 C 338 325, 358 348, 378 365"
+      <path d="M 292 295 C 312 325, 338 348, 360 365"
         fill="none" stroke="rgba(99,140,255,0.25)" strokeWidth="1.5" strokeDasharray="5 4"
         style={{ animation: 'dashMove 3.2s linear infinite reverse' }} />
     </svg>
@@ -165,7 +165,7 @@ const DiagramContent = () => (
     </motion.div>
 
     {/* 5. GOHYRED AI — centre card */}
-    <motion.div className="absolute" style={{ top: 158, left: 148, width: 268, zIndex: 4 }}
+    <motion.div className="absolute" style={{ top: 158, left: 118, width: 256, zIndex: 4 }}
       initial={{ opacity: 0, scale: 0.93, y: 12 }}
       animate={{ opacity: 1, scale: 1, y: 0 }}
       transition={{ duration: 0.7, delay: 0.2, ease: [0.22, 1, 0.36, 1] }}
@@ -206,12 +206,12 @@ const DiagramContent = () => (
     </motion.div>
 
     {/* 6. Startup Radar — right-middle */}
-    <motion.div className="absolute" style={{ top: 176, right: 6, zIndex: 3 }}
+    <motion.div className="absolute" style={{ top: 176, right: 4, zIndex: 3 }}
       initial={{ opacity: 0, x: 14 }}
       animate={{ opacity: 1, y: [0, -5, 0] }}
       transition={{ opacity: { duration: 0.5, delay: 0.6 }, y: { duration: 4.8, repeat: Infinity, ease: 'easeInOut', delay: 1.2 } }}
     >
-      <div className="bg-card border border-border/60 rounded-2xl px-3 py-2.5 shadow-xl" style={{ minWidth: 148 }}>
+      <div className="bg-card border border-border/60 rounded-2xl px-3 py-2.5 shadow-xl" style={{ minWidth: 118, maxWidth: 118 }}>
         <div className="flex items-center gap-1.5 mb-1">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#22c55e" strokeWidth="2">
             <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" /><circle cx="12" cy="10" r="3" />
