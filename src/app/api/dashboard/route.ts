@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { getRedisClient } from "@/lib/queue";
 import { requireAuthUser, safeErrorResponse } from "@/lib/security";
 import {
   getCurrentPlan,
@@ -38,6 +39,24 @@ export async function GET() {
 
     const userIdStr = user.id;
 
+    // --- REDIS CACHE CHECK ---
+    const redis = getRedisClient();
+    const cacheKey = `dashboard:user:${userIdStr}`;
+    if (redis) {
+      try {
+        const cached = await redis.get(cacheKey);
+        if (cached) {
+          const parsed = JSON.parse(cached);
+          const response = NextResponse.json(parsed);
+          // Set Cache-Control for Vercel Edge caching
+          response.headers.set('Cache-Control', 'private, max-age=300, stale-while-revalidate=600');
+          return response;
+        }
+      } catch (err) {
+        console.warn("[Dashboard API] Redis cache read error:", err);
+      }
+    }
+    // -------------------------
 
     const kolkataTime = new Date().toLocaleString("en-US", { timeZone: "Asia/Kolkata" });
     const today = new Date(kolkataTime);
@@ -307,7 +326,7 @@ export async function GET() {
       0
     );
 
-    return NextResponse.json({
+    const responsePayload = {
       success: true,
       user,
       profile: mappedProfile,
@@ -355,7 +374,20 @@ export async function GET() {
         matchSkillsLimit: usageSnapshot.daily.matchMySkills.limit,
         usageDate: usageSnapshot.usageDate,
       }
-    });
+    };
+
+    if (redis) {
+      try {
+        // Cache dashboard for 5 minutes (300 seconds)
+        await redis.set(cacheKey, JSON.stringify(responsePayload), "EX", 300);
+      } catch (err) {
+        console.warn("[Dashboard API] Redis cache write error:", err);
+      }
+    }
+
+    const response = NextResponse.json(responsePayload);
+    response.headers.set('Cache-Control', 'private, max-age=300, stale-while-revalidate=600');
+    return response;
   } catch (error: unknown) {
     return safeErrorResponse(error, "Failed to load dashboard data");
   }

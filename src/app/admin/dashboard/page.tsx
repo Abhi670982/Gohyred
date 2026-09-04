@@ -91,11 +91,20 @@ export default function AdminDashboard() {
   const loadData = async (isManual = false) => {
     if (isManual) setRefreshing(true);
     try {
+      const fetchJson = async (url: string) => {
+        const res = await fetch(url);
+        const contentType = res.headers.get("content-type");
+        if (contentType && contentType.includes("application/json")) {
+          return res.json();
+        }
+        return { success: false, error: `Invalid response from ${url}` };
+      };
+
       const results = await Promise.allSettled([
-        fetch("/api/admin/stats").then(res => res.json()),
-        fetch("/api/admin/system-health").then(res => res.json()),
-        fetch("/api/admin/analytics").then(res => res.json()),
-        fetch("/api/admin/billing").then(res => res.json()),
+        fetchJson("/api/admin/stats"),
+        fetchJson("/api/admin/system-health"),
+        fetchJson("/api/admin/analytics"),
+        fetchJson("/api/admin/billing"),
       ]);
 
       const statsRes = results[0].status === "fulfilled" ? results[0].value : null;
