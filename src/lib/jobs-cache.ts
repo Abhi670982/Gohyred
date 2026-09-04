@@ -77,6 +77,29 @@ export function getAndResetMetrics(): CacheMetrics & { hitRate: string } {
   return { ...snapshot, hitRate };
 }
 
+// ─── Local In-Memory Fallback (Active when Redis is not connected) ───────────
+const globalForCache = globalThis as unknown as {
+  __devJobsMemoryStore?: Map<string, { value: string; expiresAt: number }>;
+};
+if (!globalForCache.__devJobsMemoryStore) {
+  globalForCache.__devJobsMemoryStore = new Map();
+}
+const devMemoryStore = globalForCache.__devJobsMemoryStore;
+
+function getDevMemory(key: string): string | null {
+  const item = devMemoryStore.get(key);
+  if (!item) return null;
+  if (Date.now() > item.expiresAt) {
+    devMemoryStore.delete(key);
+    return null;
+  }
+  return item.value;
+}
+
+function setDevMemory(key: string, value: string, ttlSeconds: number): void {
+  devMemoryStore.set(key, { value, expiresAt: Date.now() + ttlSeconds * 1000 });
+}
+
 // ─── Dataset Versioning ─────────────────────────────────────────────────────
 
 const VERSION_KEY = "jobs:version";
@@ -84,19 +107,23 @@ const SOURCE_VERSION_KEY_PREFIX = "jobs:source-version:";
 
 export async function getJobsVersion(): Promise<string> {
   const redis = getRedisClient();
-  if (!redis) return "0";
+  if (!redis) return getDevMemory(VERSION_KEY) || "0";
   try {
     const v = await redis.get(VERSION_KEY);
     return v || "0";
   } catch {
     incMetric("redisError");
-    return "0";
+    return getDevMemory(VERSION_KEY) || "0";
   }
 }
 
 export async function bumpJobsVersion(): Promise<string> {
   const redis = getRedisClient();
-  if (!redis) return "0";
+  if (!redis) {
+    const curr = parseInt(getDevMemory(VERSION_KEY) || "0", 10) + 1;
+    setDevMemory(VERSION_KEY, String(curr), 86400 * 30);
+    return String(curr);
+  }
   try {
     const v = await redis.incr(VERSION_KEY);
     return String(v);
@@ -108,21 +135,27 @@ export async function bumpJobsVersion(): Promise<string> {
 
 export async function getSourceVersion(source: string): Promise<string> {
   const redis = getRedisClient();
-  if (!redis) return "0";
+  const key = `${SOURCE_VERSION_KEY_PREFIX}${source}`;
+  if (!redis) return getDevMemory(key) || "0";
   try {
-    const v = await redis.get(`${SOURCE_VERSION_KEY_PREFIX}${source}`);
+    const v = await redis.get(key);
     return v || "0";
   } catch {
     incMetric("redisError");
-    return "0";
+    return getDevMemory(key) || "0";
   }
 }
 
 export async function bumpSourceVersion(source: string): Promise<string> {
   const redis = getRedisClient();
-  if (!redis) return "0";
+  const key = `${SOURCE_VERSION_KEY_PREFIX}${source}`;
+  if (!redis) {
+    const curr = parseInt(getDevMemory(key) || "0", 10) + 1;
+    setDevMemory(key, String(curr), 86400 * 30);
+    return String(curr);
+  }
   try {
-    const v = await redis.incr(`${SOURCE_VERSION_KEY_PREFIX}${source}`);
+    const v = await redis.incr(key);
     return String(v);
   } catch {
     incMetric("redisError");
@@ -197,27 +230,32 @@ export function buildJobsCountCacheKey(params: {
 /** Get cached count for a filter combination. Returns null on miss. */
 export async function getCachedCount(key: string): Promise<number | null> {
   const redis = getRedisClient();
-  if (!redis) return null;
+  if (!redis) {
+    const raw = getDevMemory(key);
+    return raw ? (JSON.parse(raw) as number) : null;
+  }
   try {
     const raw = await redis.get(key);
     if (!raw) return null;
     return JSON.parse(raw) as number;
   } catch {
     incMetric("redisError");
-    return null;
+    const raw = getDevMemory(key);
+    return raw ? (JSON.parse(raw) as number) : null;
   }
 }
 
 /** Store count for a filter combination. */
 export async function setCachedCount(key: string, count: number, ttlSeconds: number = DEFAULT_JOBS_CACHE_TTL_SECONDS): Promise<boolean> {
   const redis = getRedisClient();
-  if (!redis) return false;
+  setDevMemory(key, JSON.stringify(count), ttlSeconds);
+  if (!redis) return true;
   try {
     await redis.set(key, JSON.stringify(count), "EX", ttlSeconds);
     return true;
   } catch {
     incMetric("redisError");
-    return false;
+    return true;
   }
 }
 
@@ -238,7 +276,10 @@ export interface JobsCacheEntry {
  */
 export async function getCachedJobs(key: string): Promise<JobsCacheEntry | null> {
   const redis = getRedisClient();
-  if (!redis) return null;
+  if (!redis) {
+    const raw = getDevMemory(key);
+    return raw ? (JSON.parse(raw) as JobsCacheEntry) : null;
+  }
 
   try {
     const raw = await redis.get(key);
@@ -247,7 +288,8 @@ export async function getCachedJobs(key: string): Promise<JobsCacheEntry | null>
   } catch (err: any) {
     incMetric("redisError");
     console.warn(`[JobsCache] Read error:`, err.message);
-    return null;
+    const raw = getDevMemory(key);
+    return raw ? (JSON.parse(raw) as JobsCacheEntry) : null;
   }
 }
 
@@ -262,8 +304,6 @@ export async function setCachedJobs(
   ttlSeconds: number = DEFAULT_JOBS_CACHE_TTL_SECONDS
 ): Promise<boolean> {
   const redis = getRedisClient();
-  if (!redis) return false;
-
   try {
     const serialized = JSON.stringify(entry);
     const bytes = Buffer.byteLength(serialized, "utf8");
@@ -273,6 +313,9 @@ export async function setCachedJobs(
       console.warn(`[JobsCache] Entry too large (${bytes} B), skipping`);
       return false;
     }
+
+    setDevMemory(key, serialized, ttlSeconds);
+    if (!redis) return true;
 
     await redis.set(key, serialized, "EX", ttlSeconds);
     return true;

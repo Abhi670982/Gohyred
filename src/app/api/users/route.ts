@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAuthUser, safeErrorResponse } from "@/lib/security";
 import { sendWelcomeEmail } from "@/lib/notifications/email-sender";
@@ -22,34 +22,29 @@ function mapUser(u: any) {
 
 export async function GET() {
   try {
-    console.log("[WELCOME DEBUG] GET /api/users called");
     const { user: mongoUser, errorResponse } = await requireAuthUser();
     if (errorResponse) return errorResponse;
-
-    console.log(`[WELCOME DEBUG] requireAuthUser returned: userId=${mongoUser.id}, _isNewUser=${mongoUser._isNewUser}`);
 
     const pgUser = await prisma.user.findUnique({
       where: { id: mongoUser.id }
     });
 
-    console.log(`[WELCOME DEBUG] pgUser lookup: ${pgUser ? "found" : "NOT FOUND"}, email=${pgUser?.email || "EMPTY"}, welcomeEmailSent=${pgUser?.welcomeEmailSent ?? "N/A"}`);
-
-    // ── Welcome email for users who haven't received one yet ──────────────
-    // Check welcomeEmailSent (not _isNewUser) to handle race conditions where
-    // another parallel API route created the user before this one ran.
-    // sendWelcomeEmail() has its own idempotency check as a safety net.
-    // This is a one-time blocking call (~1-2s) for reliability over speed.
+    // ── Non-blocking welcome email for users who haven't received one yet ──
+    // Uses Next.js after() to dispatch email delivery asynchronously in the
+    // background without blocking the user fetch request.
+    // sendWelcomeEmail() performs its own idempotency checks on DB.
     if (pgUser && !pgUser.welcomeEmailSent && pgUser.email) {
-      console.log(`[WELCOME DEBUG] Welcome email pending — calling sendWelcomeEmail() for userId=${pgUser.id}...`);
-      try {
-        const emailSent = await sendWelcomeEmail(pgUser.id, pgUser.fullName, pgUser.email);
-        console.log(`[WELCOME DEBUG] sendWelcomeEmail() returned: ${emailSent}`);
-      } catch (emailErr: any) {
-        console.error(`[WELCOME ERROR] sendWelcomeEmail() threw exception:`, emailErr.message);
-      }
-    } else {
-      const reason = !pgUser ? "pgUser is null" : pgUser.welcomeEmailSent ? "welcomeEmailSent=true (already sent)" : "email is empty";
-      console.log(`[WELCOME DEBUG] Welcome email skipped: ${reason}`);
+      const userId = pgUser.id;
+      const fullName = pgUser.fullName;
+      const email = pgUser.email;
+
+      after(async () => {
+        try {
+          await sendWelcomeEmail(userId, fullName, email);
+        } catch (emailErr: any) {
+          console.error(`[Welcome Email Background] Failed for user ${userId}:`, emailErr?.message || emailErr);
+        }
+      });
     }
 
     return NextResponse.json({
@@ -57,7 +52,7 @@ export async function GET() {
       user: mapUser(pgUser || mongoUser),
     });
   } catch (error: unknown) {
-    console.error("[WELCOME ERROR] GET /api/users exception:", error);
+    console.error("[Users API] GET /api/users exception:", error);
     return safeErrorResponse(error, "Failed to fetch user details");
   }
 }

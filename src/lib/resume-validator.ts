@@ -1,4 +1,5 @@
 import { generateAIJson } from "./ai-client";
+import { requireGeminiApiKey } from "./gemini";
 
 export interface ResumeValidationResult {
   isValid: boolean;
@@ -105,10 +106,7 @@ export function validateResumeHeuristics(text: string): {
  * Stage 2: Gemini AI Resume Validation & Extraction via generateAIJson
  */
 export async function validateResumeWithGemini(extractedText: string): Promise<ResumeValidationResult> {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) {
-    throw new Error("GEMINI_NOT_CONFIGURED: GEMINI_API_KEY environment variable is missing.");
-  }
+  const apiKey = requireGeminiApiKey();
 
   const prompt = `
 You are a strict, secure resume analysis system.

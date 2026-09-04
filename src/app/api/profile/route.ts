@@ -397,25 +397,3 @@ export async function PUT(req: NextRequest) {
   }
 }
 
-// 4. DELETE - Delete User & Profile of authenticated user
-export async function DELETE() {
-  try {
-    const { user: mongoUser, errorResponse } = await requireAuthUser();
-    if (errorResponse) return errorResponse;
-
-    await prisma.profile.delete({
-      where: { userId: mongoUser.id }
-    });
-    
-    await prisma.user.delete({
-      where: { id: mongoUser.id }
-    });
-
-    return NextResponse.json({
-      success: true,
-      message: "Profile and User account deleted successfully",
-    });
-  } catch (error: unknown) {
-    return safeErrorResponse(error, "Failed to delete profile account");
-  }
-}

@@ -142,9 +142,10 @@ export default function BlogClient({ initialPostId }: BlogClientProps) {
   // ──────────────────────────────────────────────────────────
   if (selectedPostId && currentPost) {
     const isPricingPost = selectedPostId === 'free-vs-pro-pricing-guide';
+    const isComparisonPost = selectedPostId === 'gohyred-vs-linkedin-naukri-indeed-internshala';
 
     return (
-      <div className="min-h-screen pt-20 sm:pt-24 pb-24 bg-background relative selection:bg-primary/20">
+      <div className="min-h-screen pt-12 pb-24 bg-background relative selection:bg-primary/20">
         {/* Scroll Progress Bar */}
         <div
           className="fixed top-0 left-0 h-1 bg-gradient-to-r from-primary to-purple-500 z-50 transition-all duration-100 ease-out"
@@ -511,6 +512,165 @@ export default function BlogClient({ initialPostId }: BlogClientProps) {
                     </div>
                   </section>
                 </>
+              ) : isComparisonPost ? (
+                <>
+                  <div className="space-y-4 text-muted-foreground leading-relaxed">
+                    <p>
+                      If you're job hunting right now, chances are your browser looks something like this: a LinkedIn tab, a Naukri tab, an Indeed tab, maybe Internshala or Glassdoor for good measure — and five versions of the same resume saved across your desktop, each tweaked "just a little" for a different application.
+                    </p>
+                    <p>
+                      It works. Sort of. But it's slow, repetitive, and built for a job market that doesn't really exist anymore — one where you had time to manually scan a hundred listings a week and guess which ones you actually stood a chance at.
+                    </p>
+                    <p>
+                      This post breaks down how the major job portals actually compare on the things that matter — discovery, matching, resume optimization, and tracking — and where an AI-first aggregator like Gohyred fits into that picture.
+                    </p>
+                  </div>
+
+                  <section className="pt-8 border-t border-border space-y-4">
+                    <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
+                      The Job Search Stack, Honestly Assessed
+                    </h2>
+                    <div className="space-y-3 text-muted-foreground leading-relaxed">
+                      <p>
+                        <strong className="text-foreground">LinkedIn</strong> is unmatched for networking, company research, and visibility to recruiters — but its job search itself is a firehose. You get relevance based loosely on your profile and search history, not a real compatibility score, and there's no structured way to track what you've already looked at.
+                      </p>
+                      <p>
+                        <strong className="text-foreground">Naukri</strong> remains one of India's largest listing databases, especially strong for mid-level and enterprise roles, but its interface leans heavily on keyword search rather than intelligent matching — you're still the one deciding whether a role is worth your time.
+                      </p>
+                      <p>
+                        <strong className="text-foreground">Indeed</strong> wins on sheer volume and its aggregator model, pulling listings from company sites and boards. The tradeoff is signal-to-noise: duplicate postings, expired listings, and a search experience that doesn't get smarter the more you use it.
+                      </p>
+                      <p>
+                        <strong className="text-foreground">Internshala</strong> and <strong className="text-foreground">Wellfound</strong> are genuinely great for their niches — internships and early-career roles, and startup jobs, respectively — but neither is built to be your single source of truth across the whole market.
+                      </p>
+                      <p>
+                        <strong className="text-foreground">Glassdoor</strong> adds a valuable layer of company reviews and salary transparency, but as a job search tool, it's secondary to the others.
+                      </p>
+                      <p>
+                        The pattern across almost all of them: they're built as listing engines, not matching engines. They show you what's out there. They don't tell you what fits, and they definitely don't optimize your resume for the specific role you're eyeing.
+                      </p>
+                    </div>
+                  </section>
+
+                  <section className="pt-8 border-t border-border space-y-4">
+                    <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
+                      Where Gohyred Does Something Different
+                    </h2>
+                    <p className="text-muted-foreground leading-relaxed">
+                      Gohyred isn't trying to replace LinkedIn's network or Naukri's database — it aggregates from across all of them (LinkedIn, Indeed, Internshala, Wellfound, Naukri, Foundit, Glassdoor and direct company career pages) into a single, continuously syncing feed. But aggregation alone isn't the differentiator; plenty of tools pull listings together. What changes the experience is what happens after the listings land in front of you.
+                    </p>
+                    <div className="space-y-5 pt-2">
+                      <div className="p-4 rounded-xl border border-border bg-card shadow-xs">
+                        <h3 className="font-bold text-foreground text-sm sm:text-base mb-1.5">1. Your Resume Becomes Your Search Query</h3>
+                        <p className="text-sm text-muted-foreground leading-relaxed">
+                          Instead of typing keywords and scrolling, you upload your resume once. Gohyred's AI parser extracts your skills, experience, and projects and builds a structured profile automatically — the same profile then powers every match, search, and score going forward. On most other portals, your resume is just a file attached to an application. Here, it's the engine.
+                        </p>
+                      </div>
+                      <div className="p-4 rounded-xl border border-border bg-card shadow-xs">
+                        <h3 className="font-bold text-foreground text-sm sm:text-base mb-1.5">2. A Real Compatibility Score, Not a Guess</h3>
+                        <p className="text-sm text-muted-foreground leading-relaxed">
+                          This is arguably the biggest gap between Gohyred and the traditional portals. Its AI Skill Match Engine compares your actual extracted skills against each job's requirements and returns a precise compatibility score — so you know before you spend twenty minutes tailoring a resume whether a role is genuinely worth the effort. LinkedIn and Naukri can tell you a job exists. Neither tells you, with any real precision, whether you are a strong fit for it.
+                        </p>
+                      </div>
+                      <div className="p-4 rounded-xl border border-border bg-card shadow-xs">
+                        <h3 className="font-bold text-foreground text-sm sm:text-base mb-1.5">3. ATS Optimization, Built In</h3>
+                        <p className="text-sm text-muted-foreground leading-relaxed">
+                          Most applicants don't realize their resume is filtered by an Applicant Tracking System before a human ever sees it. Gohyred's ATS optimizer scores and rewrites your resume against the specific listing's language, closing the gap between "qualified" and "actually gets through the filter." This is a feature you'd otherwise pay for separately through a standalone resume tool — here it's part of the same workflow as your job search.
+                        </p>
+                      </div>
+                      <div className="p-4 rounded-xl border border-border bg-card shadow-xs">
+                        <h3 className="font-bold text-foreground text-sm sm:text-base mb-1.5">4. Your Search Has a Memory</h3>
+                        <p className="text-sm text-muted-foreground leading-relaxed">
+                          Visited Jobs Tracking and Dashboard Analytics turn your job hunt from a blur of open tabs into something you can actually manage — what you've viewed, what you've saved, how your application activity trends over the last seven days. Traditional portals treat every session like your first one. Gohyred treats your search as an ongoing pipeline.
+                        </p>
+                      </div>
+                    </div>
+                  </section>
+
+                  <section className="pt-8 border-t border-border space-y-5">
+                    <div className="space-y-2">
+                      <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
+                        Side-by-Side: What Each Platform Is Actually Best At
+                      </h2>
+                    </div>
+                    <div className="rounded-2xl border border-border bg-card overflow-hidden shadow-sm my-6">
+                      <div className="overflow-x-auto scrollbar-thin">
+                        <table className="w-full text-left text-xs sm:text-sm border-collapse min-w-[540px]">
+                          <thead>
+                            <tr className="border-b border-border bg-muted/50 text-foreground font-bold uppercase text-[11px] tracking-wider">
+                              <th className="py-3 px-4 font-extrabold">What you need</th>
+                              <th className="py-3 px-4 font-extrabold">Best fit</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-border text-muted-foreground">
+                            <tr className="hover:bg-muted/30 transition-colors">
+                              <td className="py-3.5 px-4 font-semibold text-foreground">Professional networking & recruiter visibility</td>
+                              <td className="py-3.5 px-4">LinkedIn</td>
+                            </tr>
+                            <tr className="hover:bg-muted/30 transition-colors">
+                              <td className="py-3.5 px-4 font-semibold text-foreground">Largest raw database of Indian listings</td>
+                              <td className="py-3.5 px-4">Naukri</td>
+                            </tr>
+                            <tr className="hover:bg-muted/30 transition-colors">
+                              <td className="py-3.5 px-4 font-semibold text-foreground">Sheer volume, fast keyword search</td>
+                              <td className="py-3.5 px-4">Indeed</td>
+                            </tr>
+                            <tr className="hover:bg-muted/30 transition-colors">
+                              <td className="py-3.5 px-4 font-semibold text-foreground">Internships & early-career roles</td>
+                              <td className="py-3.5 px-4">Internshala</td>
+                            </tr>
+                            <tr className="hover:bg-muted/30 transition-colors">
+                              <td className="py-3.5 px-4 font-semibold text-foreground">Startup and early-stage company roles</td>
+                              <td className="py-3.5 px-4">Wellfound</td>
+                            </tr>
+                            <tr className="hover:bg-muted/30 transition-colors">
+                              <td className="py-3.5 px-4 font-semibold text-foreground">Company reviews & salary transparency</td>
+                              <td className="py-3.5 px-4">Glassdoor</td>
+                            </tr>
+                            <tr className="hover:bg-muted/30 transition-colors">
+                              <td className="py-3.5 px-4 font-semibold text-foreground">One unified search, AI-matched, resume-optimized, and tracked in one dashboard</td>
+                              <td className="py-3.5 px-4 text-primary font-bold">Gohyred</td>
+                            </tr>
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                    <p className="text-muted-foreground leading-relaxed mt-4">
+                      The honest takeaway: these tools aren't mutually exclusive. LinkedIn still matters for your network. But for the actual mechanics of finding, evaluating, and optimizing for a role — the part that eats the most time — an AI-matching aggregator does a job none of the single-source portals were designed to do.
+                    </p>
+                  </section>
+
+                  <section className="pt-8 border-t border-border space-y-4">
+                    <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
+                      Pricing: Where It Gets Interesting
+                    </h2>
+                    <p className="text-muted-foreground leading-relaxed">
+                      This is where the comparison tilts further. Gohyred's free tier already includes resume parsing, basic matching, and up to 20 saved jobs — no card required. Pro unlocks 200–250 job accesses a day, unlimited searches and skill matching, and weekly resume analysis plus ATS scoring, starting at ₹117/month or ₹1,179/year. For context, that's less than the cost of a single resume-review service most job seekers pay for separately — bundled here with the search and matching layer most portals don't offer at all.
+                    </p>
+                  </section>
+
+                  <section className="pt-8 border-t border-border space-y-4">
+                    <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
+                      The Bottom Line
+                    </h2>
+                    <p className="text-muted-foreground leading-relaxed">
+                      If your job search still looks like ten browser tabs and a folder full of resume versions, the problem usually isn't a lack of listings — it's that no single platform is telling you which listings are worth your time, or helping your resume actually clear the first filter. LinkedIn, Naukri, Indeed, and the rest are still valuable for what they each do best. But if what you want is one place that finds the roles, scores your fit, sharpens your resume, and keeps track of it all — that's a different category of tool, and it's the one Gohyred was built to be.
+                    </p>
+                  </section>
+
+                  <section className="pt-8 border-t border-border space-y-4">
+                    <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
+                      Quick-Start Checklist
+                    </h2>
+                    <ul className="space-y-3 text-muted-foreground leading-relaxed list-disc list-inside">
+                      <li>Upload your resume once and let AI build your baseline profile</li>
+                      <li>Check your compatibility score before deciding where to apply</li>
+                      <li>Run the ATS optimizer on any role you're serious about</li>
+                      <li>Save high-priority roles to your pipeline instead of applying ad hoc</li>
+                      <li>Review your weekly dashboard trends to refine what you're targeting</li>
+                    </ul>
+                  </section>
+                </>
               ) : (
                 /* ONE SEARCH EVERY OPPORTUNITY ARTICLE */
                 <>
@@ -799,7 +959,7 @@ export default function BlogClient({ initialPostId }: BlogClientProps) {
   // RENDER BLOG LISTING VIEW
   // ────────────────────────────────────────────────────────────────────────
   return (
-    <div className="min-h-screen pt-20 sm:pt-24 pb-24 bg-background">
+    <div className="min-h-screen pt-12 pb-24 bg-background">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         {/* Header Hero */}
         <div className="text-center max-w-3xl mx-auto mb-12 sm:mb-14">

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { verifyAdmin } from "@/lib/admin-auth";
 import { prisma } from "@/lib/prisma";
+import { getGeminiApiKey } from "@/lib/gemini";
 
 export const dynamic = "force-dynamic";
 
@@ -53,7 +54,7 @@ export async function GET() {
     }
 
     // 3. Gemini API Check
-    const geminiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_GENERATIVE_AI_API_KEY;
+    const geminiKey = getGeminiApiKey();
     if (!geminiKey) {
       health.gemini = { status: "warning", message: "Gemini API key is not set (using mock fallback)" };
     } else {

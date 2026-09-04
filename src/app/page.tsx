@@ -39,7 +39,7 @@ export default function LandingPage() {
 
       <main>
         {/* ── HERO SECTION (CRITICAL RENDERING PATH) ────────────────────────── */}
-        <section id="hero" className="relative pt-24 pb-12 md:pb-16 px-4 overflow-hidden isolate bg-transparent">
+        <section id="hero" className="relative pt-16 pb-12 md:pb-16 px-4 overflow-hidden isolate bg-transparent">
           <HeroBackground />
           <div className="relative z-10 max-w-5xl mx-auto text-center">
             <HeroSection />
