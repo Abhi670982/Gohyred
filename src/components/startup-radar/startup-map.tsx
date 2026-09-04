@@ -66,7 +66,7 @@ function createMarkerIcon(
     : (isLight ? '#475569' : '#94a3b8');
 
   const inner = logoUrl
-    ? `<img src="${logoUrl}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:50%;" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'/>`
+    ? `<img src="${logoUrl}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:50%;" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'" />`
     : '';
   const initialsDisplay = logoUrl ? 'none' : 'flex';
   const bb = isLight ? '#ffffff' : '#0f172a';
