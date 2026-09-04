@@ -6,7 +6,7 @@
 
 import {
   Search, Clock, MonitorSmartphone, GraduationCap, ShieldCheck,
-  History, BarChart3, FileCheck, Users, RefreshCw, Briefcase,
+  History, BarChart3, FileCheck, Radar, Users, RefreshCw, Briefcase,
   UserCircle, Home,
 } from 'lucide-react';
 import type { ElementType } from 'react';
@@ -24,6 +24,7 @@ export const ABOUT_STATS: StatItem[] = [
 export const BEYOND_SEARCH: CardItem[] = [
   { icon: BarChart3, title: 'Dashboard Analytics',     description: 'Track your plan usage, monitor job view activity, and gain insights with AI resume intelligence.', href: '/features/dashboard-analytics' },
   { icon: FileCheck, title: 'AI Resume Optimization',  description: 'Improve your resume with AI-powered recommendations and ATS-focused guidance.', href: '/features/ai-resume-optimization' },
+  { icon: Radar, title: 'Startup Radar',              description: 'Discover promising startups and explore companies that are actively hiring.', href: '/startup-radar' },
 ];
 
 export const WHO_ITS_FOR: CardItem[] = [
@@ -51,5 +52,5 @@ export const DIAGRAM_STATS = {
 
 export const DIAGRAM_SEARCH = {
   query: 'Product designer, remote',
-  filters: ['Full-time', 'Remote', 'Design'] as const,
+  filters: ['Full-time', 'Remote', 'Internship', 'Design'] as const,
 };

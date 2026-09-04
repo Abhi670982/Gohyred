@@ -292,32 +292,23 @@ function buildQueryConditions(params: {
 
 // ─── GET - Read Jobs ───────────────────────────────────────────────────────
 export async function GET(req: NextRequest) {
-  const tracker = new JobsDiagnosticsTracker("/api/jobs", req);
+  const tracker = new JobsDiagnosticsTracker(req);
   try {
-    const tPrisma0 = performance.now();
-    void prisma.job;
-    tracker.record("prisma_resolution", performance.now() - tPrisma0);
-
     const { searchParams } = new URL(req.url);
     const id = searchParams.get("id");
 
     // ── Single job detail (no caching needed) ──────────────────────────
     if (id) {
-      tracker.setCacheState("BYPASS");
-      const job = await tracker.time("db_fetch_query", () => prisma.job.findUnique({ where: { id } }), true);
+      const job = await tracker.time("jobs_findUnique", () => prisma.job.findUnique({ where: { id } }), true);
       const { isJobActive } = await import("@/lib/job-freshness");
       if (!job || !isJobActive(job)) {
         return tracker.applyHeaders(NextResponse.json({ success: false, error: "Job not found" }, { status: 404 }));
       }
-      const data = tracker.timeSync("data_transformation", () => mapJob(job));
-      const tResp0 = performance.now();
-      const resp = NextResponse.json({ success: true, data });
-      tracker.record("response_serialization", performance.now() - tResp0);
-      return tracker.applyHeaders(resp);
+      const data = tracker.timeSync("response_processing", () => mapJob(job));
+      return tracker.applyHeaders(NextResponse.json({ success: true, data }));
     }
 
     // ── Parse & validate ───────────────────────────────────────────────
-    const tVal0 = performance.now();
     const validated = validateJobsQuery(searchParams);
     const q = validated.q || searchParams.get("q") || "";
     const source = searchParams.get("source") || "";
@@ -343,7 +334,6 @@ export async function GET(req: NextRequest) {
             : requestedSources.length > 0 && requestedSources.every((s) => Array.from(KNOWN_JOB_PORTAL_PROVIDERS).includes(s)) ? JobSourceCategory.JOB_PORTAL : null;
     const isRelevanceMode = (sortBy as string) === "relevance";
     const isMatchSkillsRequest = searchParams.get("matchSkills") === "1";
-    tracker.record("query_validation", performance.now() - tVal0);
 
     // ════════════════════════════════════════════════════════════════════
     // CACHE-FIRST FAST PATH — public listing cache BEFORE any auth work.
@@ -376,23 +366,21 @@ export async function GET(req: NextRequest) {
         page, limit,
       });
 
-      const cached = await tracker.time("redis_cache_lookup", () => getCachedJobs(cacheKey));
+      const cached = await tracker.time("cache_lookup", () => getCachedJobs(cacheKey));
       tracker.incCacheOp(1);
       if (cached) {
         const ageSec = (Date.now() - cached.createdAt) / 1000;
         if (ageSec < DEFAULT_JOBS_CACHE_TTL_SECONDS) {
           incMetric("hit");
-          tracker.setCacheState("FRESH_HIT");
           if (tracker.enabled) console.log(`[jobs-cache] key=${cacheKey.slice(0, 60)}.. hit=fresh tier=${cacheTierSuffix} src=${source || 'all'} page=${page}`);
-          const tResp0 = performance.now();
           const resp = NextResponse.json({ success: true, data: cached.data, total: cached.total, page: cached.page, totalPages: cached.totalPages });
-          resp.headers.set("Cache-Control", "public, max-age=300, stale-while-revalidate=600");
-          tracker.record("response_serialization", performance.now() - tResp0);
+          resp.headers.set("Cache-Control", "private, no-store");
+          resp.headers.set("X-Jobs-Version", globalVersion);
+          resp.headers.set("X-Jobs-Source-Version", sourceCat);
           return tracker.applyHeaders(resp);
         }
         if (ageSec < HARD_EXPIRY_SECONDS) {
           incMetric("staleHit");
-          tracker.setCacheState("STALE_HIT");
           if (tracker.enabled) console.log(`[jobs-cache] key=${cacheKey.slice(0, 60)}.. hit=stale tier=${cacheTierSuffix} age=${Math.round(ageSec)}s`);
           fireBackgroundRefresh(cacheKey, async () => {
             // Background refresh uses DEFAULT (anon) source permissions — no Clerk/MongoDB auth.
@@ -433,51 +421,38 @@ export async function GET(req: NextRequest) {
 
             return { data: dbJobs.map(mapJobListJob), total, page, totalPages: Math.ceil(total / limit) || 1 };
           });
-          const tResp0 = performance.now();
           const resp = NextResponse.json({ success: true, data: cached.data, total: cached.total, page: cached.page, totalPages: cached.totalPages });
-          resp.headers.set("Cache-Control", "public, max-age=0, stale-while-revalidate=600");
-          tracker.record("response_serialization", performance.now() - tResp0);
+          resp.headers.set("Cache-Control", "private, no-store");
+          resp.headers.set("X-Jobs-Version", globalVersion);
+          resp.headers.set("X-Jobs-Source-Version", sourceCat);
           return tracker.applyHeaders(resp);
         }
       }
 
       // CACHE MISS — single-flight protected DB query
       incMetric("miss");
-      tracker.setCacheState("CACHE_MISS");
       if (tracker.enabled) console.log(`[jobs-cache] key=${cacheKey.slice(0, 60)}.. miss tier=${cacheTierSuffix} src=${source || 'all'} page=${page}`);
-      const lockResult = await tracker.time("lock_acquisition", () => trySingleFlightLock(cacheKey));
+      const lockResult = await tracker.time("lock_acquire", () => trySingleFlightLock(cacheKey));
       tracker.incCacheOp(1);
       if (!lockResult.acquired) {
         const waited = await tracker.time("single_flight_wait", () => waitForSingleFlight(cacheKey, lockResult.lockKey));
         if (waited) {
           incMetric("hit");
-          const tResp0 = performance.now();
           const resp = NextResponse.json({ success: true, data: waited.data, total: waited.total, page: waited.page, totalPages: waited.totalPages });
-          resp.headers.set("Cache-Control", "public, max-age=300, stale-while-revalidate=600");
-          tracker.record("response_serialization", performance.now() - tResp0);
+          resp.headers.set("Cache-Control", "private, no-store");
+          resp.headers.set("X-Jobs-Version", globalVersion);
+          resp.headers.set("X-Jobs-Source-Version", sourceCat);
           return tracker.applyHeaders(resp);
         }
       }
 
       // Now we need auth for DB query (subscription gating)
       try {
-        const tClerk0 = performance.now();
-        const { auth } = await import("@clerk/nextjs/server");
-        const authSession = await auth();
-        tracker.record("auth_clerk", performance.now() - tClerk0);
-
-        const tUser0 = performance.now();
-        let authUser = null;
-        if (authSession?.userId) {
-          authUser = await prisma.user.findUnique({ where: { clerkId: authSession.userId } });
-        }
-        tracker.record("auth_user_db", performance.now() - tUser0, true);
-
+        const { getOrCreateMongoUser } = await import("@/lib/auth-sync");
+        const authUser = await tracker.time("auth_user_lookup", () => getOrCreateMongoUser(), true);
+        const { getPermittedJobSources } = await import("@/lib/subscription");
         const permsResult = authUser
-          ? await tracker.time("subscription_lookup", async () => {
-              const { getPermittedJobSources } = await import("@/lib/subscription");
-              return getPermittedJobSources(authUser.id);
-            }, true)
+          ? await tracker.time("subscription_lookup", () => getPermittedJobSources(authUser.id), true)
           : { isPro: false, allowedSources: ["linkedin", "wellfound", "indeed", "internshala", "foundit", "naukri", "careers", "company_career"] as string[] | null };
         const isProUser = authUser ? permsResult.isPro : false;
         const allowedSources = authUser ? permsResult.allowedSources : ["linkedin", "wellfound", "indeed", "internshala", "foundit", "naukri", "careers", "company_career"];
@@ -501,60 +476,37 @@ export async function GET(req: NextRequest) {
         const cachedCount = await tracker.time("count_cache_lookup", () => getCachedCount(countCacheKey));
         tracker.incCacheOp(1);
 
-        let countDurationMs = 0;
-        let fetchDurationMs = 0;
-
-        const countPromise = (async () => {
-          if (cachedCount !== null) {
-            return cachedCount;
-          }
-          const t0 = performance.now();
-          const count = await prisma.job.count({ where: queryConditions.conditions });
-          countDurationMs = performance.now() - t0;
-          return count;
-        })();
-
-        const fetchPromise = (async () => {
-          const t0 = performance.now();
-          const jobs = await prisma.job.findMany({
-            where: queryConditions.conditions,
-            select: LIGHT_JOB_LIST_SELECT,
-            orderBy: isSortOldest ? [{ postedAtDate: "asc" }, { id: "asc" }] : [{ postedAtDate: "desc" }, { id: "desc" }],
-            skip: (page - 1) * limit,
-            take: limit,
-          });
-          fetchDurationMs = performance.now() - t0;
-          return jobs;
-        })();
-
-        const tWall0 = performance.now();
-        const [total, dbJobs] = await Promise.all([countPromise, fetchPromise]);
-        const parallelDbWall = performance.now() - tWall0;
-
-        if (cachedCount === null) {
-          tracker.record("db_count_query", countDurationMs, true);
+        let countPromise: Promise<number>;
+        if (cachedCount !== null) {
+          tracker.timeSync("count_cache_hit", () => cachedCount);
+          countPromise = Promise.resolve(cachedCount);
+        } else {
+          tracker.timeSync("count_cache_miss", () => null);
+          countPromise = tracker.time("count_query", () => prisma.job.count({ where: queryConditions.conditions }), true);
         }
-        tracker.record("db_fetch_query", fetchDurationMs, true);
-        tracker.record("parallel_db_wall", parallelDbWall);
+
+        const findManyPromise = tracker.time("jobs_findMany", () => prisma.job.findMany({
+          where: queryConditions.conditions, select: LIGHT_JOB_LIST_SELECT,
+          orderBy: isSortOldest ? [{ postedAtDate: "asc" }, { id: "asc" }] : [{ postedAtDate: "desc" }, { id: "desc" }],
+          skip: (page - 1) * limit, take: limit,
+        }), true);
+
+        const [total, dbJobs] = await tracker.time("parallel_jobs_data_wall", () => Promise.all([countPromise, findManyPromise]));
 
         // Store count in cache for future page navigations or sort changes with same filters
         if (cachedCount === null) {
           await tracker.time("count_cache_write", () => setCachedCount(countCacheKey, total));
           tracker.incCacheOp(1);
         }
-
-        const tTrans0 = performance.now();
         const totalPages = Math.ceil(total / limit) || 1;
-        const jobs = dbJobs.map(mapJobListJob);
-        tracker.record("data_transformation", performance.now() - tTrans0);
-
+        const jobs = tracker.timeSync("response_processing", () => dbJobs.map(mapJobListJob));
         await tracker.time("cache_write", () => setCachedJobs(cacheKey, { data: jobs, total, page, totalPages, createdAt: Date.now() }));
         tracker.incCacheOp(1);
 
-        const tResp0 = performance.now();
         const resp = NextResponse.json({ success: true, data: jobs, total, page, totalPages });
-        resp.headers.set("Cache-Control", "public, max-age=300, stale-while-revalidate=600");
-        tracker.record("response_serialization", performance.now() - tResp0);
+        resp.headers.set("Cache-Control", "private, no-store");
+        resp.headers.set("X-Jobs-Version", globalVersion);
+        resp.headers.set("X-Jobs-Source-Version", sourceCat);
         return tracker.applyHeaders(resp);
       } finally {
         await releaseSingleFlightLock(lockResult.lockKey);
