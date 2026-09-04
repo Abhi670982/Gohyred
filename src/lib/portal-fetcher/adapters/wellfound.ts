@@ -2,6 +2,7 @@ import { BasePortalAdapter, PortalFetchQuery, PortalUnifiedJob } from "./base-ad
 import { crawlWellfoundViaApify } from "@/lib/apify-runner";
 import { extractSkills } from "@/lib/skills-extractor";
 import { resolvePostedDate, stableFallbackId } from "../utils/job-normalize";
+import { classifyEmploymentType } from "@/lib/utils/classifyEmploymentType";
 
 export class WellfoundPortalAdapter extends BasePortalAdapter {
   readonly source = "wellfound" as const;
@@ -74,6 +75,12 @@ export class WellfoundPortalAdapter extends BasePortalAdapter {
 
     const applyUrl = raw.applyUrl || raw.url || "https://wellfound.com";
 
+    const empRes = classifyEmploymentType({
+      title,
+      rawType: raw.employmentType || raw.jobType,
+      source: this.source,
+    });
+
     return {
       sourceId,
       source: this.source,
@@ -84,8 +91,8 @@ export class WellfoundPortalAdapter extends BasePortalAdapter {
       logo: raw.thumbnail || null,
       location,
       isRemote,
-      employmentType: "full-time",
-      experience: title.toLowerCase().includes("senior") ? "senior" : "mid",
+      employmentType: empRes.standardType,
+      experience: empRes.standardType === "internship" ? "entry" : (title.toLowerCase().includes("senior") ? "senior" : "mid"),
       salary: raw.salary || "Not disclosed",
       salaryMin: null,
       salaryMax: null,

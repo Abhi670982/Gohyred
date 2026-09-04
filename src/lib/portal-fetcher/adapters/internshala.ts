@@ -1,6 +1,7 @@
 import { BasePortalAdapter, PortalFetchQuery, PortalUnifiedJob } from "./base-adapter";
 import { extractSkills } from "@/lib/skills-extractor";
 import { resolvePostedDate, extractQueryParamId, stableFallbackId } from "../utils/job-normalize";
+import { classifyEmploymentType } from "@/lib/utils/classifyEmploymentType";
 
 function sanitizeText(str: string | null | undefined): string {
   if (!str) return "";
@@ -55,6 +56,12 @@ export class InternshalaPortalAdapter extends BasePortalAdapter {
 
     const applyUrl = raw.applyUrl || raw.url || "https://internshala.com";
 
+    const empRes = classifyEmploymentType({
+      title,
+      rawType: raw.applyUrl && raw.applyUrl.toLowerCase().includes("/job/") ? "full-time" : "internship",
+      source: this.source,
+    });
+
     return {
       sourceId,
       source: this.source,
@@ -65,8 +72,8 @@ export class InternshalaPortalAdapter extends BasePortalAdapter {
       logo: null,
       location,
       isRemote,
-      employmentType: "internship",
-      experience: "entry",
+      employmentType: empRes.standardType,
+      experience: empRes.standardType === "internship" ? "entry" : "mid",
       salary: raw.salary || "Not disclosed",
       salaryMin: null,
       salaryMax: null,

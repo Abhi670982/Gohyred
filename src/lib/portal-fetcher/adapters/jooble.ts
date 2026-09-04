@@ -2,6 +2,7 @@ import { BasePortalAdapter, PortalFetchQuery, PortalUnifiedJob } from "./base-ad
 import { extractSkills } from "@/lib/skills-extractor";
 import { resolvePostedDate, stableFallbackId } from "../utils/job-normalize";
 import { routeJobSource } from "../utils/source-router";
+import { classifyEmploymentType } from "@/lib/utils/classifyEmploymentType";
 
 export class JooblePortalAdapter extends BasePortalAdapter {
   readonly source = "jooble" as const;
@@ -58,6 +59,12 @@ export class JooblePortalAdapter extends BasePortalAdapter {
 
     const salaryText = raw.salary || "Not disclosed";
 
+    const empRes = classifyEmploymentType({
+      title,
+      rawType: raw.employmentType || raw.type,
+      source: targetSource,
+    });
+
     return {
       sourceId,
       source: targetSource,
@@ -68,8 +75,8 @@ export class JooblePortalAdapter extends BasePortalAdapter {
       logo: null,
       location,
       isRemote,
-      employmentType: "full-time",
-      experience: title.toLowerCase().includes("senior") ? "senior" : "mid",
+      employmentType: empRes.standardType,
+      experience: empRes.standardType === "internship" ? "entry" : (title.toLowerCase().includes("senior") ? "senior" : "mid"),
       salary: salaryText,
       salaryMin: null,
       salaryMax: null,

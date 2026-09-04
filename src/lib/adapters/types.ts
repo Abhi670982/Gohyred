@@ -28,7 +28,7 @@ export interface UnifiedJob {
   isRemote: boolean;
 
   // Role metadata
-  jobType: "full-time" | "part-time" | "contract" | "internship" | "freelance" | null;
+  jobType: "full-time" | "part-time" | "contract" | "internship" | "freelance" | "temporary" | null;
   experienceLevel: "entry" | "mid" | "senior" | "lead" | null;
   skills: string[];            // Extracted from description, normalized to lowercase
 

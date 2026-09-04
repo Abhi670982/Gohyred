@@ -1,6 +1,7 @@
 import { SourceAdapter, FetchQuery, UnifiedJob } from "./types";
 import { extractSkills } from "@/lib/skills-extractor";
 import crypto from "crypto";
+import { classifyEmploymentType } from "../utils/classifyEmploymentType";
 
 export class LinkedInAdapter implements SourceAdapter {
   source = "linkedin" as const;
@@ -112,6 +113,12 @@ export class LinkedInAdapter implements SourceAdapter {
         }
       }
 
+      const guestEmp = classifyEmploymentType({
+        title,
+        rawType: raw.jobType,
+        source: this.source,
+      });
+
       return {
         sourceId,
         source: this.source,
@@ -124,8 +131,8 @@ export class LinkedInAdapter implements SourceAdapter {
         city: location.split(",")[0] || null,
         country: "India",
         isRemote,
-        jobType: "full-time",
-        experienceLevel: title.toLowerCase().includes("senior") ? "senior" : "mid",
+        jobType: guestEmp.standardType,
+        experienceLevel: guestEmp.standardType === "internship" ? "entry" : (title.toLowerCase().includes("senior") ? "senior" : "mid"),
         skills: extractedSkills,
         salaryMin: null,
         salaryMax: null,
@@ -143,6 +150,7 @@ export class LinkedInAdapter implements SourceAdapter {
     const title = (raw.job_title || "").trim();
     const company = (raw.employer_name || "").trim();
     const location = [raw.job_city, raw.job_country].filter(Boolean).join(", ") || "Remote";
+    const applyUrl = raw.job_apply_link || null;
 
     const rawHashInput = `${title}${company}${location}`.toLowerCase();
     const dedupeHash = crypto.createHash("sha256").update(rawHashInput).digest("hex");
@@ -155,8 +163,8 @@ export class LinkedInAdapter implements SourceAdapter {
     const salaryCurrency = raw.job_salary_currency || "INR";
     const salaryPeriod = raw.job_salary_period ? raw.job_salary_period.toLowerCase() : "annual";
 
-    if (salaryCurrency && ["USD", "GBP"].includes(salaryCurrency.toUpperCase())) {
-      const conversionRate = 83;
+    if (salaryCurrency && salaryCurrency !== "INR") {
+      const conversionRate = salaryCurrency === "USD" ? 83 : salaryCurrency === "GBP" ? 105 : 1;
       if (salaryMin) salaryMin = Math.round(salaryMin * conversionRate);
       if (salaryMax) salaryMax = Math.round(salaryMax * conversionRate);
     }
@@ -167,17 +175,17 @@ export class LinkedInAdapter implements SourceAdapter {
       location.toLowerCase().includes("work from home") ||
       location.toLowerCase().includes("wfh");
 
-    let jobType: "full-time" | "part-time" | "contract" | "internship" | "freelance" | null = null;
-    const rawType = (raw.job_employment_type || "").toLowerCase();
-    if (rawType.includes("full")) jobType = "full-time";
-    else if (rawType.includes("part")) jobType = "part-time";
-    else if (rawType.includes("contract")) jobType = "contract";
-    else if (rawType.includes("intern") || rawType.includes("co-op")) jobType = "internship";
-    else if (rawType.includes("free") || rawType.includes("gig")) jobType = "freelance";
+    const apiEmp = classifyEmploymentType({
+      title,
+      rawType: raw.job_employment_type,
+      source: this.source,
+    });
+    const jobType = apiEmp.standardType;
 
     let experienceLevel: "entry" | "mid" | "senior" | "lead" | null = null;
     const reqExp = (raw.job_required_experience || "").toLowerCase();
-    if (reqExp.includes("senior") || reqExp.includes("sr.")) experienceLevel = "senior";
+    if (jobType === "internship") experienceLevel = "entry";
+    else if (reqExp.includes("senior") || reqExp.includes("sr.")) experienceLevel = "senior";
     else if (reqExp.includes("lead") || reqExp.includes("principal")) experienceLevel = "lead";
     else if (reqExp.includes("entry") || reqExp.includes("junior") || reqExp.includes("jr.")) experienceLevel = "entry";
     else if (reqExp.includes("mid") || reqExp.includes("intermediate")) experienceLevel = "mid";

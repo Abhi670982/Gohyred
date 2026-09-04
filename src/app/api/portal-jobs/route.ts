@@ -11,6 +11,11 @@ import {
   DEFAULT_JOBS_CACHE_TTL_SECONDS, HARD_EXPIRY_SECONDS,
   type JobsCacheEntry,
 } from "@/lib/jobs-cache";
+import {
+  parseQueryIntent,
+  ParsedQueryIntent,
+  SEARCH_INTENT_STOP_WORDS,
+} from "@/lib/taxonomy";
 
 export const dynamic = "force-dynamic";
 
@@ -85,7 +90,7 @@ function buildPortalCacheKey(params: {
     if (!s) return "_";
     return s.toLowerCase().trim().replace(WS_RE, "_").replace(NORM_RE, "") || "_";
   };
-  return `portal:v${params.version}:sv${params.sourceVersion}:${norm(params.portal)}:${norm(params.keyword)}:${norm(params.location)}:${norm(params.jobType)}:${norm(params.experience)}:${params.remote === "true" ? "r" : "_"}:${norm(params.datePosted)}:${norm(params.skills)}:p${params.page}:l${params.limit}`;
+  return `portal:t1:v${params.version}:sv${params.sourceVersion}:${norm(params.portal)}:${norm(params.keyword)}:${norm(params.location)}:${norm(params.jobType)}:${norm(params.experience)}:${params.remote === "true" ? "r" : "_"}:${norm(params.datePosted)}:${norm(params.skills)}:p${params.page}:l${params.limit}`;
 }
 
 import { JobsDiagnosticsTracker } from "@/lib/jobs-diagnostics";
@@ -102,6 +107,7 @@ export async function GET(req: NextRequest) {
 
     const portal = searchParams.get("portal") || "all";
     const keyword = searchParams.get("keyword") || searchParams.get("query") || "";
+    const parsedIntent = keyword ? parseQueryIntent(keyword) : undefined;
     const location = searchParams.get("location") || "";
     const jobTypeParam = searchParams.get("jobType") || searchParams.get("employmentType") || "";
     const expParam = searchParams.get("experienceLevel") || searchParams.get("experience") || "";
@@ -162,7 +168,7 @@ export async function GET(req: NextRequest) {
 
         // Return stale + background refresh
         firePortalBackgroundRefresh(cacheKey, async () => {
-          return fetchPortalJobsFromDB({ portal, keyword, location, jobTypeParam, expParam, remoteParam, datePostedParam, skillsParam, page, limit });
+          return fetchPortalJobsFromDB({ portal, keyword, location, jobTypeParam, expParam, remoteParam, datePostedParam, skillsParam, page, limit, parsedIntent });
         });
 
         const tCounts0 = performance.now();
@@ -233,6 +239,7 @@ export async function GET(req: NextRequest) {
         datePostedParam, skillsParam, page, limit,
         allowedSources,
         tracker,
+        parsedIntent,
       });
 
       // Cache the result
@@ -321,13 +328,14 @@ async function fetchPortalJobsFromDB(params: {
   limit: number;
   allowedSources?: string[] | null;
   tracker?: JobsDiagnosticsTracker;
+  parsedIntent?: ParsedQueryIntent;
 }): Promise<{
   data: any[];
   totalJobs: number;
   totalPages: number;
   portalCounts?: Record<string, number>;
 }> {
-  const { portal, keyword, location, jobTypeParam, expParam, remoteParam, datePostedParam, skillsParam, page, limit, allowedSources, tracker } = params;
+  const { portal, keyword, location, jobTypeParam, expParam, remoteParam, datePostedParam, skillsParam, page, limit, allowedSources, tracker, parsedIntent } = params;
 
   const DEDICATED_PORTALS = ["linkedin", "indeed", "internshala", "wellfound", "naukri", "foundit", "glassdoor"];
   const PORTAL_SOURCES = [...DEDICATED_PORTALS, "jooble", "adzuna", "himalayas", "ziprecruiter"];
@@ -371,13 +379,79 @@ async function fetchPortalJobsFromDB(params: {
   // Keyword Filter
   if (keyword.trim()) {
     const q = keyword.trim();
-    andConditions.push({
-      OR: [
-        { title: { contains: q, mode: "insensitive" } },
-        { company: { contains: q, mode: "insensitive" } },
-        { description: { contains: q, mode: "insensitive" } },
-      ],
-    });
+    const textOrConditions: Prisma.JobWhereInput[] = [
+      { title: { contains: q, mode: "insensitive" } },
+      { company: { contains: q, mode: "insensitive" } },
+      { description: { contains: q, mode: "insensitive" } },
+    ];
+
+    const occupations =
+      parsedIntent?.occupations && parsedIntent.occupations.length > 0
+        ? parsedIntent.occupations
+        : parsedIntent?.occupation
+        ? [parsedIntent.occupation]
+        : [];
+
+    for (const occ of occupations) {
+      textOrConditions.push({
+        title: { contains: occ.canonicalTitle, mode: "insensitive" },
+      });
+      if (occ.name !== occ.canonicalTitle) {
+        textOrConditions.push({
+          title: { contains: occ.name, mode: "insensitive" },
+        });
+      }
+    }
+
+    if (occupations.length === 0 && parsedIntent?.profession?.departmentCode) {
+      textOrConditions.push({
+        department: parsedIntent.profession.departmentCode,
+      });
+    }
+
+    if (parsedIntent?.skills && parsedIntent.skills.length > 0) {
+      const skillVariations: string[] = [];
+      for (const s of parsedIntent.skills) {
+        skillVariations.push(s, s.toLowerCase(), s.toUpperCase());
+        skillVariations.push(s.charAt(0).toUpperCase() + s.slice(1).toLowerCase());
+      }
+      textOrConditions.push({
+        skills: { hasSome: Array.from(new Set(skillVariations)) },
+      });
+    }
+
+    // Strict multi-token AND intersection for non-stopword tokens (e.g. "terraform devops")
+    const searchTokens = q
+      .toLowerCase()
+      .replace(/[|/•·–—,;:()[\]\\-]/g, " ")
+      .split(/\s+/)
+      .map((t) => t.trim())
+      .filter((t) => t.length > 1 && !SEARCH_INTENT_STOP_WORDS.has(t));
+
+    if (searchTokens.length > 1) {
+      const tokenAndConditions: Prisma.JobWhereInput[] = searchTokens.map((token) => {
+        const tokenVariations = [token, token.toUpperCase(), token.charAt(0).toUpperCase() + token.slice(1)];
+        return {
+          OR: [
+            { title: { contains: token, mode: "insensitive" } },
+            { description: { contains: token, mode: "insensitive" } },
+            { skills: { hasSome: tokenVariations } },
+          ],
+        };
+      });
+
+      textOrConditions.push({ AND: tokenAndConditions });
+    } else if (searchTokens.length === 1 && searchTokens[0] !== q.trim().toLowerCase()) {
+      const token = searchTokens[0];
+      const tokenVariations = [token, token.toUpperCase(), token.charAt(0).toUpperCase() + token.slice(1)];
+      textOrConditions.push(
+        { title: { contains: token, mode: "insensitive" } },
+        { description: { contains: token, mode: "insensitive" } },
+        { skills: { hasSome: tokenVariations } }
+      );
+    }
+
+    andConditions.push({ OR: textOrConditions });
   }
 
   // Location Filter

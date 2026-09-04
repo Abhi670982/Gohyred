@@ -6,6 +6,7 @@ import type {
   ProviderPageResult,
 } from "../core/types";
 import { createPage, safeNavigate, safeClosePage } from "../core/page-manager";
+import { classifyEmploymentType } from "@/lib/utils/classifyEmploymentType";
 
 /**
  * Wellfound (AngelList) Provider
@@ -297,10 +298,6 @@ export class WellfoundProvider extends BasePlaywrightProvider {
   }
 
   private detectType(title: string): string {
-    const lower = title.toLowerCase();
-    if (lower.includes("intern")) return "internship";
-    if (lower.includes("part")) return "part-time";
-    if (lower.includes("contract")) return "contract";
-    return "full-time";
+    return classifyEmploymentType({ title, source: "wellfound" }).standardType;
   }
 }

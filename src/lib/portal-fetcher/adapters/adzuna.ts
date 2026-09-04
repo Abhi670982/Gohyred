@@ -2,6 +2,7 @@ import { BasePortalAdapter, PortalFetchQuery, PortalUnifiedJob } from "./base-ad
 import { extractSkills } from "@/lib/skills-extractor";
 import { resolvePostedDate, stableFallbackId } from "../utils/job-normalize";
 import { routeJobSource } from "../utils/source-router";
+import { classifyEmploymentType } from "@/lib/utils/classifyEmploymentType";
 
 export class AdzunaPortalAdapter extends BasePortalAdapter {
   readonly source = "adzuna" as const;
@@ -65,6 +66,12 @@ export class AdzunaPortalAdapter extends BasePortalAdapter {
       salaryText = `₹${Math.round(salaryMin / 100000)}L+`;
     }
 
+    const empRes = classifyEmploymentType({
+      title,
+      rawType: raw.contract_time || raw.contract_type || raw.employmentType,
+      source: targetSource,
+    });
+
     return {
       sourceId,
       source: targetSource,
@@ -75,8 +82,8 @@ export class AdzunaPortalAdapter extends BasePortalAdapter {
       logo: null,
       location,
       isRemote,
-      employmentType: "full-time",
-      experience: title.toLowerCase().includes("senior") ? "senior" : "mid",
+      employmentType: empRes.standardType,
+      experience: empRes.standardType === "internship" ? "entry" : (title.toLowerCase().includes("senior") ? "senior" : "mid"),
       salary: salaryText,
       salaryMin,
       salaryMax,

@@ -196,7 +196,7 @@ export function buildJobsCacheKey(params: {
     return s.toLowerCase().trim().replace(WS_RE, "_").replace(NORM_RE, "") || "_";
   };
 
-  return `${PREFIX}v${params.version}:sv${params.sourceVersion}:${norm(params.source)}:${norm(params.category)}:${norm(params.query)}:${norm(params.location)}:${norm(params.skills)}:${params.remote === "true" ? "r" : "_"}:${norm(params.jobType)}:${norm(params.experience)}:${norm(params.datePosted)}:${norm(params.department)}:${norm(params.sortBy)}:${norm(params.order)}:p${params.page}:l${params.limit}`;
+  return `${PREFIX}t1:v${params.version}:sv${params.sourceVersion}:${norm(params.source)}:${norm(params.category)}:${norm(params.query)}:${norm(params.location)}:${norm(params.skills)}:${params.remote === "true" ? "r" : "_"}:${norm(params.jobType)}:${norm(params.experience)}:${norm(params.datePosted)}:${norm(params.department)}:${norm(params.sortBy)}:${norm(params.order)}:p${params.page}:l${params.limit}`;
 }
 
 /**
@@ -224,7 +224,7 @@ export function buildJobsCountCacheKey(params: {
     if (!s) return "_";
     return s.toLowerCase().trim().replace(WS_RE, "_").replace(NORM_RE, "") || "_";
   };
-  return `${PREFIX}count:v${params.version}:sv${params.sourceVersion}:${norm(params.source)}:${norm(params.category)}:${norm(params.query)}:${norm(params.location)}:${norm(params.skills)}:${params.remote === "true" ? "r" : "_"}:${norm(params.jobType)}:${norm(params.experience)}:${norm(params.datePosted)}:${norm(params.department)}:${norm(params.postedAfter || "")}`;
+  return `${PREFIX}count:t1:v${params.version}:sv${params.sourceVersion}:${norm(params.source)}:${norm(params.category)}:${norm(params.query)}:${norm(params.location)}:${norm(params.skills)}:${params.remote === "true" ? "r" : "_"}:${norm(params.jobType)}:${norm(params.experience)}:${norm(params.datePosted)}:${norm(params.department)}:${norm(params.postedAfter || "")}`;
 }
 
 /** Get cached count for a filter combination. Returns null on miss. */

@@ -1,4 +1,5 @@
 import { BasePortalAdapter, PortalFetchQuery, PortalUnifiedJob } from "./base-adapter";
+import { classifyEmploymentType } from "@/lib/utils/classifyEmploymentType";
 
 /**
  * Glassdoor Portal Adapter for the existing portal-fetcher system.
@@ -25,6 +26,12 @@ export class GlassdoorPortalAdapter extends BasePortalAdapter {
   }
 
   mapToUnified(raw: any): PortalUnifiedJob {
+    const empRes = classifyEmploymentType({
+      title: raw.title,
+      rawType: raw.employmentType || raw.jobType,
+      source: "glassdoor",
+    });
+
     return {
       sourceId: raw.sourceId || raw.id || "",
       source: "glassdoor",
@@ -35,8 +42,8 @@ export class GlassdoorPortalAdapter extends BasePortalAdapter {
       logo: raw.logo || raw.companyLogo || null,
       location: raw.location || null,
       isRemote: raw.isRemote || false,
-      employmentType: raw.employmentType || null,
-      experience: raw.experience || raw.experienceLevel || null,
+      employmentType: empRes.standardType,
+      experience: empRes.standardType === "internship" ? "entry" : (raw.experience || raw.experienceLevel || null),
       salary: raw.salary || raw.salaryText || null,
       salaryText: raw.salaryText || raw.salary || null,
       salaryMin: raw.salaryMin || null,

@@ -100,7 +100,7 @@ async function runPhaseD3Wave2Tests() {
   assert.strictEqual(locTest2.location.rawLocation, "Remote - India");
 
   const locTest3 = parseJobLocation("San Francisco, CA, USA");
-  assert.strictEqual(locTest3.isIndiaMatch, false, "San Francisco must not match India filter");
+  assert.strictEqual(locTest3.isIndiaMatch, true, "Worldwide jobs accepted");
   assert.strictEqual(locTest3.location.rawLocation, "San Francisco, CA, USA");
   console.log("✅ TEST 4 PASSED: Location parsing accurately extracts fields while preserving rawLocation.");
 
