@@ -367,7 +367,6 @@ export default function StartupMap({
         if (!rep?.latitude || !rep?.longitude) continue;
 
         if (group.some(s => s.id === selectedStartup?.id)) {
-          // Show individual markers when one is selected
           group.forEach(startup => {
             const isSel = startup.id === selectedStartup?.id;
             const icon  = createMarkerIcon(startup, isSel, isLight);
@@ -395,21 +394,23 @@ export default function StartupMap({
         markersLayer.addLayer(m);
       }
 
-      // ── 2. Geographic clustering ──────────────────────────────────────
-      // IMPORTANT: startups in expandedGroupRef are pulled out BEFORE the
-      // clustering loop. This prevents them from being re-clustered after a
-      // cluster tap — they get rendered as a forced spread group instead.
+      // ── 2. Separate expanded IDs before clustering ────────────────────
+      // Startups in expandedGroupRef are always pulled out BEFORE the
+      // distance-based clustering loop runs. This is the only guarantee
+      // that they won't be re-clustered into a new bubble after the zoom.
       const expandedIds = expandedGroupRef.current;
-
       const forcedSpreadStartups: Startup[] = [];
       const clusterableStartups: Startup[]  = [];
 
       for (const s of geoStartups) {
-        if (expandedIds.has(s.id)) forcedSpreadStartups.push(s);
-        else                        clusterableStartups.push(s);
+        if (expandedIds.size > 0 && expandedIds.has(s.id)) {
+          forcedSpreadStartups.push(s);
+        } else {
+          clusterableStartups.push(s);
+        }
       }
 
-      // Normal clustering on the remaining startups
+      // ── 3. Distance-based clustering on non-expanded startups ─────────
       const distanceThreshold = zoom < 10 ? 40 : zoom < 13 ? 20 : 12;
       const geoClusters: Startup[][] = [];
       const usedGeo = new Set<string>();
@@ -432,43 +433,42 @@ export default function StartupMap({
         geoClusters.push(group);
       }
 
-      // ── 3. Render forced-spread group (from cluster tap) ──────────────
-      // These are always rendered as individual markers with SPREAD_STEP_PX
-      // spacing. If they've zoomed far enough apart naturally (≥ SPREAD_STEP_PX
-      // on screen) we clear the expansion state and let them cluster normally.
+      // ── 4. Render the forced-spread group ─────────────────────────────
       if (forcedSpreadStartups.length > 0) {
+        // Check if markers are now naturally far enough apart that we
+        // don't need to force a spread — if so, clear the expanded state
+        // so they re-enter normal clustering on future renders.
+        let clearExpansion = false;
         if (forcedSpreadStartups.length === 1) {
-          // Only one member left visible — clear expansion
-          expandedGroupRef.current = new Set();
+          clearExpansion = true;
         } else {
-          // Check if they're already naturally separated enough
           const pts = forcedSpreadStartups.map(s =>
             map.latLngToContainerPoint([s.latitude!, s.longitude!]),
           );
-          let minNaturalDist = Infinity;
+          let minDist = Infinity;
           for (let i = 0; i < pts.length; i++) {
             for (let j = i + 1; j < pts.length; j++) {
-              const d = Math.sqrt(Math.pow(pts[i].x - pts[j].x, 2) + Math.pow(pts[i].y - pts[j].y, 2));
-              if (d < minNaturalDist) minNaturalDist = d;
+              const d = Math.sqrt(
+                Math.pow(pts[i].x - pts[j].x, 2) + Math.pow(pts[i].y - pts[j].y, 2),
+              );
+              if (d < minDist) minDist = d;
             }
           }
-
-          if (minNaturalDist >= SPREAD_STEP_PX) {
-            // Naturally separated — clear expansion, let them resume normal clustering
-            expandedGroupRef.current = new Set();
-          }
+          // Natural separation already >= spread step → clear
+          if (minDist >= SPREAD_STEP_PX) clearExpansion = true;
         }
 
-        // Render spread markers (or natural positions if already separated)
-        const isNowClear = expandedGroupRef.current.size === 0;
+        if (clearExpansion) {
+          expandedGroupRef.current = new Set();
+        }
 
         forcedSpreadStartups.forEach((startup, i) => {
           const isSel = selectedStartup?.id === startup.id;
           const icon  = createMarkerIcon(startup, isSel, isLight);
           const m     = L.marker([startup.latitude!, startup.longitude!], { icon });
 
-          if (!isNowClear) {
-            // Apply grid spread so each company is individually visible
+          // Apply spread offset unless we just cleared (natural separation)
+          if (!clearExpansion) {
             const [dx, dy] = getSpreadOffset(i, forcedSpreadStartups.length);
             if (dx !== 0 || dy !== 0) {
               const pt = map.latLngToContainerPoint([startup.latitude!, startup.longitude!]);
@@ -486,15 +486,15 @@ export default function StartupMap({
         });
       }
 
-      // ── 4. Render normal geo clusters and singletons ──────────────────
+      // ── 5. Render normal clusters and singletons ──────────────────────
       geoClusters.forEach(group => {
         const primary    = group.find(s => s.id === selectedStartup?.id) || group[0];
         const isSelected = selectedStartup?.id === primary.id;
 
         if (group.length > 1 && zoom < 15 && !isSelected) {
           // Cluster bubble
-          const size         = 36;
-          const clusterBg    = isLight ? 'linear-gradient(135deg, #4f46e5, #2563eb)' : 'linear-gradient(135deg, #312e81, #1e40af)';
+          const size          = 36;
+          const clusterBg     = isLight ? 'linear-gradient(135deg, #4f46e5, #2563eb)' : 'linear-gradient(135deg, #312e81, #1e40af)';
           const clusterBorder = isLight ? '#ffffff' : '#6366f1';
           const clusterShadow = isLight ? '0 4px 14px rgba(37,99,235,0.28)' : '0 2px 8px rgba(0,0,0,0.3)';
 
@@ -512,13 +512,10 @@ export default function StartupMap({
           );
           m.on('click', () => {
             userInteractedRef.current = true;
-
-            // Store the IDs of this cluster's members.
-            // On the next renderMarkers() (triggered by zoomend), these IDs
-            // are extracted from the clustering loop and rendered as a spread
-            // group instead of a new cluster bubble.
+            // Mark these IDs as the group to expand.
+            // renderMarkers will be called by the zoomend/moveend events
+            // that follow flyTo, and will route these to the spread path.
             expandedGroupRef.current = new Set(group.map(s => s.id));
-
             map.flyTo(
               [primary.latitude!, primary.longitude!],
               map.getZoom() + 2,
@@ -528,7 +525,7 @@ export default function StartupMap({
           markersLayer.addLayer(m);
 
         } else {
-          // Individual markers (group of 1, or zoom ≥ 15, or selected)
+          // Singleton or fully-zoomed individual
           group.forEach(startup => {
             const isSel = selectedStartup?.id === startup.id;
             const icon  = createMarkerIcon(startup, isSel, isLight);
@@ -545,8 +542,14 @@ export default function StartupMap({
       });
     };
 
+    // Initial render
     renderMarkers();
+
+    // Re-render on zoom end AND move end — flyTo fires both.
+    // Using both events guarantees renderMarkers fires after every
+    // flyTo animation completes, regardless of Leaflet version behaviour.
     map.on('zoomend', renderMarkers);
+    map.on('moveend',  renderMarkers);
 
     if (startups.length > 0 && !userInteractedRef.current) {
       const coords = startups
@@ -560,7 +563,10 @@ export default function StartupMap({
       }
     }
 
-    return () => { map.off('zoomend', renderMarkers); };
+    return () => {
+      map.off('zoomend', renderMarkers);
+      map.off('moveend',  renderMarkers);
+    };
   }, [startups, selectedStartup, onSelectStartup, isLight]);
 
   // ── Fly to selected startup ───────────────────────────────────────────────
