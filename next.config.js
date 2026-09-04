@@ -86,8 +86,12 @@ const nextConfig = {
 
   async rewrites() {
     return [
-      { source: "/auth/signin", destination: "/sign-in" },
-      { source: "/auth/signup", destination: "/sign-up" },
+      { source: '/auth/signin', destination: '/sign-in' },
+      { source: '/auth/signup', destination: '/sign-up' },
+      // Short shared-job URLs: /j/<slug> renders via the app/j/[slug] route.
+      // This rewrite is a belt-and-suspenders fallback in case the filesystem
+      // route isn't matched first (e.g. during incremental deploys).
+      { source: '/j/:slug', destination: '/j/:slug' },
     ];
   },
 

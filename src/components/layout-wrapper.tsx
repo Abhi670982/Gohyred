@@ -28,13 +28,14 @@ export default function LayoutWrapper({ children }: { children: React.ReactNode 
 
   // Check if current route is a landing/auth page (no sidebar/navbar wrapper)
   // /sso-callback is a transient Clerk redirect page — exclude it from the shell wrapper.
+  // /j/* is the short shared-job URL — treated the same as /shared-job/* (public, no sidebar).
   const isPortalRoute = !['/sign-in', '/sign-up', '/onboarding', '/auth', '/sso-callback', '/test-upload', '/', '/admin', '/pricing'].some(
     (path) => pathname === path || (path !== '/' && pathname.startsWith(path + '/'))
   );
 
-  // Check if current route is a public content page (about, blog, legal, contact, company, shared-job)
+  // Check if current route is a public content page (about, blog, legal, contact, company, shared-job, short /j URLs)
   // These should render a normal navbar without the dashboard sidebar, even if logged in.
-  const isPublicContentRoute = ['/about', '/features', '/blog', '/privacy-policy', '/terms-of-service', '/cookie-policy', '/gdpr-compliance', '/refund-policy', '/contact', '/company', '/shared-job'].some(
+  const isPublicContentRoute = ['/about', '/features', '/blog', '/privacy-policy', '/terms-of-service', '/cookie-policy', '/gdpr-compliance', '/refund-policy', '/contact', '/company', '/shared-job', '/j'].some(
     (path) => pathname === path || pathname.startsWith(path + '/')
   );
 

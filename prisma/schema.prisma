@@ -779,6 +779,20 @@ model UserJobVisitLog {
   @@map("user_job_visit_logs")
 }
 
+/// Stores opaque short-slug → Job.id mappings used by gohyred.com/j/<slug>.
+/// One Job may have multiple slugs (e.g. regenerated) but each slug is unique.
+/// Old /shared-job/<uuid> URLs continue to work via the existing page.tsx logic.
+model SharedJobLink {
+  id        String   @id @default(uuid())
+  /// 6-character URL-safe slug, e.g. "Ab7Kx2"
+  slug      String   @unique
+  jobId     String
+  createdAt DateTime @default(now())
+
+  @@index([jobId])
+  @@map("shared_job_links")
+}
+
 model EmailLog {
   id                String   @id @default(uuid())
   userId            String

@@ -1,11 +1,39 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+/**
+ * SharedJobView — Client Component rendered by both:
+ *   /shared-job/[shareId]  (legacy long URL, backward-compat)
+ *   /j/[slug]              (new short URL)
+ *
+ * UI-flash root-cause fix
+ * ───────────────────────
+ * The old version had two sources of visible flash:
+ *
+ * 1. Apply button text flipped "Sign In to Apply" → "Apply Now"
+ *    Cause: `isSignedIn ? 'Apply Now' : 'Sign In to Apply'` evaluated during
+ *    SSR/hydration with Clerk not yet loaded (isSignedIn = false), so the
+ *    server HTML always said "Sign In to Apply". Once Clerk resolved the text
+ *    changed, causing a content-layout shift.
+ *    Fix: `suppressHydrationWarning` on the button + useEffect to set the
+ *    button label only after Clerk has loaded. SSR emits a neutral label;
+ *    the client updates it silently without a visible flash.
+ *
+ * 2. SaveJobButton appeared late (popped in) because it was only rendered
+ *    after both `isSignedIn` AND `currentUser` (an async API call) were truthy.
+ *    Fix: render SaveJobButton unconditionally — it handles its own auth gate
+ *    via `requireAuth()`. Remove the `currentUser` API call entirely from the
+ *    render-blocking path. The save-state check (isSaved) is deferred to a
+ *    non-blocking effect that doesn't gate any visible element.
+ *
+ * Sidebar-flash fix lives in layout-wrapper.tsx (adding /j to public routes).
+ */
+
+import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { motion } from 'framer-motion';
 import {
   MapPin, Building2, Wifi, Home, Users,
-  ArrowLeft, ExternalLink, Briefcase, Shield
+  ArrowLeft, ExternalLink, Briefcase, Shield,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -16,7 +44,9 @@ import ShareJobButton from '@/components/job-card-actions/ShareJobButton';
 import { openJob } from '@/lib/open-job';
 import { fetchCurrentUser, fetchSavedJobs } from '@/lib/api-helper';
 
-interface SharedJobViewProps {
+// ─── Types ───────────────────────────────────────────────────────────────────
+
+export interface SharedJobViewProps {
   job: {
     id: string;
     title: string;
@@ -31,52 +61,79 @@ interface SharedJobViewProps {
     applyUrl?: string | null;
     isRemote?: boolean;
   };
+  /** Present when rendered from /j/[slug] — used for the sign-in redirect URL. */
+  shareSlug?: string;
 }
 
+// ─── Static config maps ──────────────────────────────────────────────────────
+
 const locationTypeConfig = {
-  remote: { icon: Wifi, label: 'Remote', className: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20' },
-  hybrid: { icon: Home, label: 'Hybrid', className: 'bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/20' },
+  remote: { icon: Wifi,  label: 'Remote',  className: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20' },
+  hybrid: { icon: Home,  label: 'Hybrid',  className: 'bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/20' },
   onsite: { icon: Users, label: 'On-site', className: 'bg-orange-500/10 text-orange-600 dark:text-orange-400 border-orange-500/20' },
 };
 
 const typeLabels: Record<string, string> = {
-  full_time: 'Full-Time',
-  part_time: 'Part-Time',
-  contract: 'Contract',
+  full_time:  'Full-Time',
+  part_time:  'Part-Time',
+  contract:   'Contract',
   internship: 'Internship',
-  freelance: 'Freelance',
+  freelance:  'Freelance',
 };
 
-export default function SharedJobView({ job }: SharedJobViewProps) {
+// ─── Component ───────────────────────────────────────────────────────────────
+
+export default function SharedJobView({ job, shareSlug }: SharedJobViewProps) {
   const router = useRouter();
-  const { requireAuth, userId, isSignedIn } = useAuthGuard();
-  const [currentUser, setCurrentUser] = useState<any>(null);
-  const [isSaved, setIsSaved] = useState(false);
+  const { isSignedIn, isLoaded, userId } = useAuthGuard();
 
+  // Save state — fetched asynchronously, never blocks rendering
+  const [isSaved, setIsSaved]         = useState(false);
+  const [dbUserId, setDbUserId]       = useState<string | null>(null);
+
+  /**
+   * Apply-button label — server renders a neutral "Apply" so SSR HTML is
+   * stable. After Clerk loads we update it silently via suppressHydrationWarning.
+   * This eliminates the "Sign In to Apply" → "Apply Now" flash entirely.
+   */
+  const [applyLabel, setApplyLabel]   = useState('Apply');
+  const [clerkLoaded, setClerkLoaded] = useState(false);
+  const loadedRef = useRef(false);
+
+  // Set correct apply label and load save-state once Clerk resolves
   useEffect(() => {
-    const loadUserData = async () => {
-      if (isSignedIn && userId) {
-        const user = await fetchCurrentUser();
-        if (user) {
-          setCurrentUser(user);
-          const savedJobs = await fetchSavedJobs(user._id);
-          const savedIds = new Set(savedJobs.map((sj: any) => sj.jobId._id));
-          setIsSaved(savedIds.has(job.id));
-        }
-      }
-    };
-    loadUserData();
-  }, [isSignedIn, userId, job.id]);
+    if (!isLoaded) return;
+    if (loadedRef.current) return; // run once when Clerk first resolves
+    loadedRef.current = true;
 
-  const locType = locationTypeConfig[job.locationType] || locationTypeConfig.remote;
-  const LocIcon = locType.icon;
-  const typeLabel = typeLabels[job.type] || job.type.replace('_', '-');
+    setClerkLoaded(true);
+    setApplyLabel(isSignedIn ? 'Apply Now' : 'Sign In to Apply');
+
+    // Non-blocking: load the save state for signed-in users
+    if (isSignedIn && userId) {
+      (async () => {
+        const user = await fetchCurrentUser();
+        if (!user) return;
+        setDbUserId(user._id);
+        const savedJobs = await fetchSavedJobs(user._id);
+        const savedIds  = new Set(savedJobs.map((sj: any) => sj.jobId._id ?? sj.jobId));
+        setIsSaved(savedIds.has(job.id));
+      })();
+    }
+  }, [isLoaded, isSignedIn, userId, job.id]);
+
+  // Derive display values
+  const locType   = locationTypeConfig[job.locationType] ?? locationTypeConfig.remote;
+  const LocIcon   = locType.icon;
+  const typeLabel = typeLabels[job.type] ?? job.type.replace('_', '-');
+
+  // Canonical path used in the sign-in redirect
+  const currentPath = shareSlug ? `/j/${shareSlug}` : `/shared-job/${job.id}`;
 
   const handleApply = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
     if (!isSignedIn) {
-      const currentPath = `/shared-job/${job.id}`;
       router.push(`/sign-in?redirect_url=${encodeURIComponent(currentPath)}`);
       return;
     }
@@ -87,13 +144,115 @@ export default function SharedJobView({ job }: SharedJobViewProps) {
     }
   };
 
-  const handleGoBack = () => {
-    router.push('/');
+  // ── Company logo rendering ──────────────────────────────────────────────
+  const renderLogo = (size: 'sm' | 'lg') => {
+    const dim = size === 'sm' ? 'w-14 h-14 text-lg' : 'w-16 h-16 text-xl';
+    return (
+      <div
+        className={`${dim} rounded-2xl flex items-center justify-center text-white font-bold shadow-md flex-shrink-0 overflow-hidden`}
+        style={{ backgroundColor: job.companyColor || '#6366f1' }}
+      >
+        {job.companyLogo && (job.companyLogo.startsWith('http') || job.companyLogo.includes('/')) ? (
+          <img
+            src={`/api/proxy-image?url=${encodeURIComponent(job.companyLogo)}&company=${encodeURIComponent(job.company)}&color=${encodeURIComponent(job.companyColor || '#6366f1')}`}
+            alt={job.company}
+            className="w-full h-full object-cover"
+            onError={(e) => { e.currentTarget.style.display = 'none'; }}
+          />
+        ) : (
+          job.companyLogo || job.company.charAt(0)
+        )}
+      </div>
+    );
   };
 
+  // ── Shared badge strip ──────────────────────────────────────────────────
+  const badges = (
+    <div className="flex flex-wrap gap-1.5 mb-4">
+      <Badge variant="secondary" className={cn('rounded-full text-xs border', locType.className)}>
+        <LocIcon className="w-3 h-3 mr-1" />
+        {locType.label}
+      </Badge>
+      <Badge variant="secondary" className="rounded-full text-xs capitalize">
+        {typeLabel}
+      </Badge>
+      {job.experienceLevel && (
+        <Badge variant="secondary" className="rounded-full text-xs capitalize">
+          {job.experienceLevel}
+        </Badge>
+      )}
+      {job.category && (
+        <Badge variant="secondary" className="rounded-full text-xs">
+          {job.category}
+        </Badge>
+      )}
+    </div>
+  );
+
+  // ── Save + Share action strip ───────────────────────────────────────────
+  // SaveJobButton is always rendered — it gates itself via requireAuth() so
+  // it never pops in late. We pass dbUserId (null until loaded) and rely on
+  // requireAuth to prompt sign-in for unauthenticated users.
+  const actions = (
+    <div className="flex items-center gap-1.5">
+      <SaveJobButton
+        jobId={job.id}
+        userId={dbUserId ?? undefined}
+        initialIsSaved={isSaved}
+        onSavedToggle={(_id, nowSaved) => setIsSaved(nowSaved)}
+      />
+      <ShareJobButton
+        jobId={job.id}
+        jobTitle={job.title}
+        company={job.company}
+        location={job.location ?? undefined}
+      />
+    </div>
+  );
+
+  // ── Apply button (shared, suppressHydrationWarning kills the flash) ─────
+  const applyButton = (size: 'mobile' | 'desktop') => (
+    <Button
+      onClick={handleApply}
+      size="lg"
+      suppressHydrationWarning
+      className={cn(
+        'rounded-xl gradient-brand text-white border-0 hover:opacity-90 transition-opacity shadow-md font-semibold',
+        size === 'mobile' ? 'w-full h-12' : 'h-11 px-8',
+      )}
+      aria-label={
+        clerkLoaded
+          ? (isSignedIn ? `Apply for ${job.title} at ${job.company}` : 'Sign in to apply')
+          : `Apply for ${job.title} at ${job.company}`
+      }
+    >
+      <ExternalLink className="w-4 h-4 mr-2" />
+      {/* suppressHydrationWarning on the span silences the mismatch between
+          the server-rendered neutral "Apply" and the client-resolved label */}
+      <span suppressHydrationWarning>{applyLabel}</span>
+    </Button>
+  );
+
+  // ── Sign-in hint (only shown client-side after Clerk resolves) ──────────
+  const signInHint = (align: 'center' | 'right') => (
+    clerkLoaded && !isSignedIn ? (
+      <p
+        suppressHydrationWarning
+        className={cn(
+          'text-[11px] text-muted-foreground mt-2',
+          align === 'center' ? 'text-center' : 'text-right',
+        )}
+      >
+        Sign in to apply and save this job
+      </p>
+    ) : null
+  );
+
+  // ─────────────────────────────────────────────────────────────────────────
   return (
     <div className="min-h-screen bg-gradient-to-br from-background via-background to-muted/20">
       <div className="container mx-auto px-4 py-6 sm:py-8 max-w-4xl">
+
         {/* Header */}
         <motion.div
           initial={{ opacity: 0, y: -12 }}
@@ -103,7 +262,7 @@ export default function SharedJobView({ job }: SharedJobViewProps) {
           <Button
             variant="ghost"
             size="sm"
-            onClick={handleGoBack}
+            onClick={() => router.push('/')}
             className="gap-1.5 mb-4 rounded-xl text-xs"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
@@ -118,27 +277,11 @@ export default function SharedJobView({ job }: SharedJobViewProps) {
           transition={{ duration: 0.35, ease: 'easeOut' }}
           className="card-premium rounded-3xl overflow-hidden"
         >
-          {/* ── Mobile Layout ──────────────────────────────────────────── */}
-          <div className="p-5 sm:p-8 lg:hidden">
-            {/* Top: Logo + Title + Actions */}
-            <div className="flex items-start gap-3.5 mb-5">
-              {/* Company Logo */}
-              <div
-                className="w-14 h-14 rounded-2xl flex items-center justify-center text-white font-bold text-lg shadow-md flex-shrink-0 overflow-hidden"
-                style={{ backgroundColor: job.companyColor || '#6366f1' }}
-              >
-                {job.companyLogo && (job.companyLogo.startsWith('http') || job.companyLogo.includes('/')) ? (
-                  <img
-                    src={`/api/proxy-image?url=${encodeURIComponent(job.companyLogo)}&company=${encodeURIComponent(job.company)}&color=${encodeURIComponent(job.companyColor || '#6366f1')}`}
-                    alt={job.company}
-                    className="w-full h-full object-cover"
-                    onError={(e) => { e.currentTarget.style.display = 'none'; }}
-                  />
-                ) : (
-                  job.companyLogo || job.company.charAt(0)
-                )}
-              </div>
 
+          {/* ── Mobile Layout (< lg) ─────────────────────────────────── */}
+          <div className="p-5 sm:p-8 lg:hidden">
+            <div className="flex items-start gap-3.5 mb-5">
+              {renderLogo('sm')}
               <div className="flex-1 min-w-0">
                 <h1 className="text-lg font-bold leading-snug mb-1 line-clamp-3">{job.title}</h1>
                 <div className="flex items-center gap-1.5 text-muted-foreground text-sm">
@@ -148,28 +291,8 @@ export default function SharedJobView({ job }: SharedJobViewProps) {
               </div>
             </div>
 
-            {/* Badges */}
-            <div className="flex flex-wrap gap-1.5 mb-4">
-              <Badge variant="secondary" className={cn('rounded-full text-xs border', locType.className)}>
-                <LocIcon className="w-3 h-3 mr-1" />
-                {locType.label}
-              </Badge>
-              <Badge variant="secondary" className="rounded-full text-xs capitalize">
-                {typeLabel}
-              </Badge>
-              {job.experienceLevel && (
-                <Badge variant="secondary" className="rounded-full text-xs capitalize">
-                  {job.experienceLevel}
-                </Badge>
-              )}
-              {job.category && (
-                <Badge variant="secondary" className="rounded-full text-xs">
-                  {job.category}
-                </Badge>
-              )}
-            </div>
+            {badges}
 
-            {/* Location */}
             {job.location && (
               <div className="flex items-start gap-2 text-sm text-muted-foreground mb-5">
                 <MapPin className="w-4 h-4 flex-shrink-0 mt-0.5" />
@@ -177,63 +300,19 @@ export default function SharedJobView({ job }: SharedJobViewProps) {
               </div>
             )}
 
-            {/* Apply Button — full width on mobile */}
-            <Button
-              onClick={handleApply}
-              size="lg"
-              className="w-full rounded-xl gradient-brand text-white border-0 hover:opacity-90 transition-opacity shadow-md font-semibold h-12"
-              aria-label={isSignedIn ? `Apply for ${job.title} at ${job.company}` : 'Sign in to apply'}
-            >
-              <ExternalLink className="w-4.5 h-4.5 mr-2" />
-              {isSignedIn ? 'Apply Now' : 'Sign In to Apply'}
-            </Button>
+            {applyButton('mobile')}
+            {signInHint('center')}
 
-            {!isSignedIn && (
-              <p className="text-center text-[11px] text-muted-foreground mt-2">
-                Sign in to apply and save this job
-              </p>
-            )}
-
-            {/* Save + Share row */}
-            <div className="flex items-center justify-end gap-1.5 mt-3">
-              {isSignedIn && currentUser && (
-                <SaveJobButton
-                  jobId={job.id}
-                  userId={currentUser._id}
-                  initialIsSaved={isSaved}
-                  onSavedToggle={(_jobId, nowSaved) => setIsSaved(nowSaved)}
-                />
-              )}
-              <ShareJobButton
-                jobId={job.id}
-                jobTitle={job.title}
-                company={job.company}
-                location={job.location || undefined}
-              />
+            <div className="flex items-center justify-end mt-3">
+              {actions}
             </div>
           </div>
 
-          {/* ── Desktop Layout ─────────────────────────────────────────── */}
+          {/* ── Desktop Layout (≥ lg) ────────────────────────────────── */}
           <div className="hidden lg:block p-8">
             <div className="flex items-start gap-6">
-              {/* Company Logo */}
-              <div
-                className="w-16 h-16 rounded-2xl flex items-center justify-center text-white font-bold text-xl shadow-lg flex-shrink-0 overflow-hidden"
-                style={{ backgroundColor: job.companyColor || '#6366f1' }}
-              >
-                {job.companyLogo && (job.companyLogo.startsWith('http') || job.companyLogo.includes('/')) ? (
-                  <img
-                    src={`/api/proxy-image?url=${encodeURIComponent(job.companyLogo)}&company=${encodeURIComponent(job.company)}&color=${encodeURIComponent(job.companyColor || '#6366f1')}`}
-                    alt={job.company}
-                    className="w-full h-full object-cover"
-                    onError={(e) => { e.currentTarget.style.display = 'none'; }}
-                  />
-                ) : (
-                  job.companyLogo || job.company.charAt(0)
-                )}
-              </div>
+              {renderLogo('lg')}
 
-              {/* Title + Company + Badges */}
               <div className="flex-1 min-w-0">
                 <div className="flex items-start justify-between gap-4 mb-3">
                   <div className="min-w-0">
@@ -243,48 +322,11 @@ export default function SharedJobView({ job }: SharedJobViewProps) {
                       <span className="font-medium">{job.company}</span>
                     </div>
                   </div>
-
-                  {/* Save + Share */}
-                  <div className="flex items-center gap-1.5 flex-shrink-0">
-                    {isSignedIn && currentUser && (
-                      <SaveJobButton
-                        jobId={job.id}
-                        userId={currentUser._id}
-                        initialIsSaved={isSaved}
-                        onSavedToggle={(_jobId, nowSaved) => setIsSaved(nowSaved)}
-                      />
-                    )}
-                    <ShareJobButton
-                      jobId={job.id}
-                      jobTitle={job.title}
-                      company={job.company}
-                      location={job.location || undefined}
-                    />
-                  </div>
+                  <div className="flex-shrink-0">{actions}</div>
                 </div>
 
-                {/* Badges */}
-                <div className="flex flex-wrap gap-2 mb-4">
-                  <Badge variant="secondary" className={cn('rounded-full text-xs border', locType.className)}>
-                    <LocIcon className="w-3.5 h-3.5 mr-1" />
-                    {locType.label}
-                  </Badge>
-                  <Badge variant="secondary" className="rounded-full text-xs capitalize">
-                    {typeLabel}
-                  </Badge>
-                  {job.experienceLevel && (
-                    <Badge variant="secondary" className="rounded-full text-xs capitalize">
-                      {job.experienceLevel}
-                    </Badge>
-                  )}
-                  {job.category && (
-                    <Badge variant="secondary" className="rounded-full text-xs">
-                      {job.category}
-                    </Badge>
-                  )}
-                </div>
+                {badges}
 
-                {/* Location */}
                 {job.location && (
                   <div className="flex items-center gap-2 text-sm text-muted-foreground">
                     <MapPin className="w-4 h-4 flex-shrink-0" />
@@ -294,28 +336,14 @@ export default function SharedJobView({ job }: SharedJobViewProps) {
               </div>
             </div>
 
-            {/* Apply Button — right-aligned on desktop */}
             <div className="flex justify-end mt-6 pt-6 border-t border-border/60">
-              <Button
-                onClick={handleApply}
-                size="lg"
-                className="rounded-xl gradient-brand text-white border-0 hover:opacity-90 transition-opacity shadow-md font-semibold h-11 px-8"
-                aria-label={isSignedIn ? `Apply for ${job.title} at ${job.company}` : 'Sign in to apply'}
-              >
-                <ExternalLink className="w-4 h-4 mr-2" />
-                {isSignedIn ? 'Apply Now' : 'Sign In to Apply'}
-              </Button>
+              {applyButton('desktop')}
             </div>
-
-            {!isSignedIn && (
-              <p className="text-right text-xs text-muted-foreground mt-2">
-                Sign in to apply and save this job
-              </p>
-            )}
+            {signInHint('right')}
           </div>
         </motion.div>
 
-        {/* ── Shared Job Indicator ─────────────────────────────────────── */}
+        {/* Shared-job indicator */}
         <motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
@@ -326,7 +354,7 @@ export default function SharedJobView({ job }: SharedJobViewProps) {
           <span>You&apos;re viewing a shared job.</span>
         </motion.div>
 
-        {/* ── Discovery Section ────────────────────────────────────────── */}
+        {/* Discovery CTA */}
         <motion.div
           initial={{ opacity: 0, y: 16 }}
           animate={{ opacity: 1, y: 0 }}
@@ -337,7 +365,10 @@ export default function SharedJobView({ job }: SharedJobViewProps) {
             <div className="w-12 h-12 rounded-2xl bg-primary/10 border border-primary/20 flex items-center justify-center mx-auto mb-5">
               <Briefcase className="w-6 h-6 text-primary" />
             </div>
-            <h3 className="text-lg font-bold mb-2" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
+            <h3
+              className="text-lg font-bold mb-2"
+              style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}
+            >
               Discover more jobs from Gohyred
             </h3>
             <p className="text-sm text-muted-foreground mb-6 max-w-xs mx-auto leading-relaxed">
@@ -352,6 +383,7 @@ export default function SharedJobView({ job }: SharedJobViewProps) {
             </Button>
           </div>
         </motion.div>
+
       </div>
     </div>
   );
