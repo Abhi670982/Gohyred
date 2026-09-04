@@ -17,7 +17,8 @@ export default function PricingSuccessPage() {
   const checkPlanStatus = useCallback(async () => {
     try {
       const res = await fetch('/api/user-plan/status');
-      if (res.ok) {
+      const contentType = res.headers.get("content-type");
+      if (res.ok && contentType && contentType.includes("application/json")) {
         const data = await res.json();
         if (data?.status?.isPro) {
           setConfirmed(true);

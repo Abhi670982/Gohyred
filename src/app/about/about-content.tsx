@@ -13,7 +13,7 @@ import {
   DIAGRAM_SEARCH,
 } from './about-data';
 
-const DiagramContent = () => (
+const DiagramContent = ({ compact = false }: { compact?: boolean }) => (
   <>
     {/* Radial ambient glow */}
     <div
@@ -27,31 +27,31 @@ const DiagramContent = () => (
 
     {/* SVG connector paths */}
     <svg className="absolute inset-0 w-full h-full pointer-events-none" style={{ zIndex: 1 }}>
-      <path d="M 178 72 C 210 115, 238 148, 252 168"
+      <path d={compact ? "M 178 72 C 210 115, 238 148, 252 168" : "M 223 90 C 263 144, 298 185, 315 210"}
         fill="none" stroke="rgba(99,140,255,0.38)" strokeWidth="1.5" strokeDasharray="5 4"
         style={{ animation: 'dashMove 2.8s linear infinite' }} />
-      <path d="M 295 82 C 290 112, 286 140, 274 168"
+      <path d={compact ? "M 295 82 C 290 112, 286 140, 274 168" : "M 369 103 C 363 140, 358 175, 343 210"}
         fill="none" stroke="rgba(99,140,255,0.38)" strokeWidth="1.5" strokeDasharray="5 4"
         style={{ animation: 'dashMove 2.8s linear infinite reverse' }} />
-      <path d="M 388 76 C 362 115, 340 145, 310 168"
+      <path d={compact ? "M 388 76 C 362 115, 340 145, 310 168" : "M 485 95 C 453 144, 425 181, 388 210"}
         fill="none" stroke="rgba(99,140,255,0.30)" strokeWidth="1.5" strokeDasharray="5 4"
         style={{ animation: 'dashMove 3s linear infinite' }} />
-      <path d="M 148 224 C 165 220, 195 216, 220 214"
+      <path d={compact ? "M 148 224 C 165 220, 195 216, 220 214" : "M 185 280 C 206 275, 244 270, 275 268"}
         fill="none" stroke="rgba(99,140,255,0.35)" strokeWidth="1.5" strokeDasharray="5 4"
         style={{ animation: 'dashMove 2.6s linear infinite reverse' }} />
-      <path d="M 378 214 C 392 215, 408 218, 432 218"
+      <path d={compact ? "M 378 214 C 392 215, 408 218, 432 218" : "M 473 268 C 490 269, 510 273, 540 273"}
         fill="none" stroke="rgba(99,140,255,0.30)" strokeWidth="1.5" strokeDasharray="5 4"
         style={{ animation: 'dashMove 3.1s linear infinite' }} />
-      <path d="M 240 295 C 220 325, 198 350, 172 368"
+      <path d={compact ? "M 240 295 C 220 325, 198 350, 172 368" : "M 300 369 C 275 406, 248 438, 215 460"}
         fill="none" stroke="rgba(99,140,255,0.28)" strokeWidth="1.5" strokeDasharray="5 4"
         style={{ animation: 'dashMove 2.9s linear infinite' }} />
-      <path d="M 292 295 C 312 325, 338 348, 360 365"
+      <path d={compact ? "M 292 295 C 312 325, 338 348, 360 365" : "M 365 369 C 390 406, 423 435, 450 456"}
         fill="none" stroke="rgba(99,140,255,0.25)" strokeWidth="1.5" strokeDasharray="5 4"
         style={{ animation: 'dashMove 3.2s linear infinite reverse' }} />
     </svg>
 
     {/* 1. Jobs from everywhere — top-left */}
-    <motion.div className="absolute" style={{ top: 18, left: 10, zIndex: 3 }}
+    <motion.div className="absolute" style={{ top: compact ? 18 : 32, left: compact ? 10 : 35, zIndex: 3 }}
       initial={{ opacity: 0, y: -12 }}
       animate={{ opacity: 1, y: [0, -5, 0] }}
       transition={{ opacity: { duration: 0.5, delay: 0.1 }, y: { duration: 4, repeat: Infinity, ease: 'easeInOut' } }}
@@ -83,7 +83,7 @@ const DiagramContent = () => (
     </motion.div>
 
     {/* 2. AI Resume Score — top-center */}
-    <motion.div className="absolute" style={{ top: 10, left: 208, zIndex: 3 }}
+    <motion.div className="absolute" style={{ top: compact ? 10 : 24, left: compact ? 208 : 280, zIndex: 3 }}
       initial={{ opacity: 0, y: -12 }}
       animate={{ opacity: 1, y: [0, -6, 0] }}
       transition={{ opacity: { duration: 0.6, delay: 0.3 }, y: { duration: 4.5, repeat: Infinity, ease: 'easeInOut', delay: 0.5 } }}
@@ -107,7 +107,7 @@ const DiagramContent = () => (
     </motion.div>
 
     {/* 3. Company Careers — top-right */}
-    <motion.div className="absolute" style={{ top: 16, right: 8, zIndex: 3 }}
+    <motion.div className="absolute" style={{ top: compact ? 16 : 32, right: compact ? 8 : 31, zIndex: 3 }}
       initial={{ opacity: 0, x: 14 }}
       animate={{ opacity: 1, y: [0, -5, 0] }}
       transition={{ opacity: { duration: 0.5, delay: 0.4 }, y: { duration: 5, repeat: Infinity, ease: 'easeInOut', delay: 1 } }}
@@ -146,7 +146,7 @@ const DiagramContent = () => (
     </motion.div>
 
     {/* 4. Remote Opportunities — left-middle */}
-    <motion.div className="absolute" style={{ top: 185, left: 6, zIndex: 3 }}
+    <motion.div className="absolute" style={{ top: compact ? 185 : 242, left: compact ? 6 : 25, zIndex: 3 }}
       initial={{ opacity: 0, x: -14 }}
       animate={{ opacity: 1, y: [0, 6, 0] }}
       transition={{ opacity: { duration: 0.5, delay: 0.5 }, y: { duration: 5.5, repeat: Infinity, ease: 'easeInOut', delay: 0.8 } }}
@@ -165,7 +165,7 @@ const DiagramContent = () => (
     </motion.div>
 
     {/* 5. GOHYRED AI — centre card */}
-    <motion.div className="absolute" style={{ top: 158, left: 118, width: 256, zIndex: 4 }}
+    <motion.div className="absolute" style={{ top: compact ? 158 : 211, left: compact ? 118 : 180, width: 256, zIndex: 4 }}
       initial={{ opacity: 0, scale: 0.93, y: 12 }}
       animate={{ opacity: 1, scale: 1, y: 0 }}
       transition={{ duration: 0.7, delay: 0.2, ease: [0.22, 1, 0.36, 1] }}
@@ -206,7 +206,7 @@ const DiagramContent = () => (
     </motion.div>
 
     {/* 6. Startup Radar — right-middle */}
-    <motion.div className="absolute" style={{ top: 176, right: 4, zIndex: 3 }}
+    <motion.div className="absolute" style={{ top: compact ? 176 : 233, right: compact ? 4 : 20, zIndex: 3 }}
       initial={{ opacity: 0, x: 14 }}
       animate={{ opacity: 1, y: [0, -5, 0] }}
       transition={{ opacity: { duration: 0.5, delay: 0.6 }, y: { duration: 4.8, repeat: Infinity, ease: 'easeInOut', delay: 1.2 } }}
@@ -229,7 +229,7 @@ const DiagramContent = () => (
     </motion.div>
 
     {/* 7. Skills Match — bottom-left */}
-    <motion.div className="absolute" style={{ bottom: 10, left: 8, zIndex: 3 }}
+    <motion.div className="absolute" style={{ bottom: compact ? 10 : 29, left: compact ? 8 : 30, zIndex: 3 }}
       initial={{ opacity: 0, y: 14 }}
       animate={{ opacity: 1, y: [0, 5, 0] }}
       transition={{ opacity: { duration: 0.5, delay: 0.7 }, y: { duration: 5, repeat: Infinity, ease: 'easeInOut', delay: 0.6 } }}
@@ -257,7 +257,7 @@ const DiagramContent = () => (
     </motion.div>
 
     {/* 8. AI-Matched Jobs — bottom-right */}
-    <motion.div className="absolute" style={{ bottom: 18, right: 8, zIndex: 3 }}
+    <motion.div className="absolute" style={{ bottom: compact ? 18 : 33, right: compact ? 8 : 28, zIndex: 3 }}
       initial={{ opacity: 0, y: 14 }}
       animate={{ opacity: 1, y: [0, 7, 0] }}
       transition={{ opacity: { duration: 0.5, delay: 0.8 }, y: { duration: 5.5, repeat: Infinity, ease: 'easeInOut', delay: 1.0 } }}
@@ -360,12 +360,12 @@ export default function AboutContent() {
               <div className="lg:hidden w-full flex justify-center mb-10 overflow-hidden">
                 {/* Wrapper sized appropriately for the scaled content */}
                 <div className="relative w-[308px] h-[278px] sm:w-[448px] sm:h-[404px] flex-shrink-0">
-                  {/* Fixed 560x480 container, centered and scaled */}
+                  {/* Fixed container, centered and scaled */}
                   <div 
                     className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 scale-[0.616] sm:scale-[0.896]"
                     style={{ width: '500px', height: '440px' }}
                   >
-                    <DiagramContent />
+                    <DiagramContent compact={true} />
                   </div>
                 </div>
               </div>
@@ -393,9 +393,10 @@ export default function AboutContent() {
 
             {/* Right: interactive search diagram */}
             <div className="flex-1 min-w-0 hidden lg:flex items-center justify-end xl:pr-4">
-              {/* Compact 420×380 diagram canvas — centered in the right column */}
-              <div className="relative" style={{ width: '500px', height: '440px', flexShrink: 0 }}>
-                <DiagramContent />
+              <div className="relative w-[500px] h-[440px] flex-shrink-0 flex items-center justify-center">
+                <div className="relative" style={{ width: '625px', height: '550px', transform: 'scale(0.8)', transformOrigin: 'center', flexShrink: 0 }}>
+                  <DiagramContent />
+                </div>
               </div>
             </div>
 

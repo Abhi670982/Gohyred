@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { getRedisClient } from "@/lib/queue";
 import { requireAuthUser, safeErrorResponse } from "@/lib/security";
 
 export const dynamic = "force-dynamic";
@@ -10,6 +11,24 @@ export async function GET() {
     if (errorResponse) return errorResponse;
 
     const userIdStr = user.id;
+
+    // --- REDIS CACHE CHECK ---
+    const redis = getRedisClient();
+    const cacheKey = `dashboard:stats:user:${userIdStr}`;
+    if (redis) {
+      try {
+        const cached = await redis.get(cacheKey);
+        if (cached) {
+          const parsed = JSON.parse(cached);
+          const response = NextResponse.json(parsed);
+          response.headers.set('Cache-Control', 'private, max-age=300, stale-while-revalidate=600');
+          return response;
+        }
+      } catch (err) {
+        console.warn("[Dashboard Stats API] Redis cache read error:", err);
+      }
+    }
+    // -------------------------
 
     const now = new Date();
     const oneWeekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
@@ -57,7 +76,7 @@ export async function GET() {
       where: { userId: userIdStr, usageDate }
     });
 
-    return NextResponse.json({
+    const responsePayload = {
       success: true,
       stats: {
         appliedCount,
@@ -80,7 +99,20 @@ export async function GET() {
           lockedPortalsCount: isPro ? 0 : 4,
         }
       },
-    });
+    };
+
+    if (redis) {
+      try {
+        // Cache stats for 5 minutes (300 seconds)
+        await redis.set(cacheKey, JSON.stringify(responsePayload), "EX", 300);
+      } catch (err) {
+        console.warn("[Dashboard Stats API] Redis cache write error:", err);
+      }
+    }
+
+    const response = NextResponse.json(responsePayload);
+    response.headers.set('Cache-Control', 'private, max-age=300, stale-while-revalidate=600');
+    return response;
   } catch (error: unknown) {
     return safeErrorResponse(error, "Failed to fetch dashboard stats");
   }
