@@ -148,13 +148,188 @@ function createMarkerIcon(
   });
 }
 
-// ─── Spiderfy Offset for Overlapping Markers ────────────────────────────────
+// ─── Subtle Geographic Separation ───────────────────────────────────────────
+//
+// Only applied when two or more markers in a group are so close on screen
+// (< OVERLAP_PX pixels apart) that they would visually overlap. The offset is
+// a tiny linear stagger — NOT a circle, NOT a fan, NOT spiderfy.
+//
+// Design rules:
+//   • Max offset per marker: MAX_OFFSET_PX in either axis (never a large spread)
+//   • Arrangement: horizontal row for 2–3 markers, 2-row stagger for 4+
+//   • Result: markers stay within a few pixels of their real geographic position
+//   • If markers are already visually distinguishable, offset is exactly [0,0]
 
-function getSpiderfyOffset(index: number, total: number): [number, number] {
+const OVERLAP_PX = 4;      // screen-pixel distance below which two markers overlap
+const MAX_OFFSET_PX = 6;   // maximum pixel shift per marker in any single axis
+
+/**
+ * Returns a [dx, dy] pixel offset for a marker at `index` within a group
+ * whose members are too close to distinguish (< OVERLAP_PX apart on screen).
+ *
+ * Layout strategy:
+ *   2 markers  → [-step, 0]  [+step, 0]           (horizontal pair)
+ *   3 markers  → [-2*step,0] [0,0] [+2*step,0]     (horizontal row)
+ *   4 markers  → 2×2 grid
+ *   N markers  → ceil(N/2) columns, 2 rows
+ *
+ * step = MAX_OFFSET_PX (6px). No marker ever moves more than ~6px from its
+ * true screen position.
+ */
+function getSubtleOffset(index: number, total: number): [number, number] {
   if (total <= 1) return [0, 0];
-  const angle = (2 * Math.PI * index) / total;
-  const radius = 20;
-  return [radius * Math.cos(angle), radius * Math.sin(angle)];
+
+  const step = MAX_OFFSET_PX;
+
+  if (total === 2) {
+    // Side-by-side: [-6, 0] and [+6, 0]
+    return index === 0 ? [-step, 0] : [step, 0];
+  }
+
+  if (total === 3) {
+    // Three in a row: [-6,0] [0,0] [+6,0]
+    return [(index - 1) * step, 0];
+  }
+
+  // 4+ markers: 2-row stagger
+  // Row 0 holds even indices (0,2,4,...), row 1 holds odd (1,3,5,...)
+  // Columns are offset between rows to avoid vertical stacking
+  const row = index % 2;                       // 0 = top row, 1 = bottom row
+  const col = Math.floor(index / 2);
+  const totalCols = Math.ceil(total / 2);
+
+  // Center the row around x=0
+  const xCenter = ((totalCols - 1) / 2) * step;
+  const x = col * step - xCenter + (row === 1 ? step / 2 : 0);  // stagger row 1 by half-step
+  const y = (row - 0.5) * step;  // row 0 → -step/2 = -3px, row 1 → +step/2 = +3px
+
+  return [x, y];
+}
+
+/**
+ * Given the current map zoom and a group of markers (all sharing the same
+ * pixel cluster), compute per-marker [dx, dy] pixel offsets.
+ *
+ * Returns [0, 0] for every marker if any pair is already more than OVERLAP_PX
+ * apart on screen — meaning natural geographic separation is already visible
+ * and no artificial offset is needed.
+ */
+function computeGroupOffsets(
+  map: L.Map,
+  group: Array<{ latitude: number; longitude: number }>,
+): Array<[number, number]> {
+  if (group.length <= 1) return [[0, 0]];
+
+  // Check whether any pair is already separated enough to be visually distinct.
+  // If so, render everyone at their true position.
+  const pts = group.map(s => map.latLngToContainerPoint([s.latitude, s.longitude]));
+
+  let minDist = Infinity;
+  for (let i = 0; i < pts.length; i++) {
+    for (let j = i + 1; j < pts.length; j++) {
+      const dx = pts[i].x - pts[j].x;
+      const dy = pts[i].y - pts[j].y;
+      const d = Math.sqrt(dx * dx + dy * dy);
+      if (d < minDist) minDist = d;
+    }
+  }
+
+  // Already visually distinguishable — use true coordinates
+  if (minDist >= OVERLAP_PX) {
+    return group.map(() => [0, 0]);
+  }
+
+  // Markers are nearly overlapping — apply minimal linear stagger
+  return group.map((_, i) => getSubtleOffset(i, group.length));
+}
+
+// ─── Exact-Same-Coordinate Detection ────────────────────────────────────────
+//
+// Startups that genuinely share the exact same lat/lng (e.g. they were
+// geocoded to the same building or office block) are detected before the
+// pixel-distance clustering loop. They are rendered as a single "stacked
+// location" marker that shows a count and the text "N startups at this location".
+//
+// Per the spec:
+//   • No company names shown in the stacked-location state
+//   • No artificial spreading of these markers
+//   • User clicks the marker to see the list in the sidebar (opens the first)
+
+const EXACT_COORD_EPSILON = 1e-9; // float comparison tolerance
+
+function exactSameCoord(
+  a: { latitude: number; longitude: number },
+  b: { latitude: number; longitude: number },
+): boolean {
+  return (
+    Math.abs(a.latitude - b.latitude) < EXACT_COORD_EPSILON &&
+    Math.abs(a.longitude - b.longitude) < EXACT_COORD_EPSILON
+  );
+}
+
+/**
+ * Groups startups by exact coordinate equality.
+ * Returns an array of groups; groups with length === 1 are singletons.
+ *
+ * Startups without valid coordinates are excluded (handled by the caller).
+ */
+function groupByExactCoord(
+  startups: Startup[],
+): Array<Startup[]> {
+  const groups: Array<Startup[]> = [];
+  const used = new Set<string>();
+
+  for (const s of startups) {
+    if (s.latitude == null || s.longitude == null || used.has(s.id)) continue;
+    const group: Startup[] = [s];
+    used.add(s.id);
+    for (const other of startups) {
+      if (other.latitude == null || other.longitude == null || used.has(other.id)) continue;
+      if (exactSameCoord(
+        { latitude: s.latitude!, longitude: s.longitude! },
+        { latitude: other.latitude!, longitude: other.longitude! },
+      )) {
+        group.push(other);
+        used.add(other.id);
+      }
+    }
+    groups.push(group);
+  }
+
+  return groups;
+}
+
+/** Create a "stacked location" marker icon for N genuinely co-located startups */
+function createStackedLocationIcon(count: number, isLight: boolean): L.DivIcon {
+  const size = 40;
+  const bg = isLight
+    ? 'linear-gradient(135deg, #7c3aed, #4f46e5)'
+    : 'linear-gradient(135deg, #4c1d95, #312e81)';
+  const border = isLight ? '#ffffff' : '#7c3aed';
+  const shadow = isLight
+    ? '0 4px 14px rgba(124,58,237,0.32)'
+    : '0 2px 8px rgba(0,0,0,0.4)';
+
+  const html = `<div style="
+    width:${size}px;height:${size}px;border-radius:50%;
+    background:${bg};
+    border:2px solid ${border};
+    box-shadow:${shadow};
+    display:flex;flex-direction:column;
+    align-items:center;justify-content:center;
+    color:#fff;font-family:system-ui;
+    position:relative;
+  ">
+    <span style="font-size:13px;font-weight:700;line-height:1;">${count}</span>
+    <span style="font-size:7px;font-weight:600;opacity:0.85;line-height:1;margin-top:1px;">here</span>
+  </div>`;
+
+  return L.divIcon({
+    className: '',
+    html,
+    iconSize: [size, size],
+    iconAnchor: [size / 2, size / 2],
+  });
 }
 
 // ─── Component ──────────────────────────────────────────────────────────────
@@ -343,90 +518,197 @@ export default function StartupMap({ startups, center, selectedStartup, onSelect
       markersLayer.clearLayers();
 
       const zoom = map.getZoom();
-      const distanceThreshold = zoom < 10 ? 40 : zoom < 13 ? 20 : 12;
 
-      const clusters = [];
-      const used = new Set<string>();
+      // ── Step 1: separate exact-same-coordinate groups ──────────────────
+      // Startups that share the exact same lat/lng (geocoded to the same
+      // point) are handled before the pixel-distance clustering loop.
+      // They render as a single stacked-location marker.
+      // Startups that don't share exact coordinates pass through to Step 2.
+      const validStartups = startups.filter(
+        s => s.latitude != null && s.longitude != null,
+      );
 
-      for (const startup of startups) {
-        if (startup.latitude == null || startup.longitude == null || used.has(startup.id)) continue;
-        const p1 = map.latLngToContainerPoint([startup.latitude, startup.longitude]);
+      const exactGroups = groupByExactCoord(validStartups);
 
-        const clusterGroup = [startup];
-        used.add(startup.id);
+      // Split into: stacked (>1 with identical coords) and singles/geo-groups
+      const stackedGroups: Startup[][] = [];
+      const geoStartups: Startup[] = [];
 
-        for (const other of startups) {
-          if (other.latitude == null || other.longitude == null || used.has(other.id)) continue;
-          const p2 = map.latLngToContainerPoint([other.latitude, other.longitude]);
-          const dist = Math.sqrt(Math.pow(p1.x - p2.x, 2) + Math.pow(p1.y - p2.y, 2));
-
-          if (dist < distanceThreshold) {
-            clusterGroup.push(other);
-            used.add(other.id);
-          }
+      for (const g of exactGroups) {
+        if (g.length > 1) {
+          stackedGroups.push(g);
+        } else {
+          // length === 1: singleton, goes into the normal geo-cluster path
+          if (g[0]) geoStartups.push(g[0]);
         }
-        clusters.push(clusterGroup);
       }
 
-      clusters.forEach(group => {
+      // ── Render stacked-location markers ────────────────────────────────
+      for (const group of stackedGroups) {
+        const rep = group[0];
+        if (!rep?.latitude || !rep?.longitude) continue;
+
+        const anySelected = group.some(s => s.id === selectedStartup?.id);
+
+        // If a selected startup is in this group, show it as an individual
+        // marker at the shared location (no offset needed — they're identical)
+        if (anySelected) {
+          group.forEach(startup => {
+            const isSel = startup.id === selectedStartup?.id;
+            const icon = createMarkerIcon(startup, isSel, isLight);
+            const marker = L.marker([startup.latitude!, startup.longitude!], { icon });
+            const tooltipJobCountColor = isLight ? '#047857' : '#10b981';
+            marker.bindTooltip(
+              `<div style="font-family:system-ui;font-size:11px;font-weight:600;white-space:nowrap;">
+                ${startup.name}${startup.hiring ? ` <span style="color:${tooltipJobCountColor};font-size:9px;margin-left:3px;font-weight:700;">${startup.activeJobCount} jobs</span>` : ''}
+              </div>`,
+              { className: 'startup-tooltip', direction: 'top', offset: [0, -8] },
+            );
+            marker.on('click', () => {
+              userInteractedRef.current = true;
+              onSelectStartup(startup);
+            });
+            markersLayer.addLayer(marker);
+          });
+          continue;
+        }
+
+        // Normal stacked-location marker: shows count, no names
+        const icon = createStackedLocationIcon(group.length, isLight);
+        const marker = L.marker([rep.latitude, rep.longitude], { icon });
+
+        const totalJobs = group.reduce((sum, s) => sum + (s.activeJobCount || 0), 0);
+        const jobLine = totalJobs > 0
+          ? ` · <span style="color:${isLight ? '#047857' : '#10b981'};font-weight:700;">${totalJobs} jobs</span>`
+          : '';
+
+        marker.bindTooltip(
+          `<div style="font-family:system-ui;font-size:11px;font-weight:600;white-space:nowrap;">
+            ${group.length} startups at this location${jobLine}
+          </div>`,
+          { className: 'startup-tooltip', direction: 'top', offset: [0, -8] },
+        );
+        // Clicking opens the first startup in the sidebar
+        marker.on('click', () => {
+          userInteractedRef.current = true;
+          onSelectStartup(group[0]);
+        });
+        markersLayer.addLayer(marker);
+      }
+
+      // ── Step 2: pixel-distance geographic clustering ────────────────────
+      // Only runs on startups that do NOT share exact coordinates.
+      const distanceThreshold = zoom < 10 ? 40 : zoom < 13 ? 20 : 12;
+
+      const geoClusters: Startup[][] = [];
+      const usedGeo = new Set<string>();
+
+      for (const startup of geoStartups) {
+        if (usedGeo.has(startup.id)) continue;
+        const p1 = map.latLngToContainerPoint([startup.latitude!, startup.longitude!]);
+
+        const clusterGroup: typeof validStartups = [startup];
+        usedGeo.add(startup.id);
+
+        for (const other of geoStartups) {
+          if (usedGeo.has(other.id)) continue;
+          const p2 = map.latLngToContainerPoint([other.latitude!, other.longitude!]);
+          const dx = p1.x - p2.x;
+          const dy = p1.y - p2.y;
+          const dist = Math.sqrt(dx * dx + dy * dy);
+          if (dist < distanceThreshold) {
+            clusterGroup.push(other);
+            usedGeo.add(other.id);
+          }
+        }
+        geoClusters.push(clusterGroup);
+      }
+
+      // ── Render geographic clusters and individual markers ───────────────
+      geoClusters.forEach(group => {
         const primary = group.find(s => s.id === selectedStartup?.id) || group[0];
         const isSelected = selectedStartup?.id === primary.id;
 
         if (group.length > 1 && zoom < 15 && !isSelected) {
-          // Render Cluster
+          // ── Cluster bubble ─────────────────────────────────────────────
           const size = 36;
           const clusterBg = isLight
             ? 'linear-gradient(135deg, #4f46e5, #2563eb)'
             : 'linear-gradient(135deg, #312e81, #1e40af)';
           const clusterBorder = isLight ? '#ffffff' : '#6366f1';
-          const clusterShadow = isLight ? '0 4px 14px rgba(37,99,235,0.28)' : '0 2px 8px rgba(0,0,0,0.3)';
+          const clusterShadow = isLight
+            ? '0 4px 14px rgba(37,99,235,0.28)'
+            : '0 2px 8px rgba(0,0,0,0.3)';
 
           const html = `<div style="
-            width: ${size}px; height: ${size}px; border-radius: 50%;
-            background: ${clusterBg};
-            border: 2px solid ${clusterBorder}; box-shadow: ${clusterShadow};
-            display: flex; align-items: center; justify-content: center;
-            color: #fff; font-size: 13px; font-weight: 700; font-family: system-ui;
+            width:${size}px;height:${size}px;border-radius:50%;
+            background:${clusterBg};
+            border:2px solid ${clusterBorder};box-shadow:${clusterShadow};
+            display:flex;align-items:center;justify-content:center;
+            color:#fff;font-size:13px;font-weight:700;font-family:system-ui;
           ">${group.length}</div>`;
 
           const icon = L.divIcon({
-            className: '', html, iconSize: [size, size], iconAnchor: [size / 2, size / 2]
+            className: '', html, iconSize: [size, size], iconAnchor: [size / 2, size / 2],
           });
 
           const marker = L.marker([primary.latitude!, primary.longitude!], { icon });
-          marker.bindTooltip(`Cluster of ${group.length} startups. Click to zoom.`, { className: 'startup-tooltip', direction: 'top', offset: [0, -8] });
+          marker.bindTooltip(
+            `Cluster of ${group.length} startups. Click to zoom.`,
+            { className: 'startup-tooltip', direction: 'top', offset: [0, -8] },
+          );
           marker.on('click', () => {
             userInteractedRef.current = true;
-            map.flyTo([primary.latitude!, primary.longitude!], map.getZoom() + 2, { duration: 0.5 });
+            // Zoom +3 (was +2): gives the map more room to let geographic
+            // separation become naturally visible before any offset is applied.
+            map.flyTo(
+              [primary.latitude!, primary.longitude!],
+              map.getZoom() + 3,
+              { duration: 0.5 },
+            );
           });
           markersLayer.addLayer(marker);
+
         } else {
-          // Render Individual (or Spiderfied if still clustered but zoomed in)
+          // ── Individual markers ─────────────────────────────────────────
+          // For groups of >1, compute whether any subtle offset is needed.
+          // computeGroupOffsets returns [0,0] for every member when they are
+          // already visually distinguishable — so true geo coords are used.
+          // When markers do genuinely overlap (< OVERLAP_PX apart), a tiny
+          // linear stagger (max MAX_OFFSET_PX = 6px) is applied instead of
+          // the old 20px circular spiderfy.
+          const offsets = group.length > 1
+            ? computeGroupOffsets(
+                map,
+                group.map(s => ({ latitude: s.latitude!, longitude: s.longitude! })),
+              )
+            : ([[0, 0]] as Array<[number, number]>);
+
           group.forEach((startup, i) => {
             const isSel = selectedStartup?.id === startup.id;
             const icon = createMarkerIcon(startup, isSel, isLight);
             const marker = L.marker([startup.latitude!, startup.longitude!], { icon });
 
-            if (group.length > 1) {
-              const [dx, dy] = getSpiderfyOffset(i, group.length);
+            // Apply the computed offset only if non-zero
+            const [dx, dy] = offsets[i] ?? [0, 0];
+            if (dx !== 0 || dy !== 0) {
               const pt = map.latLngToContainerPoint([startup.latitude!, startup.longitude!]);
               marker.setLatLng(map.containerPointToLatLng([pt.x + dx, pt.y + dy]));
             }
 
             const tooltipJobCountColor = isLight ? '#047857' : '#10b981';
-
             marker.bindTooltip(
-              `<div style="font-family: system-ui; font-size: 11px; font-weight: 600; white-space: nowrap;">
-                ${startup.name}${startup.hiring ? ` <span style="color: ${tooltipJobCountColor}; font-size: 9px; margin-left: 3px; font-weight: 700;">${startup.activeJobCount} jobs</span>` : ''}
+              `<div style="font-family:system-ui;font-size:11px;font-weight:600;white-space:nowrap;">
+                ${startup.name}${startup.hiring
+                  ? ` <span style="color:${tooltipJobCountColor};font-size:9px;margin-left:3px;font-weight:700;">${startup.activeJobCount} jobs</span>`
+                  : ''}
               </div>`,
-              { className: 'startup-tooltip', direction: 'top', offset: [0, -8] }
+              { className: 'startup-tooltip', direction: 'top', offset: [0, -8] },
             );
-
             marker.on('click', () => {
               userInteractedRef.current = true;
               onSelectStartup(startup);
             });
-
             markersLayer.addLayer(marker);
           });
         }
@@ -484,8 +766,6 @@ export default function StartupMap({ startups, center, selectedStartup, onSelect
     };
   }, [selectedStartup]);
 
-
-
   // Focus on Delhi NCR bounds
   const handleFocusDelhi = useCallback(() => {
     const map = mapInstanceRef.current;
@@ -495,7 +775,7 @@ export default function StartupMap({ startups, center, selectedStartup, onSelect
       const [south, west, north, east] = region.bounds;
       map.flyToBounds(
         [[south, west], [north, east]] as L.LatLngBoundsExpression,
-        { padding: [40, 40], maxZoom: region.zoom, duration: 0.8 }
+        { padding: [40, 40], maxZoom: region.zoom, duration: 0.8 },
       );
     }
   }, []);
@@ -510,7 +790,7 @@ export default function StartupMap({ startups, center, selectedStartup, onSelect
       {/* Count overlay + Delhi NCR focus */}
       <div className={cn(
         "absolute left-3 z-[1000] flex items-center gap-2 transition-all duration-200",
-        showFilters ? "top-[145px] md:top-[115px]" : "top-3"
+        showFilters ? "top-[145px] md:top-[115px]" : "top-3",
       )}>
         <div className="backdrop-blur-md bg-background/90 px-3 py-1.5 text-xs font-medium border border-border/80 rounded-xl shadow-xs">
           <span className="text-foreground font-semibold">{startups.length}</span>
