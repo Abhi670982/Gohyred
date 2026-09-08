@@ -25,10 +25,70 @@ const plusJakarta = Plus_Jakarta_Sans({
   preload: false,
 });
 
+const websiteAndOrgJsonLd = {
+  '@context': 'https://schema.org',
+  '@graph': [
+    {
+      '@type': 'WebSite',
+      '@id': 'https://www.gohyred.com/#website',
+      url: 'https://www.gohyred.com',
+      name: 'Gohyred',
+      description:
+        'Gohyred is an AI-powered job aggregation platform that helps you find your next career opportunity by searching job openings from across the web.',
+    },
+    {
+      '@type': 'Organization',
+      '@id': 'https://www.gohyred.com/#organization',
+      name: 'Gohyred',
+      url: 'https://www.gohyred.com',
+      logo: {
+        '@type': 'ImageObject',
+        url: 'https://www.gohyred.com/gohyred-icon.png',
+        width: 512,
+        height: 512,
+      },
+      sameAs: [
+        'https://x.com/Gohyred',
+        'https://www.linkedin.com/company/gohyred',
+        'https://www.instagram.com/gohyred/',
+      ],
+    },
+  ],
+};
+
 export const metadata: Metadata = {
+  metadataBase: new URL('https://www.gohyred.com'),
   title: 'Gohyred – One Search. Every Opportunity.',
-  description: 'AI-powered job aggregation platform that finds your perfect role by parsing your resume and searching unified job openings.',
+  description:
+    'Gohyred is an AI-powered job aggregation platform that helps you find your next career opportunity by searching job openings from across the web.',
   keywords: ['jobs', 'AI job search', 'job aggregator', 'career', 'employment', 'remote jobs'],
+  alternates: {
+    canonical: '/',
+  },
+  openGraph: {
+    title: 'Gohyred – One Search. Every Opportunity.',
+    description:
+      'Gohyred is an AI-powered job aggregation platform that helps you find your next career opportunity by searching job openings from across the web.',
+    url: 'https://www.gohyred.com',
+    siteName: 'Gohyred',
+    type: 'website',
+    images: [
+      {
+        url: '/gohyred-icon.png',
+        width: 512,
+        height: 512,
+        alt: 'Gohyred',
+      },
+    ],
+  },
+  twitter: {
+    card: 'summary_large_image',
+    site: '@Gohyred',
+    creator: '@Gohyred',
+    title: 'Gohyred – One Search. Every Opportunity.',
+    description:
+      'Gohyred is an AI-powered job aggregation platform that helps you find your next career opportunity by searching job openings from across the web.',
+  },
   icons: {
     icon: [
       { url: '/gohyred-icon.png', sizes: '512x512', type: 'image/png' },
@@ -54,6 +114,13 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <head>
         {/* Google favicon API is lazy-loaded so only dns-prefetch needed. */}
         <link rel="dns-prefetch" href="https://www.google.com" />
+        {/* Schema.org WebSite & Organization structured data */}
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{
+            __html: JSON.stringify(websiteAndOrgJsonLd).replace(/</g, '\\u003c'),
+          }}
+        />
       </head>
       <body className={`${inter.variable} ${plusJakarta.variable} font-sans antialiased overflow-x-hidden`} suppressHydrationWarning>
         {/* Global Dark Mode Background */}

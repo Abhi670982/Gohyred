@@ -84,6 +84,16 @@ const nextConfig = {
     ];
   },
 
+  async redirects() {
+    return [
+      {
+        source: '/job',
+        destination: '/jobs',
+        permanent: true,
+      },
+    ];
+  },
+
   async rewrites() {
     return [
       { source: '/auth/signin', destination: '/sign-in' },
