@@ -24,7 +24,7 @@ interface PortalCountsEntry {
 }
 
 async function getCachedPortalCounts(): Promise<PortalCountsEntry | null> {
-  const { getRedisClient } = await import("@/lib/queue");
+  const { getRedisClient } = await import("@/lib/redis");
   const redis = getRedisClient();
   if (!redis) return null;
   try {
@@ -35,7 +35,7 @@ async function getCachedPortalCounts(): Promise<PortalCountsEntry | null> {
 }
 
 async function setCachedPortalCounts(entry: PortalCountsEntry): Promise<void> {
-  const { getRedisClient } = await import("@/lib/queue");
+  const { getRedisClient } = await import("@/lib/redis");
   const redis = getRedisClient();
   if (!redis) return;
   try {

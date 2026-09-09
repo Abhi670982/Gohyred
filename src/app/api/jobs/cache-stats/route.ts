@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getJobsCacheStats, getJobsVersion, getSourceVersion } from "@/lib/jobs-cache";
-import { getRedisClient } from "@/lib/queue";
+import { getRedisClient } from "@/lib/redis";
 
 export const dynamic = "force-dynamic";
 

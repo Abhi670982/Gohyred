@@ -12,16 +12,18 @@
  *           ↓
  *   Deduplicate against existing Startups
  *           ↓
- *   Create new Startup records
+ *   Create new Startup records (coordinates stay NULL — a job's city text is
+ *   never geocoded into a company coordinate)
  *           ↓
- *   (Optional) Geocode location
+ *   Register companies for async company-level location enrichment
  *           ↓
  *   Compute activeJobCount
  */
 
 import { prisma } from "@/lib/prisma";
 import { normalizeCompanyName } from "./company-normalizer";
-import { geocodeLocation, validateCoordinates } from "./geocoder";
+import { invalidateStartupRadarCache } from "./cache";
+import { ensurePendingEnrichment } from "./location-registry";
 
 const DELHI_NCR_KEYWORDS = [
   "delhi",
@@ -56,7 +58,9 @@ async function discoverDelhiNcrCompanies(): Promise<DiscoveredCompany[]> {
   const activeJobs = await prisma.job.findMany({
     where: {
       isActive: true,
-      NOT: { postedAtDate: { gt: new Date(Date.now() + 60 * 60 * 1000) } },
+      // NULL-safe future-date guard: a negated predicate (NOT { gt }) drops
+      // dateless rows — SQL NOT(NULL > x) is NULL, which never matches.
+      OR: [{ postedAtDate: null }, { postedAtDate: { lte: new Date(Date.now() + 60 * 60 * 1000) } }],
     },
     select: { company: true, companyLogo: true, location: true, city: true, source: true },
   });
@@ -176,7 +180,7 @@ function createSlug(name: string): string {
 export async function ingestStartupsFromJobs(): Promise<{
   created: number;
   skipped: number;
-  geocoded: number;
+  enrichmentQueued: number;
   errors: number;
 }> {
   const companies = await discoverDelhiNcrCompanies();
@@ -184,8 +188,9 @@ export async function ingestStartupsFromJobs(): Promise<{
   clearStartupNameCache();
   let created = 0;
   let skipped = 0;
-  let geocoded = 0;
+  let enrichmentQueued = 0;
   let errors = 0;
+  const newStartupIds: string[] = [];
 
   for (const company of companies) {
     try {
@@ -221,23 +226,9 @@ export async function ingestStartupsFromJobs(): Promise<{
       });
 
       created++;
+      newStartupIds.push(startup.id);
       // Invalidate cache so subsequent checks see the new startup
       clearStartupNameCache();
-
-      // Try to geocode using the first location
-      if (company.locations.length > 0) {
-        const geoResult = await geocodeLocation(company.locations[0], city);
-        if (geoResult && validateCoordinates(geoResult.latitude, geoResult.longitude)) {
-          await prisma.startup.update({
-            where: { id: startup.id },
-            data: {
-              latitude: geoResult.latitude,
-              longitude: geoResult.longitude,
-            },
-          });
-          geocoded++;
-        }
-      }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       console.error(`[Startup Ingestion] Error for "${company.name}":`, msg);
@@ -245,7 +236,29 @@ export async function ingestStartupsFromJobs(): Promise<{
     }
   }
 
-  return { created, skipped, geocoded, errors };
+  // Register every newly created startup for async company-level location
+  // enrichment (single batched call — companies with a verified location are
+  // left untouched). New startups have NO coordinates until enrichment
+  // verifies an actual office address.
+  if (newStartupIds.length > 0) {
+    try {
+      enrichmentQueued = (await ensurePendingEnrichment(newStartupIds)).length;
+    } catch (err: any) {
+      console.warn(`[Startup Ingestion] Failed registering location enrichment: ${err.message}`);
+    }
+  }
+
+  // Ingestion completed successfully: any stale (possibly empty) public
+  // dataset must not survive, otherwise a repopulated DB could keep serving
+  // an empty map for the full cache TTL. If ingestion threw above, the
+  // last-known-good cache is intentionally preserved.
+  try {
+    await invalidateStartupRadarCache();
+  } catch (cacheErr: any) {
+    console.warn(`[Startup Ingestion] Cache invalidation failed: ${cacheErr.message}`);
+  }
+
+  return { created, skipped, enrichmentQueued, errors };
 }
 
 /**
@@ -256,13 +269,30 @@ export async function isIngestionNeeded(): Promise<boolean> {
   return count === 0;
 }
 
+// In-flight guard: concurrent refresh triggers share a single run instead of
+// duplicating the (admin-only) operation.
+let refreshInFlight: Promise<{ updated: number }> | null = null;
+
 /**
  * Refresh activeJobCount for ALL startups.
  * Called during batch ingestion or admin-triggered rebuild.
  *
  * Uses precomputed normalizedCompany on Job table for fast matching.
+ * Updates are applied in bounded transactions (no per-startup round trips)
+ * and a concurrent trigger shares the in-flight run.
  */
-export async function refreshAllActiveJobCounts(): Promise<{ updated: number }> {
+export function refreshAllActiveJobCounts(): Promise<{ updated: number }> {
+  if (refreshInFlight) {
+    console.log("[Startup Radar] Refresh already in progress — sharing in-flight run");
+    return refreshInFlight;
+  }
+  refreshInFlight = doRefreshAllActiveJobCounts().finally(() => {
+    refreshInFlight = null;
+  });
+  return refreshInFlight;
+}
+
+async function doRefreshAllActiveJobCounts(): Promise<{ updated: number }> {
   const { getActiveJobWhereClause } = await import("@/lib/job-freshness");
   const activeJobClause = getActiveJobWhereClause();
 
@@ -288,28 +318,38 @@ export async function refreshAllActiveJobCounts(): Promise<{ updated: number }> 
   // Update all startups with precomputed counts
   let updated = 0;
   let offset = 0;
-  const BATCH = 500;
+  const READ_BATCH = 500;
+  const UPDATE_BATCH = 100;
 
   while (true) {
     const startups = await prisma.startup.findMany({
-      take: BATCH,
+      take: READ_BATCH,
       skip: offset,
       select: { id: true, name: true },
     });
 
     if (startups.length === 0) break;
 
-    for (const startup of startups) {
+  // Apply updates in bounded non-interactive transactions instead of one
+  // round trip per startup. Same final counts, ~100x fewer DB round trips.
+  // The array form of $transaction sends all statements in ONE round trip
+  // (no 5s interactive-transaction timeout), so slow connections cannot
+  // abort the batch mid-way.
+  for (let i = 0; i < startups.length; i += UPDATE_BATCH) {
+    const chunk = startups.slice(i, i + UPDATE_BATCH);
+    const updates = chunk.map((startup) => {
       // Use normalizeCompanyName to match the same canonical key used
       // when building jobCountByCompany above.
       const nc = normalizeCompanyName(startup.name);
       const count = jobCountByCompany.get(nc) || 0;
-      await prisma.startup.update({
+      return prisma.startup.update({
         where: { id: startup.id },
         data: { activeJobCount: count },
       });
-      updated++;
-    }
+    });
+    await prisma.$transaction(updates, { timeout: 30_000 });
+    updated += updates.length;
+  }
 
     offset += startups.length;
   }

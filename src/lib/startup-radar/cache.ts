@@ -12,7 +12,7 @@
  *   - Failed rebuild preserves last-known-good cache
  */
 
-import { getRedisClient } from "../queue";
+import { getRedisClient } from "../redis";
 
 // ── Configuration ──────────────────────────────────────────────────────────
 
@@ -21,7 +21,12 @@ const FRESH_TTL_MS = 6 * 60 * 60 * 1000;
 const FRESH_TTL_SECONDS = 6 * 60 * 60;
 
 /** Redis key for the public startup radar dataset */
-const CACHE_KEY = "startup_radar:public_dataset:v2";
+// v3: coordinates for crawler startups now come exclusively from the verified
+// location registry (legacy job-city centroids are no longer served).
+// NOTE: rebuild functions passed to getOrRebuildPublicStartups MUST use the
+// registry marker projection (see /api/map/startups buildPublicEntries) — a
+// raw row projection would re-serve legacy centroid values from DB columns.
+const CACHE_KEY = "startup_radar:public_dataset:v3";
 
 // ── In-Memory L1 Cache ─────────────────────────────────────────────────────
 
@@ -89,6 +94,13 @@ export function getCacheAgeMinutes(): number {
  * Writes to both L1 (memory) and L2 (Redis).
  */
 export async function setCachedPublicStartups<T>(data: T): Promise<void> {
+  // Never cache an empty dataset: an empty entry would pin an empty map for
+  // the full TTL even after the DB is repopulated (stale-empty race).
+  if (Array.isArray(data) && data.length === 0) {
+    console.warn("[Startup Radar Cache] Refusing to cache empty dataset");
+    return;
+  }
+
   const entry: CacheEntry<T> = { data, cachedAt: Date.now() };
 
   // L1: In-memory
@@ -191,13 +203,17 @@ async function rebuildWithProtection<T>(rebuildFn: () => Promise<T>): Promise<T 
       const startTime = Date.now();
       const data = await rebuildFn();
 
-      // Safety: never overwrite valid cache with empty data
+      // Safety: never overwrite valid cache with empty data, and never cache
+      // an empty dataset at all — an empty DB must not pin an empty map for
+      // the full TTL once it is repopulated.
       if (!data || (Array.isArray(data) && data.length === 0)) {
         const existing = await getCachedPublicStartups<T>();
         if (existing && (Array.isArray(existing) ? existing.length > 0 : true)) {
           console.warn("[Startup Radar Cache] Rebuild returned empty data — preserving existing cache");
           return existing;
         }
+        console.warn("[Startup Radar Cache] Rebuild returned empty data and no cache exists — serving empty without caching");
+        return data;
       }
 
       await setCachedPublicStartups(data);

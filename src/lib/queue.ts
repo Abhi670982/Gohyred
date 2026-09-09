@@ -1,38 +1,20 @@
 import { Queue } from "bullmq";
-import IORedis from "ioredis";
 import { JobSourceCategory } from "@prisma/client";
 import { crawlPortalJobs } from "./portal-fetcher/crawler";
 import { runSourceSync } from "./pipeline";
 import { JobSource } from "./adapters/types";
 import { classifySourceCategory } from "./source-category";
+import { getRedisClient } from "./redis";
 
-let redisClient: IORedis | null = null;
+// Re-exported for legacy importers (scripts/tests). Cache layers should import
+// from "./redis" directly to keep the heavy crawler graph out of their bundles.
+export { getRedisClient };
+
 let crawlQueue: Queue | null = null;
 
 export const CRAWL_QUEUE_NAME = "background-crawl-queue";
 const devActiveLocks = new Set<string>();
 const inFlightEnqueues = new Set<string>();
-
-export function getRedisClient(): IORedis | null {
-  if (!redisClient && process.env.REDIS_URL) {
-    try {
-      redisClient = new IORedis(process.env.REDIS_URL, {
-        maxRetriesPerRequest: 1,
-        connectTimeout: 3000,
-        // Support Upstash rediss:// connections smoothly
-        tls: process.env.REDIS_URL.startsWith("rediss://") ? {} : undefined,
-      });
-      redisClient.on("error", (err) => {
-        // Log clean error without exposing credentials
-        console.warn(`[Redis Queue] Redis connection error: ${err.message}`);
-      });
-    } catch (err: any) {
-      console.warn(`[Redis Queue] Failed to initialize Redis client: ${err.message}`);
-      redisClient = null;
-    }
-  }
-  return redisClient;
-}
 
 export function getCrawlQueue(): Queue | null {
   const redis = getRedisClient();

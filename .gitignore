@@ -66,3 +66,10 @@ temp/
 # python venv
 .venv-jobspy/
 .venv/
+
+# local debug artifacts (dev server logs, test screenshots/config)
+scripts/*.log
+/v2-zoom.png
+/v3-afterclick.png
+/v4-maxzoom.png
+scripts/jobspy_controlled_test_config.json

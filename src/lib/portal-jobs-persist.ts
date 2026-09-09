@@ -393,7 +393,7 @@ export async function persistPortalJobs(
       if (enrichmentResult.startupsCreated > 0 || enrichmentResult.startupsUpdated > 0) {
         console.log(
           `[Persist] Startup Radar enrichment: ${enrichmentResult.startupsCreated} created, ` +
-          `${enrichmentResult.startupsUpdated} updated, ${enrichmentResult.geocoded} geocoded`
+          `${enrichmentResult.startupsUpdated} updated, ${enrichmentResult.enrichmentQueued} queued for location enrichment`
         );
       }
     } catch (enrichErr: any) {

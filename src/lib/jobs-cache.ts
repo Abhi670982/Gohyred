@@ -13,7 +13,7 @@
  * - Lightweight observability counters
  */
 
-import { getRedisClient } from "./queue";
+import { getRedisClient } from "./redis";
 
 // ─── Constants ───────────────────────────────────────────────────────────────
 

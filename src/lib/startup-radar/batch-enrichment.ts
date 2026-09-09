@@ -11,22 +11,23 @@
  *   3. Classify startups IN MEMORY (existing deterministic classifier)
  *   4. Batch-query existing startups (1 DB query)
  *   5. Batch-query active job counts for affected companies (1 DB query)
- *   6. Upsert startup records (bounded batch writes)
- *   7. Geocode only new startups with missing coordinates (rate-limited)
+ *   6. Upsert startup records (bounded batch writes) — coordinates stay NULL
+ *      (a job's city is NEVER geocoded into a company coordinate)
+ *   7. Register new startups for async company-level location enrichment
  *   8. Invalidate Startup Radar cache ONCE
  *
  * Performance characteristics:
  *   - O(unique_companies) DB queries, NOT O(jobs)
  *   - Single cache invalidation per batch
- *   - Geocoding only for genuinely new/missing startups
+ *   - Location enrichment runs async + bounded (never on the crawl path)
  *   - Non-blocking: enrichment failure never loses persisted jobs
  */
 
 import { prisma } from "@/lib/prisma";
 import { normalizeCompanyName } from "./company-normalizer";
 import { classifyCompany, clearClassificationCache } from "./company-classifier";
-import { geocodeLocation, validateCoordinates } from "./geocoder";
 import { invalidateStartupRadarCache } from "./cache";
+import { ensurePendingEnrichment } from "./location-registry";
 
 // ── Delhi NCR location detection ────────────────────────────────────────
 
@@ -88,8 +89,8 @@ export interface EnrichmentResult {
   startupsCreated: number;
   startupsUpdated: number;
   activeJobCountsUpdated: number;
-  geocoded: number;
-  geocodeFailed: number;
+  /** New startups registered for company-level location enrichment (async). */
+  enrichmentQueued: number;
   cacheInvalidated: boolean;
   errors: number;
 }
@@ -114,8 +115,7 @@ export async function syncStartupsFromJobBatch(
     startupsCreated: 0,
     startupsUpdated: 0,
     activeJobCountsUpdated: 0,
-    geocoded: 0,
-    geocodeFailed: 0,
+    enrichmentQueued: 0,
     cacheInvalidated: false,
     errors: 0,
   };
@@ -200,10 +200,13 @@ export async function syncStartupsFromJobBatch(
   );
 
   // ── Step 3: Batch-query existing startups (1 DB query) ────────────
-  const normalizedNames = startupCompanies.map(([, c]) => c.normalizedName);
+  const rawNames = startupCompanies.map(([, c]) => c.name);
 
-  // Query all existing startups and build a normalized-name lookup
+  // Query only startups that could match companies in this batch (raw company
+  // names), instead of reading the entire startups table. Final matching is
+  // still done in memory via normalized names.
   const existingStartups = await prisma.startup.findMany({
+    where: { name: { in: rawNames } },
     select: {
       id: true,
       name: true,
@@ -220,6 +223,36 @@ export async function syncStartupsFromJobBatch(
   for (const s of existingStartups) {
     const sn = normalizeCompanyName(s.name);
     if (sn) startupLookup.set(sn, s);
+  }
+
+  // Variant spellings (e.g. "Open AI Pvt Ltd" vs "OpenAI") won't match the
+  // raw-name pre-filter. If any batch company is unmatched, load remaining
+  // candidates by normalized-token containment — an over-approximation, so the
+  // in-memory normalized lookup still decides the final match.
+  const unmatchedCompanies = startupCompanies.filter(([, c]) => !startupLookup.has(c.normalizedName));
+  if (unmatchedCompanies.length > 0) {
+    const tokens = new Set<string>();
+    for (const [, c] of unmatchedCompanies) {
+      for (const tok of c.normalizedName.split(" ")) {
+        if (tok.length >= 3) tokens.add(tok);
+      }
+    }
+    const extraStartups = await prisma.startup.findMany({
+      where: { OR: Array.from(tokens).map((t) => ({ name: { contains: t, mode: "insensitive" as const } })) },
+      select: {
+        id: true,
+        name: true,
+        city: true,
+        latitude: true,
+        longitude: true,
+        logoUrl: true,
+        activeJobCount: true,
+      },
+    });
+    for (const s of extraStartups) {
+      const sn = normalizeCompanyName(s.name);
+      if (sn && !startupLookup.has(sn)) startupLookup.set(sn, s);
+    }
   }
 
   // ── Step 4: Batch-query active job counts for affected companies ───
@@ -249,7 +282,10 @@ export async function syncStartupsFromJobBatch(
   }
 
   // ── Step 5: Upsert startup records ────────────────────────────────
-  const now = new Date();
+  // New startups are created WITHOUT coordinates (never geocoded from a job's
+  // city text). They are registered for company-level location enrichment,
+  // which runs async + bounded and may discover verified offices later.
+  const newStartupIds: string[] = [];
 
   for (const [normalized, company] of startupCompanies) {
     try {
@@ -302,29 +338,7 @@ export async function syncStartupsFromJobBatch(
         });
 
         result.startupsCreated++;
-
-        // ── Geocode only genuinely new startup with missing coords ──
-        if (company.locations.length > 0) {
-          try {
-            const geoResult = await geocodeLocation(company.locations[0], city);
-            if (geoResult && validateCoordinates(geoResult.latitude, geoResult.longitude)) {
-              await prisma.startup.update({
-                where: { id: startup.id },
-                data: {
-                  latitude: geoResult.latitude,
-                  longitude: geoResult.longitude,
-                },
-              });
-              result.geocoded++;
-            } else {
-              result.geocodeFailed++;
-            }
-          } catch (geoErr: any) {
-            console.warn(`[Startup Radar Enrichment] Geocoding failed for "${company.name}": ${geoErr.message}`);
-            result.geocodeFailed++;
-            // Non-fatal: startup is created, geocoding can be retried later
-          }
-        }
+        newStartupIds.push(startup.id);
       }
     } catch (err: any) {
       console.error(`[Startup Radar Enrichment] Error processing "${company.name}": ${err.message}`);
@@ -335,7 +349,24 @@ export async function syncStartupsFromJobBatch(
 
   result.activeJobCountsUpdated = result.startupsCreated + result.startupsUpdated;
 
+  // Register every new startup for async company-level location enrichment.
+  // Companies with an existing verified location are left untouched.
+  if (newStartupIds.length > 0) {
+    try {
+      const queued = await ensurePendingEnrichment(newStartupIds);
+      result.enrichmentQueued = queued.length;
+    } catch (err: any) {
+      console.warn(`[Startup Radar Enrichment] Failed registering enrichment: ${err.message}`);
+    }
+  }
+
   // ── Step 6: Invalidate Startup Radar cache ONCE ───────────────────
+  // Reached ONLY when a startup row was created or a dataset-visible field
+  // (activeJobCount/logoUrl) actually changed — the update path no-ops
+  // unchanged rows, and callers (persistPortalJobs / pipeline) never invoke
+  // this sync when a crawl produced zero inserts/updates. So a re-crawl that
+  // changes nothing cannot invalidate, and each changed batch invalidates
+  // exactly once — no invalidation storm.
   if (result.startupsCreated > 0 || result.startupsUpdated > 0) {
     try {
       await invalidateStartupRadarCache();
@@ -351,7 +382,7 @@ export async function syncStartupsFromJobBatch(
   console.log(
     `[Startup Radar Enrichment] Complete in ${elapsed}ms: ` +
     `${result.startupsCreated} created, ${result.startupsUpdated} updated, ` +
-    `${result.geocoded} geocoded, ${result.errors} errors, ` +
+    `${result.enrichmentQueued} queued for location enrichment, ${result.errors} errors, ` +
     `cache=${result.cacheInvalidated ? "invalidated" : "unchanged"}`
   );
 

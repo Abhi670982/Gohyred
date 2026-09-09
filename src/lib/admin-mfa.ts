@@ -1,0 +1,321 @@
+/**
+ * admin-mfa.ts
+ *
+ * Centralized helpers for the Admin Two-Step Verification (MFA) elevation layer.
+ *
+ * Security model:
+ *  1. Admin completes normal Clerk authentication (Layer 1).
+ *  2. verifyAdmin() confirms role + email allowlist (Layer 2).
+ *  3. These helpers manage the MFA elevation session (Layer 3):
+ *     - A cryptographically random token is generated and its SHA-256 hash
+ *       is stored in the DB (AdminMfaSession table).
+ *     - The raw token is set as an HttpOnly, Secure, SameSite=Strict cookie.
+ *     - On every protected admin request the cookie token is hashed and
+ *       compared against the DB — no raw secret is ever persisted.
+ *
+ * Constants:
+ *  MFA_SESSION_ABSOLUTE_TTL_MS  8 hours  — hard ceiling, no renewal
+ *  MFA_SESSION_IDLE_TTL_MS      2 hours  — reset on each valid admin call
+ *  MFA_STEP_UP_WINDOW_MS        15 min   — window for sensitive step-up check
+ *  COOKIE_NAME                  __admin_mfa_session
+ *
+ * NEVER stored server-side: raw token, TOTP codes, passwords, Clerk secrets.
+ */
+
+import crypto from "crypto";
+import { cookies } from "next/headers";
+import { NextRequest, NextResponse } from "next/server";
+import { prisma } from "./prisma";
+
+// ── Constants ──────────────────────────────────────────────────────────────
+
+export const ADMIN_MFA_COOKIE = "__admin_mfa_session";
+
+/** Absolute session lifetime — 8 hours */
+const MFA_SESSION_ABSOLUTE_TTL_MS = 8 * 60 * 60 * 1000;
+
+/** Idle timeout — 2 hours of inactivity revokes the session */
+const MFA_SESSION_IDLE_TTL_MS = 2 * 60 * 60 * 1000;
+
+/** Step-up window — sensitive actions require MFA within this window */
+const MFA_STEP_UP_WINDOW_MS = 15 * 60 * 1000;
+
+// ── Helpers ────────────────────────────────────────────────────────────────
+
+/** SHA-256 hex of the given raw token string. */
+function hashToken(raw: string): string {
+  return crypto.createHash("sha256").update(raw, "utf8").digest("hex");
+}
+
+/** Extract the raw MFA token from the incoming request cookie header. */
+export function getMfaTokenFromRequest(req: NextRequest): string | null {
+  return req.cookies.get(ADMIN_MFA_COOKIE)?.value ?? null;
+}
+
+/** Extract the raw MFA token from the Next.js server component cookie store. */
+export async function getMfaTokenFromCookieStore(): Promise<string | null> {
+  const store = await cookies();
+  return store.get(ADMIN_MFA_COOKIE)?.value ?? null;
+}
+
+// ── Session creation ───────────────────────────────────────────────────────
+
+export interface CreateMfaSessionOptions {
+  userId: string;
+  clerkUserId: string;
+  ipAddress?: string;
+  userAgent?: string;
+  mfaMethod?: string;
+}
+
+export interface MfaSessionCreated {
+  /** Raw token — set in the HttpOnly cookie only, never persisted. */
+  rawToken: string;
+  expiresAt: Date;
+}
+
+/**
+ * Creates a new elevated admin MFA session.
+ * Returns the raw token that must be placed in the HttpOnly cookie by the
+ * calling route handler.  Only the token's SHA-256 hash is stored in the DB.
+ */
+export async function createAdminMfaSession(
+  opts: CreateMfaSessionOptions
+): Promise<MfaSessionCreated> {
+  const rawToken = crypto.randomBytes(48).toString("hex"); // 384-bit entropy
+  const tokenHash = hashToken(rawToken);
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + MFA_SESSION_ABSOLUTE_TTL_MS);
+
+  // Revoke any existing active sessions for this user before creating a new one
+  // (prevents session accumulation; keeps one elevation per user)
+  await prisma.adminMfaSession.updateMany({
+    where: {
+      userId: opts.userId,
+      revokedAt: null,
+      expiresAt: { gt: now },
+    },
+    data: { revokedAt: now },
+  });
+
+  await prisma.adminMfaSession.create({
+    data: {
+      userId: opts.userId,
+      clerkUserId: opts.clerkUserId,
+      tokenHash,
+      expiresAt,
+      lastActivityAt: now,
+      ipAddress: opts.ipAddress ?? null,
+      userAgent: opts.userAgent ?? null,
+      mfaMethod: opts.mfaMethod ?? "totp",
+    },
+  });
+
+  return { rawToken, expiresAt };
+}
+
+// ── Session verification ───────────────────────────────────────────────────
+
+export type MfaSessionStatus =
+  | { valid: true; session: { id: string; userId: string; clerkUserId: string; expiresAt: Date; lastActivityAt: Date; mfaMethod: string; createdAt: Date } }
+  | { valid: false; reason: "missing" | "not_found" | "revoked" | "expired" | "idle_expired" };
+
+/**
+ * Verifies the MFA session token from a Route Handler request.
+ * Also rolls the lastActivityAt timestamp on a valid session (idle-timeout
+ * renewal) — one lightweight UPDATE per request, only when the session exists.
+ */
+export async function verifyAdminMfaSession(
+  req: NextRequest
+): Promise<MfaSessionStatus> {
+  const rawToken = getMfaTokenFromRequest(req);
+  return _resolveAndRenew(rawToken);
+}
+
+/**
+ * Verifies the MFA session from the Next.js server component cookie store
+ * (used in layout.tsx and server components).
+ */
+export async function verifyAdminMfaSessionFromCookies(): Promise<MfaSessionStatus> {
+  const rawToken = await getMfaTokenFromCookieStore();
+  return _resolveAndRenew(rawToken);
+}
+
+async function _resolveAndRenew(rawToken: string | null): Promise<MfaSessionStatus> {
+  if (!rawToken) {
+    return { valid: false, reason: "missing" };
+  }
+
+  const tokenHash = hashToken(rawToken);
+  const session = await prisma.adminMfaSession.findUnique({
+    where: { tokenHash },
+    select: {
+      id: true,
+      userId: true,
+      clerkUserId: true,
+      expiresAt: true,
+      lastActivityAt: true,
+      revokedAt: true,
+      mfaMethod: true,
+      createdAt: true,
+    },
+  });
+
+  if (!session) {
+    return { valid: false, reason: "not_found" };
+  }
+
+  const now = new Date();
+
+  if (session.revokedAt !== null) {
+    return { valid: false, reason: "revoked" };
+  }
+
+  if (session.expiresAt <= now) {
+    return { valid: false, reason: "expired" };
+  }
+
+  const idleCutoff = new Date(now.getTime() - MFA_SESSION_IDLE_TTL_MS);
+  if (session.lastActivityAt < idleCutoff) {
+    // Mark as revoked so subsequent checks are fast (index hit on revokedAt)
+    await prisma.adminMfaSession.update({
+      where: { id: session.id },
+      data: { revokedAt: now },
+    });
+    return { valid: false, reason: "idle_expired" };
+  }
+
+  // Roll the idle-timeout window — fire-and-forget style to avoid
+  // blocking the response.  A failed update is non-fatal.
+  prisma.adminMfaSession
+    .update({
+      where: { id: session.id },
+      data: { lastActivityAt: now },
+    })
+    .catch(() => {
+      // Intentionally swallowed — lastActivityAt update failure is non-fatal.
+      // The next request will still pass the idle check within the window.
+    });
+
+  return {
+    valid: true,
+    session: {
+      id: session.id,
+      userId: session.userId,
+      clerkUserId: session.clerkUserId,
+      expiresAt: session.expiresAt,
+      lastActivityAt: now,
+      mfaMethod: session.mfaMethod,
+      createdAt: session.createdAt,
+    },
+  };
+}
+
+// ── Step-up check ──────────────────────────────────────────────────────────
+
+/**
+ * Returns true if the MFA session was created within the step-up window
+ * (15 minutes).  Used to gate high-risk admin actions without asking for
+ * TOTP on every normal navigation.
+ */
+export async function isWithinStepUpWindow(req: NextRequest): Promise<boolean> {
+  const result = await verifyAdminMfaSession(req);
+  if (!result.valid) return false;
+  const windowStart = new Date(Date.now() - MFA_STEP_UP_WINDOW_MS);
+  return result.session.createdAt >= windowStart;
+}
+
+// ── Session revocation ─────────────────────────────────────────────────────
+
+/**
+ * Revokes the MFA session identified by the cookie token.
+ * Called on logout and explicit revocation.
+ */
+export async function revokeAdminMfaSession(req: NextRequest): Promise<void> {
+  const rawToken = getMfaTokenFromRequest(req);
+  if (!rawToken) return;
+  const tokenHash = hashToken(rawToken);
+  await prisma.adminMfaSession
+    .updateMany({
+      where: { tokenHash, revokedAt: null },
+      data: { revokedAt: new Date() },
+    })
+    .catch(() => {
+      // Non-fatal — cookie will expire anyway
+    });
+}
+
+/**
+ * Revokes ALL active MFA sessions for a given user.
+ * Used when an admin is demoted or their account is suspended.
+ */
+export async function revokeAllAdminMfaSessions(userId: string): Promise<void> {
+  await prisma.adminMfaSession.updateMany({
+    where: { userId, revokedAt: null },
+    data: { revokedAt: new Date() },
+  });
+}
+
+// ── Cookie builders ────────────────────────────────────────────────────────
+
+const IS_PRODUCTION = process.env.NODE_ENV === "production";
+
+/**
+ * Returns the Set-Cookie attributes string for the MFA session cookie.
+ * Always HttpOnly, SameSite=Strict.  Secure only in production.
+ */
+export function buildMfaCookieAttributes(expiresAt: Date): string {
+  const parts = [
+    `HttpOnly`,
+    `SameSite=Strict`,
+    `Path=/admin`,
+    `Expires=${expiresAt.toUTCString()}`,
+  ];
+  if (IS_PRODUCTION) parts.push("Secure");
+  return parts.join("; ");
+}
+
+/**
+ * Attaches the MFA session cookie to a NextResponse object.
+ */
+export function setMfaCookie(
+  response: NextResponse,
+  rawToken: string,
+  expiresAt: Date
+): void {
+  const attrs = buildMfaCookieAttributes(expiresAt);
+  response.headers.set(
+    "Set-Cookie",
+    `${ADMIN_MFA_COOKIE}=${rawToken}; ${attrs}`
+  );
+}
+
+/**
+ * Clears the MFA session cookie on a NextResponse (used on logout/revoke).
+ */
+export function clearMfaCookie(response: NextResponse): void {
+  response.headers.set(
+    "Set-Cookie",
+    `${ADMIN_MFA_COOKIE}=; HttpOnly; SameSite=Strict; Path=/admin; Expires=Thu, 01 Jan 1970 00:00:00 GMT${IS_PRODUCTION ? "; Secure" : ""}`
+  );
+}
+
+// ── Periodic cleanup (called from cron or on-demand) ──────────────────────
+
+/**
+ * Deletes expired/revoked MFA sessions older than 24 hours.
+ * Should be called from the existing cron infrastructure to keep the table lean.
+ * Returns the count of deleted rows.
+ */
+export async function pruneExpiredMfaSessions(): Promise<number> {
+  const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1000);
+  const result = await prisma.adminMfaSession.deleteMany({
+    where: {
+      OR: [
+        { expiresAt: { lt: cutoff } },
+        { revokedAt: { lt: cutoff } },
+      ],
+    },
+  });
+  return result.count;
+}

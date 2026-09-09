@@ -23,7 +23,7 @@ const TOTAL_COUNT_CACHE_TTL = 300; // 5 minutes in seconds
 export async function GET() {
   try {
     // 1) Try Redis cache first
-    const { getRedisClient } = await import("@/lib/queue");
+    const { getRedisClient } = await import("@/lib/redis");
     const redis = getRedisClient();
 
     if (redis) {

@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { verifyAdmin } from "@/lib/admin-auth";
 import { ingestStartupsFromJobs } from "@/lib/startup-radar/startup-ingestion";
-import { invalidateStartupRadarCache } from "@/lib/startup-radar/cache";
 
 export const dynamic = "force-dynamic";
 
@@ -21,13 +20,13 @@ export async function POST(_req: NextRequest) {
       );
     }
 
+    // ingestStartupsFromJobs invalidates the Startup Radar cache on success.
     const result = await ingestStartupsFromJobs();
-    await invalidateStartupRadarCache();
 
     return NextResponse.json({
       success: true,
       data: result,
-      message: `Ingestion complete: ${result.created} created, ${result.skipped} skipped, ${result.geocoded} geocoded, ${result.errors} errors`,
+      message: `Ingestion complete: ${result.created} created, ${result.skipped} skipped, ${result.enrichmentQueued} queued for location enrichment, ${result.errors} errors`,
     });
   } catch (error: unknown) {
     const errorMessage = error instanceof Error ? error.message : "Ingestion failed";

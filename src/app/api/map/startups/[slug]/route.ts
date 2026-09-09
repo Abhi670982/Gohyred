@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { getRadarMarkerForStartup } from "@/lib/startup-radar/location-registry";
 
 export const dynamic = "force-dynamic";
 
@@ -55,14 +56,22 @@ export async function GET(
       );
     }
 
-    return NextResponse.json({
-      success: true,
-      data: {
-        ...startup,
-        hiring: startup.activeJobCount > 0,
-        createdAt: startup.createdAt.toISOString(),
-      },
-    });
+    // Crawler startups: serve coordinates ONLY from a verified registry
+    // location (legacy city-centroid values geocoded from job locations are
+    // never exposed again). A coordinate-less crawler startup stays listable
+    // but has no map marker until enrichment verifies a real office.
+    const data: Record<string, any> = { ...startup };
+    if (startup.dataSource === "crawler") {
+      const marker = await getRadarMarkerForStartup(startup.id);
+      data.latitude = marker ? marker.latitude : null;
+      data.longitude = marker ? marker.longitude : null;
+      if (marker && marker.city) data.city = marker.city;
+      if (marker && marker.address) data.location = marker.address;
+    }
+    data.hiring = startup.activeJobCount > 0;
+    data.createdAt = startup.createdAt.toISOString();
+
+    return NextResponse.json({ success: true, data });
   } catch (error: unknown) {
     const errorMessage = error instanceof Error ? error.message : "Failed to fetch startup";
     console.error("[Startup Detail API Error]:", errorMessage);

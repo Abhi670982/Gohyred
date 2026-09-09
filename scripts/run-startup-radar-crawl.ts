@@ -10,15 +10,15 @@
  *   2. Persist jobs through the existing normalization/dedup pipeline
  *   3. Discover unique Delhi NCR companies from ingested jobs
  *   4. Filter out non-startup entities (banks, govt, IT services, etc.)
- *   5. Create/update Startup records
- *   6. Geocode missing startups (Nominatim, rate-limited)
+ *   5. Create/update Startup records — coordinates stay NULL. A job's city
+ *      text is NEVER geocoded into a company coordinate.
+ *   6. Register new startups for async company-level location enrichment
  *   7. Refresh activeJobCount for all startups
  *   8. Invalidate Startup Radar cache
  *
  * Usage:
  *   npx tsx scripts/run-startup-radar-crawl.ts                    # full run (dry-run by default)
  *   npx tsx scripts/run-startup-radar-crawl.ts --write            # write to DB
- *   npx tsx scripts/run-startup-radar-crawl.ts --write --no-geocode  # skip geocoding
  *   npx tsx scripts/run-startup-radar-crawl.ts --config scripts/jobspy_startup_config.json
  *   npx tsx scripts/run-startup-radar-crawl.ts --sources jobspy    # only JobSpy
  *   npx tsx scripts/run-startup-radar-crawl.ts --sources playwright  # only Playwright
@@ -35,16 +35,17 @@ import {
   getClassificationStats,
   clearClassificationCache,
 } from "../src/lib/startup-radar/company-classifier";
-import { geocodeLocation, validateCoordinates } from "../src/lib/startup-radar/geocoder";
 import { getActiveJobWhereClause } from "../src/lib/job-freshness";
 import { persistPortalJobs } from "../src/lib/portal-jobs-persist";
 import { invalidateStartupRadarCache } from "../src/lib/startup-radar/cache";
+import { ensurePendingEnrichment } from "../src/lib/startup-radar/location-registry";
 
 // ── CLI Arguments ─────────────────────────────────────────────────────────
 
 const args = process.argv.slice(2);
 const isDryRun = !args.includes("--write") && !args.includes("--no-dry-run");
-const skipGeocode = args.includes("--no-geocode");
+// NOTE: geocoding no longer happens at crawl time. Coordinates come ONLY from
+// company-level location enrichment (scripts/backfill-startup-locations.ts).
 const sources = getArgValue("--sources", "jobspy") as string; // "jobspy" | "playwright" | "both"
 const configFile = getArgValue("--config", "scripts/jobspy_startup_config.json");
 
@@ -399,14 +400,15 @@ function filterStartupCompanies(
 async function upsertStartupRecords(
   companies: DiscoveredCompany[],
   dryRun: boolean
-): Promise<{ created: number; updated: number; geocoded: number; errors: number }> {
+): Promise<{ created: number; updated: number; enrichmentQueued: number; errors: number }> {
+  const newStartupIds: string[] = [];
   console.log("\n═══════════════════════════════════════════════════════════════");
   console.log("  PHASE 4: Create/Update Startup Records");
   console.log("═══════════════════════════════════════════════════════════════\n");
 
   let created = 0;
   let updated = 0;
-  let geocoded = 0;
+  let enrichmentQueued = 0;
   let errors = 0;
 
   // Move the query OUTSIDE the loop to prevent N+1 queries
@@ -422,25 +424,14 @@ async function upsertStartupRecords(
       });
 
       if (existing) {
-        // Update activeJobCount and logo if missing
+        // Update activeJobCount and logo if missing (coordinates are handled
+        // exclusively by the location registry — never updated from jobs here).
         const needsUpdate = existing.activeJobCount !== company.jobCount || (company.logoUrl && !existing.logoUrl);
-        const needsGeocode = !existing.latitude && !skipGeocode && company.locations.length > 0;
 
-        if (needsUpdate || needsGeocode) {
+        if (needsUpdate) {
           if (!dryRun) {
             const updateData: any = { activeJobCount: company.jobCount };
             if (company.logoUrl && !existing.logoUrl) updateData.logoUrl = company.logoUrl;
-
-            if (needsGeocode) {
-              const city = inferCity(company.locations) || "Delhi NCR";
-              const geoResult = await geocodeLocation(company.locations[0], city);
-              if (geoResult && validateCoordinates(geoResult.latitude, geoResult.longitude)) {
-                updateData.latitude = geoResult.latitude;
-                updateData.longitude = geoResult.longitude;
-                geocoded++;
-              }
-            }
-
             await prisma.startup.update({
               where: { id: existing.id },
               data: updateData,
@@ -477,21 +468,10 @@ async function upsertStartupRecords(
             activeJobCount: company.jobCount,
           },
         });
-
-        // Geocode if enabled
-        if (!skipGeocode && company.locations.length > 0) {
-          const geoResult = await geocodeLocation(company.locations[0], city);
-          if (geoResult && validateCoordinates(geoResult.latitude, geoResult.longitude)) {
-            await prisma.startup.update({
-              where: { id: startup.id },
-              data: {
-                latitude: geoResult.latitude,
-                longitude: geoResult.longitude,
-              },
-            });
-            geocoded++;
-          }
-        }
+        // No geocoding: the job's city must never become the company location.
+        // The startup stays coordinate-less until location enrichment verifies
+        // an actual office address from the company's own website.
+        newStartupIds.push(startup.id);
       }
 
       created++;
@@ -502,7 +482,16 @@ async function upsertStartupRecords(
     }
   }
 
-  return { created, updated, geocoded, errors };
+  if (!dryRun && newStartupIds.length > 0) {
+    try {
+      enrichmentQueued = (await ensurePendingEnrichment(newStartupIds)).length;
+      console.log(`[Upsert] Registered ${enrichmentQueued} new startups for location enrichment`);
+    } catch (err: any) {
+      console.warn(`[Upsert] Failed registering location enrichment: ${err.message}`);
+    }
+  }
+
+  return { created, updated, enrichmentQueued, errors };
 }
 
 // ── Phase 6: Refresh Active Job Counts ────────────────────────────────────
@@ -532,6 +521,12 @@ async function refreshActiveJobCounts(): Promise<number> {
   let updated = 0;
   let offset = 0;
   const BATCH = 500;
+  // Apply updates in bounded non-interactive transactions instead of one
+  // round trip per startup — same final counts, ~100x fewer DB round trips.
+  // The array form of $transaction sends all statements in ONE round trip
+  // (no 5s interactive-transaction timeout), so slow connections cannot
+  // abort the batch mid-way.
+  const UPDATE_TX_BATCH = 50;
 
   while (true) {
     const startups = await prisma.startup.findMany({
@@ -542,14 +537,18 @@ async function refreshActiveJobCounts(): Promise<number> {
 
     if (startups.length === 0) break;
 
-    for (const startup of startups) {
-      const nc = normalizeCompanyName(startup.name);
-      const count = jobCountByCompany.get(nc) || 0;
-      await prisma.startup.update({
-        where: { id: startup.id },
-        data: { activeJobCount: count },
+    for (let i = 0; i < startups.length; i += UPDATE_TX_BATCH) {
+      const chunk = startups.slice(i, i + UPDATE_TX_BATCH);
+      const updates = chunk.map((startup) => {
+        const nc = normalizeCompanyName(startup.name);
+        const count = jobCountByCompany.get(nc) || 0;
+        return prisma.startup.update({
+          where: { id: startup.id },
+          data: { activeJobCount: count },
+        });
       });
-      updated++;
+      await prisma.$transaction(updates, { timeout: 30_000 });
+      updated += updates.length;
     }
 
     offset += startups.length;
@@ -583,7 +582,7 @@ async function main() {
   console.log("═══════════════════════════════════════════════════════════════");
   console.log(`  Mode: ${isDryRun ? "DRY-RUN (no DB writes)" : "PRODUCTION (DB writes enabled)"}`);
   console.log(`  Sources: ${sources}`);
-  console.log(`  Geocoding: ${skipGeocode ? "DISABLED" : "ENABLED"}`);
+  console.log(`  Geocoding: NOT RUN AT CRAWL TIME (company-level location enrichment only)`);
   console.log(`  Config: ${configFile}`);
   console.log("═══════════════════════════════════════════════════════════════\n");
 
@@ -667,7 +666,7 @@ async function main() {
   console.log(`  Database Phase:`);
   console.log(`    Startups created:   ${upsertResult.created}`);
   console.log(`    Startups updated:   ${upsertResult.updated}`);
-  console.log(`    Geocoded:           ${upsertResult.geocoded}`);
+  console.log(`    Queued for enrichment: ${upsertResult.enrichmentQueued}`);
   console.log(`    Errors:             ${upsertResult.errors}`);
   console.log(`    Active counts refreshed: ${refreshCount}`);
   console.log(`  ───────────────────────────────────────────────────────────`);

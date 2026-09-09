@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getActiveJobWhereClause } from "@/lib/job-freshness";
 import { getOrRebuildPublicStartups } from "@/lib/startup-radar/cache";
 import { ingestStartupsFromJobs, isIngestionNeeded } from "@/lib/startup-radar/startup-ingestion";
+import { getRadarMarkerByStartup } from "@/lib/startup-radar/location-registry";
+import { REGIONS } from "@/lib/startup-radar/constants";
 
 export const dynamic = "force-dynamic";
 
@@ -10,11 +11,21 @@ export const dynamic = "force-dynamic";
 let ingestionInProgress = false;
 
 /**
- * Auto-trigger ingestion when the startup table is empty.
+ * Emergency empty-dataset recovery.
+ *
+ * Only invoked when the served dataset is empty (cache miss + empty rebuild),
+ * and gated by a 15-minute per-process cooldown so the startup.count() check
+ * never runs on the hot path — a warm-cache request performs ZERO DB queries.
  * Runs in background — does NOT block the API response.
  */
+const INGESTION_CHECK_COOLDOWN_MS = 15 * 60 * 1000;
+let lastIngestionCheck = 0;
+
 async function triggerIngestionIfNeeded(): Promise<void> {
   if (ingestionInProgress) return;
+  const now = Date.now();
+  if (now - lastIngestionCheck < INGESTION_CHECK_COOLDOWN_MS) return;
+  lastIngestionCheck = now;
   try {
     const needed = await isIngestionNeeded();
     if (!needed) return;
@@ -22,7 +33,7 @@ async function triggerIngestionIfNeeded(): Promise<void> {
     console.log("[Startup Radar] Table empty — triggering auto-ingestion...");
     ingestStartupsFromJobs()
       .then((result) => {
-        console.log(`[Startup Radar] Auto-ingestion complete: ${result.created} created, ${result.geocoded} geocoded`);
+        console.log(`[Startup Radar] Auto-ingestion complete: ${result.created} created, ${result.enrichmentQueued} queued for location enrichment`);
       })
       .catch((err) => {
         console.error("[Startup Radar] Auto-ingestion failed:", err);
@@ -42,79 +53,95 @@ async function triggerIngestionIfNeeded(): Promise<void> {
  * Uses precomputed activeJobCount on Startup records.
  * NO request-time startup × jobs matching.
  */
+/**
+ * Coordinate guard: Startup Radar serves Delhi NCR only. Startups whose stored
+ * coordinates fall outside the NCR envelope are excluded from the public
+ * dataset so no out-of-region marker can ever be displayed. Rows without
+ * coordinates yet keep their existing behavior.
+ */
+function isWithinDelhiNcr(latitude: number | null, longitude: number | null): boolean {
+  if (latitude == null || longitude == null) return true;
+  const [south, west, north, east] = REGIONS["Delhi NCR"].bounds;
+  return latitude >= south && latitude <= north && longitude >= west && longitude <= east;
+}
+
+/** Projection used for every public dataset rebuild. */
+const PUBLIC_STARTUP_SELECT = {
+  id: true,
+  name: true,
+  slug: true,
+  logoUrl: true,
+  website: true,
+  domain: true,
+  description: true,
+  sector: true,
+  fundingStage: true,
+  location: true,
+  area: true,
+  city: true,
+  latitude: true,
+  longitude: true,
+  employeeCountRange: true,
+  verified: true,
+  dataSource: true,
+  activeJobCount: true,
+  createdAt: true,
+} as const;
+
+/**
+ * Map a startup row to its public dataset entry.
+ *
+ * DATA-INTEGRITY RULE: crawler-discovered startups were historically stamped
+ * with city-centroid coordinates geocoded from job locations (the root cause
+ * of the fake clusters). Those legacy values are NEVER served again. A crawler
+ * startup's coordinates come exclusively from its verified registry location
+ * (isRadarEligible). Coordinate-less startups remain in the dataset for the
+ * list/grid views but carry null latitude/longitude, so they produce NO map
+ * marker until a real office is verified. Manually curated startups keep
+ * their coordinates as before.
+ */
+async function buildPublicEntries(rows: Array<Record<string, any>>): Promise<any[]> {
+  const crawlerRows = rows.filter((s) => s.dataSource === "crawler");
+  const markers =
+    crawlerRows.length > 0 ? await getRadarMarkerByStartup(crawlerRows.map((s) => s.id)) : new Map<string, any>();
+
+  return rows
+    .filter((s) => s.activeJobCount > 0)
+    .map((s) => {
+      const entry: Record<string, any> = { ...s };
+      if (s.dataSource === "crawler") {
+        const marker = markers.get(s.id);
+        entry.latitude = marker ? marker.latitude : null;
+        entry.longitude = marker ? marker.longitude : null;
+        if (marker && marker.city) entry.city = marker.city;
+        if (marker && marker.address) entry.location = marker.address;
+      }
+      entry.hiring = true;
+      entry.createdAt = s.createdAt.toISOString();
+      return entry;
+    })
+    .filter((s: any) => isWithinDelhiNcr(s.latitude, s.longitude));
+}
+
 async function rebuildPublicDataset(): Promise<any[]> {
   // Fetch verified startups or crawler-discovered startups (with precomputed activeJobCount)
   const startups = await prisma.startup.findMany({
     where: { OR: [{ verified: true }, { dataSource: "crawler" }] },
     orderBy: { createdAt: "desc" },
-    select: {
-      id: true,
-      name: true,
-      slug: true,
-      logoUrl: true,
-      website: true,
-      domain: true,
-      description: true,
-      sector: true,
-      fundingStage: true,
-      location: true,
-      area: true,
-      city: true,
-      latitude: true,
-      longitude: true,
-      employeeCountRange: true,
-      verified: true,
-      dataSource: true,
-      activeJobCount: true,
-      createdAt: true,
-    },
+    select: PUBLIC_STARTUP_SELECT,
   });
 
   // If no verified startups, fallback to all startups
   if (startups.length === 0) {
     const fallback = await prisma.startup.findMany({
       orderBy: { createdAt: "desc" },
-      select: {
-        id: true,
-        name: true,
-        slug: true,
-        logoUrl: true,
-        website: true,
-        domain: true,
-        description: true,
-        sector: true,
-        fundingStage: true,
-        location: true,
-        area: true,
-        city: true,
-        latitude: true,
-        longitude: true,
-        employeeCountRange: true,
-        verified: true,
-        dataSource: true,
-        activeJobCount: true,
-        createdAt: true,
-      },
+      select: PUBLIC_STARTUP_SELECT,
     });
     if (fallback.length === 0) return [];
-    return fallback
-      .filter((s) => s.activeJobCount > 0)
-      .map((s) => ({
-        ...s,
-        activeJobCount: s.activeJobCount,
-        hiring: true,
-        createdAt: s.createdAt.toISOString(),
-      }));
+    return buildPublicEntries(fallback as any);
   }
 
-  return startups
-    .filter((s) => s.activeJobCount > 0)
-    .map((s) => ({
-      ...s,
-      activeJobCount: s.activeJobCount,
-      hiring: true,
-      createdAt: s.createdAt.toISOString(),
-    }));
+  return buildPublicEntries(startups as any);
 }
 
 /**
@@ -132,9 +159,6 @@ async function rebuildPublicDataset(): Promise<any[]> {
  * Stale cache: serve stale + background rebuild
  */
 export async function GET(req: NextRequest) {
-  // Auto-trigger ingestion if table empty (non-blocking)
-  triggerIngestionIfNeeded();
-
   try {
     const { searchParams } = new URL(req.url);
 
@@ -155,6 +179,9 @@ export async function GET(req: NextRequest) {
     const allPublicStartups = await getOrRebuildPublicStartups(rebuildPublicDataset);
 
     if (!allPublicStartups || allPublicStartups.length === 0) {
+      // Emergency recovery ONLY when the dataset is genuinely empty. Cooldown-
+      // gated, so the normal hot path never touches the DB for this check.
+      triggerIngestionIfNeeded();
       return NextResponse.json({
         success: true,
         data: [],
