@@ -1,7 +1,7 @@
 'use client';
 
 import { motion } from 'framer-motion';
-import { Sparkles, FileText } from 'lucide-react';
+import { FileText } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 interface ResumePreviewProps {
@@ -33,7 +33,7 @@ export function ResumePreview({ resumeText, auditBullets, selectedText, onSelect
           <h3 className="font-bold text-sm">Resume Document Preview</h3>
         </div>
         <div className="flex items-center gap-1.5 text-[10px] font-semibold text-primary px-2 py-0.5 rounded-full bg-primary/10">
-          <Sparkles className="w-3 h-3 animate-pulse" />
+          
           <span>Interactive Audit</span>
         </div>
       </div>
@@ -73,10 +73,6 @@ export function ResumePreview({ resumeText, auditBullets, selectedText, onSelect
               >
                 {/* Highlight icon indicator */}
                 <div className="absolute left-2.5 top-2">
-                  <Sparkles className={cn(
-                    'w-3 h-3 transition-colors',
-                    isSelected ? 'text-primary' : 'text-primary/40 group-hover:text-primary/70'
-                  )} />
                 </div>
                 {line}
               </motion.div>

@@ -8,7 +8,7 @@ import {
   GraduationCap,
   ShieldCheck,
   Layers,
-  Sparkles,
+  
   Award,
   TrendingUp,
   History,
@@ -117,7 +117,7 @@ export default function AboutContent() {
             <div className="bg-card dark:bg-card/30 backdrop-blur-sm border border-border/80 dark:border-border/50 rounded-3xl p-8 hover:border-primary/30 dark:hover:border-primary/30 transition-all duration-300 shadow-sm flex flex-col justify-between">
               <div>
                 <div className="w-12 h-12 bg-primary/10 rounded-xl flex items-center justify-center mb-6 text-primary">
-                  <Sparkles className="w-6 h-6" />
+                  
                 </div>
                 <h3 className="text-xl font-bold mb-4" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>AI Resume Matching</h3>
                 <p className="text-muted-foreground leading-relaxed text-left">
@@ -210,7 +210,7 @@ export default function AboutContent() {
 
             <div className="bg-card dark:bg-card/20 border border-border/70 dark:border-border/50 rounded-2xl p-6 hover:bg-slate-50 dark:hover:bg-card/30 hover:border-primary/30 dark:hover:border-primary/20 transition-all duration-300 flex flex-col items-center text-center">
               <div className="w-12 h-12 bg-primary/10 rounded-xl flex items-center justify-center mb-4 text-primary">
-                <Sparkles className="w-6 h-6" />
+                
               </div>
               <h3 className="text-lg font-bold mb-2" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>ATS Resume Optimization</h3>
               <p className="text-muted-foreground text-sm">

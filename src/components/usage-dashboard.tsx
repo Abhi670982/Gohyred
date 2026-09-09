@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { fetchUserPlanCurrent, fetchUserUsage } from '@/lib/api-helper';
 import { Zap, BarChart3, TrendingUp, Crown } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
@@ -24,22 +25,20 @@ export function UsageDashboard({ userId }: { userId?: string }) {
   useEffect(() => {
     const fetchData = async () => {
       try {
-        // Fetch subscription
-        const subResponse = await fetch("/api/user-plan/current");
-        const subData = await subResponse.json();
+        // Fetch subscription (shared cached)
+        const subData = await fetchUserPlanCurrent(userId);
         
-        // Fetch usage
+        // Fetch usage (shared cached)
         let usageData = null;
         if (userId) {
-          const usageResponse = await fetch(`/api/user/usage?userId=${userId}`);
-          const usageResult = await usageResponse.json();
-          usageData = usageResult.data;
+          const usageResult = await fetchUserUsage(userId);
+          usageData = usageResult?.data || null;
         }
 
         setAiUsage({
           used: usageData?.todayUsage || 0,
-          limit: subData.data?.planId === "free" ? 2 : null,
-          isPro: subData.data?.planId !== "free",
+          limit: subData?.data?.planId === "free" ? 2 : null,
+          isPro: subData?.data?.planId !== "free",
           featureUsage: usageData?.featureUsage || {},
         });
       } catch (error) {

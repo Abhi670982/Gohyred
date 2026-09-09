@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { Sparkles, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { useState } from 'react';
@@ -44,7 +44,7 @@ export function UpgradeBanner({
         {/* Content */}
         <div className="flex items-start sm:items-center gap-3">
           <div className="w-8 h-8 rounded-lg bg-primary/10 flex items-center justify-center flex-shrink-0">
-            <Sparkles className="w-4 h-4 text-primary" aria-hidden="true" />
+            
           </div>
           <div>
             <p className="text-sm font-semibold text-foreground">Upgrade to Pro</p>

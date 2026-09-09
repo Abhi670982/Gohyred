@@ -19,6 +19,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { GohyredLogo } from '@/components/ui/gohyred-logo';
 import { cn } from '@/lib/utils';
+import { fetchUserPlanStatus, clearApiCache } from '@/lib/api-helper';
 
 type NavLink = {
   href?: string;
@@ -84,21 +85,19 @@ export default function Navbar({ hideLogoOnDesktop = false }: { hideLogoOnDeskto
       const cachedIsPro = sessionStorage.getItem('gohyred_is_pro') === 'true';
       if (cachedIsPro) setIsPro(true);
 
-      fetch('/api/user-plan/status')
-        .then(res => res.json())
-        .then(data => {
-          if (data?.status) {
-            const statusPro = data.status.isPro;
-            setIsPro(statusPro);
-            sessionStorage.setItem('gohyred_is_pro', String(statusPro));
-          }
-        })
-        .catch(() => { });
+      fetchUserPlanStatus().then(data => {
+        if (data?.status) {
+          const statusPro = data.status.isPro;
+          setIsPro(statusPro);
+          sessionStorage.setItem('gohyred_is_pro', String(statusPro));
+        }
+      }).catch(() => {});
     }
   }, [isLoggedIn]);
 
   const handleSignOut = async () => {
     if (typeof window !== 'undefined') {
+      clearApiCache();
       sessionStorage.clear();
     }
     await signOut();
@@ -189,6 +188,7 @@ export default function Navbar({ hideLogoOnDesktop = false }: { hideLogoOnDeskto
                 <Link
                   key={link.label}
                   href={destination}
+                  prefetch={destination === '/startup-radar' ? false : undefined}
                   className={cn(
                     'px-4 py-2 rounded-lg text-sm font-medium transition-all duration-200 inline-flex items-center justify-center',
                     pathname === link.href
@@ -236,8 +236,8 @@ export default function Navbar({ hideLogoOnDesktop = false }: { hideLogoOnDeskto
                   {/* Plan badge */}
                   <span className={cn(
                     "text-[10px] font-semibold px-1.5 py-0.5 rounded-full border ml-0.5",
-                    isPro
-                      ? "bg-amber-500/10 text-amber-500 border-amber-500/20"
+                    isPro 
+                      ? "bg-amber-500/10 text-amber-500 border-amber-500/20" 
                       : "bg-muted text-muted-foreground border-border/60"
                   )} aria-label={`Current plan: ${isPro ? 'Pro' : 'Free'}`}>
                     {isPro ? 'Pro' : 'Free'}
@@ -246,7 +246,7 @@ export default function Navbar({ hideLogoOnDesktop = false }: { hideLogoOnDeskto
 
                 {/* Mobile/Tablet: full dropdown menu */}
                 <div className="lg:hidden">
-                  <DropdownMenu modal={true}>
+                  <DropdownMenu modal={false}>
                     <DropdownMenuTrigger asChild>
                       <button className="flex items-center gap-1.5 rounded-xl px-2 py-1.5 hover:bg-accent transition-colors cursor-pointer min-h-[40px]">
                         <Avatar className="w-7 h-7">
@@ -259,7 +259,7 @@ export default function Navbar({ hideLogoOnDesktop = false }: { hideLogoOnDeskto
                         <ChevronDown className="hidden sm:block w-3.5 h-3.5 text-muted-foreground" />
                       </button>
                     </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end" className="w-64 sm:w-72 max-h-[calc(100vh-80px)] overflow-y-auto scrollbar-thin rounded-2xl p-2 shadow-2xl border-border bg-popover/98 backdrop-blur-xl z-[9999]">
+                    <DropdownMenuContent align="end" className="w-60 rounded-2xl p-1.5 shadow-xl border-border bg-popover/95 backdrop-blur-md">
                       <div className="flex items-center gap-3 px-3 py-2.5 mb-1 bg-muted/40 rounded-xl">
                         <Avatar className="w-9 h-9 border border-border">
                           <AvatarImage src={user?.imageUrl} alt={getFullName()} />
@@ -415,7 +415,7 @@ export default function Navbar({ hideLogoOnDesktop = false }: { hideLogoOnDeskto
                   Startup Radar
                 </Link>
 
-                {/* 3. Features Link */}
+                {/* 4. Features Link */}
                 <Link
                   href="/#features"
                   onClick={() => setMobileMenuOpen(false)}
@@ -430,7 +430,7 @@ export default function Navbar({ hideLogoOnDesktop = false }: { hideLogoOnDeskto
                 </Link>
 
 
-                {/* 4. Pricing Link */}
+                {/* 5. Pricing Link */}
                 <Link
                   href="/pricing"
                   onClick={() => setMobileMenuOpen(false)}

@@ -1,0 +1,598 @@
+/**
+ * Startup Radar — Admin Verified Locations (DB + geocode layer)
+ *
+ * Implements the ADMIN VERIFIED LOCATION workflow on top of the EXISTING
+ * location registry (startup_locations + startup_location_enrichment). No
+ * parallel state system is introduced.
+ *
+ * RESOURCE CONTRACT (must be preserved by any change here):
+ *   LIST  → 2 indexed DB queries per page (page + total). ZERO external calls.
+ *   SAVE  → ≤1 primary geocoder request (plus Redis geocode-cache lookups),
+ *           one small transaction, ZERO or ONE Radar cache invalidation.
+ *   All filtering happens in PostgreSQL; nothing is loaded and filtered in JS.
+ */
+
+import { prisma } from "@/lib/prisma";
+import type { Prisma } from "@prisma/client";
+import type { LocationSource } from "@prisma/client";
+import {
+  geocodeHitMatchesAddress,
+} from "./address";
+import { isWithinDelhiNcr } from "./location-registry";
+import { geocodeAddress } from "./geocoder";
+import { getCachedGeocode, setCachedGeocode } from "./geocode-cache";
+import { syncRadarFlags } from "./location-registry";
+import { invalidateStartupRadarCache } from "./cache";
+import {
+  DEFAULT_PAGE_SIZE,
+  MAX_ADDRESS_LENGTH,
+  MAX_PAGE_SIZE,
+  MAX_SOURCE_URL_LENGTH,
+  MIN_SEARCH_LENGTH,
+  adminAddressHash,
+  deriveQueueStatus,
+  isStreetLevelGeocodeCategory,
+  manualPinMatchesAddressCity,
+  validateAdminAddress,
+  validateManualPin,
+  type ValidatedAddress,
+} from "./admin-location-validation";
+
+// ── Queue listing (cheap, indexed, paginated) ─────────────────────────────
+
+export interface AdminQueueItem {
+  startupId: string;
+  name: string;
+  website: string | null;
+  city: string | null;
+  /** Human-facing status label derived from enrichment/admin state. */
+  statusLabel: string;
+  statusTone: "pending" | "retrying" | "exhausted" | "submitted";
+  enrichmentStatus: string | null;
+  attempts: number;
+  lastErrorCategory: string | null;
+  createdAt: string;
+}
+
+export interface AdminQueuePage {
+  items: AdminQueueItem[];
+  nextCursor: string | null;
+  total: number;
+}
+
+/** Sort key for keyset pagination: (createdAt DESC, id DESC). */
+type CursorPayload = { c: string; i: string };
+
+/** Exported for unit tests. */
+export function encodeCursor(row: { createdAt: Date; id: string }): string {
+  return Buffer.from(JSON.stringify({ c: row.createdAt.toISOString(), i: row.id })).toString("base64url");
+}
+
+/** Exported for unit tests. */
+export function decodeCursor(raw: string | null): CursorPayload | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(raw, "base64url").toString("utf8")) as Partial<CursorPayload>;
+    if (typeof parsed.c !== "string" || typeof parsed.i !== "string") return null;
+    const date = new Date(parsed.c);
+    if (Number.isNaN(date.getTime())) return null;
+    return { c: parsed.c, i: parsed.i };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * PostgreSQL queue filter — the single source of truth for eligibility.
+ *
+ * A startup is in the queue iff:
+ *   - no radar-eligible location exists (no current marker), AND
+ *   - no verified MANUAL location exists (nothing admin-approved), AND
+ *   - its enrichment row is missing OR adminState != ADMIN_RESOLVED
+ *
+ * The two NOT EXISTS clauses are index-backed anti-joins over
+ * startup_locations(startupId, isRadarEligible) — never a full scan.
+ * Exported for unit tests (asserts the filter is relational, not JS-side).
+ */
+export function buildQueueWhere(search: string | null): Prisma.StartupWhereInput {
+  const where: Prisma.StartupWhereInput = {
+    AND: [
+      { locations: { none: { isRadarEligible: true } } },
+      { locations: { none: { source: "MANUAL", verified: true } } },
+      {
+        OR: [
+          { locationEnrichment: { is: null } },
+          { locationEnrichment: { adminState: { not: "ADMIN_RESOLVED" } } },
+        ],
+      },
+    ],
+  };
+  if (search) {
+    where.name = { contains: search, mode: "insensitive" };
+  }
+  return where;
+}
+
+/**
+ * List startups needing location review. ONE indexed page query + ONE count.
+ * Cursor (keyset) pagination on (createdAt DESC, id DESC) keeps deep pages
+ * bounded — offset pagination is deliberately NOT used.
+ */
+export async function listStartupsNeedingLocation(options: {
+  cursor?: string | null;
+  pageSize?: number;
+  search?: string | null;
+}): Promise<AdminQueuePage> {
+  const pageSize = Math.min(MAX_PAGE_SIZE, Math.max(1, Math.trunc(options.pageSize || DEFAULT_PAGE_SIZE)));
+  let search = (options.search || "").trim();
+  if (search && search.length < MIN_SEARCH_LENGTH) search = ""; // too short → ignore, not scan
+  const cursor = decodeCursor(options.cursor || null);
+
+  const where = buildQueueWhere(search || null);
+
+  // Keyset predicate: strictly after the cursor in (createdAt DESC, id DESC).
+  const effectiveWhere: Prisma.StartupWhereInput = cursor
+    ? {
+        AND: [
+          where,
+          {
+            OR: [
+              { createdAt: { lt: new Date(cursor.c) } },
+              { AND: [{ createdAt: { equals: new Date(cursor.c) } }, { id: { lt: cursor.i } }] },
+            ],
+          },
+        ],
+      }
+    : where;
+
+  const rows = await prisma.startup.findMany({
+    where: effectiveWhere,
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take: pageSize + 1, // one extra row detects the next page without a count
+    select: {
+      id: true,
+      name: true,
+      website: true,
+      domain: true,
+      city: true,
+      createdAt: true,
+      locationEnrichment: {
+        select: { status: true, attempts: true, lastErrorCategory: true, adminState: true },
+      },
+    },
+  });
+
+  const hasMore = rows.length > pageSize;
+  const pageRows = hasMore ? rows.slice(0, pageSize) : rows;
+
+  // ONE extra count query per page (bounded by the same indexed predicate).
+  const total = await prisma.startup.count({ where });
+
+  const items: AdminQueueItem[] = pageRows.map((row) => {
+    const enrichment = row.locationEnrichment;
+    const status = deriveQueueStatus({
+      enrichmentStatus: enrichment?.status ?? null,
+      adminState: enrichment?.adminState ?? "NONE",
+      attempts: enrichment?.attempts ?? 0,
+      lastErrorCategory: enrichment?.lastErrorCategory ?? null,
+    });
+    return {
+      startupId: row.id,
+      name: row.name,
+      website: row.website || row.domain || null,
+      city: row.city,
+      statusLabel: status.label,
+      statusTone: status.tone,
+      enrichmentStatus: enrichment?.status ?? null,
+      attempts: enrichment?.attempts ?? 0,
+      lastErrorCategory: enrichment?.lastErrorCategory ?? null,
+      createdAt: row.createdAt.toISOString(),
+    };
+  });
+
+  const last = pageRows[pageRows.length - 1];
+  return {
+    items,
+    nextCursor: hasMore && last ? encodeCursor(last) : null,
+    total,
+  };
+}
+
+// ── Admin verification (validate → geocode once → verify → store) ─────────
+
+export type AdminVerifyErrorCode =
+  | "invalid_startup"
+  | "invalid_address"
+  | "invalid_coordinates"
+  | "missing_coordinates"
+  | "geocode_failed"
+  | "verification_failed"
+  | "not_ncr"
+  | "not_india"
+  | "pin_address_mismatch";
+
+export interface AdminVerifySuccess {
+  ok: true;
+  markerChanged: boolean;
+  location: {
+    id: string;
+    address: string;
+    city: string | null;
+    precision: string;
+    latitude: number;
+    longitude: number;
+    source: LocationSource;
+    isPrimary: boolean;
+    isRadarEligible: boolean;
+  };
+  message: string;
+}
+
+export interface AdminVerifyInput {
+  rawAddress: string;
+  /** Optional evidence URL (metadata only — never fetched, never trusted). */
+  sourceUrl?: string | null;
+  /**
+   * Manual pin mode: admin-selected exact office coordinates. When present
+   * the geocoder is NOT called (0 external calls) and these coordinates are
+   * saved exactly as selected after strict server-side validation.
+   */
+  manualPin?: { latitude: number; longitude: number } | null;
+}
+
+export interface AdminVerifyFailure {
+  ok: false;
+  code: AdminVerifyErrorCode;
+  message: string;
+}
+
+export type AdminVerifyResult = AdminVerifySuccess | AdminVerifyFailure;
+
+export interface AdminVerifyContext {
+  adminId: string;
+  adminEmail: string;
+}
+
+/** One primary geocoder request maximum per submission (hard requirement). */
+const MAX_GEOCODE_CALLS_PER_SUBMISSION = 1;
+
+/**
+ * Verify + store an admin-provided physical location for a startup.
+ *
+ * TWO MODES (the frontend is never trusted in either):
+ *   A. Geocoded — address only: geocode ONCE (cache-first), strict gates.
+ *   B. Manual pin — address + admin-selected coordinates: the geocoder is
+ *      NOT called (0 external calls); coordinates are validated server-side
+ *      (finite, in-range, inside Delhi NCR) and saved exactly as selected.
+ *      No jitter, no centroids, no inference.
+ *
+ * Flow (all server-side):
+ *   1. validate startup + address input (reject vague/insufficient input)
+ *   2. idempotency pre-check: identical verified address → no-op success
+ *   3. resolve coordinates (geocode-once OR validated manual pin)
+ *   4. strict verification: India, NCR bounds, (+ geocoder-only gates:
+ *      hit corroboration, street-level category)
+ *   5. store in ONE small transaction (location upsert + enrichment update)
+ *   6. recompute Radar flags deterministically (concurrency-safe primary)
+ *   7. invalidate the Radar cache EXACTLY ONCE when the marker set changed
+ *
+ * Failure at any verification step → NO marker, NO cache invalidation, the
+ * company stays in the queue, and the admin gets a specific reason.
+ */
+export async function verifyAndStoreAdminLocation(
+  startupId: string,
+  input: AdminVerifyInput,
+  ctx: AdminVerifyContext
+): Promise<AdminVerifyResult> {
+  const rawAddress = input?.rawAddress;
+  // ── 1. Input validation ─────────────────────────────────────────────
+  if (!startupId || typeof startupId !== "string") {
+    return { ok: false, code: "invalid_startup", message: "Startup id is required." };
+  }
+  if (typeof rawAddress !== "string" || rawAddress.length > MAX_ADDRESS_LENGTH + 1) {
+    return { ok: false, code: "invalid_address", message: "Invalid address payload." };
+  }
+  // Evidence URL: metadata only — never fetched, never trusted. Size-capped
+  // and scheme-checked so it can never become an SSRF vector.
+  let sourceUrl: string | null = null;
+  if (typeof input.sourceUrl === "string" && input.sourceUrl.trim()) {
+    const trimmed = input.sourceUrl.trim();
+    if (trimmed.length > MAX_SOURCE_URL_LENGTH) {
+      return { ok: false, code: "invalid_address", message: `Verification source URL is too long (max ${MAX_SOURCE_URL_LENGTH} characters).` };
+    }
+    if (!/^https?:\/\//i.test(trimmed)) {
+      return { ok: false, code: "invalid_address", message: "Verification source must be an http(s) URL." };
+    }
+    sourceUrl = trimmed;
+  }
+
+  const startup = await prisma.startup.findUnique({
+    where: { id: startupId },
+    select: { id: true, name: true, city: true, dataSource: true, latitude: true, longitude: true },
+  });
+  if (!startup) {
+    return { ok: false, code: "invalid_startup", message: "Startup not found." };
+  }
+
+  const validation = validateAdminAddress(rawAddress);
+  if (!validation.ok) {
+    return { ok: false, code: "invalid_address", message: validation.reason };
+  }
+  const address = validation;
+
+  // ── 2. Idempotency pre-check (no geocoder call, no invalidation) ────
+  const hash = adminAddressHash(address.fullAddress);
+  const existingIdentical = await prisma.startupLocation.findUnique({
+    where: { startupId_addressHash: { startupId, addressHash: hash } },
+    select: { id: true, latitude: true, longitude: true, isRadarEligible: true, verified: true },
+  });
+  if (existingIdentical && existingIdentical.verified && existingIdentical.latitude != null && existingIdentical.longitude != null) {
+    // Already verified with this exact address → nothing to do. Zero geocoder
+    // calls, zero cache invalidations, zero new rows.
+    return {
+      ok: true,
+      markerChanged: false,
+      location: {
+        id: existingIdentical.id,
+        address: address.fullAddress,
+        city: address.city,
+        precision: address.precision,
+        latitude: existingIdentical.latitude,
+        longitude: existingIdentical.longitude,
+        source: "MANUAL",
+        isPrimary: existingIdentical.isRadarEligible,
+        isRadarEligible: existingIdentical.isRadarEligible,
+      },
+      message: "This address was already verified for this company — nothing changed.",
+    };
+  }
+
+  // ── 3. Resolve coordinates (geocode-once OR validated manual pin) ──
+  let coordinates: Coordinates & { displayName: string | null; category: string | null };
+  let precision = address.precision;
+
+  if (input.manualPin) {
+    // MODE B: manual pin — ZERO external calls. Validate server-side; the
+    // admin's exact coordinates are saved as-is (never jittered/shifted).
+    const pin = validateManualPin(input.manualPin.latitude, input.manualPin.longitude);
+    if (!pin.ok) {
+      return { ok: false, code: pin.code, message: pin.message };
+    }
+    // Cheap consistency check with the EXISTING per-city REGIONS bounds —
+    // no reverse geocoding. A pin in a different NCR city than the address
+    // names is rejected ("any Delhi address + any random NCR point" guard).
+    const cityMatch = manualPinMatchesAddressCity(pin.latitude, pin.longitude, address.city);
+    if (cityMatch === false) {
+      return {
+        ok: false,
+        code: "pin_address_mismatch",
+        message: `The selected point is outside ${address.city} while the address names ${address.city}. Check the pin or the address.`,
+      };
+    }
+    coordinates = { latitude: pin.latitude, longitude: pin.longitude, displayName: null, category: null };
+    // The admin verified the exact office on a map — strongest precision.
+    precision = "EXACT_ADDRESS";
+  } else {
+    // MODE A: geocode exactly once (cache-first shared resolver). The
+    // resolver reuses the Redis geocode cache: a previously geocoded
+    // address costs ZERO external calls; a new address costs exactly ONE.
+    const resolved = await resolveAdminCoordinates(address.fullAddress);
+    if (!resolved) {
+      // A geocoder miss is NOT an invalid address. Offer the manual-pin
+      // fallback instead of rejecting the company.
+      return {
+        ok: false,
+        code: "geocode_failed",
+        message: "Address could not be automatically mapped. You can verify the office and place the marker manually.",
+      };
+    }
+    coordinates = resolved;
+  }
+
+  // ── 4. Strict verification ────────────────────────────────────────────
+  //
+  // MODE B (manual pin): validateManualPin() already confirmed finite numbers,
+  // valid geographic range, and inside Delhi NCR bounds. manualPinMatchesAddressCity()
+  // confirmed city consistency. There is NO geocoder display name — the admin
+  // placed the pin directly, so the India-displayName gate and the geocoder
+  // category gate must NOT run. Running verifyAdminGeocodeResult on a null
+  // displayName incorrectly rejects every manual pin with "outside India".
+  //
+  // MODE A (geocode): full verifyAdminGeocodeResult gates apply — hit
+  // corroboration, street-level category, India display name, NCR bounds.
+  if (!input.manualPin) {
+    const verification = verifyAdminGeocodeResult(address, coordinates);
+    if (!verification.ok) {
+      return { ok: false, code: verification.code, message: verification.message };
+    }
+  }
+
+  // ── 5. Store in ONE small transaction ───────────────────────────────
+  const now = new Date();
+  const stored = await prisma.$transaction(async (tx) => {
+    const location = await tx.startupLocation.upsert({
+      where: { startupId_addressHash: { startupId, addressHash: hash } },
+      create: {
+        startupId,
+        address: address.fullAddress,
+        streetAddress: address.fullAddress,
+        city: address.city,
+        region: null,
+        postalCode: address.postalCode,
+        country: "India",
+        latitude: coordinates.latitude,
+        longitude: coordinates.longitude,
+        source: "MANUAL" as LocationSource,
+        sourceUrl,
+        precision,
+        confidence: 0.95,
+        verified: true,
+        isPrimary: false, // recomputed by syncRadarFlags below
+        isRadarEligible: false, // recomputed below — never trusted from input
+        geocodeError: input.manualPin ? "Admin-placed pin (manual verification)." : null,
+        addressHash: hash,
+        verifiedByAdminId: ctx.adminId,
+        verifiedByAdminEmail: ctx.adminEmail,
+        lastVerifiedAt: now,
+        firstSeenAt: now,
+      },
+      update: {
+        // Last valid manual verification wins (documented policy). The
+        // (startupId, addressHash) key keeps every distinct address its own
+        // row; this branch updates the row for THIS address only.
+        address: address.fullAddress,
+        streetAddress: address.fullAddress,
+        city: address.city,
+        postalCode: address.postalCode,
+        latitude: coordinates.latitude,
+        longitude: coordinates.longitude,
+        source: "MANUAL" as LocationSource,
+        sourceUrl,
+        precision,
+        confidence: 0.95,
+        verified: true,
+        geocodeError: input.manualPin ? "Admin-placed pin (manual verification)." : null,
+        verifiedByAdminId: ctx.adminId,
+        verifiedByAdminEmail: ctx.adminEmail,
+        lastVerifiedAt: now,
+      },
+    });
+
+    await tx.startupLocationEnrichment.upsert({
+      where: { startupId },
+      create: {
+        id: `enrichment-${startupId}`,
+        startupId,
+        status: "SUCCEEDED",
+        adminState: "ADMIN_RESOLVED",
+        adminResolvedAt: now,
+        adminResolvedBy: ctx.adminEmail,
+        locationsFound: 1,
+        locationsRadarEligible: 0,
+      },
+      update: {
+        adminState: "ADMIN_RESOLVED",
+        adminResolvedAt: now,
+        adminResolvedBy: ctx.adminEmail,
+        status: "SUCCEEDED",
+        nextAttemptAt: null,
+        lastError: null,
+        lastErrorCategory: null,
+        cooldownReason: null,
+      },
+    });
+
+    return location;
+  });
+
+  // ── 6. Recompute Radar flags (deterministic primary selection) ──────
+  const flags = await syncRadarFlags(startupId);
+  const markerChanged = flags.eligible > 0;
+
+  // Keep the enrichment counters consistent with the registry.
+  await prisma.startupLocationEnrichment
+    .update({ where: { startupId }, data: { locationsRadarEligible: flags.eligible } })
+    .catch(() => {});
+
+  // Crawler startups must not keep legacy centroid coordinates — same
+  // corrective rule the auto-enrichment path applies.
+  if (startup.dataSource === "crawler" && (startup.latitude != null || startup.longitude != null)) {
+    await prisma.startup.update({
+      where: { id: startupId },
+      data: { latitude: null, longitude: null },
+    });
+  }
+
+  // ── 7. Invalidate the Radar cache EXACTLY ONCE, only on real change ─
+  if (markerChanged) {
+    try {
+      await invalidateStartupRadarCache();
+    } catch (err: any) {
+      // DB is the source of truth; the cache expires naturally. Never fail
+      // the request after a successful verification because of the cache.
+      console.warn("[Admin Location] Radar cache invalidation failed:", err?.message || err);
+    }
+  }
+
+  return {
+    ok: true,
+    markerChanged,
+    location: {
+      id: stored.id,
+      address: stored.address || address.fullAddress,
+      city: stored.city,
+      precision: stored.precision,
+      latitude: coordinates.latitude,
+      longitude: coordinates.longitude,
+      source: stored.source,
+      isPrimary: flags.primary?.id === stored.id,
+      isRadarEligible: true,
+    },
+    message: markerChanged
+      ? input.manualPin
+        ? "Admin-verified location saved — the marker is live on Startup Radar."
+        : "Location verified — the marker is live on Startup Radar."
+      : "Location stored but it is not currently Radar-eligible.",
+  };
+}
+
+// ── Geocode + verification internals ──────────────────────────────────────
+
+interface Coordinates {
+  latitude: number;
+  longitude: number;
+}
+
+/**
+ * Geocode ONE address with the shared bounded resolver. Mirrors
+ * resolveAddressCoordinates() but returns the display name so the admin flow
+ * can run its strict verification, and never writes a rejected hit to cache.
+ * At most ONE geocoder request per submission (the Redis cache absorbs
+ * identical retries).
+ */
+async function resolveAdminCoordinates(fullAddress: string): Promise<(Coordinates & { displayName: string | null; category: string | null }) | null> {
+  const cached = await getCachedGeocode(fullAddress);
+  if (cached && cached.latitude != null && cached.longitude != null) {
+    return { latitude: cached.latitude, longitude: cached.longitude, displayName: cached.displayName, category: cached.category };
+  }
+  const result = await geocodeAddress(fullAddress);
+  if (!result) return null;
+  if (!geocodeHitMatchesAddress(result.displayName, fullAddress)) {
+    return null; // wrong-place hit → rejected, NOT cached
+  }
+  await setCachedGeocode(fullAddress, {
+    latitude: result.latitude,
+    longitude: result.longitude,
+    displayName: result.displayName,
+    category: result.category,
+  });
+  return { latitude: result.latitude, longitude: result.longitude, displayName: result.displayName, category: result.category };
+}
+
+type VerificationStep =
+  | { ok: true }
+  | { ok: false; code: "verification_failed" | "not_ncr" | "not_india"; message: string };
+
+/**
+ * Strict verification of a geocoder hit for admin submission. Order matters:
+ * coordinate sanity → hit corroboration (already applied in the resolver) →
+ * street-level category → India → NCR bounds.
+ */
+function verifyAdminGeocodeResult(address: ValidatedAddress, hit: Coordinates & { displayName: string | null; category: string | null }): VerificationStep {
+  const { latitude, longitude } = hit;
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) {
+    return { ok: false, code: "verification_failed", message: "Location could not be verified — the geocoder returned invalid coordinates." };
+  }
+  if (!isStreetLevelGeocodeCategory(hit.category)) {
+    return { ok: false, code: "verification_failed", message: "Location could not be verified — the result is an area-level match, not a specific address. Please provide a more specific address." };
+  }
+  // India gate: the geocoder queries with countrycodes=in, and the hit's
+  // display name must still name India (defense for cached/legacy entries).
+  if (!hit.displayName || !/\bindia\b/i.test(hit.displayName)) {
+    return { ok: false, code: "not_india", message: "Location could not be verified — the resolved point is outside India. Startup Radar covers Delhi NCR (India) only." };
+  }
+  if (!isWithinDelhiNcr(latitude, longitude)) {
+    return { ok: false, code: "not_ncr", message: "Location could not be verified — the resolved point is outside Delhi NCR. Startup Radar covers Delhi NCR only." };
+  }
+  return { ok: true };
+}

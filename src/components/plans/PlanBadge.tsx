@@ -1,7 +1,7 @@
 'use client';
 
 import { cn } from '@/lib/utils';
-import { Sparkles, Zap } from 'lucide-react';
+import { Zap } from 'lucide-react';
 
 interface PlanBadgeProps {
   planId: string | null | undefined;
@@ -28,7 +28,7 @@ export function PlanBadge({ planId, className, size = 'md' }: PlanBadgeProps) {
           className
         )}
       >
-        <Sparkles className={cn('text-amber-500', size === 'sm' ? 'w-3 h-3' : 'w-3.5 h-3.5')} aria-hidden="true" />
+        <Zap className={cn('text-amber-500', size === 'sm' ? 'w-3 h-3' : 'w-3.5 h-3.5')} aria-hidden="true" />
         PRO{isYearly ? ' YEARLY' : ' MONTHLY'}
       </span>
     );

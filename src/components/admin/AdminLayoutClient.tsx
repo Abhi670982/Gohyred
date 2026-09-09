@@ -28,6 +28,7 @@ import {
   Mail,
   CreditCard,
   Clock,
+  MapPin,
 } from "lucide-react";
 import { GohyredLogo } from "@/components/ui/gohyred-logo";
 
@@ -81,6 +82,7 @@ export default function AdminLayoutClient({ children, adminUser }: AdminLayoutCl
     { name: "Crawler Monitoring", href: "/admin/crawler", icon: Activity },
     { name: "Companies", href: "/admin/companies", icon: Building2 },
     { name: "Startup Submissions", href: "/admin/startup-submissions", icon: Building2 },
+    { name: "Startup Locations", href: "/admin/startup-locations", icon: MapPin },
     { name: "Resume & AI", href: "/admin/resume-ai", icon: FileText },
     { name: "Analytics", href: "/admin/analytics", icon: BarChart3 },
     { name: "Billing", href: "/admin/billing", icon: CreditCard },

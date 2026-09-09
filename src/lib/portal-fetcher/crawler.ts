@@ -676,6 +676,19 @@ export async function crawlPortalJobs(options: CrawlOptions = {}) {
         allUnifiedJobs.push(...unifiedPortalJobs);
         totalProviderRequests += sourceProviderRequests;
 
+        // ── CACHE INVALIDATION: bump versions so stale portal cache is bypassed ──
+        if (persist.jobsInserted > 0 || persist.jobsUpdated > 0 || closedJobs > 0) {
+          try {
+            const { bumpJobsVersion, bumpSourceVersion } = await import("../jobs-cache");
+            await bumpJobsVersion();
+            await bumpSourceVersion("portals");
+            await bumpSourceVersion(portal);
+            console.log(`[Crawler] Bumped cache versions for ${portal} (${persist.jobsInserted} new, ${persist.jobsUpdated} updated, ${closedJobs} closed)`);
+          } catch (vErr: any) {
+            console.warn(`[Crawler] Failed bumping cache versions for ${portal}:`, vErr.message);
+          }
+        }
+
         const result: PerSourceCrawlResult = {
           portal,
           status: "success",

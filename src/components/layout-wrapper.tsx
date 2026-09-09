@@ -33,12 +33,18 @@ export default function LayoutWrapper({ children }: { children: React.ReactNode 
     (path) => pathname === path || (path !== '/' && pathname.startsWith(path + '/'))
   );
 
+  // Check if current route is a public content page (about, blog, legal)
+  // These should render a normal navbar without the dashboard sidebar, even if logged in.
+  const isPublicContentRoute = ['/about', '/blog', '/privacy-policy', '/terms-of-service', '/cookie-policy', '/gdpr-compliance', '/refund-policy', '/contact'].some(
+    (path) => pathname === path || pathname.startsWith(path + '/')
+  );
+
   if (!isPortalRoute) {
     return <>{children}</>;
   }
 
-  // If user is not logged in, do not render the sidebar
-  if (isLoaded && !isSignedIn) {
+  // If user is not logged in, OR if it's a public content route, render standalone layout without sidebar
+  if ((isLoaded && !isSignedIn) || isPublicContentRoute) {
     return (
       <div className="flex flex-col min-h-screen bg-background">
         <Navbar />
@@ -49,15 +55,15 @@ export default function LayoutWrapper({ children }: { children: React.ReactNode 
     );
   }
 
-  // Check if current route is startup radar
-  const isStartupRadar = pathname === '/startup-radar' || pathname.startsWith('/startup-radar/');
+  // Check if current route is startup radar map (NOT company profile pages)
+  const isStartupRadarMap = pathname === '/startup-radar';
 
   return (
     <div className="flex h-screen w-full overflow-hidden bg-background">
       <Sidebar />
       <div className="flex-1 flex flex-col min-w-0 h-screen relative">
         <Navbar hideLogoOnDesktop={true} />
-        <main className={cn("flex-1 flex flex-col min-h-0 pb-16 lg:pb-0", isStartupRadar ? "overflow-hidden" : "overflow-y-auto")}>
+        <main className={cn("flex-1 flex flex-col min-h-0 pb-16 lg:pb-0", isStartupRadarMap ? "overflow-hidden" : "overflow-y-auto")}>
           {children}
         </main>
         <MobileBottomNav />

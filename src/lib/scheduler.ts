@@ -24,6 +24,19 @@ export interface SchedulerRegisterResult {
  * identified by CAREERS_SCHEDULER_ID, preventing duplicate recurring schedules across worker restarts.
  */
 export async function registerCareersScheduler(): Promise<SchedulerRegisterResult> {
+  // ── CRAWLER_ENABLED feature flag ──
+  const crawlerEnabled = (process.env.CRAWLER_ENABLED ?? "true").toLowerCase();
+  if (crawlerEnabled === "false" || crawlerEnabled === "0") {
+    console.log("[Scheduler] CRAWLER_ENABLED=false — Company Careers scheduler will NOT be registered.");
+    return {
+      registered: false,
+      schedulerId: CAREERS_SCHEDULER_ID,
+      cadenceMs: CAREERS_SCHEDULE_EVERY_MS,
+      cadenceHours: 8,
+      runsPerDay: 3,
+    };
+  }
+
   const queue = getCrawlQueue();
   
   if (!queue) {
@@ -108,6 +121,19 @@ export const PORTALS_SCHEDULER_ID = "portals-scheduled-crawl-scheduler";
 export const PORTALS_SCHEDULE_EVERY_MS = 24 * 60 * 60 * 1000; // 24 hours in ms
 
 export async function registerPortalsScheduler(): Promise<SchedulerRegisterResult> {
+  // ── CRAWLER_ENABLED feature flag ──
+  const crawlerEnabled = (process.env.CRAWLER_ENABLED ?? "true").toLowerCase();
+  if (crawlerEnabled === "false" || crawlerEnabled === "0") {
+    console.log("[Scheduler] CRAWLER_ENABLED=false — Portal scheduler will NOT be registered.");
+    return {
+      registered: false,
+      schedulerId: PORTALS_SCHEDULER_ID,
+      cadenceMs: PORTALS_SCHEDULE_EVERY_MS,
+      cadenceHours: 24,
+      runsPerDay: 1,
+    };
+  }
+
   console.log("[Scheduler] registerPortalsScheduler is disabled. Portal crawling is managed exclusively by GitHub Actions.");
   return {
     registered: false,

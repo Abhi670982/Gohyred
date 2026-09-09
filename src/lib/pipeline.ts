@@ -62,6 +62,17 @@ export const MAX_RESULT_TARGET = 50;
 export const MAX_AGE_HOURS = 168; // 7 days (168h)
 
 /**
+ * Emergency safety guard: maximum number of jobs returned by any single
+ * unpaginated query. Prevents multi-megabyte Supabase egress when queries
+ * load ALL active jobs into memory for relevance scoring.
+ *
+ * Set to 2000 — enough for accurate scoring while capping egress.
+ * Queries that truly need all rows (e.g. global dedup) should still
+ * respect this limit for production safety.
+ */
+export const MAX_SAFE_QUERY_LIMIT = 2000;
+
+/**
  * Company-career page crawls rarely tag jobs with skills (most rows have empty
  * skills arrays and one-line descriptions), so the explicit skill matcher finds
  * very few matches there. As a fallback, a job whose TITLE names a broad tech
@@ -273,10 +284,12 @@ export async function queryCareersJobs(params: {
   }
 
   // For 'relevance' mode we fetch ALL active careers jobs and sort purely by relevance tier in memory.
+  // Safety guard: cap at MAX_SAFE_QUERY_LIMIT to prevent multi-megabyte egress.
   const candidateJobs = await prisma.job.findMany({
     where: baseWhere,
     select: JOB_LIST_SELECT,
     orderBy: [{ postedAtDate: "desc" }, { id: "desc" }],
+    take: MAX_SAFE_QUERY_LIMIT,
   });
 
   // Server-side global dedup: even if a stray duplicate row existed in the DB,
@@ -747,6 +760,7 @@ export async function runSourceSync(
                   data: {
                     title: unified.title,
                     company: unified.company,
+                    normalizedCompany: unified.company.toLowerCase().trim(),
                     companyLogo: unified.companyLogoUrl || unified.company.charAt(0),
                     companyColor: getCompanyColor(source),
                     location: unified.location || "Remote",
@@ -988,6 +1002,7 @@ export async function runSourceSync(
               data: {
                 title: unified.title,
                 company: unified.company,
+                normalizedCompany: unified.company.toLowerCase().trim(),
                 companyLogo: unified.companyLogoUrl || unified.company.charAt(0),
                 companyColor: getCompanyColor(source),
                 location: unified.location || "Remote",
@@ -1115,6 +1130,39 @@ export async function runSourceSync(
       });
     } catch (pgErr) {
       console.error("Error logging success in PG:", pgErr);
+    }
+
+    // ── CACHE INVALIDATION: bump versions so stale cache entries are bypassed ──
+    try {
+      const { bumpJobsVersion, bumpSourceVersion } = await import("./jobs-cache");
+      await bumpJobsVersion();
+      if (source === "careers") {
+        await bumpSourceVersion("careers");
+      } else {
+        await bumpSourceVersion("portals");
+      }
+      console.log(`[Pipeline] Bumped cache versions after ${source} crawl (${jobsAdded} new, ${jobsUpdated} updated)`);
+    } catch (vErr: any) {
+      console.warn(`[Pipeline] Failed bumping cache versions for ${source}:`, vErr.message);
+    }
+
+    // ── STARTUP RADAR ENRICHMENT (post-persistence, non-blocking) ────
+    if (jobsAdded > 0 || jobsUpdated > 0) {
+      try {
+        const { syncStartupsFromJobBatch } = await import("./startup-radar/batch-enrichment");
+        const enrichedJobs = newJobsList.length > 0 ? newJobsList : [];
+        // Also include updated jobs from the allRawJobs list if available
+        const enrichmentResult = await syncStartupsFromJobBatch(enrichedJobs);
+        if (enrichmentResult.startupsCreated > 0 || enrichmentResult.startupsUpdated > 0) {
+          console.log(
+            `[Pipeline] Startup Radar enrichment: ${enrichmentResult.startupsCreated} created, ` +
+            `${enrichmentResult.startupsUpdated} updated, ${enrichmentResult.enrichmentQueued} queued for location enrichment`
+          );
+        }
+      } catch (enrichErr: any) {
+        // NON-FATAL: startup enrichment failure must never lose persisted jobs
+        console.warn(`[Pipeline] Startup Radar enrichment failed (jobs are safe):`, enrichErr.message);
+      }
     }
 
     const metrics = {

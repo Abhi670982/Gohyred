@@ -27,7 +27,7 @@ const ICON_MAP = {
 
 
 
-import { safeJsonResponse } from '@/lib/api-helper';
+import { safeJsonResponse, fetchUserPlanStatus } from '@/lib/api-helper';
 
 export default function PricingPage() {
   const [currentPlanId, setCurrentPlanId] = useState<string>('free');
@@ -45,8 +45,7 @@ export default function PricingPage() {
 
     async function loadStatus() {
       try {
-        const res = await fetch('/api/user-plan/status');
-        const data = await safeJsonResponse(res, 'Could not fetch subscription status');
+        const data = await fetchUserPlanStatus();
         if (data && data.status) {
           const newPlanId = data.status.planId;
           setCurrentPlanId(newPlanId);

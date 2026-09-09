@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getActiveJobWhereClause } from "@/lib/job-freshness";
+import { getOrRebuildPublicStartups } from "@/lib/startup-radar/cache";
 import { ingestStartupsFromJobs, isIngestionNeeded } from "@/lib/startup-radar/startup-ingestion";
-import { getCachedPublicStartups, setCachedPublicStartups } from "@/lib/startup-radar/cache";
+import { getRadarMarkerByStartup } from "@/lib/startup-radar/location-registry";
+import { REGIONS } from "@/lib/startup-radar/constants";
 
 export const dynamic = "force-dynamic";
 
@@ -10,11 +11,21 @@ export const dynamic = "force-dynamic";
 let ingestionInProgress = false;
 
 /**
- * Auto-trigger ingestion when the startup table is empty.
+ * Emergency empty-dataset recovery.
+ *
+ * Only invoked when the served dataset is empty (cache miss + empty rebuild),
+ * and gated by a 15-minute per-process cooldown so the startup.count() check
+ * never runs on the hot path — a warm-cache request performs ZERO DB queries.
  * Runs in background — does NOT block the API response.
  */
+const INGESTION_CHECK_COOLDOWN_MS = 15 * 60 * 1000;
+let lastIngestionCheck = 0;
+
 async function triggerIngestionIfNeeded(): Promise<void> {
   if (ingestionInProgress) return;
+  const now = Date.now();
+  if (now - lastIngestionCheck < INGESTION_CHECK_COOLDOWN_MS) return;
+  lastIngestionCheck = now;
   try {
     const needed = await isIngestionNeeded();
     if (!needed) return;
@@ -22,7 +33,7 @@ async function triggerIngestionIfNeeded(): Promise<void> {
     console.log("[Startup Radar] Table empty — triggering auto-ingestion...");
     ingestStartupsFromJobs()
       .then((result) => {
-        console.log(`[Startup Radar] Auto-ingestion complete: ${result.created} created, ${result.geocoded} geocoded`);
+        console.log(`[Startup Radar] Auto-ingestion complete: ${result.created} created, ${result.enrichmentQueued} queued for location enrichment`);
       })
       .catch((err) => {
         console.error("[Startup Radar] Auto-ingestion failed:", err);
@@ -36,102 +47,118 @@ async function triggerIngestionIfNeeded(): Promise<void> {
 }
 
 /**
- * Fetches all public approved startups from database and maps active job counts.
+ * Build the complete public startup dataset from DB.
+ * This is the REBUILD function — only called on cache miss or stale cache.
+ *
+ * Uses precomputed activeJobCount on Startup records.
+ * NO request-time startup × jobs matching.
  */
-async function fetchAllPublicStartupsWithJobs() {
-  const startups = await prisma.startup.findMany({
-    where: { verified: true },
-    orderBy: { createdAt: "desc" },
-  });
-
-  if (startups.length === 0) {
-    const fallbackStartups = await prisma.startup.findMany({
-      orderBy: { createdAt: "desc" },
-    });
-    if (fallbackStartups.length === 0) return [];
-    return processStartupsWithJobs(fallbackStartups);
-  }
-
-  return processStartupsWithJobs(startups);
+/**
+ * Coordinate guard: Startup Radar serves Delhi NCR only. Startups whose stored
+ * coordinates fall outside the NCR envelope are excluded from the public
+ * dataset so no out-of-region marker can ever be displayed. Rows without
+ * coordinates yet keep their existing behavior.
+ */
+function isWithinDelhiNcr(latitude: number | null, longitude: number | null): boolean {
+  if (latitude == null || longitude == null) return true;
+  const [south, west, north, east] = REGIONS["Delhi NCR"].bounds;
+  return latitude >= south && latitude <= north && longitude >= west && longitude <= east;
 }
 
-
+/** Projection used for every public dataset rebuild. */
+const PUBLIC_STARTUP_SELECT = {
+  id: true,
+  name: true,
+  slug: true,
+  logoUrl: true,
+  website: true,
+  domain: true,
+  description: true,
+  sector: true,
+  fundingStage: true,
+  location: true,
+  area: true,
+  city: true,
+  latitude: true,
+  longitude: true,
+  employeeCountRange: true,
+  verified: true,
+  dataSource: true,
+  activeJobCount: true,
+  createdAt: true,
+} as const;
 
 /**
- * Maps active job counts back to startups using batched query matching
+ * Map a startup row to its public dataset entry.
+ *
+ * DATA-INTEGRITY RULE: crawler-discovered startups were historically stamped
+ * with city-centroid coordinates geocoded from job locations (the root cause
+ * of the fake clusters). Those legacy values are NEVER served again. A crawler
+ * startup's coordinates come exclusively from its verified registry location
+ * (isRadarEligible). Coordinate-less startups remain in the dataset for the
+ * list/grid views but carry null latitude/longitude, so they produce NO map
+ * marker until a real office is verified. Manually curated startups keep
+ * their coordinates as before.
  */
-async function processStartupsWithJobs(startups: any[]) {
-  const activeJobClause = getActiveJobWhereClause();
+async function buildPublicEntries(rows: Array<Record<string, any>>): Promise<any[]> {
+  const crawlerRows = rows.filter((s) => s.dataSource === "crawler");
+  const markers =
+    crawlerRows.length > 0 ? await getRadarMarkerByStartup(crawlerRows.map((s) => s.id)) : new Map<string, any>();
 
-  const activeJobs = await prisma.job.findMany({
-    where: activeJobClause,
-    select: { company: true },
+  return rows
+    .filter((s) => s.activeJobCount > 0)
+    .map((s) => {
+      const entry: Record<string, any> = { ...s };
+      if (s.dataSource === "crawler") {
+        const marker = markers.get(s.id);
+        entry.latitude = marker ? marker.latitude : null;
+        entry.longitude = marker ? marker.longitude : null;
+        if (marker && marker.city) entry.city = marker.city;
+        if (marker && marker.address) entry.location = marker.address;
+      }
+      entry.hiring = true;
+      entry.createdAt = s.createdAt.toISOString();
+      return entry;
+    })
+    .filter((s: any) => isWithinDelhiNcr(s.latitude, s.longitude));
+}
+
+async function rebuildPublicDataset(): Promise<any[]> {
+  // Fetch verified startups or crawler-discovered startups (with precomputed activeJobCount)
+  const startups = await prisma.startup.findMany({
+    where: { OR: [{ verified: true }, { dataSource: "crawler" }] },
+    orderBy: { createdAt: "desc" },
+    select: PUBLIC_STARTUP_SELECT,
   });
 
-  // Build a map of normalized company name → count
-  const jobCountByCompany = new Map<string, number>();
-  for (const job of activeJobs) {
-    const key = job.company.toLowerCase().trim();
-    jobCountByCompany.set(key, (jobCountByCompany.get(key) || 0) + 1);
+  // If no verified startups, fallback to all startups
+  if (startups.length === 0) {
+    const fallback = await prisma.startup.findMany({
+      orderBy: { createdAt: "desc" },
+      select: PUBLIC_STARTUP_SELECT,
+    });
+    if (fallback.length === 0) return [];
+    return buildPublicEntries(fallback as any);
   }
 
-  // Map counts back to startups using name matching
-  return startups.map((startup) => {
-    const startupNameLower = startup.name.toLowerCase().trim();
-
-    let activeJobCount = jobCountByCompany.get(startupNameLower) || 0;
-
-    if (activeJobCount === 0) {
-      for (const [companyName, count] of jobCountByCompany) {
-        if (
-          companyName.includes(startupNameLower) ||
-          startupNameLower.includes(companyName)
-        ) {
-          const shorter = companyName.length < startupNameLower.length ? companyName : startupNameLower;
-          const longer = companyName.length < startupNameLower.length ? startupNameLower : companyName;
-          if (shorter.length / longer.length >= 0.6) {
-            activeJobCount = count;
-            break;
-          }
-        }
-      }
-    }
-
-    return {
-      id: startup.id,
-      name: startup.name,
-      slug: startup.slug,
-      logoUrl: startup.logoUrl,
-      website: startup.website,
-      domain: startup.domain,
-      description: startup.description,
-      sector: startup.sector,
-      fundingStage: startup.fundingStage,
-      location: startup.location,
-      area: startup.area,
-      city: startup.city,
-      latitude: startup.latitude,
-      longitude: startup.longitude,
-      employeeCountRange: startup.employeeCountRange,
-      verified: startup.verified,
-      dataSource: startup.dataSource,
-      activeJobCount,
-      hiring: activeJobCount > 0,
-      createdAt: startup.createdAt.toISOString(),
-    };
-  });
+  return buildPublicEntries(startups as any);
 }
 
 /**
  * GET /api/map/startups
  *
  * Returns public startup data with active job counts.
- * Uses a 5-minute caching layer (`getCachedPublicStartups` / `setCachedPublicStartups`).
+ *
+ * Architecture:
+ *   - L1: In-memory cache (sub-ms)
+ *   - L2: Redis cache (shared)
+ *   - L3: Controlled DB rebuild (only on cache miss/stale)
+ *
+ * Normal cache hit: PostgreSQL = 0 queries
+ * Cache miss: single controlled rebuild
+ * Stale cache: serve stale + background rebuild
  */
 export async function GET(req: NextRequest) {
-  // Auto-trigger ingestion if startup table is empty (non-blocking)
-  triggerIngestionIfNeeded();
-
   try {
     const { searchParams } = new URL(req.url);
 
@@ -141,68 +168,92 @@ export async function GET(req: NextRequest) {
     const sector = (searchParams.get("sector") || "").trim().toLowerCase();
     const fundingStage = searchParams.get("fundingStage") || "";
     const hiringOnly = searchParams.get("hiring") === "true";
-    const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10));
-    const limit = Math.min(100, Math.max(1, parseInt(searchParams.get("limit") || "50", 10)));
+    // mode=dataset returns ALL filtered startups (no pagination) — used by the map
+    // on initial load to ensure every eligible startup is displayed.
+    const mode = searchParams.get("mode") || "paginated";
+    const isDatasetMode = mode === "dataset";
+    const page = isDatasetMode ? 1 : Math.max(1, parseInt(searchParams.get("page") || "1", 10));
+    const limit = isDatasetMode ? 99999 : Math.min(100, Math.max(1, parseInt(searchParams.get("limit") || "50", 10)));
 
-    // 1. Try retrieving public dataset from 5-minute cache layer
-    let allPublicStartups = await getCachedPublicStartups<any[]>();
-
-    // 2. On cache miss: fetch fresh data from database and update 5-minute cache
-    if (!allPublicStartups) {
-      allPublicStartups = await fetchAllPublicStartupsWithJobs();
-      if (allPublicStartups && allPublicStartups.length > 0) {
-        await setCachedPublicStartups(allPublicStartups);
-      }
-    }
+    // Get cached or rebuilt dataset (single-flight protected)
+    const allPublicStartups = await getOrRebuildPublicStartups(rebuildPublicDataset);
 
     if (!allPublicStartups || allPublicStartups.length === 0) {
+      // Emergency recovery ONLY when the dataset is genuinely empty. Cooldown-
+      // gated, so the normal hot path never touches the DB for this check.
+      triggerIngestionIfNeeded();
       return NextResponse.json({
         success: true,
         data: [],
         pagination: { page, limit, totalCount: 0, totalPages: 1 },
-        meta: { scope: "Delhi NCR", jobSource: "existing_gohyred_jobs" },
+        meta: { scope: "Delhi NCR", jobSource: "precomputed" },
       });
     }
 
-    // 3. Filter the cached/fresh public dataset based on query parameters
+    // Filter the cached dataset (all in-memory, no DB)
     let filtered = allPublicStartups;
 
     if (search) {
       filtered = filtered.filter(
-        (s) =>
+        (s: any) =>
           s.name.toLowerCase().includes(search) ||
           (s.description && s.description.toLowerCase().includes(search)) ||
           (s.sector && s.sector.toLowerCase().includes(search))
       );
     }
 
-    if (area && area !== "all areas") {
+    // Filter by city (reliable — populated during ingestion)
+    // The "area" frontend filter maps to city names: Delhi, Gurugram, etc.
+    // Also support the "area" param as fallback for manually-set area fields.
+    const regionFilter = area && area !== "all areas" ? area : (city && city !== "all cities" ? city : "");
+    if (regionFilter) {
       filtered = filtered.filter(
-        (s) => s.area && s.area.toLowerCase().includes(area)
-      );
-    }
-
-    if (city && city !== "all cities") {
-      filtered = filtered.filter(
-        (s) => s.city && s.city.toLowerCase().includes(city)
+        (s: any) => {
+          // Primary: match against city field (reliable, populated during ingestion)
+          if (s.city && s.city.toLowerCase().includes(regionFilter)) return true;
+          // Fallback: match against area field (for manually-set startups)
+          if (s.area && s.area.toLowerCase().includes(regionFilter)) return true;
+          return false;
+        }
       );
     }
 
     if (sector && sector !== "all sectors") {
       filtered = filtered.filter(
-        (s) => s.sector && s.sector.toLowerCase().includes(sector)
+        (s: any) => s.sector && s.sector.toLowerCase().includes(sector)
       );
     }
 
     if (fundingStage && fundingStage !== "All Stages") {
-      filtered = filtered.filter((s) => s.fundingStage === fundingStage);
+      filtered = filtered.filter((s: any) => s.fundingStage === fundingStage);
     }
 
     if (hiringOnly) {
-      filtered = filtered.filter((s) => s.hiring);
+      filtered = filtered.filter((s: any) => s.hiring);
     }
 
     const totalCount = filtered.length;
+
+    if (isDatasetMode) {
+      // Dataset mode: return ALL filtered startups (for map initial load)
+      return NextResponse.json({
+        success: true,
+        data: filtered,
+        pagination: {
+          page: 1,
+          limit: totalCount,
+          totalCount,
+          totalPages: 1,
+        },
+        meta: {
+          scope: "Delhi NCR",
+          jobSource: "precomputed",
+          cached: true,
+          mode: "dataset",
+        },
+      });
+    }
+
     const paginatedData = filtered.slice((page - 1) * limit, page * limit);
 
     return NextResponse.json({
@@ -216,7 +267,7 @@ export async function GET(req: NextRequest) {
       },
       meta: {
         scope: "Delhi NCR",
-        jobSource: "existing_gohyred_jobs",
+        jobSource: "precomputed",
         cached: true,
       },
     });

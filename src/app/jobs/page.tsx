@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
 import Link from 'next/link';
@@ -8,7 +8,7 @@ import {
   Search, SlidersHorizontal, X, MapPin,
   LayoutGrid, List, Target,
   Building2, AlertTriangle, Check,
-  Activity, ArrowRight, ArrowLeft, Globe, Upload, FileText, Loader2
+  Activity, ArrowRight, ArrowLeft, Globe, Upload, FileText, Loader2, RefreshCw
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -36,6 +36,8 @@ import {
   fetchProfile,
   fetchSavedJobs,
   fetchApplications,
+  fetchUserPlanStatus,
+  fetchUserUsage,
   safeJsonResponse,
   DbUser,
   DbJob,
@@ -44,6 +46,8 @@ import {
   DbApplication
 } from '@/lib/api-helper';
 import { ResumePromptModal } from '@/components/resume-prompt-modal';
+import QuickQuestionsCard from '@/components/quick-questions-card';
+import RotatingAdCard from '@/components/advertising/rotating-ad-card';
 
 
 const EXPERIENCE_LEVELS = [
@@ -110,6 +114,7 @@ function normalizeJobsQueryString(raw: string): string {
     Array.from(p.entries()).sort(([a], [b]) => a.localeCompare(b))
   ).toString();
 }
+
 function matchesSidebarFilters(
   job: any,
   selectedJobTypes: string[],
@@ -179,7 +184,7 @@ export default function JobsPage() {
   const [isSearching, setIsSearching] = useState(false);
   const [isManualSearching, setIsManualSearching] = useState(false); // Only for user-initiated searches
   const [filterLoading, setFilterLoading] = useState(false); // Loading state for filter/sort/tab changes
-  const [staleRefresh, setStaleRefresh] = useState(false);
+  const [staleRefresh, setStaleRefresh] = useState(false); // True when showing stale cached data while fetching fresh
   const [profileLoading, setProfileLoading] = useState(true);
   const [user, setUser] = useState<DbUser | null>(null);
   const [profile, setProfile] = useState<DbProfile | null>(null);
@@ -187,9 +192,11 @@ export default function JobsPage() {
   const [basePreviewJobs, setBasePreviewJobs] = useState<DbJob[]>([]);
   const [totalJobsCount, setTotalJobsCount] = useState(0);
   const [totalPortalJobsCount, setTotalPortalJobsCount] = useState(0);
-  const [combinedJobsCount, setCombinedJobsCount] = useState(0);
+  // combinedJobsCount is derived from totalJobsCount + totalPortalJobsCount
+  // (no separate API call needed — see useMemo below)
   const [savedJobIds, setSavedJobIds] = useState<Set<string>>(new Set());
   const [appliedJobIds, setAppliedJobIds] = useState<Set<string>>(new Set());
+  const [activeAds, setActiveAds] = useState<any[]>([]);
 
   // Pagination states
   const [currentPage, setCurrentPage] = useState(1);
@@ -229,6 +236,8 @@ export default function JobsPage() {
   const [matchedAllJobs, setMatchedAllJobs] = useState<any[]>([]); // ALL matched jobs from server-side /api/jobs/match
 
   const [filtersCollapsed, setFiltersCollapsed] = useState(false);
+  // API error state — distinguishes server errors from genuine zero-results
+  const [apiError, setApiError] = useState<string | null>(null);
 
   // Usage tracking and Modals
   const [showUpgradeModal, setShowUpgradeModal] = useState(false);
@@ -265,41 +274,31 @@ export default function JobsPage() {
     const cachedIsPro = sessionStorage.getItem('gohyred_is_pro') === 'true';
     if (cachedIsPro) setIsPro(true);
 
-    fetch('/api/user-plan/status')
-      .then((r) => {
-        if (!r.ok) return null;
-        return r.json();
-      })
-      .then((data) => {
-        if (data && (data.status?.isPro || data.isPro)) {
-          const statusPro = data.status?.isPro || data.isPro;
-          setIsPro(statusPro);
-          sessionStorage.setItem('gohyred_is_pro', String(statusPro));
-        }
-      })
-      .catch(() => { });
+    fetchUserPlanStatus().then(data => {
+      if (data && (data.status?.isPro || data.isPro)) {
+        const statusPro = data.status?.isPro || data.isPro;
+        setIsPro(statusPro);
+        sessionStorage.setItem('gohyred_is_pro', String(statusPro));
+      }
+    }).catch(() => {});
   }, []);
 
-  // Fetch total jobs count from unified API endpoint (single source of truth)
-  const fetchTotalJobsCount = async () => {
+  // Fetch portal jobs count once on mount (lightweight — only needs totalJobs from portal=all)
+  // This replaces the redundant /api/jobs/total-count call. The careers count comes
+  // from the main /api/jobs response (totalJobsCount), and combinedJobsCount is
+  // derived as the sum of both.
+  const fetchPortalCount = async () => {
     try {
-      const res = await fetch('/api/jobs/total-count');
+      const res = await fetch('/api/portal-jobs?portal=all&limit=1');
       const data = await res.json();
-
-      if (data.success) {
-        setCombinedJobsCount(data.totalCount || 0);
-        setTotalPortalJobsCount(data.portalCount || 0);
-      } else {
-        console.error('Failed to fetch total jobs count:', data.error);
-        setCombinedJobsCount(0);
+      if (data.success && typeof data.totalJobs === 'number') {
+        setTotalPortalJobsCount(data.totalJobs || 0);
       }
-    } catch (error) {
-      console.error('Failed to fetch total jobs count:', error);
-      setCombinedJobsCount(0);
+    } catch {
+      // Non-critical — hero text may show partial count until portal tab loads
     }
   };
   const debounceTimerRef = useRef<NodeJS.Timeout | null>(null);
-  const filterDebounceRef = useRef<NodeJS.Timeout | null>(null);
   const initialDataLoaded = useRef(false);
   const __jobsPrevLen = useRef(jobs.length);
 
@@ -317,9 +316,9 @@ export default function JobsPage() {
     __jobsPrevLen.current = curr;
   }, [jobs.length, loading, filterLoading, staleRefresh]);
 
-  // Fetch total jobs count on component mount
+  // Fetch portal count on mount (replaces /api/jobs/total-count)
   useEffect(() => {
-    fetchTotalJobsCount();
+    fetchPortalCount();
   }, []);
 
   // AbortController to cancel stale in-flight requests when a newer one starts
@@ -357,6 +356,7 @@ export default function JobsPage() {
     params.set('limit', limit);
     return params.toString();
   }, [activeQuery, activeLocation, remoteOnly, sortBy, selectedSources, selectedJobTypes, selectedExpLevels, selectedSkills, datePosted, currentPage]);
+
   // 2. Fetch jobs — serve from the in-memory cache when possible.
   //    The cache survives client-side navigation (component remount) but is
   //    cleared on browser refresh / tab close, so returning to this page does
@@ -365,6 +365,7 @@ export default function JobsPage() {
     __ccLog('FETCH called | query:', searchParamsString, '| manual:', isManual, '| bg:', backgroundRefresh);
     if (!backgroundRefresh) {
       setIsSearching(true);
+      setApiError(null); // Clear any previous error on new request
       if (isManual) {
         setIsManualSearching(true);
       }
@@ -375,7 +376,7 @@ export default function JobsPage() {
     const normalizedQuery = normalizeJobsQueryString(searchParamsString);
     const cacheKey = JOBS_CACHE_PREFIX + normalizedQuery;
 
-    // 1) Cache hit → restore the previous results instantly, no API call.
+    // 1) Cache hit within TTL → restore the previous results instantly, no API call.
     const cached = jobsMemoryCache.get(cacheKey);
     const cacheIsValid = cached && (Date.now() - cached.timestamp) < JOBS_CACHE_TTL;
     __ccLog('FETCH key:', cacheKey, '| hit:', !!cached, '| valid:', cacheIsValid, '| age:', cached ? Date.now() - cached.timestamp : 'N/A', '| ttl:', JOBS_CACHE_TTL);
@@ -399,10 +400,21 @@ export default function JobsPage() {
             skills: selectedSkills,
             datePosted,
           },
-          results_count: cached.total || 0,
+          results_count: cached!.total || 0,
         });
       }
       return;
+    }
+    // Expired cache → stale-while-revalidate: keep stale jobs visible,
+    // set staleRefresh for a subtle refresh indicator instead of a full skeleton.
+    if (cached) {
+      setJobs(cached.jobs || []);
+      setTotalJobsCount(cached.total || 0);
+      setTotalPages(cached.totalPages || 1);
+      setStaleRefresh(true); // subtle refresh indicator, not full skeleton
+      setLoading(false);
+    } else {
+      jobsMemoryCache.delete(cacheKey);
     }
 
     // 2) Same query already in flight → wait for it instead of duplicating,
@@ -424,6 +436,13 @@ export default function JobsPage() {
     }
 
     // 3) No cache and no in-flight request → fetch from the API.
+    //    Cancel any previous stale request before starting a new one.
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+    }
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
     const fetchPromise = (async () => {
       try {
         const queryParams = new URLSearchParams(searchParamsString);
@@ -431,9 +450,18 @@ export default function JobsPage() {
           queryParams.set('limit', '40');
         }
         const effectiveQueryString = queryParams.toString();
-        const res = await fetch(`/api/jobs?${effectiveQueryString}`);
+        const res = await fetch(`/api/jobs?${effectiveQueryString}`, { signal: controller.signal });
+        if (!res.ok) {
+          setJobs([]);
+          setTotalJobsCount(0);
+          setTotalPages(1);
+          setApiError('Jobs are temporarily unavailable. We\'re having trouble loading jobs right now. Please try again in a moment.');
+          setFilterLoading(false);
+          return;
+        }
         const data = await safeJsonResponse(res, "We couldn't load jobs right now. Please try again.");
         if (data.success) {
+          setApiError(null);
           const fetchedJobs = data.data || [];
           setJobs(fetchedJobs);
           setTotalJobsCount(data.total || 0);
@@ -471,6 +499,12 @@ export default function JobsPage() {
           } else {
             jobsMemoryCache.delete(cacheKey);
           }
+        } else if (!data.success) {
+          // API returned success=false (non-500 error response)
+          setJobs([]);
+          setTotalJobsCount(0);
+          setTotalPages(1);
+          setApiError(data.error || 'Jobs are temporarily unavailable. Please try again in a moment.');
         } else if (data.code === 'FREE_SEARCH_LIMIT_REACHED') {
           setUpgradeInfo({
             title: "You've used today's free searches",
@@ -482,10 +516,16 @@ export default function JobsPage() {
           setActiveQuery('');
           setActiveLocation('');
           // Re-fetch default careers
-          fetchFilteredJobs('source=careers&sourceCategory=COMPANY_CAREER&sortBy=postedAt&order=desc', false);
+          fetchFilteredJobs('source=careers&sourceCategory=COMPANY_CAREER&sortBy=postedAt&order=desc&page=1&limit=20', false);
         }
-      } catch (err) {
+      } catch (err: any) {
+        // Ignore aborted requests — a newer request has taken over
+        if (err?.name === 'AbortError') return;
         console.error("Failed to fetch jobs from API:", err);
+        setJobs([]);
+        setTotalJobsCount(0);
+        setTotalPages(1);
+        setApiError('Jobs are temporarily unavailable. We\'re having trouble loading jobs right now. Please try again in a moment.');
       }
     })();
 
@@ -592,7 +632,7 @@ export default function JobsPage() {
           fetchSavedJobs('me'),
           fetchApplications('me'),
           fetchProfile('me'),
-          fetch('/api/user/usage').then(r => r.json()).catch(() => null)
+          fetchUserUsage()
         ]);
 
         if (userRes.status === 'fulfilled' && userRes.value) {
@@ -652,6 +692,13 @@ export default function JobsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Fetch active advertisements (non-blocking, independent of auth)
+  useEffect(() => {
+    fetch('/api/advertising/active')
+      .then((r) => r.json())
+      .then((d) => { if (d.success && Array.isArray(d.data)) setActiveAds(d.data); })
+      .catch(() => {});
+  }, []);
 
 
   // 3. Build search params, update browser URL, and trigger fetch
@@ -741,7 +788,26 @@ export default function JobsPage() {
     }
   };
 
-  // 5. Trigger filter update immediately when checkbox / dropdown filters change
+  // Debounced auto-search: fires 300ms after the user stops typing.
+  // Only triggers for logged-in users on the careers tab.
+  const handleSearchInput = (value: string) => {
+    if (isLoggedOut) return;
+    setQueryInput(value);
+    // Clear any pending debounced search
+    if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
+    // Don't auto-search empty queries — only search when there's input
+    if (!value.trim()) return;
+    searchDebounceTimer = setTimeout(() => {
+      setActiveQuery(value);
+      setCurrentPage(1);
+      setFilterLoading(true);
+      handleFilterChange(1, value, undefined, false);
+    }, 300);
+  };
+
+  // 5. Trigger filter update when checkbox / dropdown filters change.
+  //    Debounced by 200ms to batch rapid multi-filter changes into one request.
+  const filterDebounceRef = useRef<NodeJS.Timeout | null>(null);
   useEffect(() => {
     if (!initialDataLoaded.current) { __ccLog('FILTER_DEBOUNCE → skipped (initialDataLoaded=false)'); return; }
     __ccLog('FILTER_DEBOUNCE → fired, will call handleFilterChange in 200ms');
@@ -762,6 +828,13 @@ export default function JobsPage() {
     setCurrentPage(newPage);
     handleFilterChange(newPage);
   };
+
+  // Cleanup debounce timer on unmount
+  useEffect(() => {
+    return () => {
+      if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
+    };
+  }, []);
 
   // Scroll to top on any page change
   useEffect(() => {
@@ -890,6 +963,7 @@ export default function JobsPage() {
     setMatching(false);
     setMatchPage(1);
     setMatchedAllJobs([]);
+    setStaleRefresh(false);
 
     sessionStorage.removeItem('gohyred_filter_query');
     try { sessionStorage.removeItem(CAREERS_CACHE_KEY_SESSION); } catch {}
@@ -918,6 +992,11 @@ export default function JobsPage() {
     const count = skillMatchActive ? displayedJobs.length : totalJobsCount;
     return isRestricted ? Math.min(count, 40) : count;
   }, [isLoggedOut, displayedJobs.length, skillMatchActive, totalJobsCount, isRestricted]);
+
+  // combinedJobsCount = careers count + portal count (replaces /api/jobs/total-count)
+  const combinedJobsCount = useMemo(() => {
+    return effectiveCareersCount + totalPortalJobsCount;
+  }, [effectiveCareersCount, totalPortalJobsCount]);
 
   const activeSectionCount = activeTab === 'careers'
     ? effectiveCareersCount
@@ -990,7 +1069,7 @@ export default function JobsPage() {
               <Search className="w-4 h-4 text-muted-foreground flex-shrink-0" />
               <Input
                 value={queryInput}
-                onChange={(e) => !isLoggedOut && setQueryInput(e.target.value)}
+                onChange={(e) => handleSearchInput(e.target.value)}
                 onKeyDown={(e) => !isLoggedOut && e.key === 'Enter' && handleManualSearch()}
                 disabled={isLoggedOut}
                 placeholder={isLoggedOut ? "Sign in to search roles or companies..." : "Role, title, or company..."}
@@ -1104,7 +1183,11 @@ export default function JobsPage() {
             {/* Portals Tab */}
             <button
               id="tab-job-portals"
-              onClick={() => { setActiveTab('portals'); setFilterLoading(true); }}
+              onClick={() => {
+                setActiveTab('portals');
+                setFilterLoading(false);
+                setStaleRefresh(false);
+              }}
               className={cn(
                 'relative flex items-center gap-2.5 px-5 py-2.5 rounded-xl text-sm font-semibold transition-all duration-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50',
                 activeTab === 'portals'
@@ -1399,7 +1482,7 @@ export default function JobsPage() {
                     }
                   >
                     <div className={cn('grid gap-4', viewMode === 'grid' ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1')}>
-                      {(profileLoading || loading || filterLoading) ? (
+                      {(profileLoading || loading || (filterLoading && !staleRefresh)) ? (
                         Array.from({ length: 6 }).map((_, i) => (
                           <div key={i} className="card-premium p-6 rounded-2xl space-y-4 animate-pulse border border-border/40">
                             <div className="flex items-center gap-3">
@@ -1455,6 +1538,19 @@ export default function JobsPage() {
                             </Button>
                           </Link>
                         </div>
+                      ) : apiError ? (
+                        <div className="col-span-full flex flex-col items-center justify-center py-20 text-center bg-card/10 border border-dashed border-red-500/20 rounded-3xl p-8 space-y-4">
+                          <div className="w-16 h-16 rounded-2xl bg-red-500/10 flex items-center justify-center mb-2">
+                            <AlertTriangle className="w-8 h-8 text-red-500" />
+                          </div>
+                          <div className="space-y-1">
+                            <h3 className="font-semibold text-base">Jobs are temporarily unavailable</h3>
+                            <p className="text-muted-foreground text-xs max-w-xs mx-auto">{apiError}</p>
+                          </div>
+                          <Button onClick={() => { setApiError(null); handleFilterChange(currentPage); }} variant="outline" className="rounded-xl text-xs h-9 gap-1.5">
+                            <RefreshCw className="w-3.5 h-3.5" /> Retry
+                          </Button>
+                        </div>
                       ) : displayedJobs.length === 0 ? (
                         <div className="col-span-full flex flex-col items-center justify-center py-20 text-center bg-card/10 border border-dashed border-border/80 rounded-3xl p-8 space-y-4">
                           <div className="w-16 h-16 rounded-2xl bg-muted flex items-center justify-center mb-2">
@@ -1467,18 +1563,38 @@ export default function JobsPage() {
                           <Button onClick={clearAll} variant="outline" className="rounded-xl">Clear All Filters</Button>
                         </div>
                       ) : (
-                        displayedJobsSlice.map((job: any, i: number) => (
-                          <JobCard
-                            key={job._id}
-                            job={job}
-                            index={i}
-                            userId={user?._id}
-                            initialIsSaved={savedJobIds.has(job._id)}
-                            initialIsApplied={appliedJobIds.has(job._id)}
-                            onSavedToggle={handleSavedToggle}
-                            onLimitReached={handleLimitReached}
-                          />
-                        ))
+                        <>
+                          {/* Stale-while-revalidate: subtle refresh indicator above cached jobs */}
+                          {staleRefresh && (
+                            <div className="col-span-full flex items-center justify-center gap-2 py-2 text-xs text-muted-foreground">
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                              <span>Refreshing...</span>
+                            </div>
+                          )}
+                          {displayedJobsSlice.map((job: any, i: number) => (
+                            <React.Fragment key={job._id}>
+                              <JobCard
+                                job={job}
+                                index={i}
+                                userId={user?._id}
+                                initialIsSaved={savedJobIds.has(job._id)}
+                                initialIsApplied={appliedJobIds.has(job._id)}
+                                onSavedToggle={handleSavedToggle}
+                                onLimitReached={handleLimitReached}
+                              />
+                              {i === 4 && displayedJobsSlice.length > 5 && (
+                                <div className="w-full">
+                                  <RotatingAdCard ads={activeAds} placement="jobs" />
+                                </div>
+                              )}
+                              {i === 10 && displayedJobsSlice.length > 15 && (
+                                <div className="w-full">
+                                  <RotatingAdCard ads={activeAds} placement="jobs" />
+                                </div>
+                              )}
+                            </React.Fragment>
+                          ))}
+                        </>
                       )}
                     </div>
                   </JobsErrorBoundary>
@@ -1538,6 +1654,8 @@ export default function JobsPage() {
                 viewMode={viewMode}
                 setViewMode={setViewMode}
                 combinedJobsCount={combinedJobsCount}
+                initialUser={user}
+                initialSavedJobIds={savedJobIds}
                 skillMatchActive={skillMatchActive}
                 userSkills={profile?.skills?.map((s: any) => (typeof s === 'string' ? s : s.name).toLowerCase()) || []}
                 matchedPortalJobs={matchedPortalJobs}
@@ -1653,6 +1771,11 @@ export default function JobsPage() {
 
       {/* Resume Prompt Modal */}
       <ResumePromptModal open={showResumeModal} onOpenChange={setShowResumeModal} />
+
+      {/* Quick Questions Feedback */}
+      <QuickQuestionsCard page="jobs" />
+
+
 
     </>
   );

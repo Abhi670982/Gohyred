@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Sparkles, Loader2, Copy, Check, AlertCircle, Wand2, Plus, Type } from 'lucide-react';
+import { Loader2, Copy, Check, AlertCircle, Wand2, Plus, Type } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
 interface ActionPlaygroundProps {
@@ -122,7 +122,7 @@ export function ActionPlayground({ originalText, sectionType, suggestedBullet, s
                 disabled={loading}
                 className="h-8 rounded-lg text-xs gap-1.5 touch-auto"
               >
-                <Sparkles className="w-3.5 h-3.5" />
+                
                 STAR Rewrite
               </Button>
               <Button
@@ -154,7 +154,7 @@ export function ActionPlayground({ originalText, sectionType, suggestedBullet, s
               disabled={loading}
               className="h-8 rounded-lg text-xs gap-1.5 touch-auto"
             >
-              <Sparkles className="w-3.5 h-3.5" />
+              
               Optimize Summary
             </Button>
           )}

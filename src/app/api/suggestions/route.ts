@@ -223,34 +223,11 @@ export async function GET(req: NextRequest) {
     let dbSuggestions: string[] = [];
 
     try {
-      if (category === "roles") {
-        const titles = await prisma.job.findMany({
-          select: { title: true },
-          where: { title: { startsWith: q, mode: "insensitive" } },
-          distinct: ["title"],
-          take: 100
-        });
-        
-        const cleanTitle = (title: string) => {
-          let cleaned = title.split(/\||\(|\[| - | – | — |,/)[0].trim();
-          cleaned = cleaned.replace(/\s+(job vacancy|vacancy|in|at|for|with)\s+.*$/i, '').trim();
-          
-          // Discard single bare terms or informal plurals ("Frontend", "Frontend Developers")
-          const lower = cleaned.toLowerCase();
-          const BARE_TERMS = new Set(['frontend', 'backend', 'fullstack', 'full-stack', 'software', 'web', 'mobile', 'dev', 'qa', 'data', 'ui', 'ux', 'cloud', 'ai', 'ml', 'developer', 'engineer', 'developers', 'engineers']);
-          if (BARE_TERMS.has(lower) || cleaned.length < 3) return '';
-
-          // Replace informal plural "Developers" -> "Developer", "Engineers" -> "Engineer" at end of title
-          cleaned = cleaned.replace(/\bDevelopers\b/gi, 'Developer').replace(/\bEngineers\b/gi, 'Engineer');
-
-          // Title Case formatting helper
-          return cleaned.split(/\s+/).map(word => 
-            word.charAt(0).toUpperCase() + word.slice(1).toLowerCase()
-          ).join(' ');
-        };
-        
-        dbSuggestions = Array.from(new Set(titles.map(t => cleanTitle(t.title)).filter(Boolean)))
-          .filter(item => item.toLowerCase().startsWith(q.toLowerCase()));
+      if (category === "roles" || category === "skills") {
+        const { getCanonicalVocabulary } = await import("@/lib/suggestions-cache");
+        const vocab = await getCanonicalVocabulary(category);
+        const lowerQ = q.toLowerCase();
+        dbSuggestions = vocab.filter(item => item.toLowerCase().startsWith(lowerQ));
       } else if (category === "locations") {
         try {
           const res = await fetch(`https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&format=json&addressdetails=1&limit=15`, {
@@ -319,18 +296,6 @@ export async function GET(req: NextRequest) {
         } catch (e) {
           console.warn("Nominatim fetch failed", e);
         }
-      } else if (category === "skills") {
-        const matchedSkills: { skill: string }[] = await prisma.$queryRaw`
-          SELECT DISTINCT skill FROM (
-            SELECT unnest(skills) as skill FROM jobs
-          ) s 
-          WHERE skill ILIKE ${q + '%'}
-          LIMIT 100
-        `;
-        const ROLE_KEYWORDS = ["developer", "engineer", "manager", "architect", "designer", "tester", "lead", "specialist", "administrator"];
-        dbSuggestions = matchedSkills
-          .map(r => r.skill)
-          .filter(s => s && !ROLE_KEYWORDS.some(kw => s.toLowerCase().includes(kw)));
       } else if (category === "companies") {
         const companies = await prisma.job.findMany({
           select: { company: true },

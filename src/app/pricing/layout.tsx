@@ -8,7 +8,7 @@ export const metadata: Metadata = {
   openGraph: {
     title: 'Gohyred Pricing — Invest in Your Career Growth',
     description:
-      'Free, Pro Monthly, and Pro Yearly plans. Higher daily job limits, unlimited searches, and weekly Resume Analysis & ATS Score for ₹117/month or ₹1,179/year.',
+      'Free, Pro Monthly, and Pro Yearly plans. Higher daily job limits, unlimited searches, and weekly Resume Analysis & ATS Score for ₹99/month or ₹999/year.',
     type: 'website',
   },
 };

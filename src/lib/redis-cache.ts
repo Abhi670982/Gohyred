@@ -1,5 +1,5 @@
 import { JobSourceCategory } from "@prisma/client";
-import { getRedisClient } from "./queue";
+import { getRedisClient } from "./redis";
 
 /**
  * Category-Aware Redis Caching System

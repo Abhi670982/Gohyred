@@ -6,7 +6,7 @@ import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   LayoutDashboard, Briefcase, FileText, Settings,
-  ChevronLeft, ChevronRight, Bookmark, HelpCircle, Sparkles, CreditCard, Map
+  ChevronLeft, ChevronRight, Bookmark, HelpCircle, Zap, CreditCard, Map
 } from 'lucide-react';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
@@ -15,7 +15,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { Skeleton } from '@/components/ui/skeleton';
 import { GohyredLogo } from '@/components/ui/gohyred-logo';
 import { cn } from '@/lib/utils';
-import { fetchCurrentUser, fetchSavedJobs, DbUser } from '@/lib/api-helper';
+import { fetchCurrentUser, fetchSavedJobs, fetchUserPlanStatus, DbUser } from '@/lib/api-helper';
 import { ProComingSoonModal } from '@/components/pricing/ProComingSoonModal';
 
 interface NavItem {
@@ -100,7 +100,7 @@ function NavLink({ item, collapsed, pathname, onClick }: {
     return (
       <Tooltip delayDuration={0}>
         <TooltipTrigger asChild>{link}</TooltipTrigger>
-        <TooltipContent side="right" className="rounded-lg text-xs font-medium">{item.label}</TooltipContent>
+        <TooltipContent side="right" className="rounded-lg text-xs font-medium z-[9999]">{item.label}</TooltipContent>
       </Tooltip>
     );
   }
@@ -110,14 +110,20 @@ function NavLink({ item, collapsed, pathname, onClick }: {
 export default function Sidebar() {
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
+  const isStartupRadar = pathname === '/startup-radar' || pathname.startsWith('/startup-radar/');
   const [user, setUser] = useState<DbUser | null>(null);
   const [savedCount, setSavedCount] = useState<number>(0);
   const [isPro, setIsPro] = useState<boolean>(false);
   const [comingSoonOpen, setComingSoonOpen] = useState(false);
 
   useEffect(() => {
-    // Safely read client-only storage after mount to avoid hydration mismatch
-    setCollapsed(localStorage.getItem('sidebar_collapsed') === 'true');
+    // Safely read client-only storage after mount to avoid hydration mismatch.
+    // On Startup Radar, always force collapsed for a map-first experience.
+    if (isStartupRadar) {
+      setCollapsed(true);
+    } else {
+      setCollapsed(localStorage.getItem('sidebar_collapsed') === 'true');
+    }
     const cachedUser = sessionStorage.getItem('gohyred_user');
     if (cachedUser) setUser(JSON.parse(cachedUser));
     const cachedCount = sessionStorage.getItem('gohyred_saved_count');
@@ -132,16 +138,13 @@ export default function Sidebar() {
         if (u) { setUser(u); sessionStorage.setItem('gohyred_user', JSON.stringify(u)); }
       }).catch(() => { });
 
-      fetch('/api/user-plan/status')
-        .then(res => res.json())
-        .then(data => {
-          if (data && data.status) {
-            const statusPro = data.status.isPro;
-            setIsPro(statusPro);
-            sessionStorage.setItem('gohyred_is_pro', String(statusPro));
-          }
-        })
-        .catch(() => {});
+      fetchUserPlanStatus().then(data => {
+        if (data && data.status) {
+          const statusPro = data.status.isPro;
+          setIsPro(statusPro);
+          sessionStorage.setItem('gohyred_is_pro', String(statusPro));
+        }
+      }).catch(() => {});
     };
 
     loadUserAndPlan();
@@ -202,7 +205,7 @@ export default function Sidebar() {
             <div className="p-3.5 rounded-2xl bg-gradient-to-br from-primary/15 via-purple-500/10 to-indigo-500/15 border border-primary/20 shadow-sm relative overflow-hidden group">
               <div className="flex items-start gap-2.5 relative z-10">
                 <div className="w-8 h-8 rounded-xl gradient-brand flex items-center justify-center text-white flex-shrink-0 shadow-sm">
-                  <Sparkles className="w-4 h-4" />
+                  <Zap className="w-4 h-4" />
                 </div>
                 <div className="flex-1 min-w-0">
                   <h4 className="text-xs font-bold font-sans tracking-tight text-foreground flex items-center gap-1">
@@ -222,7 +225,6 @@ export default function Sidebar() {
                 className="w-full h-8 rounded-xl gradient-brand text-white border-0 font-semibold text-xs hover:opacity-90 shadow-sm transition-all mt-3 relative z-10"
               >
                 Upgrade to Pro
-                <Sparkles className="w-3 h-3 ml-1" />
               </Button>
             </div>
           ) : (
@@ -233,10 +235,10 @@ export default function Sidebar() {
                   onClick={() => setComingSoonOpen(true)}
                   className="w-10 h-10 mx-auto rounded-xl gradient-brand flex items-center justify-center text-white shadow-sm hover:opacity-90 transition-all block cursor-pointer"
                 >
-                  <Sparkles className="w-4 h-4" />
+                  <Zap className="w-4 h-4" />
                 </button>
               </TooltipTrigger>
-              <TooltipContent side="right" className="rounded-lg text-xs font-medium">
+              <TooltipContent side="right" className="rounded-lg text-xs font-medium z-[9999]">
                 Upgrade to Pro
               </TooltipContent>
             </Tooltip>
@@ -281,7 +283,7 @@ export default function Sidebar() {
                 </AnimatePresence>
               </Link>
             </TooltipTrigger>
-            {collapsed && <TooltipContent side="right" className="rounded-lg text-xs">{user.fullName}</TooltipContent>}
+            {collapsed && <TooltipContent side="right" className="rounded-lg text-xs z-[9999]">{user.fullName}</TooltipContent>}
           </Tooltip>
         ) : (
           <div className="flex items-center gap-3 flex-1">
@@ -314,7 +316,9 @@ export default function Sidebar() {
           onClick={() => {
             const next = !collapsed;
             setCollapsed(next);
-            localStorage.setItem('sidebar_collapsed', String(next));
+            if (!isStartupRadar) {
+              localStorage.setItem('sidebar_collapsed', String(next));
+            }
           }}
           className="absolute -right-3 top-[72px] w-6 h-6 rounded-full bg-background border border-border shadow-md flex items-center justify-center hover:bg-accent hover:border-primary/30 transition-all z-20 touch-auto"
         >

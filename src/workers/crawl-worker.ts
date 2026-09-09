@@ -6,6 +6,17 @@ import { registerCareersScheduler } from "../lib/scheduler";
 const REDIS_URL = process.env.REDIS_URL || "redis://localhost:6379";
 const CONCURRENCY = parseInt(process.env.CRAWL_WORKER_CONCURRENCY || "3", 10);
 
+// ── CRAWLER_ENABLED feature flag ──
+// Set CRAWLER_ENABLED=false to completely disable the crawl worker process.
+const crawlerEnabled = (process.env.CRAWLER_ENABLED ?? "true").toLowerCase();
+if (crawlerEnabled === "false" || crawlerEnabled === "0") {
+  console.log("[Crawl Worker] CRAWLER_ENABLED=false — Worker will NOT start.");
+  console.log("[Crawl Worker] No Redis connection will be established.");
+  console.log("[Crawl Worker] Set CRAWLER_ENABLED=true to re-enable.");
+  // Prevent process from staying alive (e.g. when started via npm script or Docker)
+  process.exit(0);
+}
+
 console.log("------------------------------------------------------------");
 console.log("[Crawl Worker] Starting Dedicated BullMQ Background Crawler Worker Process...");
 console.log(`[Crawl Worker] Connecting to Redis: ${REDIS_URL.replace(/:[^:@]+@/, ":****@")}`);

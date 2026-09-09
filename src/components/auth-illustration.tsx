@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-  FileText, Sparkles, TrendingUp, CheckCircle2,
+  FileText, TrendingUp, CheckCircle2,
   LayoutGrid, Mail, Search, Brain, Target, Bookmark
 } from 'lucide-react';
 
@@ -252,7 +252,7 @@ export function AuthIllustration() {
                     <h3 className="text-white text-3xl font-extrabold">87%</h3>
                   </div>
                   <div className="w-8 h-8 rounded-xl bg-emerald-400/20 border border-emerald-400/40 flex items-center justify-center">
-                    <Sparkles className="w-4 h-4 text-emerald-300" />
+                    <CheckCircle2 className="w-4 h-4 text-emerald-300" />
                   </div>
                 </div>
                 {/* Progress segments */}
@@ -285,7 +285,7 @@ export function AuthIllustration() {
                 <div className="flex items-center justify-between border-b border-slate-100 pb-3 mb-3">
                   <h4 className="text-slate-900 font-bold text-[15px]">AI Match Engine</h4>
                   <div className="w-5 h-5 rounded-lg border border-slate-200 flex items-center justify-center">
-                    <Sparkles className="w-3.5 h-3.5 text-purple-600" />
+                    <CheckCircle2 className="w-3.5 h-3.5 text-purple-600" />
                   </div>
                 </div>
                 <div className="space-y-3">

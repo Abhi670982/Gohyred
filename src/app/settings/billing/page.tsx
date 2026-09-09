@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { motion } from 'framer-motion';
 import {
-  ArrowLeft, CreditCard, Sparkles, Clock,
+  ArrowLeft, CreditCard, Clock,
   DollarSign, CheckCircle2, History
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -13,7 +13,7 @@ import { UsageCard } from '@/components/subscription/UsageCard';
 import { formatPrice, getPlanPrice as resolvePlanPrice, PLANS } from '@/lib/plans';
 import { useCurrency } from '@/hooks/use-currency';
 
-import { safeJsonResponse } from '@/lib/api-helper';
+import { safeJsonResponse, fetchUserPlanCurrent } from '@/lib/api-helper';
 
 export default function BillingPage() {
   const { currency } = useCurrency();
@@ -26,9 +26,8 @@ export default function BillingPage() {
     async function loadBillingData() {
       try {
         setLoading(true);
-        // Fetch current subscription details
-        const subRes = await fetch('/api/user-plan/current');
-        const subData = await safeJsonResponse(subRes, "We couldn't load your plan details right now.");
+        // Fetch current subscription details (shared cached)
+        const subData = await fetchUserPlanCurrent();
         if (subData && subData.subscription) {
           setSubscription(subData.subscription);
         }
@@ -177,7 +176,7 @@ export default function BillingPage() {
               onClick={() => router.push('/pricing')}
               className="flex-1 gradient-brand text-white border-0 shadow-md hover:opacity-90 transition-all font-bold rounded-xl h-10"
             >
-              <Sparkles className="w-4 h-4 mr-1.5" />
+              
               View Plans &amp; Upgrade
             </Button>
           ) : (

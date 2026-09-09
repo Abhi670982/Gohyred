@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
  * GET /api/map/startups/[slug]/jobs
  *
  * Returns paginated active jobs for a specific startup.
- * Jobs are matched by company name (case-insensitive contains).
+ * Uses indexed normalizedCompany field for fast matching — no LIKE '%name%' scans.
  */
 export async function GET(
   _req: NextRequest,
@@ -29,6 +29,7 @@ export async function GET(
 
     const startup = await prisma.startup.findUnique({
       where: { slug },
+      select: { id: true, name: true, logoUrl: true },
     });
 
     if (!startup) {
@@ -38,17 +39,14 @@ export async function GET(
       );
     }
 
-    // Build active job query matching this startup by company name
+    // Use normalizedCompany for indexed exact match (no LIKE)
+    const normalizedCompany = startup.name.toLowerCase().trim();
+
     const activeJobClause = getActiveJobWhereClause();
     const where = {
       AND: [
         activeJobClause,
-        {
-          company: {
-            contains: startup.name,
-            mode: "insensitive" as const,
-          },
-        },
+        { normalizedCompany },
       ],
     };
 
@@ -96,7 +94,7 @@ export async function GET(
       data: {
         startup: {
           name: startup.name,
-          slug: startup.slug,
+          slug,
           logoUrl: startup.logoUrl,
         },
         jobs,

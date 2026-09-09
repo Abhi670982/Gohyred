@@ -8,7 +8,7 @@ import {
   Loader2,
   ChevronLeft,
   ChevronRight,
-  Sparkles,
+  
 } from "lucide-react";
 import { motion } from "framer-motion";
 
@@ -103,7 +103,7 @@ export default function AdminProWaitlist() {
       {/* Header */}
       <div>
         <h1 className="text-2xl font-bold tracking-tight text-foreground flex items-center gap-2">
-          <Sparkles className="w-6 h-6 text-primary" />
+          
           Pro Waitlist
         </h1>
         <p className="text-sm text-muted-foreground mt-1">
@@ -221,7 +221,7 @@ export default function AdminProWaitlist() {
                     {/* Plan */}
                     <td className="px-6 py-4">
                       <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-primary/10 text-primary text-xs font-semibold">
-                        <Sparkles className="w-3 h-3" />
+                        
                         {entry.planName}
                       </span>
                     </td>

@@ -10,7 +10,6 @@ import LayoutWrapper from '@/components/layout-wrapper';
 import { Toaster } from 'sonner';
 
 const GlobalParticles = dynamic(() => import('@/components/global-particles'));
-const AnnouncementBanner = dynamic(() => import('@/components/announcement-banner'));
 
 const inter = Inter({
   subsets: ['latin'],
@@ -77,7 +76,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             </TooltipProvider>
           </ThemeProvider>
           <Toaster position="bottom-right" richColors className="max-lg:mb-20" />
-          <AnnouncementBanner />
         </ClerkProvider>
         <GoogleAnalytics gaId="G-06453CV8BB" />
       </body>

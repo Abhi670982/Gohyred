@@ -6,7 +6,7 @@ import {
   Upload, FileText, Trash2,
   CheckCircle2, Clock, Plus, RefreshCw, AlertCircle,
   Lightbulb, Target, Code2,
-  XCircle, Info, Brain, Sparkles, ArrowRight, BarChart3
+  XCircle, Info, Brain, ArrowRight, BarChart3
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -16,6 +16,7 @@ import { Label } from '@/components/ui/label';
 import {
   fetchCurrentUser,
   fetchProfile,
+  fetchUserPlanCurrent,
   updateProfile,
   uploadResume,
   parseResume,
@@ -69,7 +70,7 @@ export default function ResumePage() {
         // Fire ALL independent fetches in parallel instead of sequentially
         const [currentUser, planRes, profileData] = await Promise.all([
           fetchCurrentUser(),
-          fetch('/api/user-plan/current').then(r => r.json()).catch(() => null),
+          fetchUserPlanCurrent(),
           fetchProfile(), // backend knows the user securely, no need to wait for ID
           // Analyzer status is non-blocking — fire and forget
           fetch('/api/resume-analyzer/status')
@@ -144,7 +145,7 @@ export default function ResumePage() {
         setTempProfileData(result.data);
         setSelectedWorkflow('merge'); // default suggestion
         setShowWorkflowModal(true);
-        fetch('/api/user-plan/current').then(r => r.json()).then(d => {
+        fetchUserPlanCurrent(undefined, true).then(d => {
           if (d?.subscription) {
             if (d.subscription.planId) setPlanId(d.subscription.planId);
             if (d.subscription.usage?.resumeUploads) setUploadUsage(d.subscription.usage.resumeUploads);
@@ -166,7 +167,7 @@ export default function ResumePage() {
         setError(result.error || "You've reached today's free resume upload limit. Upgrade to Pro for more resume uploads every day.");
       } else {
         setError(result.error || 'Please upload a valid resume file.');
-        fetch('/api/user-plan/current').then(r => r.json()).then(d => {
+        fetchUserPlanCurrent(undefined, true).then(d => {
           if (d?.subscription) {
             if (d.subscription.planId) setPlanId(d.subscription.planId);
             if (d.subscription.usage?.resumeUploads) setUploadUsage(d.subscription.usage.resumeUploads);
@@ -175,7 +176,7 @@ export default function ResumePage() {
       }
     } catch (err: any) {
       setError(err.message || 'Please upload a valid resume file.');
-      fetch('/api/user-plan/current').then(r => r.json()).then(d => {
+      fetchUserPlanCurrent(undefined, true).then(d => {
         if (d?.subscription) {
           if (d.subscription.planId) setPlanId(d.subscription.planId);
           if (d.subscription.usage?.resumeUploads) setUploadUsage(d.subscription.usage.resumeUploads);
@@ -427,7 +428,7 @@ export default function ResumePage() {
               <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="flex items-start gap-3">
                   <div className="w-10 h-10 rounded-xl gradient-brand flex items-center justify-center flex-shrink-0 shadow-md">
-                    <Sparkles className="w-5 h-5 text-white" />
+                    
                   </div>
                   <div>
                     <div className="flex items-center gap-2 mb-0.5">
@@ -468,7 +469,7 @@ export default function ResumePage() {
                 ) : (
                   <Button asChild size="sm" className="rounded-xl gradient-brand text-white border-0 shadow-md gap-1.5 flex-shrink-0 touch-auto">
                     <Link href="/pricing">
-                      <Sparkles className="w-3.5 h-3.5" />Unlock Full Report
+                      Unlock Full Report
                     </Link>
                   </Button>
                 )}
@@ -518,7 +519,7 @@ export default function ResumePage() {
                 <div className="mb-3">
                   {uploadUsage.remaining > 0 ? (
                     <Badge variant="outline" className="bg-primary/10 text-primary border-primary/20 gap-1.5 px-3 py-1 font-medium text-xs rounded-full">
-                      <Sparkles className="w-3.5 h-3.5" />
+                      
                       {uploadUsage.remaining} of {uploadUsage.limit} resume uploads remaining this week
                     </Badge>
                   ) : (
@@ -544,7 +545,7 @@ export default function ResumePage() {
                   </p>
                   {planId === 'free' ? (
                     <Button size="sm" type="button" onClick={(e) => { e.stopPropagation(); setUpgradeModalOpen(true); }} className="rounded-xl gradient-brand text-white border-0 hover:opacity-90 text-xs shadow-md glow-sm btn-press">
-                      <Sparkles className="w-3.5 h-3.5 mr-1.5" />Upgrade to Pro
+                      Upgrade to Pro
                     </Button>
                   ) : (
                     <Button size="sm" type="button" variant="outline" className="rounded-xl text-xs border-amber-500/30 text-amber-600 dark:text-amber-400">
