@@ -184,6 +184,41 @@ export function validateAdminAddress(raw: string | null | undefined): ValidatedA
   };
 }
 
+/**
+ * Relaxed address validation used when a manual pin is already provided.
+ *
+ * The address is a human-readable label only — the pin coordinates are the
+ * authoritative location. We therefore accept any non-empty string up to the
+ * length cap: city-only, locality-only, partial addresses, and non-NCR place
+ * names are all fine. Only the hard limits (empty / too long) are enforced.
+ */
+export function validateAdminAddressRelaxed(
+  raw: string | null | undefined,
+): ValidatedAddress | AddressRejection {
+  const input = (raw || "").replace(/\s+/g, " ").trim();
+  if (!input) {
+    return { ok: false, code: "empty", reason: "Address is required — enter at least a city or locality name." };
+  }
+  if (input.length > MAX_ADDRESS_LENGTH) {
+    return { ok: false, code: "too_long", reason: `Address is too long (max ${MAX_ADDRESS_LENGTH} characters).` };
+  }
+  // Extract whatever city / PIN hints are present — best-effort, not required.
+  const city = canonicalNcrCity(input);
+  const pin  = extractPostalCode(input);
+  const precision = classifyLocationPrecision({ address: input, city, postalCode: pin });
+  // For manual-pin submissions we always store EXACT_ADDRESS precision
+  // (the admin confirmed the exact point on the map); the address string is
+  // a display label, not a geocoding target. Override it here so the caller
+  // doesn't have to remember to do so.
+  return {
+    ok: true,
+    fullAddress: input,
+    postalCode: pin,
+    city,
+    precision: "EXACT_ADDRESS",
+  };
+}
+
 /** Remove known city/PIN tokens to see whether anything meaningful remains. */
 function stripKnownTokens(lower: string, city: string | null, pin: string | null): string {
   let s = ` ${lower} `;
@@ -293,6 +328,10 @@ export type ManualPinRejection = {
  * Validate admin-submitted manual pin coordinates (server-side; the client
  * picker is never trusted). Rejects NaN/Infinity/objects/strings implicitly
  * via the typeof + Number.isFinite gate.
+ *
+ * NOTE: The Delhi-NCR bounds check has been intentionally removed. Admins
+ * may place markers for startups anywhere in the world — only numeric
+ * validity and the universal lat/lng range are enforced server-side.
  */
 export function validateManualPin(
   latitude: unknown,
@@ -310,10 +349,8 @@ export function validateManualPin(
   if (latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) {
     return { ok: false, code: "invalid_coordinates", message: "Coordinates are outside valid geographic ranges." };
   }
-  const [south, west, north, east] = REGIONS["Delhi NCR"].bounds;
-  if (latitude < south || latitude > north || longitude < west || longitude > east) {
-    return { ok: false, code: "not_ncr", message: "The selected point is outside Delhi NCR. Startup Radar covers Delhi NCR only." };
-  }
+  // Delhi-NCR bounds check deliberately removed — admin can place markers
+  // at any valid geographic location.
   return { ok: true, latitude, longitude };
 }
 

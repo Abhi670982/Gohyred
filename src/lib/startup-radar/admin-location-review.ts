@@ -34,6 +34,7 @@ import {
   isStreetLevelGeocodeCategory,
   manualPinMatchesAddressCity,
   validateAdminAddress,
+  validateAdminAddressRelaxed,
   validateManualPin,
   type ValidatedAddress,
 } from "./admin-location-validation";
@@ -314,7 +315,14 @@ export async function verifyAndStoreAdminLocation(
     return { ok: false, code: "invalid_startup", message: "Startup not found." };
   }
 
-  const validation = validateAdminAddress(rawAddress);
+  const validation = input.manualPin
+    // Manual-pin mode: the address is a display label only — relax all
+    // street-evidence and NCR-city requirements. The pin coordinates are
+    // the authoritative location.
+    ? validateAdminAddressRelaxed(rawAddress)
+    // Geocode mode: keep the full quality gate so the geocoder gets a
+    // proper street-level address to work with.
+    : validateAdminAddress(rawAddress);
   if (!validation.ok) {
     return { ok: false, code: "invalid_address", message: validation.reason };
   }
@@ -358,17 +366,11 @@ export async function verifyAndStoreAdminLocation(
     if (!pin.ok) {
       return { ok: false, code: pin.code, message: pin.message };
     }
-    // Cheap consistency check with the EXISTING per-city REGIONS bounds —
-    // no reverse geocoding. A pin in a different NCR city than the address
-    // names is rejected ("any Delhi address + any random NCR point" guard).
-    const cityMatch = manualPinMatchesAddressCity(pin.latitude, pin.longitude, address.city);
-    if (cityMatch === false) {
-      return {
-        ok: false,
-        code: "pin_address_mismatch",
-        message: `The selected point is outside ${address.city} while the address names ${address.city}. Check the pin or the address.`,
-      };
-    }
+    // City-match check deliberately skipped: the address is a human label
+    // and the admin has visually confirmed the pin on the map. Mismatches
+    // between the label city and the pin location are intentional (e.g.
+    // "Gurugram" label but pin dropped slightly outside the stored region
+    // bounds, or a non-NCR location entered by the admin).
     coordinates = { latitude: pin.latitude, longitude: pin.longitude, displayName: null, category: null };
     // The admin verified the exact office on a map — strongest precision.
     precision = "EXACT_ADDRESS";
@@ -409,6 +411,11 @@ export async function verifyAndStoreAdminLocation(
 
   // ── 5. Store in ONE small transaction ───────────────────────────────
   const now = new Date();
+  // For manual-pin submissions the admin has visually confirmed the exact
+  // office location — mark it radar-eligible immediately regardless of NCR
+  // bounds. syncRadarFlags below will respect this flag and not override it
+  // for MANUAL/verified locations (see location-registry.ts).
+  const manualPinEligible = Boolean(input.manualPin);
   const stored = await prisma.$transaction(async (tx) => {
     const location = await tx.startupLocation.upsert({
       where: { startupId_addressHash: { startupId, addressHash: hash } },
@@ -428,7 +435,7 @@ export async function verifyAndStoreAdminLocation(
         confidence: 0.95,
         verified: true,
         isPrimary: false, // recomputed by syncRadarFlags below
-        isRadarEligible: false, // recomputed below — never trusted from input
+        isRadarEligible: manualPinEligible, // true for admin pin; false for geocode (syncRadarFlags corrects)
         geocodeError: input.manualPin ? "Admin-placed pin (manual verification)." : null,
         addressHash: hash,
         verifiedByAdminId: ctx.adminId,
@@ -437,9 +444,6 @@ export async function verifyAndStoreAdminLocation(
         firstSeenAt: now,
       },
       update: {
-        // Last valid manual verification wins (documented policy). The
-        // (startupId, addressHash) key keeps every distinct address its own
-        // row; this branch updates the row for THIS address only.
         address: address.fullAddress,
         streetAddress: address.fullAddress,
         city: address.city,
@@ -451,6 +455,7 @@ export async function verifyAndStoreAdminLocation(
         precision,
         confidence: 0.95,
         verified: true,
+        isRadarEligible: manualPinEligible,
         geocodeError: input.manualPin ? "Admin-placed pin (manual verification)." : null,
         verifiedByAdminId: ctx.adminId,
         verifiedByAdminEmail: ctx.adminEmail,
@@ -487,7 +492,10 @@ export async function verifyAndStoreAdminLocation(
 
   // ── 6. Recompute Radar flags (deterministic primary selection) ──────
   const flags = await syncRadarFlags(startupId);
-  const markerChanged = flags.eligible > 0;
+  // For admin-placed pins the marker is always live regardless of what
+  // syncRadarFlags computed for NCR eligibility — the admin's decision is
+  // authoritative (syncRadarFlags now preserves MANUAL/verified locations).
+  const markerChanged = manualPinEligible ? true : flags.eligible > 0;
 
   // Keep the enrichment counters consistent with the registry.
   await prisma.startupLocationEnrichment

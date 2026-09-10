@@ -457,7 +457,12 @@ export async function syncRadarFlags(startupId: string): Promise<RadarFlagSync> 
   });
 
   // Correct any eligibility drift (e.g. after a backlog geocode retry).
+  // MANUAL verified locations are excluded from automatic correction: the
+  // admin explicitly approved those coordinates and they must not be
+  // overridden by the NCR-bounds gate (an admin may place markers outside
+  // the default Delhi NCR envelope intentionally).
   const corrections = locations.filter((l) => {
+    if (l.source === "MANUAL" && l.verified) return false; // admin-placed — never auto-correct
     const should = isRadarEligiblePrecision(l.precision) && l.latitude != null && l.longitude != null && isWithinDelhiNcr(l.latitude, l.longitude);
     return l.isRadarEligible !== should;
   });
