@@ -6,7 +6,6 @@ import {
   Check,
   Minus,
   Lock,
-  Sparkles,
   Compass,
   FileText,
   BookmarkCheck,
@@ -537,7 +536,7 @@ export function PricingComparisonTable({ currentPlanId, className }: PricingComp
                 <tbody>
                   {categories.map((category) => {
                     const catMeta = CATEGORY_CONFIG[category] || {
-                      icon: Sparkles,
+                      icon: Check,
                       label: category,
                       desc: '',
                     };

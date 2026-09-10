@@ -30,6 +30,7 @@ type NavLink = {
 
 const navLinks: NavLink[] = [
   { href: '/jobs', label: 'Browse Jobs' },
+  { href: '/startup-radar', label: 'Startup Radar' },
   { href: '/about', label: 'About' },
   { href: '/#features', label: 'Features' },
   { href: '/pricing', label: 'Pricing' },
@@ -187,6 +188,7 @@ export default function Navbar({ hideLogoOnDesktop = false }: { hideLogoOnDeskto
                 <Link
                   key={link.label}
                   href={destination}
+                  prefetch={destination === '/startup-radar' ? false : undefined}
                   className={cn(
                     'px-4 py-2 rounded-lg text-sm font-medium transition-all duration-200 inline-flex items-center justify-center',
                     pathname === link.href
@@ -399,7 +401,21 @@ export default function Navbar({ hideLogoOnDesktop = false }: { hideLogoOnDeskto
                   Browse Jobs
                 </Link>
 
-                {/* 3. Features Link */}
+                {/* 3. Startup Radar Link */}
+                <Link
+                  href="/startup-radar"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className={cn(
+                    'px-4 py-3 rounded-xl text-base font-medium transition-all duration-200',
+                    pathname === '/startup-radar'
+                      ? 'text-primary bg-primary/10'
+                      : 'text-muted-foreground hover:text-foreground hover:bg-accent'
+                  )}
+                >
+                  Startup Radar
+                </Link>
+
+                {/* 4. Features Link */}
                 <Link
                   href="/#features"
                   onClick={() => setMobileMenuOpen(false)}
@@ -414,7 +430,7 @@ export default function Navbar({ hideLogoOnDesktop = false }: { hideLogoOnDeskto
                 </Link>
 
 
-                {/* 4. Pricing Link */}
+                {/* 5. Pricing Link */}
                 <Link
                   href="/pricing"
                   onClick={() => setMobileMenuOpen(false)}

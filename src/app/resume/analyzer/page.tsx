@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Brain, Upload, AlertCircle, ArrowLeft, Target, Sparkles, ChevronDown, ChevronUp } from 'lucide-react';
+import { Brain, Upload, AlertCircle, ArrowLeft, Target, ChevronDown, ChevronUp } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import Link from 'next/link';
 import {
@@ -379,7 +379,7 @@ export default function ResumeAnalyzerPage() {
                     onClick={() => { setJdPanelOpen(false); runAnalysis(true); }}
                     className="h-8 text-[11px] gradient-brand text-white border-0 shadow"
                   >
-                    <Sparkles className="w-3 h-3 mr-1" />
+                    
                     Match Resume Against JD
                   </Button>
                 </div>
@@ -428,7 +428,7 @@ export default function ResumeAnalyzerPage() {
               className="card-premium p-10 sm:p-12 text-center space-y-6 max-w-lg mx-auto border-primary/20 bg-gradient-to-b from-primary/5 via-card to-card"
             >
               <div className="w-16 h-16 rounded-2xl gradient-brand flex items-center justify-center mx-auto shadow-lg text-white">
-                <Sparkles className="w-8 h-8" />
+                
               </div>
               <div className="space-y-2">
                 <h2 className="text-xl font-bold text-foreground">Resume Analyzer is available with Pro</h2>
@@ -438,7 +438,7 @@ export default function ResumeAnalyzerPage() {
               </div>
               <Link href="/pricing" className="block">
                 <Button className="w-full rounded-xl gradient-brand text-white border-0 font-semibold shadow-md hover:opacity-90 h-12 text-base">
-                  <Sparkles className="w-5 h-5 mr-2" />
+                  
                   Upgrade Pro
                 </Button>
               </Link>

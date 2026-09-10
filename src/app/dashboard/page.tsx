@@ -7,7 +7,7 @@ import {
   TrendingUp, Briefcase, Bookmark, Eye,
   CheckCircle2, XCircle,
   Calendar, Star, ChevronRight, Zap, Code2, FileText, User,
-  CreditCard, Sparkles, Send, FileCode
+  CreditCard, Send, FileCode
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -343,7 +343,7 @@ export default function DashboardPage() {
                 className="rounded-xl gradient-brand text-white border-0 font-semibold text-[11px] px-4 hover:opacity-90 shadow-sm h-8"
                 aria-label="Upgrade to Pro plan"
               >
-                <Sparkles className="w-3 h-3 mr-1.5" aria-hidden="true" />
+                
                 Upgrade to Pro
               </Button>
             )}
@@ -402,7 +402,7 @@ export default function DashboardPage() {
               limit={usage.daily?.matchMySkills?.limit}
               remaining={usage.daily?.matchMySkills?.remaining}
               resetLabel="Resets tomorrow"
-              icon={<Sparkles className="w-4 h-4" />}
+              icon={<CreditCard className="w-4 h-4" />}
             />
             <UsageCard
               title="Resume Uploads"

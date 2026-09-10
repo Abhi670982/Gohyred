@@ -66,6 +66,27 @@ def main():
         "hong kong": "hong kong",
         "new zealand": "new zealand",
         "costa rica": "costa rica",
+        # Indian city/region aliases → "india" for Indeed country_indeed
+        "delhi ncr": "india",
+        "delhi": "india",
+        "new delhi": "india",
+        "gurugram": "india",
+        "gurgaon": "india",
+        "noida": "india",
+        "greater noida": "india",
+        "faridabad": "india",
+        "ghaziabad": "india",
+        "bangalore": "india",
+        "bengaluru": "india",
+        "mumbai": "india",
+        "pune": "india",
+        "hyderabad": "india",
+        "chennai": "india",
+        "kolkata": "india",
+        "ahmedabad": "india",
+        "jaipur": "india",
+        "lucknow": "india",
+        "chandigarh": "india",
     }
     
     for alias, mapped in aliases.items():
@@ -89,22 +110,35 @@ def main():
                 country_indeed = country
                 break
 
+    # Fallback: if still None, default to "india" for Indian-region queries
+    # (prevents Country.from_string(None) → NoneType.strip() crash)
+    if not country_indeed:
+        print(f"[JobSpy Python Warning] Could not resolve country_indeed for location '{args.location}'. Defaulting to 'india'.", file=sys.stderr)
+        country_indeed = "india"
+
     error_occurred = None
     jobs_list = []
     active_sites = list(site_names)
     jobs = None
-    
+
+    # Validate country_indeed is set (required by JobSpy)
+    if not country_indeed:
+        country_indeed = "india"
+        print(f"[JobSpy Python Warning] country_indeed was None after all resolution. Defaulting to 'india'.", file=sys.stderr)
+
     while len(active_sites) > 0 and jobs is None:
         try:
             # Request jobs from JobSpy
             # Set hours_old=720 to filter for 30 days at the source level
+            # Ensure country_indeed is never None (prevents NoneType.strip() crash)
+            safe_country = country_indeed or "india"
             jobs = scrape_jobs(
                 site_name=active_sites,
                 search_term=args.keywords,
                 location=args.location,
                 results_wanted=args.results_wanted,
                 hours_old=720,
-                country_indeed=country_indeed
+                country_indeed=safe_country
             )
             
             # Serialize DataFrame cleanly handling NaNs and Timestamps

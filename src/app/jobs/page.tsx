@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
 import Link from 'next/link';
@@ -46,6 +46,8 @@ import {
   DbApplication
 } from '@/lib/api-helper';
 import { ResumePromptModal } from '@/components/resume-prompt-modal';
+import QuickQuestionsCard from '@/components/quick-questions-card';
+import RotatingAdCard from '@/components/advertising/rotating-ad-card';
 
 
 const EXPERIENCE_LEVELS = [
@@ -200,6 +202,7 @@ export default function JobsPage() {
   // (no separate API call needed — see useMemo below)
   const [savedJobIds, setSavedJobIds] = useState<Set<string>>(new Set());
   const [appliedJobIds, setAppliedJobIds] = useState<Set<string>>(new Set());
+  const [activeAds, setActiveAds] = useState<any[]>([]);
 
   // Pagination states
   const [currentPage, setCurrentPage] = useState(1);
@@ -735,6 +738,13 @@ export default function JobsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Fetch active advertisements (non-blocking, independent of auth)
+  useEffect(() => {
+    fetch('/api/advertising/active')
+      .then((r) => r.json())
+      .then((d) => { if (d.success && Array.isArray(d.data)) setActiveAds(d.data); })
+      .catch(() => {});
+  }, []);
 
 
   // 3. Build search params, update browser URL, and trigger fetch
@@ -1609,16 +1619,27 @@ export default function JobsPage() {
                             </div>
                           )}
                           {displayedJobsSlice.map((job: any, i: number) => (
-                            <JobCard
-                              key={job._id}
-                              job={job}
-                              index={i}
-                              userId={user?._id}
-                              initialIsSaved={savedJobIds.has(job._id)}
-                              initialIsApplied={appliedJobIds.has(job._id)}
-                              onSavedToggle={handleSavedToggle}
-                              onLimitReached={handleLimitReached}
-                            />
+                            <React.Fragment key={job._id}>
+                              <JobCard
+                                job={job}
+                                index={i}
+                                userId={user?._id}
+                                initialIsSaved={savedJobIds.has(job._id)}
+                                initialIsApplied={appliedJobIds.has(job._id)}
+                                onSavedToggle={handleSavedToggle}
+                                onLimitReached={handleLimitReached}
+                              />
+                              {i === 4 && displayedJobsSlice.length > 5 && (
+                                <div className="w-full">
+                                  <RotatingAdCard ads={activeAds} placement="jobs" />
+                                </div>
+                              )}
+                              {i === 10 && displayedJobsSlice.length > 15 && (
+                                <div className="w-full">
+                                  <RotatingAdCard ads={activeAds} placement="jobs" />
+                                </div>
+                              )}
+                            </React.Fragment>
                           ))}
                         </>
                       )}
@@ -1797,6 +1818,11 @@ export default function JobsPage() {
 
       {/* Resume Prompt Modal */}
       <ResumePromptModal open={showResumeModal} onOpenChange={setShowResumeModal} />
+
+      {/* Quick Questions Feedback */}
+      <QuickQuestionsCard page="jobs" />
+
+
 
     </>
   );

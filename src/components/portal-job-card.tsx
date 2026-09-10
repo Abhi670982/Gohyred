@@ -78,7 +78,7 @@ export default function PortalJobCard({
     dot: 'bg-muted-foreground',
   };
 
-  const postedStr = formatRelativeTime(job.postedAtISO);
+  const postedStr = formatRelativeTime(job.postedAtISO || job.postedDate);
   const displaySkills = job.matchedSkills?.slice(0, 4) ?? [];
 
   const executeApplyFlow = async () => {
@@ -128,66 +128,60 @@ export default function PortalJobCard({
                   height: 100%;
                   margin: 0;
                   padding: 0;
-                  background-color: #0b0f19;
                 }
                 body {
-                  color: #f3f4f6;
-                  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+                  font-family: system-ui, -apple-system, sans-serif;
                   display: flex;
                   flex-direction: column;
-                  justify-content: center;
                   align-items: center;
+                  justify-content: center;
                   min-height: 100vh;
-                  box-sizing: border-box;
+                  min-height: 100dvh;
+                  background: #09090b;
+                  color: #f4f4f5;
                   text-align: center;
+                  box-sizing: border-box;
                   padding: 24px;
                 }
                 .content-wrapper {
                   display: flex;
                   flex-direction: column;
-                  justify-content: center;
                   align-items: center;
+                  justify-content: center;
                   max-width: 480px;
                   width: 100%;
                 }
                 .loader {
-                  width: 48px;
-                  height: 48px;
-                  border: 4px solid rgba(255, 255, 255, 0.1);
-                  border-left-color: #6366f1;
+                  border: 3px solid #27272a;
+                  border-top: 3px solid #6366f1;
                   border-radius: 50%;
+                  width: 42px;
+                  height: 42px;
                   animation: spin 0.8s linear infinite;
                   margin-bottom: 24px;
                 }
                 @keyframes spin {
-                  to { transform: rotate(360deg); }
+                  0% { transform: rotate(0deg); }
+                  100% { transform: rotate(360deg); }
                 }
                 h2 {
-                  margin: 0 0 12px;
                   font-size: 1.35rem;
                   font-weight: 600;
+                  margin: 0 0 12px;
                   line-height: 1.4;
                   letter-spacing: -0.01em;
                 }
                 p {
-                  margin: 0;
                   font-size: 0.9rem;
-                  color: #9ca3af;
+                  color: #a1a1aa;
+                  margin: 0;
                   line-height: 1.5;
                 }
                 @media (max-width: 640px) {
-                  h2 {
-                    font-size: 1.2rem;
-                  }
-                  p {
-                    font-size: 0.85rem;
-                  }
-                  .loader {
-                    width: 42px;
-                    height: 42px;
-                    border-width: 3.5px;
-                    margin-bottom: 20px;
-                  }
+                  body { padding: 32px 24px; }
+                  h2 { font-size: 1.4rem; }
+                  p { font-size: 0.95rem; }
+                  .loader { width: 56px; height: 56px; border-width: 4px; margin-bottom: 28px; }
                 }
               </style>
             </head>
@@ -437,10 +431,14 @@ export default function PortalJobCard({
 
         {/* Footer */}
         <div className="flex items-center justify-between pt-3 border-t border-border/50">
-          <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-            <Clock className="w-3 h-3" />
-            <span>{job.isDateless || !postedStr ? "Date unknown" : postedStr}</span>
-          </div>
+          {postedStr ? (
+            <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <Clock className="w-3 h-3" />
+              <span>{postedStr}</span>
+            </div>
+          ) : (
+            <div />
+          )}
 
           <div className="flex items-center gap-2">
             <Button

@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { motion } from 'framer-motion';
-import { Check, Sparkles, Loader2 } from 'lucide-react';
+import { Check, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { PricingBadge } from './PricingBadge';
 import { cn } from '@/lib/utils';
@@ -211,7 +211,7 @@ export function PricingCard({ plan, interval, index = 0, currentPlanId }: Pricin
         ) : isCurrentPlan ? (
           <><Check className="w-4 h-4 mr-1.5" /> Current Plan</>
         ) : plan.recommended ? (
-          <><Sparkles className="w-4 h-4 mr-1.5" />{plan.buttonText}</>
+          <>{plan.buttonText}</>
         ) : (
           plan.buttonText
         )}

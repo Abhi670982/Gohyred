@@ -29,10 +29,14 @@ model User {
   resumeAnalyses       ResumeAnalysis[]
   parsingLogs          ResumeParsingLog[]
   savedJobs            SavedJob[]
+  savedStartups        SavedStartup[]
+  advertisingRequests  AdvertisingRequest[]
+  startupSubmissions   StartupSubmission[]
   subscription         Subscription?
   crawlState           UserCrawlState?
   userJobs             UserJob[]
   usages               UserUsage[]
+  adminMfaSessions     AdminMfaSession[]
 
   @@index([createdAt(sort: Desc)])
   @@index([role])
@@ -151,6 +155,8 @@ model Job {
   /// Department classification (TECH, HR, FINANCE, etc.)
   /// Derived from category + title + skills via src/lib/departments.ts
   department       String?
+  /// Normalized company name for Startup Radar matching (lowercase, trimmed).
+  normalizedCompany String?
   activities       Activity[]
   applications     Application[]
   reports          Report[]
@@ -181,6 +187,8 @@ model Job {
   @@index([canonicalUrlKey])
   @@index([department, isActive, createdAt(sort: Desc)])
   @@index([isActive, sourceCategory, postedAtDate(sort: Desc)])
+  @@index([normalizedCompany])
+  @@index([normalizedCompany, isActive])
   @@map("jobs")
 }
 
@@ -959,3 +967,347 @@ enum PortalExperienceLevel {
   senior
   lead
 }
+
+// ─── Admin MFA Elevation Sessions ──────────────────────────────────────────
+// Server-side table that tracks whether an authenticated admin has completed
+// the Two-Step Verification challenge.  A valid row here is required to access
+// the admin dashboard and every /api/admin/* route.
+//
+// Design notes:
+//  - tokenHash: SHA-256 of the raw session token stored in the HttpOnly cookie.
+//    The raw token is NEVER stored — only its hash.
+//  - expiresAt: absolute deadline (8 hours after creation).
+//  - lastActivityAt: idle-timeout gate (renewed on each valid API call;
+//    sessions idle for > 2 hours are treated as expired server-side).
+//  - revokedAt: explicit logout / revocation — checked before expiry.
+//  - ipAddress / userAgent: recorded for audit; not used as an auth gate
+//    (avoids false-lockouts on mobile/proxy IP changes) but logged on mismatch.
+
+model AdminMfaSession {
+  id             String    @id @default(uuid())
+  /// Internal DB user ID (User.id)
+  userId         String
+  /// Clerk user ID for cross-reference
+  clerkUserId    String
+  /// SHA-256 hex of the raw token sent in the HttpOnly cookie
+  tokenHash      String    @unique
+  /// Absolute expiry — 8 hours after creation
+  expiresAt      DateTime
+  /// Rolling idle-timeout stamp — updated on each valid admin API call
+  lastActivityAt DateTime  @default(now())
+  /// Set when the session is explicitly revoked (logout / admin revocation)
+  revokedAt      DateTime?
+  /// IP at time of MFA verification (audit only)
+  ipAddress      String?
+  /// User-agent at time of MFA verification (audit only)
+  userAgent      String?
+  /// MFA method used for this elevation
+  mfaMethod      String    @default("totp")
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([tokenHash])
+  @@index([expiresAt])
+  @@index([userId, revokedAt, expiresAt])
+  @@map("admin_mfa_sessions")
+}
+
+// ─── Startup Radar ─────────────────────────────────────────────────────────
+// Phase 1: Foundation data layer for Delhi NCR startup discovery + hiring map.
+// Startups are linked to existing Job records via company name matching.
+// The existing Job table remains the single source of truth for jobs.
+
+enum StartupDataSource {
+  manual
+  crawler
+  ats
+  self_serve
+  imported
+}
+
+enum FundingStage {
+  pre_seed
+  seed
+  series_a
+  series_b
+  series_c
+  series_d_plus
+  growth
+  bootstrapped
+  unknown
+}
+
+model Startup {
+  id                 String             @id @default(uuid())
+  name               String
+  slug               String             @unique
+  logoUrl            String?
+  website            String?
+  domain             String?
+  description        String?
+  sector             String?
+  fundingStage       FundingStage       @default(unknown)
+  location           String?
+  area               String?
+  city               String?            @default("Delhi NCR")
+  latitude           Float?
+  longitude          Float?
+  employeeCountRange String?
+  verified           Boolean            @default(false)
+  dataSource         StartupDataSource  @default(manual)
+  /// Precomputed count of active jobs matching this startup.
+  activeJobCount     Int                @default(0)
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  @@index([city])
+  @@index([area])
+  @@index([sector])
+  @@index([fundingStage])
+  @@index([slug])
+  savedStartups        SavedStartup[]
+  locations            StartupLocation[]
+  locationEnrichment   StartupLocationEnrichment?
+
+  @@index([verified])
+  /// Keyset pagination for admin queues: deterministic (createdAt DESC, id DESC)
+  /// ordering with index-supported cursor scans.
+  @@index([createdAt(sort: Desc), id(sort: Desc)])
+  @@map("startups")
+}
+
+model SavedStartup {
+  id         String   @id @default(uuid())
+  userId     String
+  startupId  String
+  savedAt    DateTime @default(now())
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  startup    Startup  @relation(fields: [startupId], references: [id], onDelete: Cascade)
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, startupId])
+  @@index([userId])
+  @@index([startupId])
+  @@map("saved_startups")
+}
+
+enum StartupSubmissionStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model StartupSubmission {
+  id                String                  @id @default(uuid())
+  startupName       String
+  website           String
+  hiringUrl         String?
+  shortDescription  String
+  category          String
+  logoUrl           String?
+  location          String?
+  foundedYear       Int?
+  submitterEmail    String
+  status            StartupSubmissionStatus @default(PENDING)
+  userId            String?
+  reviewedBy        String?
+  reviewedAt        DateTime?
+  rejectionReason   String?
+  promotedStartupId String?
+  createdAt         DateTime                @default(now())
+  updatedAt         DateTime                @updatedAt
+
+  user              User?                   @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt(sort: Desc)])
+  @@index([website])
+  @@index([userId])
+  @@map("startup_submissions")
+}
+
+model AdvertisingRequest {
+  id              String             @id @default(uuid())
+  userId          String?
+
+  // Company info
+  companyName     String
+  companyWebsite  String
+  companyEmail    String
+  companyPhone    String?
+  logoUrl         String?
+  description     String
+  industry        String?
+  location        String?
+  linkedinUrl     String?
+
+  // Ad content
+  adTitle         String
+  adDescription   String
+  ctaText         String?
+  destinationUrl  String
+  bannerUrl       String?
+
+  // Campaign
+  placement       String             @default("both") // "startup-radar" | "jobs" | "both"
+  startDate       DateTime
+  endDate         DateTime
+
+  // Status
+  status          AdStatus           @default(PENDING)
+  adminNotes      String?
+
+  // Timestamps
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+  approvedAt      DateTime?
+  rejectedAt      DateTime?
+
+  user            User?              @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([status])
+  @@index([createdAt])
+  @@index([status, startDate, endDate])
+  @@map("advertising_requests")
+}
+
+enum AdStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  EXPIRED
+  CANCELLED
+}
+
+// ─── Startup Radar — Company Location Registry ─────────────────────────────
+// Company-level physical locations.
+//
+// A Startup's map marker must come from a VERIFIED company location, never
+// from a job's city-level text. Coordinates on Startup.latitude/longitude are
+// only ever written from an isRadarEligible StartupLocation (or curated
+// manually for verified startups).
+
+enum LocationPrecision {
+  EXACT_ADDRESS
+  BUILDING_OFFICE
+  POSTAL_CODE
+  CITY
+  REGION
+  UNKNOWN
+}
+
+enum LocationSource {
+  WEBSITE_JSONLD
+  WEBSITE_HTML
+  MANUAL
+  SELF_SERVE
+  IMPORTED
+  GOOGLE_PLACES
+}
+
+enum EnrichmentStatus {
+  PENDING
+  RUNNING
+  SUCCEEDED
+  FAILED
+}
+
+/// Admin location-review state, layered on top of EnrichmentStatus.
+/// NONE               → no admin involvement (automation owns the company)
+/// NEEDS_ADMIN_REVIEW → derived at read time (attempts exhausted / no marker);
+///                      may also be set explicitly to pin a company in the queue
+/// ADMIN_SUBMITTED    → reserved for a future async submission flow (unused today:
+///                      verification is synchronous within one request)
+/// ADMIN_RESOLVED     → an admin verified a location; automatic location
+///                      discovery is permanently skipped for this company
+enum AdminLocationState {
+  NONE
+  NEEDS_ADMIN_REVIEW
+  ADMIN_SUBMITTED
+  ADMIN_RESOLVED
+}
+
+model StartupLocation {
+  id              String           @id @default(uuid())
+  startupId       String
+  startup         Startup          @relation(fields: [startupId], references: [id], onDelete: Cascade)
+
+  /// Full address as discovered (evidence), e.g. "Tower A, Unitech Business Park, Sector 21, Gurugram, Haryana 122001, India".
+  address         String?
+  streetAddress   String?
+  city            String?
+  region          String?
+  postalCode      String?
+  country         String           @default("India")
+
+  /// Coordinates are geocoded from the full street-level address ONLY.
+  latitude        Float?
+  longitude       Float?
+
+  source          LocationSource   @default(WEBSITE_HTML)
+  /// Official page where the address was found.
+  sourceUrl       String?
+  /// How precise the verified location is — only EXACT_ADDRESS / BUILDING_OFFICE
+  /// are ever Radar-eligible. CITY/REGION/UNKNOWN never become markers.
+  precision       LocationPrecision @default(UNKNOWN)
+  confidence      Float?
+  verified        Boolean          @default(false)
+  /// Preferred location when a company has multiple verified offices.
+  isPrimary       Boolean          @default(false)
+  /// True when verified + street-level precision + inside Delhi NCR + geocoded.
+  isRadarEligible Boolean          @default(false)
+  geocodeError    String?
+  /// Normalized-address hash (normalizeAddressForKey) scoped per startup.
+  /// Backs the (startupId, addressHash) unique constraint that makes admin
+  /// verification idempotent — the same address can never be stored twice.
+  /// NULL for legacy rows (Postgres unique indexes ignore NULLs).
+  addressHash     String?
+  /// Audit trail for manually verified locations (source = MANUAL only).
+  verifiedByAdminId    String?
+  verifiedByAdminEmail String?
+
+  firstSeenAt     DateTime         @default(now())
+  lastVerifiedAt  DateTime?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  @@index([startupId])
+  @@index([startupId, isRadarEligible])
+  @@index([isRadarEligible, isPrimary])
+  @@index([verified, precision])
+  @@unique([startupId, addressHash])
+  @@map("startup_locations")
+}
+
+model StartupLocationEnrichment {
+  id             String           @id @default(uuid())
+  startupId      String           @unique
+  startup        Startup          @relation(fields: [startupId], references: [id], onDelete: Cascade)
+
+  status         EnrichmentStatus @default(PENDING)
+  attempts       Int              @default(0)
+  lastAttemptAt  DateTime?
+  /// Cooldown gate: only attempt when nextAttemptAt <= now.
+  nextAttemptAt  DateTime?
+  /// Official domain (when successfully discovered).
+  website        String?
+  locationsFound Int              @default(0)
+  locationsRadarEligible Int      @default(0)
+  lastError      String?
+  lastErrorCategory String?
+  cooldownReason String?
+  /// Admin location-review overlay (see AdminLocationState enum docblock).
+  adminState     AdminLocationState @default(NONE)
+  adminResolvedAt DateTime?
+  adminResolvedBy String?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  @@index([status, nextAttemptAt])
+  @@index([status])
+  @@map("startup_location_enrichment")
+}
+

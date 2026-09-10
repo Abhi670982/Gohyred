@@ -112,25 +112,20 @@ export const JOB_LIST_SELECT = {
   isActive: true, createdAt: true, updatedAt: true,
 } as const;
 
-// Ultra-lightweight projection for list responses.
-// Includes ONLY fields consumed by job cards, filters, sorting, and Apply.
-// Server-side scoring that needs description/requirements must use
-// the heavier JOB_LIST_SELECT instead.
+// Lightweight projection for lists — excludes large blob fields
+// (responsibilities, benefits, descriptionHtml) that are never consumed by
+// the frontend or scoring. Retains description + requirements for server-side
+// suitability scoring.
 export const LIGHT_JOB_LIST_SELECT = {
   id: true, title: true, company: true, companyLogo: true, companyColor: true,
-  location: true, locationType: true, salary: true,
-  experience: true, type: true, skills: true, matchScore: true,
-  postedAt: true, postedAtDate: true,
-  featured: true, source: true, sourceCategory: true, applyUrl: true,
-} as const;
-
-// Portal-specific lightweight projection — extends LIGHT with fields
-// needed by the portal job card (sourceId, sourceUrl, isRemote, salaryMin/Max, etc.).
-export const PORTAL_JOB_LIST_SELECT = {
-  ...LIGHT_JOB_LIST_SELECT,
-  sourceId: true, sourceUrl: true, isRemote: true,
-  experienceLevel: true, salaryMin: true, salaryMax: true,
-  city: true, country: true, jobType: true,
+  location: true, locationType: true, salary: true, salaryMin: true, salaryMax: true,
+  experience: true, experienceLevel: true, type: true, skills: true, matchScore: true,
+  matchedSkill: true, postedAt: true, postedAtDate: true, applicants: true,
+  featured: true, category: true, source: true, sourceCategory: true, applyUrl: true,
+  sourceId: true, sourceUrl: true, city: true, country: true, isRemote: true,
+  jobType: true, salaryCurrency: true, salaryPeriod: true, expiresAt: true,
+  fetchedAt: true, dedupeHash: true, isActive: true, createdAt: true, updatedAt: true,
+  description: true, requirements: true,
 } as const;
 
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
@@ -232,8 +227,8 @@ export async function queryCareersJobs(params: {
         where: baseWhere,
         select: LIGHT_JOB_LIST_SELECT,
         orderBy: sortMode === 'latest'
-          ? [{ postedAtDate: "desc" }, { id: "desc" }]
-          : [{ postedAtDate: "asc" }, { id: "asc" }],
+          ? [{ postedAtDate: { sort: "desc", nulls: "last" } }, { id: "desc" }]
+          : [{ postedAtDate: { sort: "asc", nulls: "last" } }, { id: "asc" }],
         skip: (page - 1) * limit,
         take: limit,
       }),
@@ -246,15 +241,14 @@ export async function queryCareersJobs(params: {
 
     // Calculate suitability & relevance scores for this page's jobs only.
     const scoredPageJobs = pageJobs.map((job) => {
-      const j = job as any;
       const suitability = calculateCandidateSuitability(
         {
-          title: j.title,
-          company: j.company,
-          skills: j.skills,
-          description: j.description || "",
-          requirements: j.requirements || [],
-          postedAtDate: j.postedAtDate,
+          title: job.title,
+          company: job.company,
+          skills: job.skills,
+          description: job.description,
+          requirements: job.requirements,
+          postedAtDate: job.postedAtDate,
         },
         {
           userSkills: normalizedUserSkills,
@@ -262,7 +256,7 @@ export async function queryCareersJobs(params: {
         }
       );
 
-      const queryRel = calculateQueryRelevance(j, effectiveIntent);
+      const queryRel = calculateQueryRelevance(job, effectiveIntent);
       const finalRel = calculateFinalRelevance(queryRel, suitability.suitabilityScore);
 
       return {
@@ -301,7 +295,7 @@ export async function queryCareersJobs(params: {
   const candidateJobs = await prisma.job.findMany({
     where: baseWhere,
     select: JOB_LIST_SELECT,
-    orderBy: [{ postedAtDate: "desc" }, { id: "desc" }],
+    orderBy: [{ postedAtDate: { sort: "desc", nulls: "last" } }, { id: "desc" }],
     take: MAX_SAFE_QUERY_LIMIT,
   });
 
@@ -767,6 +761,7 @@ export async function runSourceSync(
                   data: {
                     title: unified.title,
                     company: unified.company,
+                    normalizedCompany: unified.company.toLowerCase().trim(),
                     companyLogo: unified.companyLogoUrl || unified.company.charAt(0),
                     companyColor: getCompanyColor(source),
                     location: unified.location || "Remote",
@@ -1008,6 +1003,7 @@ export async function runSourceSync(
               data: {
                 title: unified.title,
                 company: unified.company,
+                normalizedCompany: unified.company.toLowerCase().trim(),
                 companyLogo: unified.companyLogoUrl || unified.company.charAt(0),
                 companyColor: getCompanyColor(source),
                 location: unified.location || "Remote",
@@ -1149,6 +1145,25 @@ export async function runSourceSync(
       console.log(`[Pipeline] Bumped cache versions after ${source} crawl (${jobsAdded} new, ${jobsUpdated} updated)`);
     } catch (vErr: any) {
       console.warn(`[Pipeline] Failed bumping cache versions for ${source}:`, vErr.message);
+    }
+
+    // ── STARTUP RADAR ENRICHMENT (post-persistence, non-blocking) ────
+    if (jobsAdded > 0 || jobsUpdated > 0) {
+      try {
+        const { syncStartupsFromJobBatch } = await import("./startup-radar/batch-enrichment");
+        const enrichedJobs = newJobsList.length > 0 ? newJobsList : [];
+        // Also include updated jobs from the allRawJobs list if available
+        const enrichmentResult = await syncStartupsFromJobBatch(enrichedJobs);
+        if (enrichmentResult.startupsCreated > 0 || enrichmentResult.startupsUpdated > 0) {
+          console.log(
+            `[Pipeline] Startup Radar enrichment: ${enrichmentResult.startupsCreated} created, ` +
+            `${enrichmentResult.startupsUpdated} updated, ${enrichmentResult.enrichmentQueued} queued for location enrichment`
+          );
+        }
+      } catch (enrichErr: any) {
+        // NON-FATAL: startup enrichment failure must never lose persisted jobs
+        console.warn(`[Pipeline] Startup Radar enrichment failed (jobs are safe):`, enrichErr.message);
+      }
     }
 
     const metrics = {

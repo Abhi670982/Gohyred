@@ -385,6 +385,21 @@ async function main() {
     newRecordsCount++;
   }
 
+  // ── STARTUP RADAR ENRICHMENT (post-persistence) ──────────────────
+  // Sync startup records from the newly persisted JobSpy batch.
+  // Non-blocking: if enrichment fails, jobs are already safe in DB.
+  if (!isDryRun && allJobsToProcess.length > 0) {
+    try {
+      const { syncStartupsFromJobBatch } = await import("../src/lib/startup-radar/batch-enrichment");
+      const enrichmentResult = await syncStartupsFromJobBatch(allJobsToProcess);
+      if (enrichmentResult.startupsCreated > 0 || enrichmentResult.startupsUpdated > 0) {
+        console.log(`\n[JobSpy Enrichment] Startup Radar: ${enrichmentResult.startupsCreated} created, ${enrichmentResult.startupsUpdated} updated, ${enrichmentResult.geocoded} geocoded`);
+      }
+    } catch (enrichErr: any) {
+      console.warn(`[JobSpy Enrichment] Startup Radar enrichment failed (jobs are safe):`, enrichErr.message);
+    }
+  }
+
   // Render Consolidated Safety Reports
   console.log("\n============================================================");
   console.log(`=== GOHYRED BULK CRAWLER REPORT ===`);

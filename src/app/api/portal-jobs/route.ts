@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { Prisma, JobType, ExperienceLevel, JobSourceCategory } from "@prisma/client";
 import { dedupeDbJobs } from "@/lib/job-identity";
-import { PORTAL_JOB_LIST_SELECT } from "@/lib/pipeline";
+import { LIGHT_JOB_LIST_SELECT as PORTAL_JOB_LIST_SELECT } from "@/lib/pipeline";
 import {
   buildJobsCacheKey, getCachedJobs, setCachedJobs,
   getJobsVersion, getSourceVersion,
@@ -31,7 +31,7 @@ interface PortalCountsEntry {
 let devPortalCountsEntry: { entry: PortalCountsEntry; expiresAt: number } | null = null;
 
 async function getCachedPortalCounts(): Promise<PortalCountsEntry | null> {
-  const { getRedisClient } = await import("@/lib/queue");
+  const { getRedisClient } = await import("@/lib/redis");
   const redis = getRedisClient();
   if (!redis) {
     if (devPortalCountsEntry && Date.now() < devPortalCountsEntry.expiresAt) {
@@ -58,7 +58,7 @@ async function getCachedPortalCounts(): Promise<PortalCountsEntry | null> {
 
 async function setCachedPortalCounts(entry: PortalCountsEntry): Promise<void> {
   devPortalCountsEntry = { entry, expiresAt: Date.now() + PORTAL_COUNTS_TTL * 1000 };
-  const { getRedisClient } = await import("@/lib/queue");
+  const { getRedisClient } = await import("@/lib/redis");
   const redis = getRedisClient();
   if (!redis) return;
   try {
@@ -545,7 +545,10 @@ async function fetchPortalJobsFromDB(params: {
     const jobs = await prisma.job.findMany({
       where: finalWhereClause,
       select: PORTAL_JOB_LIST_SELECT,
-      orderBy: [{ postedAtDate: "desc" }, { id: "desc" }],
+      orderBy: [
+        { postedAtDate: { sort: "desc", nulls: "last" } },
+        { id: "desc" },
+      ],
       skip: (page - 1) * limit,
       take: limit,
     });

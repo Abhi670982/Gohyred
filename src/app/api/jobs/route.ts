@@ -486,7 +486,9 @@ export async function GET(req: NextRequest) {
                 : prisma.job.count({ where: bgConditions.conditions }),
               prisma.job.findMany({
                 where: bgConditions.conditions, select: LIGHT_JOB_LIST_SELECT,
-                orderBy: isSortOldest ? [{ postedAtDate: "asc" }, { id: "asc" }] : [{ postedAtDate: "desc" }, { id: "desc" }],
+                orderBy: isSortOldest
+                  ? [{ postedAtDate: { sort: "asc", nulls: "last" } }, { id: "asc" }]
+                  : [{ postedAtDate: { sort: "desc", nulls: "last" } }, { id: "desc" }],
                 skip: (page - 1) * limit, take: limit,
               }),
             ]);
@@ -564,7 +566,9 @@ export async function GET(req: NextRequest) {
 
         const findManyPromise = tracker.time("jobs_findMany", () => prisma.job.findMany({
           where: queryConditions.conditions, select: LIGHT_JOB_LIST_SELECT,
-          orderBy: isSortOldest ? [{ postedAtDate: "asc" }, { id: "asc" }] : [{ postedAtDate: "desc" }, { id: "desc" }],
+          orderBy: isSortOldest
+            ? [{ postedAtDate: { sort: "asc", nulls: "last" } }, { id: "asc" }]
+            : [{ postedAtDate: { sort: "desc", nulls: "last" } }, { id: "desc" }],
           skip: (page - 1) * limit, take: limit,
         }), true);
 
@@ -675,7 +679,7 @@ export async function GET(req: NextRequest) {
     });
     const allCandidateJobs = await tracker.time("relevance_candidate_query", () => prisma.job.findMany({
       where: queryConditions.conditions, select: JOB_LIST_SELECT,
-      orderBy: [{ postedAtDate: "desc" }, { id: "desc" }], take: MAX_SAFE_QUERY_LIMIT,
+      orderBy: [{ postedAtDate: { sort: "desc", nulls: "last" } }, { id: "desc" }], take: MAX_SAFE_QUERY_LIMIT,
     }), true);
 
     const deduped = tracker.timeSync("relevance_dedupe", () => {

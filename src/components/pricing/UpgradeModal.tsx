@@ -1,7 +1,7 @@
 'use client';
 
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, Sparkles, Check } from 'lucide-react';
+import { X, Check } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { useState, useEffect } from 'react';
@@ -94,7 +94,7 @@ export function UpgradeModal({
                   <div className="absolute top-0 right-0 w-24 h-24 bg-white/5 rounded-full blur-2xl -translate-y-1/2 translate-x-1/2" aria-hidden="true" />
                   <div className="relative z-10">
                     <div className="w-9 h-9 rounded-xl bg-white/20 flex items-center justify-center mx-auto mb-1.5">
-                      <Sparkles className="w-4.5 h-4.5" aria-hidden="true" />
+                      <Check className="w-4.5 h-4.5" aria-hidden="true" />
                     </div>
                     <h2 id="upgrade-modal-title" className="text-base font-bold leading-snug">
                       {displayTitle}
@@ -146,7 +146,7 @@ export function UpgradeModal({
                       onClick={onUpgrade}
                       className="w-full rounded-xl gradient-brand text-white border-0 font-semibold shadow-md hover:opacity-90 h-9 text-sm"
                     >
-                      <Sparkles className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
+                      
                       Upgrade to Pro
                     </Button>
 

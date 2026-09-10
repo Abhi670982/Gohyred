@@ -88,15 +88,22 @@ export function getActiveJobWhereClause(additionalWhere: any = {}): any {
   //   2. No expiry + recent posting date (within MAX_JOB_AGE_DAYS)
   //   3. No expiry + dateless job + recently fetched (fetchedAt within cutoff)
   // All branches also require isActive=true and postedAtDate not in the future.
-  // NOTE: postedAtDate NULL rows must be included (NOT: { gt } is used instead
-  // of { lte } because { lte } excludes NULLs).
+  // NULL SAFETY: the future-date guard must be written as an explicit
+  // OR(postedAtDate IS NULL, postedAtDate <= cutoff). A negated predicate
+  // (NOT { gt }) silently DROPS dateless rows — SQL three-valued logic makes
+  // NOT (NULL > x) NULL, which never matches — hiding every dateless job
+  // from freshness counts and Radar visibility.
   const activeCondition = {
     isActive: true,
-    NOT: { postedAtDate: { gt: futureCutoff } },
-    OR: [
-      { expiresAt: { gt: now } },
-      { AND: [{ expiresAt: null }, { postedAtDate: { gte: maxAgeCutoff } }] },
-      { AND: [{ expiresAt: null }, { postedAtDate: null }, { fetchedAt: { gte: maxAgeCutoff } }] },
+    AND: [
+      {
+        OR: [
+          { expiresAt: { gt: now } },
+          { AND: [{ expiresAt: null }, { postedAtDate: { gte: maxAgeCutoff } }] },
+          { AND: [{ expiresAt: null }, { postedAtDate: null }, { fetchedAt: { gte: maxAgeCutoff } }] },
+        ],
+      },
+      { OR: [{ postedAtDate: null }, { postedAtDate: { lte: futureCutoff } }] },
     ],
   };
 

@@ -17,7 +17,7 @@
  *   Invalidates all caches when jobs materially change
  */
 
-import { getRedisClient } from "./queue";
+import { getRedisClient } from "./redis";
 import crypto from "crypto";
 
 // ─── Constants ───────────────────────────────────────────────────────────────

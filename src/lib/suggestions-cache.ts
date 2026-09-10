@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { getRedisClient } from "@/lib/queue";
+import { getRedisClient } from "@/lib/redis";
 
 // ─── Cache Keys & TTLs ───────────────────────────────────────────────────────
 export const SUGGESTIONS_VOCAB_KEYS = {

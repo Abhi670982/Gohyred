@@ -1,0 +1,64 @@
+{
+  "search_configurations": [
+    {
+      "keywords": "Software Engineer OR Full Stack Developer OR Frontend Developer OR Backend Developer",
+      "location": "Delhi NCR",
+      "results_wanted": 50,
+      "sites": "indeed,linkedin"
+    },
+    {
+      "keywords": "React Developer OR Node.js Developer OR Python Developer OR DevOps Engineer",
+      "location": "Delhi NCR",
+      "results_wanted": 40,
+      "sites": "indeed,linkedin"
+    },
+    {
+      "keywords": "Data Analyst OR Data Scientist OR Machine Learning Engineer OR AI Engineer",
+      "location": "Delhi NCR",
+      "results_wanted": 30,
+      "sites": "indeed,linkedin"
+    },
+    {
+      "keywords": "Product Manager OR Product Analyst OR Product Engineer OR UX Designer",
+      "location": "Delhi NCR",
+      "results_wanted": 25,
+      "sites": "indeed,linkedin"
+    },
+    {
+      "keywords": "Business Development OR Sales Executive OR Marketing Manager OR Operations Manager",
+      "location": "Delhi NCR",
+      "results_wanted": 20,
+      "sites": "indeed,linkedin"
+    },
+    {
+      "keywords": "Software Intern OR Engineering Intern OR Developer Intern OR Trainee",
+      "location": "Delhi NCR",
+      "results_wanted": 30,
+      "sites": "indeed,linkedin"
+    },
+    {
+      "keywords": "Android Developer OR iOS Developer OR Flutter Developer OR Mobile Developer",
+      "location": "Delhi NCR",
+      "results_wanted": 20,
+      "sites": "indeed,linkedin"
+    },
+    {
+      "keywords": "Cloud Engineer OR Platform Engineer OR SRE OR Site Reliability",
+      "location": "Delhi NCR",
+      "results_wanted": 20,
+      "sites": "indeed,linkedin"
+    },
+    {
+      "keywords": "Quality Assurance OR QA Engineer OR Test Engineer OR Automation Engineer",
+      "location": "Delhi NCR",
+      "results_wanted": 15,
+      "sites": "indeed,linkedin"
+    },
+    {
+      "keywords": "Graphic Designer OR UI Designer OR Visual Designer OR Brand Designer",
+      "location": "Delhi NCR",
+      "results_wanted": 15,
+      "sites": "indeed,linkedin"
+    }
+  ]
+}

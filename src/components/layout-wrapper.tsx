@@ -6,8 +6,10 @@ import dynamic from 'next/dynamic';
 import Navbar from '@/components/navbar';
 import { useEffect } from 'react';
 import { trackGAEvent } from '@/lib/analytics';
+import { cn } from '@/lib/utils';
 
 const Sidebar = dynamic(() => import('@/components/sidebar'), { ssr: false });
+const MobileBottomNav = dynamic(() => import('@/components/mobile-nav'), { ssr: false });
 const Footer = dynamic(() => import('@/components/footer'), { ssr: true });
 
 export default function LayoutWrapper({ children }: { children: React.ReactNode }) {
@@ -61,15 +63,18 @@ export default function LayoutWrapper({ children }: { children: React.ReactNode 
   }
 
   // Authenticated Dashboard Layout (only rendered once auth is confirmed loaded and signed in)
+  // Check if current route is startup radar map (NOT company profile pages)
+  const isStartupRadarMap = pathname === '/startup-radar';
+
   return (
     <div className="flex h-screen w-full overflow-hidden bg-background">
       <Sidebar />
-      <div className="flex-1 flex flex-col min-w-0 h-screen overflow-y-auto mobile-header-offset page-content">
+      <div className="flex-1 flex flex-col min-w-0 h-screen relative">
         <Navbar hideLogoOnDesktop={true} />
-        <main className="flex-1 flex flex-col">
+        <main className={cn("flex-1 flex flex-col min-h-0 pb-16 lg:pb-0", isStartupRadarMap ? "overflow-hidden" : "overflow-y-auto")}>
           {children}
         </main>
-        <Footer />
+        <MobileBottomNav />
       </div>
     </div>
   );

@@ -11,6 +11,7 @@ import {
 } from "@/lib/job-identity";
 import { identityColumnsAvailable } from "@/lib/identity-support";
 import { classifyJobDepartment } from "@/lib/departments";
+import { normalizeCompanyName } from "@/lib/startup-radar/company-normalizer";
 
 export interface PersistMetrics {
   jobsDiscovered: number;
@@ -408,6 +409,7 @@ export async function persistPortalJobs(
             matchScore,
             fetchedAt: new Date(),
             department,
+            normalizedCompany: normalizeCompanyName(job.company),
           };
 
           if (job.descriptionHtml) {
@@ -539,6 +541,28 @@ export async function persistPortalJobs(
       });
     } catch (err: any) {
       console.warn("[Persist DB Warning] Failed updating crawler run metrics:", err.message);
+    }
+  }
+
+  // ── STARTUP RADAR ENRICHMENT (post-persistence, non-blocking) ────
+  // Sync startup records from the newly persisted job batch.
+  // Runs AFTER all job transactions complete — if enrichment fails,
+  // jobs are already safe in DB. Never couples job persistence to
+  // optional startup enrichment.
+  if (jobsInserted > 0 || jobsUpdated > 0) {
+    try {
+      const { syncStartupsFromJobBatch } = await import("./startup-radar/batch-enrichment");
+      const enrichedJobs = jobs.filter(j => j && j.title && j.company);
+      const enrichmentResult = await syncStartupsFromJobBatch(enrichedJobs);
+      if (enrichmentResult.startupsCreated > 0 || enrichmentResult.startupsUpdated > 0) {
+        console.log(
+          `[Persist] Startup Radar enrichment: ${enrichmentResult.startupsCreated} created, ` +
+          `${enrichmentResult.startupsUpdated} updated, ${enrichmentResult.enrichmentQueued} queued for location enrichment`
+        );
+      }
+    } catch (enrichErr: any) {
+      // NON-FATAL: startup enrichment failure must never lose persisted jobs
+      console.warn(`[Persist] Startup Radar enrichment failed (jobs are safe):`, enrichErr.message);
     }
   }
 
