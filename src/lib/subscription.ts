@@ -3,6 +3,7 @@
 // ============================================================
 
 import { cache } from 'react';
+import { unstable_cache } from 'next/cache';
 import type { PlanId, SubscriptionInfo, FeatureGateResult, AIUsageInfo } from '@/types/subscription';
 import { prisma } from './prisma';
 import { getOrCreateMongoUser } from './auth-sync';
@@ -19,9 +20,6 @@ const DEFAULT_FREE_SUBSCRIPTION: SubscriptionInfo = {
   providerSubscriptionId: null,
 };
 
-/**
- * Get the current user's active subscription and plan.
- */
 export const getCurrentPlan = cache(async (userId?: string): Promise<SubscriptionInfo> => {
   let targetUserId = userId;
   if (!targetUserId) {
@@ -30,30 +28,42 @@ export const getCurrentPlan = cache(async (userId?: string): Promise<Subscriptio
     targetUserId = user.id;
   }
 
-  try {
-    const sub = await prisma.subscription.findUnique({
-      where: { userId: targetUserId },
-      include: { plan: true },
-    });
+  const fetchPlanData = unstable_cache(
+    async (uid: string) => {
+      try {
+        const sub = await prisma.subscription.findUnique({
+          where: { userId: uid },
+          include: { plan: true },
+        });
 
-    if (!sub) {
-      return DEFAULT_FREE_SUBSCRIPTION;
-    }
+        if (!sub) {
+          return DEFAULT_FREE_SUBSCRIPTION;
+        }
 
-    return {
-      planId: sub.plan.planId as PlanId,
-      status: sub.status as any,
-      interval: sub.interval as any,
-      currentPeriodEnd: sub.currentPeriodEnd,
-      cancelAtPeriodEnd: sub.cancelAtPeriodEnd,
-      paymentProvider: sub.paymentProvider,
-      customerId: sub.customerId,
-      providerSubscriptionId: sub.providerSubscriptionId,
-    };
-  } catch (error) {
-    console.error("[getCurrentPlan] Error fetching plan from database:", error);
-    return DEFAULT_FREE_SUBSCRIPTION;
-  }
+        return {
+          planId: sub.plan.planId as PlanId,
+          status: sub.status as any,
+          interval: sub.interval as any,
+          currentPeriodEnd: sub.currentPeriodEnd ? sub.currentPeriodEnd.toISOString() : null,
+          cancelAtPeriodEnd: sub.cancelAtPeriodEnd,
+          paymentProvider: sub.paymentProvider,
+          customerId: sub.customerId,
+          providerSubscriptionId: sub.providerSubscriptionId,
+        };
+      } catch (error) {
+        console.error("[getCurrentPlan] Error fetching plan from database:", error);
+        return DEFAULT_FREE_SUBSCRIPTION;
+      }
+    },
+    ['user-plan', targetUserId],
+    { tags: [`user-plan-${targetUserId}`], revalidate: 3600 }
+  );
+
+  const rawData = await fetchPlanData(targetUserId);
+  return {
+    ...rawData,
+    currentPeriodEnd: rawData.currentPeriodEnd ? new Date(rawData.currentPeriodEnd) : null,
+  };
 });
 
 /**

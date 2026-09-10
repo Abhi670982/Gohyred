@@ -224,7 +224,7 @@ export function calculateDetailedRelevance(input: RelevanceInput, userSkills: st
   const explicitSkills = (input.skills || [])
     .map(s => s.toLowerCase().trim())
     .filter(s => {
-      if (companyText && (s === companyText || (companyText.includes(s) && (s === "gitlab" || s === "docker" || s === "postman")))) {
+      if (companyText && (s === companyText || (companyText.includes(s) && (s === "git" || s === "gitlab" || s === "docker" || s === "postman")))) {
         return false; // Exclude company name leakage tags
       }
       return true;

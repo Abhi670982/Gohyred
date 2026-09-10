@@ -5,7 +5,7 @@ import { X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { useState } from 'react';
-import { ProComingSoonModal } from './ProComingSoonModal';
+import { useRouter } from 'next/navigation';
 
 interface UpgradeBannerProps {
   message?: string;
@@ -22,10 +22,10 @@ export function UpgradeBanner({
   dismissible = true,
 }: UpgradeBannerProps) {
   const [dismissed, setDismissed] = useState(false);
-  const [comingSoonOpen, setComingSoonOpen] = useState(false);
+  const router = useRouter();
 
   const onUpgrade = () => {
-    setComingSoonOpen(true);
+    router.push('/pricing');
   };
 
   if (dismissed) return null;
@@ -88,11 +88,7 @@ export function UpgradeBanner({
         )}
       </div>
 
-      <ProComingSoonModal
-        open={comingSoonOpen}
-        onClose={() => setComingSoonOpen(false)}
-        planName="Pro"
-      />
+
     </>
   );
 }

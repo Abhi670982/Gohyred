@@ -15,7 +15,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { PlanBadge } from '@/components/plans/PlanBadge';
 import { UsageCard } from '@/components/plans/UsageCard';
 import { UpgradeToProCard } from '@/components/plans/UpgradeToProCard';
-import { ProComingSoonModal } from '@/components/pricing/ProComingSoonModal';
+
 import {
   AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer
 } from 'recharts';
@@ -132,7 +132,7 @@ export default function DashboardPage() {
   const [matchesCount, setMatchesCount] = useState(0);
   const [subscription, setSubscription] = useState<any>(null);
   const [usage, setUsage] = useState<any>(null);
-  const [comingSoonOpen, setComingSoonOpen] = useState(false);
+
 
   useEffect(() => {
     async function loadData() {
@@ -339,7 +339,7 @@ export default function DashboardPage() {
               <Button
                 id="dashboard-upgrade-btn"
                 size="sm"
-                onClick={() => setComingSoonOpen(true)}
+                onClick={() => router.push('/pricing')}
                 className="rounded-xl gradient-brand text-white border-0 font-semibold text-[11px] px-4 hover:opacity-90 shadow-sm h-8"
                 aria-label="Upgrade to Pro plan"
               >
@@ -680,11 +680,7 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      <ProComingSoonModal
-        open={comingSoonOpen}
-        onClose={() => setComingSoonOpen(false)}
-        planName="Pro"
-      />
+
     </motion.div>
   );
 }

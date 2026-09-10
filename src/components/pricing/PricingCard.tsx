@@ -14,8 +14,6 @@ import { useAuth } from '@clerk/nextjs';
 import { useRouter } from 'next/navigation';
 import { safeJsonResponse, formatUserError } from '@/lib/api-helper';
 
-import { ProComingSoonModal } from './ProComingSoonModal';
-
 interface PricingCardProps {
   plan: PricingPlan;
   interval: 'monthly' | 'yearly';
@@ -28,8 +26,6 @@ export function PricingCard({ plan, interval, index = 0, currentPlanId }: Pricin
   const { isSignedIn } = useAuth();
   const router = useRouter();
   const [loading, setLoading] = useState(false);
-  const [comingSoonOpen, setComingSoonOpen] = useState(false);
-
   const price = getPlanPrice(plan, interval, currency);
   const isContactSales = price === null;
   const isCurrentPlan = currentPlanId === plan.id;
@@ -241,11 +237,7 @@ export function PricingCard({ plan, interval, index = 0, currentPlanId }: Pricin
         ))}
       </ul>
 
-      <ProComingSoonModal
-        open={comingSoonOpen}
-        onClose={() => setComingSoonOpen(false)}
-        planName={plan.name}
-      />
+
     </motion.div>
   );
 }

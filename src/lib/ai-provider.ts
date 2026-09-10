@@ -1,4 +1,5 @@
 import { usageService } from "./usageService";
+import { getGeminiApiKey } from "./gemini";
 
 export type AIProvider = 'gemini' | 'openai' | 'claude' | 'groq';
 
@@ -25,7 +26,6 @@ export async function getAIConfig(
     // Check Subscription & Daily Limits via Usage Service
     const gateResult = await usageService.checkAndIncrement(userId, featureName, clerkUserId);
 
-
     if (!gateResult.allowed) {
       console.log(`[AI Request] Feature: ${featureName} | Limit Reached | Reason: ${gateResult.message}`);
       return {
@@ -41,7 +41,7 @@ export async function getAIConfig(
   if (defaultProvider === 'openai') {
     platformKey = process.env.OPENAI_API_KEY || '';
   } else if (defaultProvider === 'gemini') {
-    platformKey = process.env.GEMINI_API_KEY || '';
+    platformKey = getGeminiApiKey() || '';
   } else if (defaultProvider === 'claude') {
     platformKey = process.env.ANTHROPIC_API_KEY || '';
   } else if (defaultProvider === 'groq') {
@@ -49,7 +49,7 @@ export async function getAIConfig(
   }
 
   if (!platformKey) {
-    platformKey = process.env.GEMINI_API_KEY || '';
+    platformKey = getGeminiApiKey() || '';
   }
 
   console.log(`[AI Request] Feature: ${featureName} | Provider Selected: ${defaultProvider} (Gohyred Internal)`);
@@ -60,4 +60,3 @@ export async function getAIConfig(
     key: platformKey
   };
 }
-

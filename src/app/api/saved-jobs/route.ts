@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
 import { requireAuthUser, verifyOwnership, safeErrorResponse } from "@/lib/security";
+import { getRedisClient } from "@/lib/queue";
 
 export const dynamic = "force-dynamic";
 
@@ -140,6 +141,36 @@ export async function POST(req: NextRequest) {
         }
       });
 
+      // Optimistically update the dashboard cache without hitting the database
+      const redis = getRedisClient();
+      if (redis) {
+        try {
+          // Update Main Dashboard Cache
+          const dashCacheKey = `dashboard:user:${userId}`;
+          const cachedDash = await redis.get(dashCacheKey);
+          if (cachedDash) {
+            const parsed = JSON.parse(cachedDash);
+            if (parsed.stats && typeof parsed.stats.savedCount === "number") {
+              parsed.stats.savedCount += 1;
+              await redis.set(dashCacheKey, JSON.stringify(parsed), "EX", 300);
+            }
+          }
+
+          // Update Stats Cache
+          const statsCacheKey = `dashboard:stats:user:${userId}`;
+          const cachedStats = await redis.get(statsCacheKey);
+          if (cachedStats) {
+            const parsedStats = JSON.parse(cachedStats);
+            if (parsedStats.stats && typeof parsedStats.stats.savedCount === "number") {
+              parsedStats.stats.savedCount += 1;
+              await redis.set(statsCacheKey, JSON.stringify(parsedStats), "EX", 300);
+            }
+          }
+        } catch (err) {
+          console.warn("[SavedJobs API] Failed to update cache:", err);
+        }
+      }
+
       return NextResponse.json(
         { success: true, data: mapSavedJob({ ...savedJob, user }) },
         { status: 201 }
@@ -264,6 +295,36 @@ export async function DELETE(req: NextRequest) {
     const deletedSavedJob = await prisma.savedJob.delete({
       where: { id: savedJobToDelete.id }
     });
+
+    // Optimistically update the dashboard cache without hitting the database
+    const redis = getRedisClient();
+    if (redis) {
+      try {
+        // Update Main Dashboard Cache
+        const dashCacheKey = `dashboard:user:${user.id}`;
+        const cachedDash = await redis.get(dashCacheKey);
+        if (cachedDash) {
+          const parsed = JSON.parse(cachedDash);
+          if (parsed.stats && typeof parsed.stats.savedCount === "number" && parsed.stats.savedCount > 0) {
+            parsed.stats.savedCount -= 1;
+            await redis.set(dashCacheKey, JSON.stringify(parsed), "EX", 300);
+          }
+        }
+
+        // Update Stats Cache
+        const statsCacheKey = `dashboard:stats:user:${user.id}`;
+        const cachedStats = await redis.get(statsCacheKey);
+        if (cachedStats) {
+          const parsedStats = JSON.parse(cachedStats);
+          if (parsedStats.stats && typeof parsedStats.stats.savedCount === "number" && parsedStats.stats.savedCount > 0) {
+            parsedStats.stats.savedCount -= 1;
+            await redis.set(statsCacheKey, JSON.stringify(parsedStats), "EX", 300);
+          }
+        }
+      } catch (err) {
+        console.warn("[SavedJobs API] Failed to update cache:", err);
+      }
+    }
 
     return NextResponse.json({
       success: true,

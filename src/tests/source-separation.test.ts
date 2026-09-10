@@ -5,7 +5,7 @@ if (!process.env.DATABASE_URL) {
 import assert from "assert";
 import { JobSourceCategory } from "@prisma/client";
 import { classifySourceCategory, assertCategoryMatch } from "@/lib/source-category";
-import { buildCacheKey } from "@/lib/redis-cache";
+import { buildJobsCacheKey } from "@/lib/jobs-cache";
 import { normalizeCrawlKey } from "@/lib/queue";
 
 async function runTests() {
@@ -60,11 +60,46 @@ async function runTests() {
   const location = "India";
   const page = 1;
 
-  const companyCacheKey = buildCacheKey(JobSourceCategory.COMPANY_CAREER, query, location, page);
-  const portalCacheKey = buildCacheKey(JobSourceCategory.JOB_PORTAL, query, location, page);
+  const companyCacheKey = buildJobsCacheKey({
+    version: "1",
+    sourceVersion: "1",
+    source: "",
+    category: JobSourceCategory.COMPANY_CAREER,
+    query,
+    location,
+    skills: "",
+    remote: "",
+    jobType: "",
+    experience: "",
+    datePosted: "",
+    department: "",
+    sortBy: "date",
+    order: "desc",
+    page,
+    limit: 20
+  });
 
-  assert.ok(companyCacheKey.includes("COMPANY_CAREER"), "Company cache key missing COMPANY_CAREER category tag");
-  assert.ok(portalCacheKey.includes("JOB_PORTAL"), "Portal cache key missing JOB_PORTAL category tag");
+  const portalCacheKey = buildJobsCacheKey({
+    version: "1",
+    sourceVersion: "1",
+    source: "",
+    category: JobSourceCategory.JOB_PORTAL,
+    query,
+    location,
+    skills: "",
+    remote: "",
+    jobType: "",
+    experience: "",
+    datePosted: "",
+    department: "",
+    sortBy: "date",
+    order: "desc",
+    page,
+    limit: 20
+  });
+
+  assert.ok(companyCacheKey.includes("company_career"), "Company cache key missing company_career category tag");
+  assert.ok(portalCacheKey.includes("job_portal"), "Portal cache key missing job_portal category tag");
   assert.notStrictEqual(companyCacheKey, portalCacheKey, "Company and Portal cache keys must not be identical");
   console.log("✅ Rule 4 Passed: Category-aware Redis cache key isolation verified.");
 

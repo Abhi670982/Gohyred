@@ -4,13 +4,13 @@ import { usePathname } from 'next/navigation';
 import { useUser } from '@clerk/nextjs';
 import dynamic from 'next/dynamic';
 import Navbar from '@/components/navbar';
-
 import { useEffect } from 'react';
 import { trackGAEvent } from '@/lib/analytics';
 import { cn } from '@/lib/utils';
 
 const Sidebar = dynamic(() => import('@/components/sidebar'), { ssr: false });
 const MobileBottomNav = dynamic(() => import('@/components/mobile-nav'), { ssr: false });
+const Footer = dynamic(() => import('@/components/footer'), { ssr: true });
 
 export default function LayoutWrapper({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -29,13 +29,15 @@ export default function LayoutWrapper({ children }: { children: React.ReactNode 
   }, [isLoaded, isSignedIn]);
 
   // Check if current route is a landing/auth page (no sidebar/navbar wrapper)
-  const isPortalRoute = !['/sign-in', '/sign-up', '/onboarding', '/auth', '/test-upload', '/', '/admin', '/pricing'].some(
+  // /sso-callback is a transient Clerk redirect page — exclude it from the shell wrapper.
+  // /j/* is the short shared-job URL — treated the same as /shared-job/* (public, no sidebar).
+  const isPortalRoute = !['/sign-in', '/sign-up', '/onboarding', '/auth', '/sso-callback', '/test-upload', '/', '/admin', '/pricing'].some(
     (path) => pathname === path || (path !== '/' && pathname.startsWith(path + '/'))
   );
 
-  // Check if current route is a public content page (about, blog, legal)
+  // Check if current route is a public content page (about, blog, legal, contact, company, shared-job, short /j URLs)
   // These should render a normal navbar without the dashboard sidebar, even if logged in.
-  const isPublicContentRoute = ['/about', '/blog', '/privacy-policy', '/terms-of-service', '/cookie-policy', '/gdpr-compliance', '/refund-policy', '/contact'].some(
+  const isPublicContentRoute = ['/about', '/features', '/blog', '/privacy-policy', '/terms-of-service', '/cookie-policy', '/gdpr-compliance', '/refund-policy', '/contact', '/company', '/shared-job', '/j'].some(
     (path) => pathname === path || pathname.startsWith(path + '/')
   );
 
@@ -43,18 +45,24 @@ export default function LayoutWrapper({ children }: { children: React.ReactNode 
     return <>{children}</>;
   }
 
-  // If user is not logged in, OR if it's a public content route, render standalone layout without sidebar
-  if ((isLoaded && !isSignedIn) || isPublicContentRoute) {
+  // ── PREVENT CLERK AUTH LAYOUT FLICKER / CLS ──────────────────────────────
+  // If authentication state is still loading (!isLoaded) OR user is NOT signed in,
+  // OR if this is a public content route, render the stable public standalone shell.
+  // This eliminates layout flipping where an unauthenticated visitor temporarily
+  // flashes the dashboard sidebar before Clerk initializes.
+  if (!isLoaded || !isSignedIn || isPublicContentRoute) {
     return (
       <div className="flex flex-col min-h-screen bg-background">
         <Navbar />
-        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6">
+        <main className={`flex-1 w-full ${isPublicContentRoute ? '' : 'max-w-7xl mx-auto px-4 sm:px-6 py-6'}`}>
           {children}
         </main>
+        <Footer />
       </div>
     );
   }
 
+  // Authenticated Dashboard Layout (only rendered once auth is confirmed loaded and signed in)
   // Check if current route is startup radar map (NOT company profile pages)
   const isStartupRadarMap = pathname === '/startup-radar';
 

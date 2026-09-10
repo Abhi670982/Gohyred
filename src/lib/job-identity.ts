@@ -62,20 +62,17 @@ function stripLocationSuffixes(norm: string): string {
   return parts.join(" ");
 }
 
+import { classifyEmploymentType } from "@/lib/utils/classifyEmploymentType";
+
 export function normalizeLocation(input: string | null | undefined): string {
   return stripLocationSuffixes(normalizeIdentityText(input));
 }
 
 /** Maps employment-type variants to one canonical token (empty = unknown). */
 export function normalizeEmploymentType(type: string | null | undefined): string {
-  const t = normalizeIdentityText(type);
-  if (!t) return "";
-  if (t.includes("full")) return "fulltime";
-  if (t.includes("part")) return "parttime";
-  if (t.includes("contract")) return "contract";
-  if (t.includes("intern")) return "internship";
-  if (t.includes("freelance") || t.includes("free") || t.includes("gig")) return "freelance";
-  return t;
+  if (!type) return "";
+  const res = classifyEmploymentType({ rawType: type });
+  return res.standardType.replace(/-/g, "");
 }
 
 export interface FingerprintInput {

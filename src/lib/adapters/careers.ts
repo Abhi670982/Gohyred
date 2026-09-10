@@ -2,6 +2,7 @@ import crypto from "crypto";
 import { extractNormalizedSkills } from "../skills-extractor";
 import { SourceAdapter, FetchQuery, UnifiedJob } from "./types";
 import { companies, CompanySource } from "../jobs/companySearchUrls";
+import { classifyEmploymentType } from "../utils/classifyEmploymentType";
 import {
   RawATSJob,
   fetchGreenhouseJobs,
@@ -318,36 +319,29 @@ export class CareersAdapter implements SourceAdapter {
       location.toLowerCase().includes("anywhere") ||
       location.toLowerCase().includes("work from home");
 
+    const empRes = classifyEmploymentType({
+      title,
+      rawType: raw.jobType || raw.commitment,
+      source: "careers",
+    });
+    const jobType = empRes.standardType;
+
     let experienceLevel: "entry" | "mid" | "senior" | "lead" | null = null;
     const titleLower = title.toLowerCase();
-    if (titleLower.includes("senior") || titleLower.includes("sr.") || titleLower.includes("sr "))
+    if (jobType === "internship") {
+      experienceLevel = "entry";
+    } else if (titleLower.includes("senior") || titleLower.includes("sr.") || titleLower.includes("sr ")) {
       experienceLevel = "senior";
-    else if (titleLower.includes("lead") || titleLower.includes("principal") || titleLower.includes("staff"))
+    } else if (titleLower.includes("lead") || titleLower.includes("principal") || titleLower.includes("staff")) {
       experienceLevel = "lead";
-    else if (
+    } else if (
       titleLower.includes("junior") ||
       titleLower.includes("jr.") ||
-      titleLower.includes("intern") ||
       titleLower.includes("entry")
-    )
+    ) {
       experienceLevel = "entry";
-    else experienceLevel = "mid";
-
-    let jobType:
-      | "full-time"
-      | "part-time"
-      | "contract"
-      | "internship"
-      | "freelance"
-      | null = "full-time";
-    
-    const rawType = String(raw.jobType || "").toLowerCase();
-    if (titleLower.includes("intern") || rawType.includes("intern")) {
-      jobType = "internship";
-    } else if (titleLower.includes("contract") || rawType.includes("contract") || rawType.includes("temporary")) {
-      jobType = "contract";
-    } else if (titleLower.includes("part-time") || titleLower.includes("part time") || rawType.includes("part")) {
-      jobType = "part-time";
+    } else {
+      experienceLevel = "mid";
     }
 
     let postedAtDate: Date | null = null;

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import crypto from "crypto";
 import { runWelcomeEmailRetries } from "@/lib/notifications/scheduler";
+import { verifyCronAuth } from "@/lib/cron-auth";
 
 export const dynamic = "force-dynamic";
 
@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
  * Cron endpoint for automated job notification emails.
  *
  * Protected by a shared secret (CRON_SECRET env var).
- * Designed to be called hourly by Vercel Cron or GitHub Actions.
+ * STRICT FAIL-CLOSED AUTHENTICATION.
  *
  * Each user is evaluated independently based on their own lastJobEmailSentAt.
  * Only users with relevant new jobs receive emails.
@@ -22,18 +22,10 @@ export async function POST(req: NextRequest) {
 }
 
 async function handleNotificationCron(req: NextRequest) {
-  // Authenticate via shared secret
-  const authHeader = req.headers.get("authorization");
-  const cronSecret = process.env.CRON_SECRET;
-
-  if (cronSecret) {
-    const provided = authHeader?.replace("Bearer ", "") || "";
-    const expected = Buffer.from(cronSecret);
-    const actual = Buffer.from(provided);
-
-    if (actual.length !== expected.length || !crypto.timingSafeEqual(actual, expected)) {
-      return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
-    }
+  // Authenticate via shared secret - strictly fails closed if CRON_SECRET is not set
+  const authResult = verifyCronAuth(req);
+  if (!authResult.authorized) {
+    return authResult.response!;
   }
 
   try {

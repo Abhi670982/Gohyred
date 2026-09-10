@@ -518,7 +518,13 @@ export default function JobPortalsSection({
       }
 
       if (lastFetchedKeys.current[portal] === queryKey) {
-        return;
+        // Only return early if we are currently loading this exact query, 
+        // or we already have data for this exact query.
+        // If it was aborted, portalLoading is false and we should retry.
+        const isLoading = portalLoading[portal];
+        if (isLoading) {
+          return;
+        }
       }
     } else {
       sessionStorage.removeItem(cacheKey);
@@ -632,6 +638,8 @@ export default function JobPortalsSection({
     const currentControllers = abortControllersRef.current;
     return () => {
       Object.values(currentControllers).forEach(ctrl => ctrl?.abort());
+      // Also clear fetched keys so a remount (like in StrictMode) can refetch
+      lastFetchedKeys.current = {};
     };
   }, []);
 

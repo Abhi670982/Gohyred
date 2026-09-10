@@ -1,4 +1,4 @@
-import { JobSourceCategory } from "@prisma/client";
+import { JobSourceCategory, JobType, ExperienceLevel, LocationType } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { classifySourceCategory } from "@/lib/source-category";
 import { calculateRelevanceScore } from "@/lib/relevance";
@@ -32,21 +32,139 @@ const EXISTING_SELECT = {
   title: true,
   company: true,
   location: true,
+  locationType: true,
   applyUrl: true,
   sourceUrl: true,
   description: true,
   postedAtDate: true,
   salary: true,
+  salaryMin: true,
+  salaryMax: true,
+  experience: true,
+  experienceLevel: true,
+  category: true,
+  skills: true,
   isActive: true,
   fetchedAt: true,
   type: true,
   jobType: true,
   isRemote: true,
+  city: true,
+  country: true,
   sourceJobKey: true,
   canonicalUrlKey: true,
   fingerprint: true,
   department: true,
 } as const;
+
+import { classifyEmploymentType } from "@/lib/utils/classifyEmploymentType";
+
+function mapToExperienceLevel(rawExp: string | null | undefined, title?: string | null, jobType?: JobType): ExperienceLevel {
+  const normalized = String(rawExp || "").toLowerCase().trim();
+  const lowerTitle = String(title || "").toLowerCase();
+
+  if (jobType === JobType.internship) {
+    return ExperienceLevel.entry;
+  }
+  if (
+    normalized === "entry" ||
+    normalized.includes("entry") ||
+    normalized.includes("junior") ||
+    normalized.includes("fresher") ||
+    lowerTitle.includes("junior") ||
+    lowerTitle.includes("jr.") ||
+    lowerTitle.includes("fresher") ||
+    lowerTitle.includes("entry level") ||
+    lowerTitle.includes("entry-level") ||
+    lowerTitle.includes("graduate") ||
+    /\b(intern|interns|internship|internships)\b/i.test(lowerTitle)
+  ) {
+    return ExperienceLevel.entry;
+  }
+  if (
+    normalized === "lead" ||
+    normalized.includes("lead") ||
+    normalized.includes("principal") ||
+    normalized.includes("staff") ||
+    normalized.includes("director") ||
+    normalized.includes("head") ||
+    lowerTitle.includes("lead") ||
+    lowerTitle.includes("principal") ||
+    lowerTitle.includes("staff")
+  ) {
+    return ExperienceLevel.lead;
+  }
+  if (
+    normalized === "executive" ||
+    lowerTitle.includes("vp") ||
+    lowerTitle.includes("chief") ||
+    lowerTitle.includes("cto") ||
+    lowerTitle.includes("ceo")
+  ) {
+    return ExperienceLevel.executive;
+  }
+  if (
+    normalized === "senior" ||
+    normalized.includes("senior") ||
+    normalized.includes("sr") ||
+    lowerTitle.includes("senior") ||
+    lowerTitle.includes("sr.") ||
+    lowerTitle.includes("sr ")
+  ) {
+    return ExperienceLevel.senior;
+  }
+  return ExperienceLevel.mid;
+}
+
+function formatExperienceString(rawExp: string | null | undefined, expLevel: ExperienceLevel): string {
+  if (rawExp && typeof rawExp === "string") {
+    const trimmed = rawExp.trim();
+    if (trimmed && !["entry", "mid", "senior", "lead", "executive"].includes(trimmed.toLowerCase())) {
+      return trimmed;
+    }
+  }
+  switch (expLevel) {
+    case ExperienceLevel.entry:
+      return "Entry Level";
+    case ExperienceLevel.senior:
+      return "Senior (5+ yrs)";
+    case ExperienceLevel.lead:
+      return "Lead / Principal";
+    case ExperienceLevel.executive:
+      return "Executive";
+    case ExperienceLevel.mid:
+    default:
+      return "Mid Level";
+  }
+}
+
+function mapToLocationType(isRemote: boolean, location?: string | null, rawLocationType?: string | null): LocationType {
+  if (rawLocationType) {
+    const lower = rawLocationType.toLowerCase().trim();
+    if (lower === "remote") return LocationType.remote;
+    if (lower === "hybrid") return LocationType.hybrid;
+    if (lower === "onsite" || lower === "on-site") return LocationType.onsite;
+  }
+  if (isRemote) return LocationType.remote;
+  const loc = (location || "").toLowerCase();
+  if (loc.includes("remote") || loc.includes("wfh") || loc.includes("anywhere")) {
+    return LocationType.remote;
+  }
+  if (loc.includes("hybrid")) {
+    return LocationType.hybrid;
+  }
+  return LocationType.onsite;
+}
+
+function formatSalary(rawSalary?: string | null, salaryMin?: number | null, salaryMax?: number | null): string {
+  if (rawSalary && rawSalary.trim() && rawSalary !== "Not disclosed") {
+    return rawSalary.trim();
+  }
+  if (typeof salaryMin === "number" && typeof salaryMax === "number" && salaryMin > 0 && salaryMax > 0) {
+    return `₹${Math.round(salaryMin / 100000)}L – ₹${Math.round(salaryMax / 100000)}L`;
+  }
+  return rawSalary || "Not disclosed";
+}
 
 interface PreparedJob {
   job: any;
@@ -107,7 +225,7 @@ function prepareJob(job: any, userSkills: string[]): PreparedJob | null {
     sourceUrl: job.sourceUrl,
     description: job.description,
     postedAtDate: parsedPostedDate,
-    salary: job.salary,
+    salary: job.salary || job.salaryText,
     employmentType: job.employmentType ?? job.jobType ?? job.type,
     isRemote: job.isRemote,
   });
@@ -228,11 +346,61 @@ export async function persistPortalJobs(
           const existing = lookups[idx];
           const { job, classified, identity, canonicalApplyUrl, parsedPostedDate, matchScore, contentHash } = item;
 
+          const rawJobType = job.employmentType ?? job.jobType ?? job.type;
+          const empClassification = classifyEmploymentType({
+            title: job.title,
+            rawType: rawJobType,
+            source: job.source,
+          });
+          const pgType = empClassification.prismaType as JobType;
+          const pgJobTypeStr = empClassification.prismaJobType;
+
+          const rawExp = job.experienceLevel ?? job.experience ?? job.experienceText;
+          const pgExpLevel = mapToExperienceLevel(rawExp, job.title, pgType);
+          const experienceString = formatExperienceString(rawExp, pgExpLevel);
+
+          const isRemote = Boolean(job.isRemote || job.location?.toLowerCase().includes("remote") || job.location?.toLowerCase().includes("wfh"));
+          const locationType = mapToLocationType(isRemote, job.location, job.locationType);
+
+          const salaryMin = typeof job.salaryMin === "number" && !isNaN(job.salaryMin) ? Math.round(job.salaryMin) : 0;
+          const salaryMax = typeof job.salaryMax === "number" && !isNaN(job.salaryMax) ? Math.round(job.salaryMax) : 0;
+          const salary = formatSalary(job.salary || job.salaryText, salaryMin, salaryMax);
+
+          const category = job.category || "General";
+          const department = existing?.department || classifyJobDepartment(job.title, job.skills || [], category);
+
+          const skills = Array.isArray(job.skills) ? job.skills : [];
+          const description = job.description || "";
+          const requirements = Array.isArray(job.requirements) ? job.requirements : [];
+          const responsibilities = Array.isArray(job.responsibilities) ? job.responsibilities : [];
+          const benefits = Array.isArray(job.benefits) ? job.benefits : [];
+
+          const city = job.city || (job.location ? job.location.split(",")[0]?.trim() : null);
+          const country = job.country || (job.location?.toLowerCase().includes("india") ? "India" : null);
+
           const updateData: any = {
             title: job.title,
             company: job.company,
             location: job.location,
-            isRemote: job.isRemote,
+            locationType,
+            isRemote,
+            city,
+            country,
+            type: pgType,
+            jobType: pgJobTypeStr,
+            experience: experienceString,
+            experienceLevel: pgExpLevel,
+            salary,
+            salaryMin,
+            salaryMax,
+            salaryCurrency: job.salaryCurrency || null,
+            salaryPeriod: job.salaryPeriod || null,
+            category,
+            skills,
+            description,
+            requirements,
+            responsibilities,
+            benefits,
             applyUrl: canonicalApplyUrl || job.applyUrl,
             sourceUrl: identity.canonicalUrl || job.sourceUrl,
             sourceCategory: classified.category,
@@ -240,10 +408,19 @@ export async function persistPortalJobs(
             fingerprint: identity.fingerprint,
             matchScore,
             fetchedAt: new Date(),
-            // Backfill department on re-crawl if currently null
-            department: existing?.department || classifyJobDepartment(job.title, job.skills || [], job.category),
+            department,
             normalizedCompany: normalizeCompanyName(job.company),
           };
+
+          if (job.descriptionHtml) {
+            updateData.descriptionHtml = job.descriptionHtml;
+          }
+          if (job.companyLogo || job.logo) {
+            updateData.companyLogo = job.companyLogo || job.logo;
+          }
+          if (job.companyColor) {
+            updateData.companyColor = job.companyColor;
+          }
 
           // Identity columns are written only when the migration is applied.
           if (await identityColumnsAvailable()) {
@@ -302,24 +479,11 @@ export async function persistPortalJobs(
 
             try {
               const createData: any = {
-                title: job.title,
-                company: job.company,
-                location: job.location,
-                isRemote: job.isRemote,
-                applyUrl: canonicalApplyUrl || job.applyUrl,
-                sourceUrl: identity.canonicalUrl || job.sourceUrl,
                 source: job.source || "linkedin",
-                sourceCategory: classified.category,
-                sourceProvider: classified.provider,
                 sourceId: job.sourceId,
-                fingerprint: identity.fingerprint,
-                skills: job.skills || [],
-                description: job.description || "",
-                department: classifyJobDepartment(job.title, job.skills || [], job.category),
-                normalizedCompany: normalizeCompanyName(job.company),
+                companyLogo: job.companyLogo || job.logo || "",
+                companyColor: job.companyColor || "#6366f1",
                 isActive: true,
-                matchScore,
-                fetchedAt: new Date(),
                 ...updateData,
               };
               if (await identityColumnsAvailable()) {

@@ -6,23 +6,40 @@ export interface TimingRecord {
   isDb?: boolean;
 }
 
+export type CacheState = "FRESH_HIT" | "STALE_HIT" | "CACHE_MISS" | "BYPASS";
+
 /**
- * Diagnostic performance tracker for /api/jobs.
- * Activated when JOBS_QUERY_DIAGNOSTICS=true in env or via x-jobs-diagnostics: true header.
- * Zero-overhead and no logging when disabled.
+ * Diagnostic performance tracker for API routes.
+ * Measures high-resolution sub-millisecond timings and outputs Server-Timing headers and logs.
  */
 export class JobsDiagnosticsTracker {
   private startTime: number;
   private timings: TimingRecord[] = [];
   private dbQueryCount = 0;
   private cacheOpCount = 0;
+  private endpoint: string;
+  private cacheState: CacheState = "CACHE_MISS";
   public readonly enabled: boolean;
 
-  constructor(req?: Request) {
+  constructor(endpoint: string = "/api/jobs", req?: Request) {
     this.startTime = performance.now();
+    this.endpoint = endpoint;
+    // Always enabled in dev / testing, or when explicit env or header is set
     this.enabled =
+      process.env.NODE_ENV !== "production" ||
       process.env.JOBS_QUERY_DIAGNOSTICS === "true" ||
       (req?.headers.get("x-jobs-diagnostics") === "true");
+  }
+
+  setCacheState(state: CacheState): void {
+    this.cacheState = state;
+  }
+
+  /** Record a pre-calculated timing duration */
+  record(label: string, durationMs: number, isDb: boolean = false): void {
+    if (!this.enabled) return;
+    if (isDb) this.dbQueryCount++;
+    this.timings.push({ label, durationMs: Math.round(durationMs * 100) / 100, isDb });
   }
 
   /** Time an asynchronous operation (e.g. database query, redis call) */
@@ -78,15 +95,17 @@ export class JobsDiagnosticsTracker {
       .join(", ");
 
     resp.headers.set("Server-Timing", serverTimingValue);
+    resp.headers.set("X-Cache-Status", this.cacheState);
     resp.headers.set("X-Diagnostic-DB-Queries", String(this.dbQueryCount));
     resp.headers.set("X-Diagnostic-Cache-Ops", String(this.cacheOpCount));
     resp.headers.set("X-Diagnostic-Total-Ms", String(totalDuration));
 
     // Structured server-side summary log for terminal visibility
-    const breakdown = this.timings.map((t) => `${t.label}:${t.durationMs}ms`).join(" ");
-    console.log(
-      `[JobsDiagnostics] total=${totalDuration}ms dbQueries=${this.dbQueryCount} cacheOps=${this.cacheOpCount} breakdown=[${breakdown}]`
-    );
+    const lines = [
+      `[Profile: ${this.endpoint}] [${this.cacheState}] Total: ${totalDuration}ms | DB Queries: ${this.dbQueryCount} | Cache Ops: ${this.cacheOpCount}`,
+      ...this.timings.map((t) => `  - ${t.label}: ${t.durationMs}ms`),
+    ];
+    console.log(lines.join("\n"));
 
     return resp;
   }

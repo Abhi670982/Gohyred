@@ -78,7 +78,7 @@ export default function PortalJobCard({
     dot: 'bg-muted-foreground',
   };
 
-  const postedStr = formatRelativeTime(job.postedAtISO);
+  const postedStr = formatRelativeTime(job.postedAtISO || job.postedDate);
   const displaySkills = job.matchedSkills?.slice(0, 4) ?? [];
 
   const executeApplyFlow = async () => {
@@ -122,14 +122,61 @@ export default function PortalJobCard({
           <html>
             <head>
               <title>Redirecting to Job...</title>
+              <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
               <style>
-                html, body { height: 100%; margin: 0; padding: 0; }
-                body { font-family: system-ui, -apple-system, sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh; min-height: 100dvh; background: #09090b; color: #f4f4f5; text-align: center; box-sizing: border-box; padding: 24px; }
-                .content-wrapper { display: flex; flex-direction: column; align-items: center; justify-content: center; max-width: 480px; width: 100%; }
-                .loader { border: 3px solid #27272a; border-top: 3px solid #6366f1; border-radius: 50%; width: 42px; height: 42px; animation: spin 0.8s linear infinite; margin-bottom: 24px; }
-                @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
-                h2 { font-size: 1.35rem; font-weight: 600; margin: 0 0 12px; line-height: 1.4; letter-spacing: -0.01em; }
-                p { font-size: 0.9rem; color: #a1a1aa; margin: 0; line-height: 1.5; }
+                html, body {
+                  height: 100%;
+                  margin: 0;
+                  padding: 0;
+                }
+                body {
+                  font-family: system-ui, -apple-system, sans-serif;
+                  display: flex;
+                  flex-direction: column;
+                  align-items: center;
+                  justify-content: center;
+                  min-height: 100vh;
+                  min-height: 100dvh;
+                  background: #09090b;
+                  color: #f4f4f5;
+                  text-align: center;
+                  box-sizing: border-box;
+                  padding: 24px;
+                }
+                .content-wrapper {
+                  display: flex;
+                  flex-direction: column;
+                  align-items: center;
+                  justify-content: center;
+                  max-width: 480px;
+                  width: 100%;
+                }
+                .loader {
+                  border: 3px solid #27272a;
+                  border-top: 3px solid #6366f1;
+                  border-radius: 50%;
+                  width: 42px;
+                  height: 42px;
+                  animation: spin 0.8s linear infinite;
+                  margin-bottom: 24px;
+                }
+                @keyframes spin {
+                  0% { transform: rotate(0deg); }
+                  100% { transform: rotate(360deg); }
+                }
+                h2 {
+                  font-size: 1.35rem;
+                  font-weight: 600;
+                  margin: 0 0 12px;
+                  line-height: 1.4;
+                  letter-spacing: -0.01em;
+                }
+                p {
+                  font-size: 0.9rem;
+                  color: #a1a1aa;
+                  margin: 0;
+                  line-height: 1.5;
+                }
                 @media (max-width: 640px) {
                   body { padding: 32px 24px; }
                   h2 { font-size: 1.4rem; }
@@ -384,10 +431,14 @@ export default function PortalJobCard({
 
         {/* Footer */}
         <div className="flex items-center justify-between pt-3 border-t border-border/50">
-          <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-            <Clock className="w-3 h-3" />
-            <span>{job.isDateless || !postedStr ? "Date unknown" : postedStr}</span>
-          </div>
+          {postedStr ? (
+            <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <Clock className="w-3 h-3" />
+              <span>{postedStr}</span>
+            </div>
+          ) : (
+            <div />
+          )}
 
           <div className="flex items-center gap-2">
             <Button

@@ -1,10 +1,9 @@
 'use client';
 
-import { useState } from 'react';
 import { Zap, Check, RefreshCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
-import { ProComingSoonModal } from '@/components/pricing/ProComingSoonModal';
+import { useRouter } from 'next/navigation';
 
 interface UpgradeToProCardProps {
   title?: string;
@@ -34,7 +33,7 @@ export function UpgradeToProCard({
   benefits = DEFAULT_BENEFITS,
   className,
 }: UpgradeToProCardProps) {
-  const [comingSoonOpen, setComingSoonOpen] = useState(false);
+  const router = useRouter();
 
   return (
     <>
@@ -75,7 +74,7 @@ export function UpgradeToProCard({
           <div className="mt-6 flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
             <Button
               size="sm"
-              onClick={() => setComingSoonOpen(true)}
+              onClick={() => router.push('/pricing')}
               className="w-full sm:w-auto rounded-xl gradient-brand text-white border-0 font-semibold h-10 px-6 shadow-md hover:opacity-90 sm:flex-none"
             >
               
@@ -91,11 +90,7 @@ export function UpgradeToProCard({
         </div>
       </div>
 
-      <ProComingSoonModal
-        open={comingSoonOpen}
-        onClose={() => setComingSoonOpen(false)}
-        planName="Pro"
-      />
+
     </>
   );
 }

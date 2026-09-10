@@ -102,7 +102,7 @@ export default function ContactPage() {
   };
 
   return (
-    <main className="flex-1 p-4 lg:p-6 max-w-2xl mx-auto w-full space-y-6">
+    <div className="flex-1 p-4 lg:p-6 max-w-2xl mx-auto w-full space-y-6">
       {/* Back Button */}
       <div className="mb-2">
         <Button
@@ -315,6 +315,6 @@ export default function ContactPage() {
           </motion.div>
         )}
       </AnimatePresence>
-    </main>
+    </div>
   );
 }

@@ -11,6 +11,11 @@ import {
   DEFAULT_JOBS_CACHE_TTL_SECONDS, HARD_EXPIRY_SECONDS,
   type JobsCacheEntry,
 } from "@/lib/jobs-cache";
+import {
+  parseQueryIntent,
+  ParsedQueryIntent,
+  SEARCH_INTENT_STOP_WORDS,
+} from "@/lib/taxonomy";
 
 export const dynamic = "force-dynamic";
 
@@ -23,18 +28,36 @@ interface PortalCountsEntry {
   createdAt: number;
 }
 
+let devPortalCountsEntry: { entry: PortalCountsEntry; expiresAt: number } | null = null;
+
 async function getCachedPortalCounts(): Promise<PortalCountsEntry | null> {
   const { getRedisClient } = await import("@/lib/redis");
   const redis = getRedisClient();
-  if (!redis) return null;
+  if (!redis) {
+    if (devPortalCountsEntry && Date.now() < devPortalCountsEntry.expiresAt) {
+      return devPortalCountsEntry.entry;
+    }
+    return null;
+  }
   try {
     const raw = await redis.get(PORTAL_COUNTS_KEY);
-    if (!raw) return null;
+    if (!raw) {
+      if (devPortalCountsEntry && Date.now() < devPortalCountsEntry.expiresAt) {
+        return devPortalCountsEntry.entry;
+      }
+      return null;
+    }
     return JSON.parse(raw) as PortalCountsEntry;
-  } catch { return null; }
+  } catch {
+    if (devPortalCountsEntry && Date.now() < devPortalCountsEntry.expiresAt) {
+      return devPortalCountsEntry.entry;
+    }
+    return null;
+  }
 }
 
 async function setCachedPortalCounts(entry: PortalCountsEntry): Promise<void> {
+  devPortalCountsEntry = { entry, expiresAt: Date.now() + PORTAL_COUNTS_TTL * 1000 };
   const { getRedisClient } = await import("@/lib/redis");
   const redis = getRedisClient();
   if (!redis) return;
@@ -67,147 +90,193 @@ function buildPortalCacheKey(params: {
     if (!s) return "_";
     return s.toLowerCase().trim().replace(WS_RE, "_").replace(NORM_RE, "") || "_";
   };
-  return `portal:v${params.version}:sv${params.sourceVersion}:${norm(params.portal)}:${norm(params.keyword)}:${norm(params.location)}:${norm(params.jobType)}:${norm(params.experience)}:${params.remote === "true" ? "r" : "_"}:${norm(params.datePosted)}:${norm(params.skills)}:p${params.page}:l${params.limit}`;
+  return `portal:t1:v${params.version}:sv${params.sourceVersion}:${norm(params.portal)}:${norm(params.keyword)}:${norm(params.location)}:${norm(params.jobType)}:${norm(params.experience)}:${params.remote === "true" ? "r" : "_"}:${norm(params.datePosted)}:${norm(params.skills)}:p${params.page}:l${params.limit}`;
 }
 
+import { JobsDiagnosticsTracker } from "@/lib/jobs-diagnostics";
+
 export async function GET(req: NextRequest) {
-  const { searchParams } = new URL(req.url);
-
-  const portal = searchParams.get("portal") || "all";
-  const keyword = searchParams.get("keyword") || searchParams.get("query") || "";
-  const location = searchParams.get("location") || "";
-  const jobTypeParam = searchParams.get("jobType") || searchParams.get("employmentType") || "";
-  const expParam = searchParams.get("experienceLevel") || searchParams.get("experience") || "";
-  const remoteParam = searchParams.get("remote") || "";
-  const datePostedParam = searchParams.get("datePosted") || searchParams.get("postedAfter") || "";
-  const skillsParam = searchParams.get("skills") || "";
-
-  const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10));
-  const limit = Math.max(1, Math.min(50, parseInt(searchParams.get("limit") || "20", 10)));
-
-  // ════════════════════════════════════════════════════════════════════
-  // CACHE-FIRST — check Redis BEFORE any auth or DB work.
-  // ════════════════════════════════════════════════════════════════════
-  const [globalVersion, portalsVersion] = await Promise.all([
-    getJobsVersion(),
-    getSourceVersion("portals"),
-  ]);
-
-  const cacheKey = buildPortalCacheKey({
-    version: globalVersion, sourceVersion: portalsVersion,
-    portal, keyword, location, jobType: jobTypeParam, experience: expParam,
-    remote: remoteParam, datePosted: datePostedParam, skills: skillsParam,
-    page, limit,
-  });
-
-  const cached = await getCachedJobs(cacheKey);
-  if (cached) {
-    const ageSec = (Date.now() - cached.createdAt) / 1000;
-    if (ageSec < DEFAULT_JOBS_CACHE_TTL_SECONDS) {
-      incMetric("hit");
-      console.log(`[portal-cache] key=${cacheKey.slice(0, 60)}.. hit=fresh portal=${portal} page=${page}`);
-
-      // Also serve cached portal counts if available
-      const countsEntry = await getCachedPortalCounts();
-      const portalCounts = countsEntry?.portalCounts || buildDefaultPortalCounts();
-
-      const resp = NextResponse.json({
-        success: true, portal, keyword, location, page, limit,
-        totalJobs: cached.total, totalPages: cached.totalPages,
-        portalCounts,
-        data: cached.data, jobs: cached.data,
-      });
-      resp.headers.set("Cache-Control", "public, max-age=300, stale-while-revalidate=600");
-      return resp;
-    }
-    if (ageSec < HARD_EXPIRY_SECONDS) {
-      incMetric("staleHit");
-      console.log(`[portal-cache] key=${cacheKey.slice(0, 60)}.. hit=stale portal=${portal} age=${Math.round(ageSec)}s`);
-
-      // Return stale + background refresh
-      firePortalBackgroundRefresh(cacheKey, async () => {
-        return fetchPortalJobsFromDB({ portal, keyword, location, jobTypeParam, expParam, remoteParam, datePostedParam, skillsParam, page, limit });
-      });
-
-      const countsEntry = await getCachedPortalCounts();
-      const portalCounts = countsEntry?.portalCounts || buildDefaultPortalCounts();
-
-      const resp = NextResponse.json({
-        success: true, portal, keyword, location, page, limit,
-        totalJobs: cached.total, totalPages: cached.totalPages,
-        portalCounts,
-        data: cached.data, jobs: cached.data,
-      });
-      resp.headers.set("Cache-Control", "public, max-age=0, stale-while-revalidate=600");
-      return resp;
-    }
-  }
-
-  // CACHE MISS — single-flight protected
-  incMetric("miss");
-  console.log(`[portal-cache] key=${cacheKey.slice(0, 60)}.. miss portal=${portal} page=${page}`);
-  const lockResult = await trySingleFlightLock(cacheKey);
-  if (!lockResult.acquired) {
-    const waited = await waitForSingleFlight(cacheKey, lockResult.lockKey);
-    if (waited) {
-      incMetric("hit");
-      const countsEntry = await getCachedPortalCounts();
-      const portalCounts = countsEntry?.portalCounts || buildDefaultPortalCounts();
-      const resp = NextResponse.json({
-        success: true, portal, keyword, location, page, limit,
-        totalJobs: waited.total, totalPages: waited.totalPages,
-        portalCounts,
-        data: waited.data, jobs: waited.data,
-      });
-      resp.headers.set("Cache-Control", "public, max-age=300, stale-while-revalidate=600");
-      return resp;
-    }
-  }
-
-  // Now we need auth for subscription gating
+  const tracker = new JobsDiagnosticsTracker("/api/portal-jobs", req);
   try {
-    const { getOrCreateMongoUser } = await import("@/lib/auth-sync");
-    const user = await getOrCreateMongoUser();
-    let allowedSources: string[] | null = null;
-    if (user) {
-      const { getPermittedJobSources } = await import("@/lib/subscription");
-      const permRes = await getPermittedJobSources(user._id);
-      allowedSources = permRes.allowedSources;
+    const tPrisma0 = performance.now();
+    void prisma.job;
+    tracker.record("prisma_resolution", performance.now() - tPrisma0);
+
+    const tParam0 = performance.now();
+    const { searchParams } = new URL(req.url);
+
+    const portal = searchParams.get("portal") || "all";
+    const keyword = searchParams.get("keyword") || searchParams.get("query") || "";
+    const parsedIntent = keyword ? parseQueryIntent(keyword) : undefined;
+    const location = searchParams.get("location") || "";
+    const jobTypeParam = searchParams.get("jobType") || searchParams.get("employmentType") || "";
+    const expParam = searchParams.get("experienceLevel") || searchParams.get("experience") || "";
+    const remoteParam = searchParams.get("remote") || "";
+    const datePostedParam = searchParams.get("datePosted") || searchParams.get("postedAfter") || "";
+    const skillsParam = searchParams.get("skills") || "";
+
+    const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10));
+    const limit = Math.max(1, Math.min(50, parseInt(searchParams.get("limit") || "20", 10)));
+    tracker.record("query_param_processing", performance.now() - tParam0);
+
+    // ════════════════════════════════════════════════════════════════════
+    // CACHE-FIRST — check Redis BEFORE any auth or DB work.
+    // ════════════════════════════════════════════════════════════════════
+    const [globalVersion, portalsVersion] = await tracker.time("cache_versions_lookup", () => Promise.all([
+      getJobsVersion(),
+      getSourceVersion("portals"),
+    ]));
+    tracker.incCacheOp(2);
+
+    const cacheKey = buildPortalCacheKey({
+      version: globalVersion, sourceVersion: portalsVersion,
+      portal, keyword, location, jobType: jobTypeParam, experience: expParam,
+      remote: remoteParam, datePosted: datePostedParam, skills: skillsParam,
+      page, limit,
+    });
+
+    const cached = await tracker.time("redis_cache_lookup", () => getCachedJobs(cacheKey));
+    tracker.incCacheOp(1);
+    if (cached) {
+      const ageSec = (Date.now() - cached.createdAt) / 1000;
+      if (ageSec < DEFAULT_JOBS_CACHE_TTL_SECONDS) {
+        incMetric("hit");
+        tracker.setCacheState("FRESH_HIT");
+        console.log(`[portal-cache] key=${cacheKey.slice(0, 60)}.. hit=fresh portal=${portal} page=${page}`);
+
+        // Also serve cached portal counts if available
+        const tCounts0 = performance.now();
+        const countsEntry = await getCachedPortalCounts();
+        tracker.record("portal_counts_cache", performance.now() - tCounts0);
+        const portalCounts = countsEntry?.portalCounts || buildDefaultPortalCounts();
+
+        const tResp0 = performance.now();
+        const resp = NextResponse.json({
+          success: true, portal, keyword, location, page, limit,
+          totalJobs: cached.total, totalPages: cached.totalPages,
+          portalCounts,
+          data: cached.data, jobs: cached.data,
+        });
+        resp.headers.set("Cache-Control", "public, max-age=300, stale-while-revalidate=600");
+        tracker.record("response_serialization", performance.now() - tResp0);
+        return tracker.applyHeaders(resp);
+      }
+      if (ageSec < HARD_EXPIRY_SECONDS) {
+        incMetric("staleHit");
+        tracker.setCacheState("STALE_HIT");
+        console.log(`[portal-cache] key=${cacheKey.slice(0, 60)}.. hit=stale portal=${portal} age=${Math.round(ageSec)}s`);
+
+        // Return stale + background refresh
+        firePortalBackgroundRefresh(cacheKey, async () => {
+          return fetchPortalJobsFromDB({ portal, keyword, location, jobTypeParam, expParam, remoteParam, datePostedParam, skillsParam, page, limit, parsedIntent });
+        });
+
+        const tCounts0 = performance.now();
+        const countsEntry = await getCachedPortalCounts();
+        tracker.record("portal_counts_cache", performance.now() - tCounts0);
+        const portalCounts = countsEntry?.portalCounts || buildDefaultPortalCounts();
+
+        const tResp0 = performance.now();
+        const resp = NextResponse.json({
+          success: true, portal, keyword, location, page, limit,
+          totalJobs: cached.total, totalPages: cached.totalPages,
+          portalCounts,
+          data: cached.data, jobs: cached.data,
+        });
+        resp.headers.set("Cache-Control", "public, max-age=0, stale-while-revalidate=600");
+        tracker.record("response_serialization", performance.now() - tResp0);
+        return tracker.applyHeaders(resp);
+      }
     }
 
-    const result = await fetchPortalJobsFromDB({
-      portal, keyword, location, jobTypeParam, expParam, remoteParam,
-      datePostedParam, skillsParam, page, limit,
-      allowedSources,
-    });
+    // CACHE MISS — single-flight protected
+    incMetric("miss");
+    tracker.setCacheState("CACHE_MISS");
+    console.log(`[portal-cache] key=${cacheKey.slice(0, 60)}.. miss portal=${portal} page=${page}`);
+    const lockResult = await tracker.time("lock_acquisition", () => trySingleFlightLock(cacheKey));
+    tracker.incCacheOp(1);
+    if (!lockResult.acquired) {
+      const waited = await tracker.time("single_flight_wait", () => waitForSingleFlight(cacheKey, lockResult.lockKey));
+      if (waited) {
+        incMetric("hit");
+        const tCounts0 = performance.now();
+        const countsEntry = await getCachedPortalCounts();
+        tracker.record("portal_counts_cache", performance.now() - tCounts0);
+        const portalCounts = countsEntry?.portalCounts || buildDefaultPortalCounts();
+        const tResp0 = performance.now();
+        const resp = NextResponse.json({
+          success: true, portal, keyword, location, page, limit,
+          totalJobs: waited.total, totalPages: waited.totalPages,
+          portalCounts,
+          data: waited.data, jobs: waited.data,
+        });
+        resp.headers.set("Cache-Control", "public, max-age=300, stale-while-revalidate=600");
+        tracker.record("response_serialization", performance.now() - tResp0);
+        return tracker.applyHeaders(resp);
+      }
+    }
 
-    // Cache the result
-    await setCachedJobs(cacheKey, {
-      data: result.data,
-      total: result.totalJobs,
-      page,
-      totalPages: result.totalPages,
-      createdAt: Date.now(),
-    });
+    // Now we need auth for subscription gating
+    try {
+      const tAuth0 = performance.now();
+      const { auth } = await import("@clerk/nextjs/server");
+      const authSession = await auth();
+      let user = null;
+      if (authSession?.userId) {
+        user = await prisma.user.findUnique({ where: { clerkId: authSession.userId } });
+      }
+      tracker.record("auth_user_resolution", performance.now() - tAuth0, true);
 
-    // Cache portal counts separately (short TTL)
-    if (result.portalCounts) {
-      await setCachedPortalCounts({
-        portalCounts: result.portalCounts,
-        createdAt: Date.now(),
+      let allowedSources: string[] | null = null;
+      if (user) {
+        const { getPermittedJobSources } = await import("@/lib/subscription");
+        const permRes = await tracker.time("subscription_lookup", () => getPermittedJobSources(user.id), true);
+        allowedSources = permRes.allowedSources;
+      }
+
+      const result = await fetchPortalJobsFromDB({
+        portal, keyword, location, jobTypeParam, expParam, remoteParam,
+        datePostedParam, skillsParam, page, limit,
+        allowedSources,
+        tracker,
+        parsedIntent,
       });
-    }
 
-    const resp = NextResponse.json({
-      success: true, portal, keyword, location, page, limit,
-      totalJobs: result.totalJobs, totalPages: result.totalPages,
-      portalCounts: result.portalCounts || buildDefaultPortalCounts(),
-      data: result.data, jobs: result.data,
-    });
-    resp.headers.set("Cache-Control", "public, max-age=300, stale-while-revalidate=600");
-    return resp;
-  } finally {
-    await releaseSingleFlightLock(lockResult.lockKey);
+      // Cache the result
+      await tracker.time("cache_write", () => setCachedJobs(cacheKey, {
+        data: result.data,
+        total: result.totalJobs,
+        page,
+        totalPages: result.totalPages,
+        createdAt: Date.now(),
+      }));
+      tracker.incCacheOp(1);
+
+      // Cache portal counts separately (short TTL)
+      if (result.portalCounts) {
+        await tracker.time("portal_counts_cache_write", () => setCachedPortalCounts({
+          portalCounts: result.portalCounts!,
+          createdAt: Date.now(),
+        }));
+        tracker.incCacheOp(1);
+      }
+
+      const tResp0 = performance.now();
+      const resp = NextResponse.json({
+        success: true, portal, keyword, location, page, limit,
+        totalJobs: result.totalJobs, totalPages: result.totalPages,
+        portalCounts: result.portalCounts || buildDefaultPortalCounts(),
+        data: result.data, jobs: result.data,
+      });
+      resp.headers.set("Cache-Control", "public, max-age=300, stale-while-revalidate=600");
+      tracker.record("response_serialization", performance.now() - tResp0);
+      return tracker.applyHeaders(resp);
+    } finally {
+      await releaseSingleFlightLock(lockResult.lockKey);
+    }
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message : "Internal error";
+    return tracker.applyHeaders(NextResponse.json({ success: false, error: msg }, { status: 500 }));
   }
 }
 
@@ -258,13 +327,15 @@ async function fetchPortalJobsFromDB(params: {
   page: number;
   limit: number;
   allowedSources?: string[] | null;
+  tracker?: JobsDiagnosticsTracker;
+  parsedIntent?: ParsedQueryIntent;
 }): Promise<{
   data: any[];
   totalJobs: number;
   totalPages: number;
   portalCounts?: Record<string, number>;
 }> {
-  const { portal, keyword, location, jobTypeParam, expParam, remoteParam, datePostedParam, skillsParam, page, limit, allowedSources } = params;
+  const { portal, keyword, location, jobTypeParam, expParam, remoteParam, datePostedParam, skillsParam, page, limit, allowedSources, tracker, parsedIntent } = params;
 
   const DEDICATED_PORTALS = ["linkedin", "indeed", "internshala", "wellfound", "naukri", "foundit", "glassdoor"];
   const PORTAL_SOURCES = [...DEDICATED_PORTALS, "jooble", "adzuna", "himalayas", "ziprecruiter"];
@@ -308,13 +379,79 @@ async function fetchPortalJobsFromDB(params: {
   // Keyword Filter
   if (keyword.trim()) {
     const q = keyword.trim();
-    andConditions.push({
-      OR: [
-        { title: { contains: q, mode: "insensitive" } },
-        { company: { contains: q, mode: "insensitive" } },
-        { description: { contains: q, mode: "insensitive" } },
-      ],
-    });
+    const textOrConditions: Prisma.JobWhereInput[] = [
+      { title: { contains: q, mode: "insensitive" } },
+      { company: { contains: q, mode: "insensitive" } },
+      { description: { contains: q, mode: "insensitive" } },
+    ];
+
+    const occupations =
+      parsedIntent?.occupations && parsedIntent.occupations.length > 0
+        ? parsedIntent.occupations
+        : parsedIntent?.occupation
+        ? [parsedIntent.occupation]
+        : [];
+
+    for (const occ of occupations) {
+      textOrConditions.push({
+        title: { contains: occ.canonicalTitle, mode: "insensitive" },
+      });
+      if (occ.name !== occ.canonicalTitle) {
+        textOrConditions.push({
+          title: { contains: occ.name, mode: "insensitive" },
+        });
+      }
+    }
+
+    if (occupations.length === 0 && parsedIntent?.profession?.departmentCode) {
+      textOrConditions.push({
+        department: parsedIntent.profession.departmentCode,
+      });
+    }
+
+    if (parsedIntent?.skills && parsedIntent.skills.length > 0) {
+      const skillVariations: string[] = [];
+      for (const s of parsedIntent.skills) {
+        skillVariations.push(s, s.toLowerCase(), s.toUpperCase());
+        skillVariations.push(s.charAt(0).toUpperCase() + s.slice(1).toLowerCase());
+      }
+      textOrConditions.push({
+        skills: { hasSome: Array.from(new Set(skillVariations)) },
+      });
+    }
+
+    // Strict multi-token AND intersection for non-stopword tokens (e.g. "terraform devops")
+    const searchTokens = q
+      .toLowerCase()
+      .replace(/[|/•·–—,;:()[\]\\-]/g, " ")
+      .split(/\s+/)
+      .map((t) => t.trim())
+      .filter((t) => t.length > 1 && !SEARCH_INTENT_STOP_WORDS.has(t));
+
+    if (searchTokens.length > 1) {
+      const tokenAndConditions: Prisma.JobWhereInput[] = searchTokens.map((token) => {
+        const tokenVariations = [token, token.toUpperCase(), token.charAt(0).toUpperCase() + token.slice(1)];
+        return {
+          OR: [
+            { title: { contains: token, mode: "insensitive" } },
+            { description: { contains: token, mode: "insensitive" } },
+            { skills: { hasSome: tokenVariations } },
+          ],
+        };
+      });
+
+      textOrConditions.push({ AND: tokenAndConditions });
+    } else if (searchTokens.length === 1 && searchTokens[0] !== q.trim().toLowerCase()) {
+      const token = searchTokens[0];
+      const tokenVariations = [token, token.toUpperCase(), token.charAt(0).toUpperCase() + token.slice(1)];
+      textOrConditions.push(
+        { title: { contains: token, mode: "insensitive" } },
+        { description: { contains: token, mode: "insensitive" } },
+        { skills: { hasSome: tokenVariations } }
+      );
+    }
+
+    andConditions.push({ OR: textOrConditions });
   }
 
   // Location Filter
@@ -391,19 +528,89 @@ async function fetchPortalJobsFromDB(params: {
 
   const finalWhereClause: Prisma.JobWhereInput = { AND: andConditions };
 
-  const [totalCount, dbJobs] = await Promise.all([
-    prisma.job.count({ where: finalWhereClause }),
-    prisma.job.findMany({
+  let countDurationMs = 0;
+  let fetchDurationMs = 0;
+  let portalCountsDurationMs = 0;
+  let portalCountsFromCache = false;
+
+  const countPromise = (async () => {
+    const t0 = performance.now();
+    const count = await prisma.job.count({ where: finalWhereClause });
+    countDurationMs = performance.now() - t0;
+    return count;
+  })();
+
+  const fetchPromise = (async () => {
+    const t0 = performance.now();
+    const jobs = await prisma.job.findMany({
       where: finalWhereClause,
       select: PORTAL_JOB_LIST_SELECT,
-      orderBy: [{ postedAtDate: "desc" }, { id: "desc" }],
+      orderBy: [
+        { postedAtDate: { sort: "desc", nulls: "last" } },
+        { id: "desc" },
+      ],
       skip: (page - 1) * limit,
       take: limit,
-    }),
+    });
+    fetchDurationMs = performance.now() - t0;
+    return jobs;
+  })();
+
+  const portalCountsPromise = (async (): Promise<Record<string, number>> => {
+    const t0 = performance.now();
+    const countsEntry = await getCachedPortalCounts();
+    if (countsEntry) {
+      portalCountsDurationMs = performance.now() - t0;
+      portalCountsFromCache = true;
+      return countsEntry.portalCounts;
+    }
+
+    // Compute counts only when not cached
+    const baseWhereNoPortal = getActiveJobWhereClause({ source: { in: PORTAL_SOURCES } });
+    const countsBySource = await prisma.job.groupBy({
+      by: ['source'],
+      where: { AND: [baseWhereNoPortal, { source: { in: PORTAL_SOURCES } }] },
+      _count: { id: true },
+    });
+
+    const counts: Record<string, number> = buildDefaultPortalCounts();
+    countsBySource.forEach((item) => {
+      const src = (item.source || '').toLowerCase();
+      if (src in counts && src !== 'other') {
+        counts[src] = item._count.id;
+      } else {
+        counts.other += item._count.id;
+      }
+    });
+    counts.all = Object.keys(counts).filter((k) => k !== 'all').reduce((sum, key) => sum + counts[key], 0);
+    portalCountsDurationMs = performance.now() - t0;
+    return counts;
+  })();
+
+  const tWall0 = performance.now();
+  const [totalCount, dbJobs, portalCounts] = await Promise.all([
+    countPromise,
+    fetchPromise,
+    portalCountsPromise,
   ]);
+  const parallelDbWall = performance.now() - tWall0;
 
+  if (tracker) {
+    tracker.record("db_count_query", countDurationMs, true);
+    tracker.record("db_fetch_query", fetchDurationMs, true);
+    if (portalCountsFromCache) {
+      tracker.record("portal_counts_cache", portalCountsDurationMs);
+    } else {
+      tracker.record("portal_counts_query", portalCountsDurationMs, true);
+    }
+    tracker.record("parallel_db_wall", parallelDbWall);
+  }
+
+  const tDedup0 = performance.now();
   const { unique: dedupedJobs } = dedupeDbJobs(dbJobs);
+  if (tracker) tracker.record("js_deduplication", performance.now() - tDedup0);
 
+  const tDto0 = performance.now();
   const formattedJobs = dedupedJobs.map((j) => ({
     id: j.id,
     sourceId: j.sourceId || j.id,
@@ -424,33 +631,7 @@ async function fetchPortalJobsFromDB(params: {
     postedAtISO: j.postedAtDate ? j.postedAtDate.toISOString() : "",
     skills: j.skills,
   }));
-
-  // Calculate per-portal tab counts (with caching)
-  let portalCounts: Record<string, number> | undefined;
-  const countsEntry = await getCachedPortalCounts();
-  if (countsEntry) {
-    portalCounts = countsEntry.portalCounts;
-  } else {
-    // Compute counts only when not cached
-    const baseWhereNoPortal = getActiveJobWhereClause({ source: { in: PORTAL_SOURCES } });
-    const countsBySource = await prisma.job.groupBy({
-      by: ['source'],
-      where: { AND: [baseWhereNoPortal, { source: { in: PORTAL_SOURCES } }] },
-      _count: { id: true },
-    });
-
-    const counts: Record<string, number> = buildDefaultPortalCounts();
-    countsBySource.forEach((item) => {
-      const src = (item.source || '').toLowerCase();
-      if (src in counts && src !== 'other') {
-        counts[src] = item._count.id;
-      } else {
-        counts.other += item._count.id;
-      }
-    });
-    counts.all = Object.keys(counts).filter((k) => k !== 'all').reduce((sum, key) => sum + counts[key], 0);
-    portalCounts = counts;
-  }
+  if (tracker) tracker.record("dto_transformation", performance.now() - tDto0);
 
   return {
     data: formattedJobs,

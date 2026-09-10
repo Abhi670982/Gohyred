@@ -5,6 +5,7 @@ import type {
   ProviderFetchParams,
   ProviderPageResult,
 } from "../core/types";
+import { classifyEmploymentType } from "@/lib/utils/classifyEmploymentType";
 
 /**
  * Foundit (Monster India) Provider — Multi-Strategy
@@ -202,11 +203,7 @@ export class FounditProvider extends BasePlaywrightProvider {
   }
 
   private detectType(title: string): string {
-    const lower = title.toLowerCase();
-    if (lower.includes("intern")) return "internship";
-    if (lower.includes("part")) return "part-time";
-    if (lower.includes("contract")) return "contract";
-    return "full-time";
+    return classifyEmploymentType({ title, source: "foundit" }).standardType;
   }
 
   private isRemote(location: string | null, title: string): boolean {
