@@ -83,6 +83,10 @@ export default function AdminStartupLocations() {
   const [address, setAddress]     = useState('');
   const [sourceUrl, setSourceUrl] = useState('');
   const [manualPin, setManualPin] = useState<{ latitude: number; longitude: number } | null>(null);
+  /** Controlled string values for the lat/lng text inputs — kept separate so
+   *  the user can type freely without the inputs snapping while they type. */
+  const [latInput, setLatInput]   = useState('');
+  const [lngInput, setLngInput]   = useState('');
   /** True when the admin explicitly opened the pin picker (before or after geocode failure). */
   const [pinMode, setPinMode]         = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -151,6 +155,8 @@ export default function AdminStartupLocations() {
     setAddress('');
     setSourceUrl('');
     setManualPin(null);
+    setLatInput('');
+    setLngInput('');
     setPinMode(false);
     setConfirmOpen(false);
     setReviewError(null);
@@ -160,6 +166,8 @@ export default function AdminStartupLocations() {
     setAddress('');
     setSourceUrl('');
     setManualPin(null);
+    setLatInput('');
+    setLngInput('');
     setPinMode(false);
     setConfirmOpen(false);
     setReviewError(null);
@@ -209,6 +217,40 @@ export default function AdminStartupLocations() {
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const canSave = Boolean(address.trim()) && !saving;
   const canSavePin = canSave && Boolean(manualPin);
+
+  /**
+   * Parse and validate the raw lat/lng strings typed by the admin.
+   * Returns a valid pin object when both are finite numbers in valid
+   * geographic ranges. No regional bounds check — the server accepts
+   * any valid coordinate.
+   */
+  const DELHI_NCR_BOUNDS = { south: 27.9, north: 29.0, west: 76.5, east: 77.9 } as const;
+  function parseLatLng(lat: string, lng: string): { latitude: number; longitude: number } | null {
+    const la = parseFloat(lat.trim());
+    const lo = parseFloat(lng.trim());
+    if (!Number.isFinite(la) || !Number.isFinite(lo)) return null;
+    if (la < -90 || la > 90 || lo < -180 || lo > 180) return null;
+    return { latitude: la, longitude: lo };
+  }
+
+  /** Sync typed lat/lng into manualPin state. */
+  const handleLatLngInput = (lat: string, lng: string) => {
+    setManualPin(parseLatLng(lat, lng));
+  };
+
+  /** Inline validation message for the coordinate inputs — null when silent. */
+  const latLngInputError: string | null = (() => {
+    const lt = latInput.trim();
+    const lg = lngInput.trim();
+    if (!lt && !lg) return null;
+    const la = parseFloat(lt);
+    const lo = parseFloat(lg);
+    if (lt && !Number.isFinite(la)) return 'Latitude must be a valid number (e.g. 28.4595).';
+    if (lg && !Number.isFinite(lo)) return 'Longitude must be a valid number (e.g. 77.0266).';
+    if (Number.isFinite(la) && (la < -90 || la > 90)) return 'Latitude must be between −90 and 90.';
+    if (Number.isFinite(lo) && (lo < -180 || lo > 180)) return 'Longitude must be between −180 and 180.';
+    return null;
+  })();
 
   // ── Render ─────────────────────────────────────────────────────────────
   return (
@@ -443,11 +485,82 @@ export default function AdminStartupLocations() {
                       <MapPinned className="w-3.5 h-3.5 text-indigo-400" />
                       Place Pin Manually
                     </div>
+
+                    {/* ── Direct coordinate inputs ─────────────────────── */}
+                    <div className="grid grid-cols-2 gap-2">
+                      <div className="space-y-1">
+                        <label className="text-[10px] font-semibold text-foreground block">
+                          Latitude
+                        </label>
+                        <input
+                          type="number"
+                          step="any"
+                          value={latInput}
+                          onChange={(e) => {
+                            setLatInput(e.target.value);
+                            handleLatLngInput(e.target.value, lngInput);
+                          }}
+                          placeholder="e.g. 28.4595"
+                          className="w-full p-2 rounded-lg bg-muted/40 border border-border focus:outline-none focus:ring-1 focus:ring-indigo-500/60 text-xs font-mono"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label className="text-[10px] font-semibold text-foreground block">
+                          Longitude
+                        </label>
+                        <input
+                          type="number"
+                          step="any"
+                          value={lngInput}
+                          onChange={(e) => {
+                            setLngInput(e.target.value);
+                            handleLatLngInput(latInput, e.target.value);
+                          }}
+                          placeholder="e.g. 77.0266"
+                          className="w-full p-2 rounded-lg bg-muted/40 border border-border focus:outline-none focus:ring-1 focus:ring-indigo-500/60 text-xs font-mono"
+                        />
+                      </div>
+                    </div>
+
+                    {/* Validation feedback */}
+                    {latLngInputError && (
+                      <p className="text-[10px] text-red-400 flex items-center gap-1">
+                        <AlertCircle className="w-3 h-3 flex-shrink-0" />
+                        {latLngInputError}
+                      </p>
+                    )}
+                    {!latLngInputError && manualPin && (
+                      <p className="text-[10px] text-emerald-400 flex items-center gap-1">
+                        <CheckCircle className="w-3 h-3 flex-shrink-0" />
+                        Valid coordinates — marker will appear at this location.
+                      </p>
+                    )}
+
+                    <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground pt-1">
+                      <span className="border-t border-border/50 flex-1" />
+                      <span className="uppercase tracking-wider font-semibold">or click the map</span>
+                      <span className="border-t border-border/50 flex-1" />
+                    </div>
+
                     <p className="text-[10px] text-muted-foreground">
                       Click the exact building on the map, drag to fine-tune, then click
                       <strong className="text-foreground"> Save Location</strong> below. Coordinates are saved exactly as placed.
                     </p>
-                    <ManualPinPicker city={selected.city} pin={manualPin} onPinChange={setManualPin} />
+                    {/* Map — clicking/dragging also fills the lat/lng inputs */}
+                    <ManualPinPicker
+                      city={selected.city}
+                      pin={manualPin}
+                      onPinChange={(pin) => {
+                        setManualPin(pin);
+                        if (pin) {
+                          setLatInput(String(pin.latitude));
+                          setLngInput(String(pin.longitude));
+                        } else {
+                          setLatInput('');
+                          setLngInput('');
+                        }
+                      }}
+                    />
                   </div>
                 )}
 
@@ -465,7 +578,15 @@ export default function AdminStartupLocations() {
                 {/* Left: pin toggle */}
                 <button
                   type="button"
-                  onClick={() => { setPinMode((v) => !v); if (pinMode) setManualPin(null); }}
+                  onClick={() => {
+                    const next = !pinMode;
+                    setPinMode(next);
+                    if (!next) {
+                      setManualPin(null);
+                      setLatInput('');
+                      setLngInput('');
+                    }
+                  }}
                   className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all ${
                     pinMode
                       ? 'bg-indigo-500/20 text-indigo-300 border-indigo-500/40'
