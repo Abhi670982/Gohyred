@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
 export async function POST(req: NextRequest) {
   const startTime = Date.now();
   let currentStep = "file_validation";
-  let userId: string | null = null;
+  let userId: string = "";
   let fileName = "unknown";
 
   try {
@@ -91,8 +91,9 @@ export async function POST(req: NextRequest) {
         });
       }
     } else {
+      const existingSkills: any[] = (pgProfile as any).skills || [];
       const newUniqueSkills = newSkills.filter(
-        ns => !pgProfile.skills.some(es => es.name.toLowerCase() === ns.name.toLowerCase())
+        ns => !existingSkills.some((es: any) => es.name.toLowerCase() === ns.name.toLowerCase())
       );
       if (newUniqueSkills.length > 0) {
         await prisma.profileSkill.createMany({
@@ -140,7 +141,7 @@ export async function POST(req: NextRequest) {
       data: {
         skillsExtractedCount: newSkills.length,
         skillsExtracted: newSkills,
-        skills: updatedPgProfile.skills.map(s => ({ _id: s.id, name: s.name, level: s.level })),
+        skills: (updatedPgProfile as any).skills?.map((s: any) => ({ _id: s.id, name: s.name, level: s.level })) || [],
         resumeCategory: updatedPgProfile.resumeCategory,
         resumeSummary: updatedPgProfile.resumeSummary,
         suggestedRoles: updatedPgProfile.suggestedRoles,

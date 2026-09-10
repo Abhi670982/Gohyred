@@ -377,6 +377,14 @@ export async function POST(req: NextRequest) {
       include: { skills: true }
     });
 
+    const { getRedisClient } = await import("@/lib/redis");
+    const redis = getRedisClient();
+    if (redis) {
+      try {
+        await redis.del(`gohyred:profile:${userId}`);
+      } catch (err) {}
+    }
+
     return NextResponse.json({
       success: true,
       data: {

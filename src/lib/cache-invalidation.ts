@@ -15,14 +15,32 @@
  * 2. The profile_updated window event
  * 3. TTL expiration (5 minutes)
  */
-export function invalidateUserPlanCache(clerkUserId?: string, email?: string): void {
-  // Server-side: we can't directly clear client caches, but we can:
-  // 1. Log the invalidation for monitoring
-  // 2. Any subsequent API call from the client will get fresh data
-  //    because the DB has already been updated by the webhook
+import { prisma } from './prisma';
 
+export async function invalidateUserPlanCache(clerkUserId?: string, email?: string): Promise<void> {
   const identifier = clerkUserId || email || 'unknown';
   console.log(`[Cache Invalidation] Plan cache invalidated for user: ${identifier}`);
+
+  const { getRedisClient } = await import("./redis");
+  const redis = getRedisClient();
+  if (!redis) return;
+
+  try {
+    let user;
+    if (clerkUserId) {
+      user = await prisma.user.findUnique({ where: { clerkId: clerkUserId } });
+    } else if (email) {
+      user = await prisma.user.findFirst({ where: { email: { equals: email, mode: 'insensitive' } } });
+    }
+
+    if (user) {
+      await redis.del(`gohyred:plan:${user.id}`);
+      await redis.del(`gohyred:user:${user.clerkId}`);
+      await redis.del(`gohyred:profile:${user.id}`);
+    }
+  } catch (err) {
+    console.error("[Cache Invalidation] Failed to clear redis:", err);
+  }
 }
 
 /**
