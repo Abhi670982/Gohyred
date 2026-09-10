@@ -153,6 +153,19 @@ export async function GET() {
     const { user: mongoUser, errorResponse } = await requireAuthUser();
     if (errorResponse) return errorResponse;
 
+    const { getRedisClient } = await import("@/lib/redis");
+    const redis = getRedisClient();
+    const cacheKey = `gohyred:profile:${mongoUser.id}`;
+
+    if (redis) {
+      try {
+        const cached = await redis.get(cacheKey);
+        if (cached) {
+          return NextResponse.json({ success: true, data: JSON.parse(cached) });
+        }
+      } catch (err) {}
+    }
+
     const pgProfile = await prisma.profile.findUnique({
       where: { userId: mongoUser.id },
       include: {
@@ -175,9 +188,17 @@ export async function GET() {
       where: { id: mongoUser.id }
     });
 
+    const mappedData = mapProfile(pgProfile, pgUser || mongoUser);
+
+    if (redis) {
+      try {
+        await redis.set(cacheKey, JSON.stringify(mappedData), "EX", 300);
+      } catch (err) {}
+    }
+
     return NextResponse.json({ 
       success: true, 
-      data: mapProfile(pgProfile, pgUser || mongoUser) 
+      data: mappedData 
     });
   } catch (error: unknown) {
     return safeErrorResponse(error, "Failed to fetch profile");
@@ -391,7 +412,17 @@ export async function PUT(req: NextRequest) {
       where: { id: mongoUser.id }
     });
 
-    return NextResponse.json({ success: true, data: mapProfile(updatedProfile, pgUser || mongoUser) });
+    const mappedData = mapProfile(updatedProfile, pgUser || mongoUser);
+
+    const { getRedisClient } = await import("@/lib/redis");
+    const redis = getRedisClient();
+    if (redis) {
+      try {
+        await redis.del(`gohyred:profile:${mongoUser.id}`);
+      } catch (err) {}
+    }
+
+    return NextResponse.json({ success: true, data: mappedData });
   } catch (error: unknown) {
     return safeErrorResponse(error, "Failed to update profile");
   }

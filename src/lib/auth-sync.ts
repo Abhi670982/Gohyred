@@ -1,6 +1,9 @@
 import { cache } from 'react';
 import { currentUser, auth } from "@clerk/nextjs/server";
 import { prisma } from "./prisma";
+import { getRedisClient } from "./redis";
+
+const USER_CACHE_TTL = 300; // 5 minutes
 
 export const getOrCreateMongoUser = cache(async () => {
   console.log("[WELCOME DEBUG] getOrCreateMongoUser() called");
@@ -17,6 +20,20 @@ export const getOrCreateMongoUser = cache(async () => {
   if (!clerkId) {
     console.warn("[Auth Sync] No clerkId found - user not authenticated");
     return null;
+  }
+
+  const redis = getRedisClient();
+  const cacheKey = `gohyred:user:${clerkId}`;
+  
+  if (redis) {
+    try {
+      const cached = await redis.get(cacheKey);
+      if (cached) {
+        return JSON.parse(cached);
+      }
+    } catch (err) {
+      console.warn("[Auth Sync] Redis GET error:", err);
+    }
   }
 
   console.log(`[WELCOME DEBUG] Clerk userId: ${clerkId.substring(0, 8)}...`);
@@ -92,11 +109,17 @@ export const getOrCreateMongoUser = cache(async () => {
             });
           }
 
-          return {
+          const finalLinkedUser = {
             ...user,
             _id: user.id,
             _isNewUser: false,
           };
+          if (redis) {
+            try {
+              await redis.set(cacheKey, JSON.stringify(finalLinkedUser), "EX", USER_CACHE_TTL);
+            } catch (err) {}
+          }
+          return finalLinkedUser;
         }
       }
 
@@ -132,11 +155,17 @@ export const getOrCreateMongoUser = cache(async () => {
     }
 
     console.log(`[WELCOME DEBUG] getOrCreateMongoUser() returning: _isNewUser=${isNewUser}, userId=${user.id}, welcomeEmailSent=${user.welcomeEmailSent}`);
-    return {
+    const finalUser = {
       ...user,
       _id: user.id,
       _isNewUser: isNewUser,
     };
+    if (redis) {
+      try {
+        await redis.set(cacheKey, JSON.stringify(finalUser), "EX", USER_CACHE_TTL);
+      } catch (err) {}
+    }
+    return finalUser;
   } catch (dbError) {
     console.error("[Auth Sync] Database error:", dbError);
     return null;

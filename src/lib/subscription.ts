@@ -8,6 +8,7 @@ import type { PlanId, SubscriptionInfo, FeatureGateResult, AIUsageInfo } from '@
 import { prisma } from './prisma';
 import { getOrCreateMongoUser } from './auth-sync';
 import { usageService } from './usageService';
+import { getRedisClient } from './redis';
 
 const DEFAULT_FREE_SUBSCRIPTION: SubscriptionInfo = {
   planId: 'free',
@@ -21,11 +22,28 @@ const DEFAULT_FREE_SUBSCRIPTION: SubscriptionInfo = {
 };
 
 export const getCurrentPlan = cache(async (userId?: string): Promise<SubscriptionInfo> => {
-  let targetUserId = userId;
-  if (!targetUserId) {
+  let targetUserId: string;
+  if (userId) {
+    targetUserId = userId;
+  } else {
     const user = await getOrCreateMongoUser();
     if (!user) return DEFAULT_FREE_SUBSCRIPTION;
     targetUserId = user.id;
+  }
+
+  const redis = getRedisClient();
+  const cacheKey = `gohyred:plan:${targetUserId}`;
+  if (redis) {
+    try {
+      const cached = await redis.get(cacheKey);
+      if (cached) {
+        const rawData = JSON.parse(cached);
+        return {
+          ...rawData,
+          currentPeriodEnd: rawData.currentPeriodEnd ? new Date(rawData.currentPeriodEnd) : null,
+        };
+      }
+    } catch (err) {}
   }
 
   const fetchPlanData = unstable_cache(
@@ -60,6 +78,13 @@ export const getCurrentPlan = cache(async (userId?: string): Promise<Subscriptio
   );
 
   const rawData = await fetchPlanData(targetUserId);
+
+  if (redis) {
+    try {
+      await redis.set(cacheKey, JSON.stringify(rawData), "EX", 300); // 5 mins
+    } catch (err) {}
+  }
+
   return {
     ...rawData,
     currentPeriodEnd: rawData.currentPeriodEnd ? new Date(rawData.currentPeriodEnd) : null,
@@ -104,8 +129,10 @@ export async function isSubscriptionActive(userId?: string): Promise<boolean> {
  * Free: 2/day limit. Pro: Unlimited.
  */
 export async function canUseResumeAI(userId?: string): Promise<FeatureGateResult> {
-  let targetUserId = userId;
-  if (!targetUserId) {
+  let targetUserId: string;
+  if (userId) {
+    targetUserId = userId;
+  } else {
     const user = await getOrCreateMongoUser();
     if (!user) return { allowed: false, reason: 'Authentication required.', planRequired: 'pro_monthly' };
     targetUserId = user.id;
@@ -128,8 +155,10 @@ export async function canUseResumeAI(userId?: string): Promise<FeatureGateResult
  * Free: 2/day limit. Pro: Unlimited.
  */
 export async function canGenerateCoverLetter(userId?: string): Promise<FeatureGateResult> {
-  let targetUserId = userId;
-  if (!targetUserId) {
+  let targetUserId: string;
+  if (userId) {
+    targetUserId = userId;
+  } else {
     const user = await getOrCreateMongoUser();
     if (!user) return { allowed: false, reason: 'Authentication required.', planRequired: 'pro_monthly' };
     targetUserId = user.id;
@@ -152,8 +181,10 @@ export async function canGenerateCoverLetter(userId?: string): Promise<FeatureGa
  * Free: 2/day limit. Pro: Available.
  */
 export async function canUseInterviewPrep(userId?: string): Promise<FeatureGateResult> {
-  let targetUserId = userId;
-  if (!targetUserId) {
+  let targetUserId: string;
+  if (userId) {
+    targetUserId = userId;
+  } else {
     const user = await getOrCreateMongoUser();
     if (!user) return { allowed: false, reason: 'Authentication required.', planRequired: 'pro_monthly' };
     targetUserId = user.id;
@@ -176,8 +207,10 @@ export async function canUseInterviewPrep(userId?: string): Promise<FeatureGateR
  * Free: 2/day limit. Pro: AI-powered smart matching.
  */
 export async function canUseSmartMatch(userId?: string): Promise<FeatureGateResult> {
-  let targetUserId = userId;
-  if (!targetUserId) {
+  let targetUserId: string;
+  if (userId) {
+    targetUserId = userId;
+  } else {
     const user = await getOrCreateMongoUser();
     if (!user) return { allowed: false, reason: 'Authentication required.', planRequired: 'pro_monthly' };
     targetUserId = user.id;
@@ -199,8 +232,10 @@ export async function canUseSmartMatch(userId?: string): Promise<FeatureGateResu
  * Get current AI usage stats for the user.
  */
 export async function getAIUsage(userId?: string): Promise<AIUsageInfo> {
-  let targetUserId = userId;
-  if (!targetUserId) {
+  let targetUserId: string;
+  if (userId) {
+    targetUserId = userId;
+  } else {
     const user = await getOrCreateMongoUser();
     if (!user) return { used: 0, limit: 2, resetAt: null };
     targetUserId = user.id;
@@ -275,8 +310,10 @@ export async function canRunResumeAnalysis(userId?: string): Promise<{
   limit: number | null;
   reason?: string;
 }> {
-  let targetUserId = userId;
-  if (!targetUserId) {
+  let targetUserId: string;
+  if (userId) {
+    targetUserId = userId;
+  } else {
     const user = await getOrCreateMongoUser();
     if (!user) return { allowed: false, isPro: false, used: 0, limit: 0, reason: 'Authentication required.' };
     targetUserId = user.id;
