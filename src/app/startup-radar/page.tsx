@@ -304,6 +304,14 @@ export default function StartupRadarPage() {
     [filteredStartups]
   );
 
+  // Total jobs represented by Radar startups — derived 100% client-side from the
+  // already-loaded cached dataset (each record carries the precomputed
+  // activeJobCount from /api/map/startups). No extra API calls, no DB queries.
+  const totalRadarJobs = useMemo(
+    () => startups.reduce((sum, s) => sum + (s.activeJobCount || 0), 0),
+    [startups]
+  );
+
   /* ─── Selection sync ────────────────────────────────────────────────────── */
 
   const handleSelectStartup = useCallback((startup: Startup) => {
@@ -340,13 +348,13 @@ export default function StartupRadarPage() {
           {/* ─── PHONE & TABLET (< lg) LAYOUT: 2 Clean Rows, Zero Clipping ─── */}
           <div className="flex flex-col gap-2 lg:hidden">
             {/* Row 1: Title on Left, Action CTAs on Right (City + Submit) */}
-            <div className="flex items-center justify-between gap-1.5 min-w-0">
-              <h1 className="text-sm sm:text-base font-bold shrink-0 whitespace-nowrap text-foreground" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
+            <div className="flex items-center justify-between gap-2 min-w-0">
+              <h1 className="text-[13px] sm:text-base font-bold shrink-0 whitespace-nowrap text-foreground pl-0.5" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
                 Startup Radar
               </h1>
 
               {/* Action Buttons: City + Submit */}
-              <div className="flex items-center gap-1.5 shrink-0">
+              <div className="flex items-center gap-2 shrink-0">
                 <Button
                   onClick={handleOpenCityModal}
                   size="sm"
@@ -371,7 +379,7 @@ export default function StartupRadarPage() {
             </div>
 
             {/* Row 2: Search + Area Dropdown + Hiring Chip */}
-            <div className="flex items-center gap-1.5 w-full min-w-0">
+            <div className="flex items-center gap-2 w-full min-w-0">
               <div className="relative flex-1 min-w-[110px]">
                 <Search className="absolute left-2 top-1/2 -translate-y-1/2 w-3 h-3 text-muted-foreground" />
                 <Input
@@ -526,6 +534,7 @@ export default function StartupRadarPage() {
               viewMode={viewMode}
               showFilters={false}
               totalStartupsCount={filteredStartups.length}
+              totalJobsCount={totalRadarJobs}
               onOpenList={handleOpenStartupList}
               loading={loading}
             />
@@ -592,11 +601,11 @@ export default function StartupRadarPage() {
               <div
                 className={cn(
                   "lg:hidden fixed left-1/2 -translate-x-1/2 z-[5000] pointer-events-auto transition-all duration-300 px-3 w-full max-w-[320px] flex justify-center",
+                  // Compact phone-only sizing (mobile/small screens): ~16px side margins, max ~360px, ~20-24px above bottom nav/map
+                  "max-sm:px-0 max-sm:w-[calc(100%-32px)] max-sm:max-w-[360px]",
+                  hasBottomNav ? "bottom-[72px] max-sm:bottom-[80px]" : "bottom-3 max-sm:bottom-5",
                   showMobileList || viewMode !== 'map' ? "hidden" : "block"
                 )}
-                style={{
-                  bottom: hasBottomNav ? '72px' : '12px',
-                }}
               >
                 <RotatingAdCard
                   ads={activeAds}
