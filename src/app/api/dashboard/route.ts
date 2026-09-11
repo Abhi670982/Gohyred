@@ -39,24 +39,14 @@ export async function GET() {
 
     const userIdStr = user.id;
 
-    // --- REDIS CACHE CHECK ---
-    const redis = getRedisClient();
-    const cacheKey = `dashboard:user:${userIdStr}`;
-    if (redis) {
-      try {
-        const cached = await redis.get(cacheKey);
-        if (cached) {
-          const parsed = JSON.parse(cached);
-          const response = NextResponse.json(parsed);
-          // Set Cache-Control for Vercel Edge caching
-          response.headers.set('Cache-Control', 'private, max-age=300, stale-while-revalidate=600');
-          return response;
-        }
-      } catch (err) {
-        console.warn("[Dashboard API] Redis cache read error:", err);
-      }
+    const cacheKey = `gohyred:dashboard:${userIdStr}`;
+    const { getCache, setCache, getOrSetCache } = await import("@/lib/server-cache");
+    const cached = await getCache<any>(cacheKey);
+    if (cached) {
+      const response = NextResponse.json(cached);
+      response.headers.set('Cache-Control', 'private, max-age=120, stale-while-revalidate=300');
+      return response;
     }
-    // -------------------------
 
     const kolkataTime = new Date().toLocaleString("en-US", { timeZone: "Asia/Kolkata" });
     const today = new Date(kolkataTime);
@@ -77,8 +67,7 @@ export async function GET() {
       aiUsage,
       usageSnapshot,
       todayJobVisits,
-      careersCount,
-      portalCount
+      jobCountsResult
     ] = await Promise.all([
       // 1. Profile with skills
       prisma.profile.findUnique({
@@ -125,20 +114,28 @@ export async function GET() {
       prisma.userJobVisitLog.count({
         where: { userId: userIdStr, usageDate }
       }),
-      // 15 & 16. Job counts — direct Prisma counts are reliable in all environments
-      prisma.job.count({
-        where: {
-          isActive: true,
-          OR: [
-            { source: "careers" },
-            { sourceCategory: "COMPANY_CAREER" }
-          ]
-        }
-      }),
-      prisma.job.count({
-        where: { isActive: true, sourceCategory: "JOB_PORTAL" }
+      // 15 & 16. Memoized Job counts — cached for 30 minutes to prevent full table scans on every hit
+      getOrSetCache("gohyred:counts:dashboard", 1800, async () => {
+        const [cCount, pCount] = await Promise.all([
+          prisma.job.count({
+            where: {
+              isActive: true,
+              OR: [
+                { source: "careers" },
+                { sourceCategory: "COMPANY_CAREER" }
+              ]
+            }
+          }),
+          prisma.job.count({
+            where: { isActive: true, sourceCategory: "JOB_PORTAL" }
+          })
+        ]);
+        return { careersCount: cCount, portalCount: pCount };
       })
     ]);
+
+    const careersCount = jobCountsResult?.careersCount || 0;
+    const portalCount = jobCountsResult?.portalCount || 0;
 
     const visitedCount = visitedJobs.length; // groupBy returns one row per distinct jobId
     const appliedCount = appliedCountResult || 0;
@@ -376,14 +373,7 @@ export async function GET() {
       }
     };
 
-    if (redis) {
-      try {
-        // Cache dashboard for 5 minutes (300 seconds)
-        await redis.set(cacheKey, JSON.stringify(responsePayload), "EX", 300);
-      } catch (err) {
-        console.warn("[Dashboard API] Redis cache write error:", err);
-      }
-    }
+    await setCache(cacheKey, responsePayload, 120);
 
     const response = NextResponse.json(responsePayload);
     response.headers.set('Cache-Control', 'private, max-age=300, stale-while-revalidate=600');

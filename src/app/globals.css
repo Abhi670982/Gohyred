@@ -478,9 +478,9 @@ body {
 
 img { max-width: 100%; height: auto; }
 
-/* Touch targets */
-button, a, [role="button"] { min-height: 44px; min-width: 44px; }
-.touch-auto { min-height: auto; min-width: auto; }
+/* Touch targets — ensure interactive tap friendliness without forcing min-width on compact pills, tags, or icon buttons */
+.btn-touch { min-height: 44px; min-width: 44px; }
+.touch-auto { min-height: auto !important; min-width: auto !important; }
 
 /* Text clamp */
 .truncate-2 {

@@ -53,10 +53,7 @@ function getPrismaClient(): PrismaClient {
     const adapter = new PrismaPg(pool);
     const client = new PrismaClient({ adapter });
 
-    if (process.env.NODE_ENV !== "production") {
-      globalForPrisma.prisma = client;
-    }
-
+    globalForPrisma.prisma = client;
     return client;
   } catch (err) {
     console.error("[Prisma Client] Failed to initialize PrismaClient:", err);

@@ -46,20 +46,43 @@ function getInitials(name: string): string {
  * Generate a consistent color from a company name for the initials background.
  * Uses a simple hash to pick from GoHyred's blue/indigo palette.
  */
-function getInitialsColor(name: string): string {
+interface InitialsScheme {
+  container: string;
+  text: string;
+}
+
+function getInitialsScheme(name: string): InitialsScheme {
   let hash = 0;
   for (let i = 0; i < name.length; i++) {
     hash = name.charCodeAt(i) + ((hash << 5) - hash);
   }
-  const colors = [
-    'bg-indigo-500/20 text-indigo-400',
-    'bg-blue-500/20 text-blue-400',
-    'bg-violet-500/20 text-violet-400',
-    'bg-primary/20 text-primary',
-    'bg-sky-500/20 text-sky-400',
-    'bg-cyan-500/20 text-cyan-400',
+  const schemes: InitialsScheme[] = [
+    {
+      container: 'bg-indigo-50/80 dark:bg-indigo-950/40 border-indigo-200/80 dark:border-indigo-800/50',
+      text: 'text-indigo-600 dark:text-indigo-400',
+    },
+    {
+      container: 'bg-blue-50/80 dark:bg-blue-950/40 border-blue-200/80 dark:border-blue-800/50',
+      text: 'text-blue-600 dark:text-blue-400',
+    },
+    {
+      container: 'bg-violet-50/80 dark:bg-violet-950/40 border-violet-200/80 dark:border-violet-800/50',
+      text: 'text-violet-600 dark:text-violet-400',
+    },
+    {
+      container: 'bg-sky-50/80 dark:bg-sky-950/40 border-sky-200/80 dark:border-sky-800/50',
+      text: 'text-sky-600 dark:text-sky-400',
+    },
+    {
+      container: 'bg-cyan-50/80 dark:bg-cyan-950/40 border-cyan-200/80 dark:border-cyan-800/50',
+      text: 'text-cyan-600 dark:text-cyan-400',
+    },
+    {
+      container: 'bg-emerald-50/80 dark:bg-emerald-950/40 border-emerald-200/80 dark:border-emerald-800/50',
+      text: 'text-emerald-600 dark:text-emerald-400',
+    },
   ];
-  return colors[Math.abs(hash) % colors.length];
+  return schemes[Math.abs(hash) % schemes.length];
 }
 
 interface StartupLogoProps {
@@ -116,19 +139,34 @@ export default function StartupLogo({
   const sizeClass = SIZE_CLASSES[size];
   const initialsSizeClass = INITIALS_SIZE_CLASSES[size];
   const initials = useMemo(() => getInitials(name), [name]);
-  const initialsColor = useMemo(() => getInitialsColor(name), [name]);
+  const scheme = useMemo(() => getInitialsScheme(name), [name]);
 
   // No URL available or image failed — show initials
   if (!resolvedUrl) {
     return (
-      <div className={cn(sizeClass, 'rounded-xl bg-primary/10 flex items-center justify-center flex-shrink-0 overflow-hidden', className)}>
-        <span className={cn('font-bold', initialsSizeClass, initialsColor)}>{initials}</span>
+      <div
+        className={cn(
+          sizeClass,
+          'rounded-2xl border flex items-center justify-center flex-shrink-0 select-none shadow-xs transition-colors',
+          scheme.container,
+          className
+        )}
+      >
+        <span className={cn('font-bold tracking-wider leading-none', initialsSizeClass, scheme.text)}>
+          {initials}
+        </span>
       </div>
     );
   }
 
   return (
-    <div className={cn(sizeClass, 'rounded-xl bg-primary/10 flex items-center justify-center flex-shrink-0 overflow-hidden relative', className)}>
+    <div
+      className={cn(
+        sizeClass,
+        'rounded-2xl border border-border/40 bg-muted/20 flex items-center justify-center flex-shrink-0 overflow-hidden relative shadow-xs',
+        className
+      )}
+    >
       <img
         src={resolvedUrl}
         alt={name}
@@ -137,7 +175,14 @@ export default function StartupLogo({
         loading="lazy"
       />
       {/* Show initials behind image in case of load failure (prevents flash) */}
-      <span className={cn('absolute inset-0 flex items-center justify-center font-bold opacity-0', initialsSizeClass, initialsColor)} aria-hidden>
+      <span
+        className={cn(
+          'absolute inset-0 flex items-center justify-center font-bold tracking-wider opacity-0 leading-none',
+          initialsSizeClass,
+          scheme.text
+        )}
+        aria-hidden
+      >
         {initials}
       </span>
     </div>

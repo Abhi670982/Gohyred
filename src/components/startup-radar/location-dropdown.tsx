@@ -28,13 +28,15 @@ export default function LocationDropdown({ selectedArea, onAreaChange }: Locatio
   const selectedLabel = AREAS.find(a => a.value === selectedArea)?.label || 'All Areas';
   const isFiltered = selectedArea !== 'All Areas';
 
-  // Compute menu position from trigger button
+  // Compute menu position from trigger button with viewport bounds protection
   const updateMenuPos = useCallback(() => {
     if (!triggerRef.current) return;
     const rect = triggerRef.current.getBoundingClientRect();
+    const menuWidth = 165;
+    const safeLeft = Math.max(8, Math.min(rect.left, window.innerWidth - menuWidth - 8));
     setMenuPos({
-      top: rect.bottom + window.scrollY + 4,
-      left: rect.left + window.scrollX,
+      top: rect.bottom + 4,
+      left: safeLeft,
     });
   }, []);
 
@@ -168,16 +170,17 @@ export default function LocationDropdown({ selectedArea, onAreaChange }: Locatio
         aria-expanded={isOpen}
         className={cn(
           'flex items-center gap-1.5 px-2.5 h-7 rounded-md text-[11px] font-medium border transition-all',
+          'lg:h-8.5 lg:px-3 lg:text-xs lg:rounded-lg',
           'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-1',
           isFiltered
             ? 'bg-primary/10 text-primary border-primary/30 shadow-xs'
             : 'border-border/60 bg-card/50 text-muted-foreground hover:border-border hover:text-foreground'
         )}
       >
-        <MapPin className="w-3 h-3 flex-shrink-0" />
-        <span className="truncate max-w-[80px]">{selectedLabel}</span>
+        <MapPin className="w-3 h-3 lg:w-3.5 lg:h-3.5 flex-shrink-0" />
+        <span className="truncate max-w-[80px] lg:max-w-[100px]">{selectedLabel}</span>
         <ChevronDown className={cn(
-          'w-3 h-3 flex-shrink-0 transition-transform duration-150',
+          'w-3 h-3 lg:w-3.5 lg:h-3.5 flex-shrink-0 transition-transform duration-150',
           isOpen && 'rotate-180'
         )} />
       </button>

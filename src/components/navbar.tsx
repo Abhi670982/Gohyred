@@ -47,7 +47,10 @@ export default function Navbar({ hideLogoOnDesktop = false }: { hideLogoOnDeskto
 
   const { isSignedIn, user } = useUser();
   const { signOut } = useClerk();
-  const [isPro, setIsPro] = useState(false);
+  const [isPro, setIsPro] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return sessionStorage.getItem('gohyred_is_pro') === 'true';
+  });
 
   useEffect(() => { setMounted(true); }, []);
 
@@ -81,17 +84,22 @@ export default function Navbar({ hideLogoOnDesktop = false }: { hideLogoOnDeskto
 
   useEffect(() => {
     if (isLoggedIn) {
-      // Retrieve cached isPro state to avoid visual delay
-      const cachedIsPro = sessionStorage.getItem('gohyred_is_pro') === 'true';
-      if (cachedIsPro) setIsPro(true);
+      const syncPlan = () => {
+        const cachedIsPro = sessionStorage.getItem('gohyred_is_pro') === 'true';
+        if (cachedIsPro) setIsPro(true);
 
-      fetchUserPlanStatus().then(data => {
-        if (data?.status) {
-          const statusPro = data.status.isPro;
-          setIsPro(statusPro);
-          sessionStorage.setItem('gohyred_is_pro', String(statusPro));
-        }
-      }).catch(() => {});
+        fetchUserPlanStatus().then(data => {
+          if (data?.status) {
+            const statusPro = data.status.isPro;
+            setIsPro(statusPro);
+            sessionStorage.setItem('gohyred_is_pro', String(statusPro));
+          }
+        }).catch(() => {});
+      };
+
+      syncPlan();
+      window.addEventListener('profile_updated', syncPlan);
+      return () => window.removeEventListener('profile_updated', syncPlan);
     }
   }, [isLoggedIn]);
 
@@ -129,13 +137,17 @@ export default function Navbar({ hideLogoOnDesktop = false }: { hideLogoOnDeskto
     return getDisplayName();
   };
 
+  const isStartupRadar = pathname === '/startup-radar';
+
   return (
     <>
       <header className={cn(
         'transition-all duration-300 w-full',
-        isLoggedIn
-          ? 'sticky top-0 z-40 bg-background/80 backdrop-blur-md border-b border-border/60 shadow-sm'
-          : 'fixed top-0 left-0 right-0 z-50 ' + (scrolled ? 'glass border-b border-border/60 shadow-sm' : 'bg-transparent')
+        mobileMenuOpen
+          ? 'fixed top-0 left-0 right-0 z-[9999] bg-background border-b border-border/60 shadow-sm'
+          : isLoggedIn || isStartupRadar
+            ? 'sticky top-0 z-[8000] bg-background/95 backdrop-blur-md border-b border-border/60 shadow-sm'
+            : 'fixed top-0 left-0 right-0 z-[8000] ' + (scrolled ? 'glass border-b border-border/60 shadow-sm' : 'bg-transparent')
       )}>
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
           {/* Logo & Brand + Mobile Hamburger */}
@@ -367,10 +379,10 @@ export default function Navbar({ hideLogoOnDesktop = false }: { hideLogoOnDeskto
           {mobileMenuOpen && !isLoggedIn && (
             <motion.div
               initial={{ opacity: 0, height: 0 }}
-              animate={{ opacity: 1, height: 'calc(100vh - 64px)' }}
+              animate={{ opacity: 1, height: 'calc(100dvh - 64px)' }}
               exit={{ opacity: 0, height: 0 }}
               transition={{ duration: 0.2 }}
-              className="md:hidden bg-background fixed top-16 left-0 right-0 z-40 overflow-y-auto"
+              className="md:hidden bg-background fixed inset-x-0 top-16 bottom-0 z-[9999] overflow-y-auto pointer-events-auto"
             >
               <div className="px-4 py-4 space-y-1 flex flex-col min-h-full">
                 {/* 1. About Link */}
@@ -489,7 +501,7 @@ export default function Navbar({ hideLogoOnDesktop = false }: { hideLogoOnDeskto
         </AnimatePresence>
       </header>
       {/* Spacer for fixed header */}
-      {!isLoggedIn && <div className="h-16" />}
+      {!isLoggedIn && !isStartupRadar && <div className="h-16" />}
     </>
   );
 }

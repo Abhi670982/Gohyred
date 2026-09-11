@@ -9,9 +9,13 @@ export function EmptyState({ hasFilters, onClearFilters }: { hasFilters: boolean
       <div className="w-16 h-16 rounded-2xl bg-muted flex items-center justify-center mb-4">
         <Building2 className="w-8 h-8 text-muted-foreground" />
       </div>
-      <h3 className="font-bold text-base text-foreground mb-1">No startups found</h3>
+      <h3 className="font-bold text-base text-foreground mb-1">
+        {hasFilters ? 'No startups match your filters' : 'No startups found in Delhi NCR'}
+      </h3>
       <p className="text-sm text-muted-foreground max-w-xs mb-4">
-        Try changing your search or filters.
+        {hasFilters
+          ? 'Try adjusting or clearing your search filters to see more results.'
+          : 'Check back soon as new startups are added regularly.'}
       </p>
       {hasFilters && onClearFilters && (
         <Button onClick={onClearFilters} variant="outline" size="sm" className="rounded-xl text-xs">

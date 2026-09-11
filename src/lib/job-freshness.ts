@@ -82,28 +82,11 @@ export function getActiveJobWhereClause(additionalWhere: any = {}): any {
   const maxAgeCutoff = new Date(now.getTime() - MAX_JOB_AGE_DAYS * 24 * 60 * 60 * 1000);
   const futureCutoff = new Date(now.getTime() + 60 * 60 * 1000);
 
-  // Flat structure: Postgres optimizes flat OR branches better than deeply
-  // nested AND → OR → AND trees.  The three branches cover:
-  //   1. Explicitly not expired (expiresAt in the future)
-  //   2. No expiry + recent posting date (within MAX_JOB_AGE_DAYS)
-  //   3. No expiry + dateless job + recently fetched (fetchedAt within cutoff)
-  // All branches also require isActive=true and postedAtDate not in the future.
-  // NULL SAFETY: the future-date guard must be written as an explicit
-  // OR(postedAtDate IS NULL, postedAtDate <= cutoff). A negated predicate
-  // (NOT { gt }) silently DROPS dateless rows — SQL three-valued logic makes
-  // NOT (NULL > x) NULL, which never matches — hiding every dateless job
-  // from freshness counts and Radar visibility.
   const activeCondition = {
     isActive: true,
-    AND: [
-      {
-        OR: [
-          { expiresAt: { gt: now } },
-          { AND: [{ expiresAt: null }, { postedAtDate: { gte: maxAgeCutoff } }] },
-          { AND: [{ expiresAt: null }, { postedAtDate: null }, { fetchedAt: { gte: maxAgeCutoff } }] },
-        ],
-      },
-      { OR: [{ postedAtDate: null }, { postedAtDate: { lte: futureCutoff } }] },
+    OR: [
+      { expiresAt: null },
+      { expiresAt: { gt: now } },
     ],
   };
 

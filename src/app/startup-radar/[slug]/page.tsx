@@ -49,25 +49,6 @@ interface Job {
   description: string | null;
 }
 
-interface PulseJob {
-  id: string;
-  title: string;
-  company: string;
-  companyLogo: string | null;
-  location: string | null;
-  locationType: string;
-  postedAt: string;
-  postedAtDate: string | null;
-  source: string | null;
-  applyUrl: string | null;
-  sourceId: string | null;
-  sourceUrl: string | null;
-  category: string;
-  type: string;
-  skills: string[];
-  startup: { name: string; slug: string; sector: string | null; area: string | null; logoUrl: string | null } | null;
-}
-
 /* ─── Helpers ───────────────────────────────────────────────────────────── */
 
 function formatRelativeTime(dateStr: string | null): string {
@@ -125,10 +106,8 @@ export default function StartupDetailPage() {
   const [startup, setStartup] = useState<Startup | null>(null);
   const [jobs, setJobs] = useState<Job[]>([]);
   const [jobPagination, setJobPagination] = useState({ page: 1, totalPages: 1, totalCount: 0 });
-  const [pulseJobs, setPulseJobs] = useState<PulseJob[]>([]);
   const [loading, setLoading] = useState(true);
   const [jobsLoading, setJobsLoading] = useState(true);
-  const [pulseLoading, setPulseLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [isSaved, setIsSaved] = useState(false);
   const [saveLoading, setSaveLoading] = useState(false);
@@ -169,22 +148,6 @@ export default function StartupDetailPage() {
     }
   }, [slug]);
 
-  /* ─── Fetch job pulse ────────────────────────────────────────────────── */
-  const fetchPulse = useCallback(async () => {
-    setPulseLoading(true);
-    try {
-      const res = await fetch('/api/map/job-pulse?limit=10');
-      const data = await res.json();
-      if (data.success) {
-        setPulseJobs(data.data);
-      }
-    } catch {
-      // silent
-    } finally {
-      setPulseLoading(false);
-    }
-  }, []);
-
   /* ─── Fetch saved status ─────────────────────────────────────────────── */
   const fetchSavedStatus = useCallback(async () => {
     if (!isSignedIn || !startup) return;
@@ -200,7 +163,7 @@ export default function StartupDetailPage() {
   }, [isSignedIn, startup]);
 
   useEffect(() => { fetchStartup(); }, [fetchStartup]);
-  useEffect(() => { if (!loading && startup) { fetchJobs(); fetchPulse(); } }, [loading, startup, fetchJobs, fetchPulse]);
+  useEffect(() => { if (!loading && startup) { fetchJobs(); } }, [loading, startup, fetchJobs]);
   useEffect(() => { fetchSavedStatus(); }, [fetchSavedStatus]);
 
   /* ─── Save/Unsave ────────────────────────────────────────────────────── */
@@ -225,6 +188,15 @@ export default function StartupDetailPage() {
       setSaveLoading(false);
     }
   };
+
+  /* ─── Apply for Job ──────────────────────────────────────────────────── */
+  const handleApply = useCallback((url: string | null, source?: string | null) => {
+    if (!isSignedIn) {
+      requireAuth(() => {}, 'Sign in or create an account to apply for jobs.');
+      return;
+    }
+    openJob(url, source || undefined);
+  }, [isSignedIn, requireAuth]);
 
   /* ─── Loading state ──────────────────────────────────────────────────── */
   if (loading) {
@@ -285,100 +257,125 @@ export default function StartupDetailPage() {
 
       <div className="max-w-4xl mx-auto px-4 py-5 space-y-5">
         {/* ─── Profile Header ──────────────────────────────────────────── */}
-        <div className="card-premium p-5">
-          <div className="flex flex-col sm:flex-row gap-4">
-            {/* Logo */}
-            <StartupLogo
-              logoUrl={startup.logoUrl}
-              domain={startup.domain}
-              website={startup.website}
-              name={startup.name}
-              size="xl"
-              className="border border-border/40 rounded-2xl flex-shrink-0"
-            />
+        <div className="card-premium p-5 sm:p-6">
+          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-5">
+            {/* Left: Logo + Info */}
+            <div className="flex flex-col sm:flex-row items-start gap-4 min-w-0 flex-1">
+              <StartupLogo
+                logoUrl={startup.logoUrl}
+                domain={startup.domain}
+                website={startup.website}
+                name={startup.name}
+                size="xl"
+                className="flex-shrink-0"
+              />
 
-            {/* Info */}
-            <div className="flex-1 min-w-0">
-              <div className="flex items-center gap-2 mb-0.5">
-                <h1 className="text-xl sm:text-2xl font-bold text-foreground tracking-tight">
-                  {startup.name}
-                </h1>
-                {startup.verified && (
-                  <Badge className="text-[9px] rounded-full bg-primary/10 text-primary border-primary/20 gap-0.5 px-1.5 py-0">
-                    <Check className="w-2.5 h-2.5" />
-                    Verified
-                  </Badge>
-                )}
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground mb-2.5">
-                {startup.sector && (
-                  <span className="flex items-center gap-1">
-                    <Briefcase className="w-3 h-3" />
-                    {startup.sector}
-                  </span>
-                )}
-                {startup.fundingStage && startup.fundingStage !== 'unknown' && (
-                  <Badge variant="secondary" className="text-[10px] rounded-full px-1.5 py-0">
-                    {formatFundingStage(startup.fundingStage)}
-                  </Badge>
-                )}
-                <span className="flex items-center gap-1">
-                  <MapPin className="w-3 h-3" />
-                  {startup.area || startup.location || startup.city || 'Delhi NCR'}
-                </span>
-                {startup.employeeCountRange && (
-                  <span className="text-[10px]">{startup.employeeCountRange} employees</span>
-                )}
-              </div>
-
-              {startup.description && (
-                <p className="text-xs text-muted-foreground leading-relaxed mb-3 max-w-2xl">
-                  {startup.description}
-                </p>
-              )}
-
-              {/* Action buttons */}
-              <div className="flex flex-wrap items-center gap-2">
-                {startup.hiring ? (
-                  <Badge className="text-xs rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20 gap-1 px-2 py-0.5">
-                    <Zap className="w-3 h-3" />
-                    {startup.activeJobCount} Open {startup.activeJobCount === 1 ? 'Position' : 'Positions'}
-                  </Badge>
-                ) : (
-                  <span className="text-xs text-muted-foreground">No open positions</span>
-                )}
-
-                <button
-                  onClick={handleSaveToggle}
-                  disabled={saveLoading}
-                  className={cn(
-                    'flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-medium border transition-all',
-                    isSaved
-                      ? 'bg-primary/10 text-primary border-primary/30'
-                      : 'bg-muted/40 text-muted-foreground border-border/60 hover:bg-muted hover:text-foreground'
+              <div className="flex-1 min-w-0">
+                {/* Title + Verified */}
+                <div className="flex items-center gap-2 mb-1 flex-wrap">
+                  <h1 className="text-xl sm:text-2xl font-bold text-foreground tracking-tight">
+                    {startup.name}
+                  </h1>
+                  {startup.verified && (
+                    <Badge className="text-[10px] rounded-full bg-primary/10 text-primary border-primary/20 gap-0.5 px-2 py-0.5 font-medium">
+                      <Check className="w-3 h-3" />
+                      Verified
+                    </Badge>
                   )}
-                >
-                  {saveLoading ? (
-                    <Loader2 className="w-3 h-3 animate-spin" />
-                  ) : isSaved ? (
-                    <BookmarkCheck className="w-3 h-3" />
+                </div>
+
+                {/* Primary Badges / Metadata */}
+                <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground mt-2">
+                  <Badge variant="outline" className="text-xs rounded-lg px-2 py-0.5 gap-1 border-border/70 bg-muted/30 font-medium">
+                    <MapPin className="w-3 h-3 text-primary" />
+                    {startup.city || startup.area || 'Delhi NCR'}
+                  </Badge>
+
+                  {startup.sector && (
+                    <Badge variant="secondary" className="text-xs rounded-lg px-2 py-0.5 gap-1 font-medium">
+                      <Briefcase className="w-3 h-3 text-muted-foreground" />
+                      {startup.sector}
+                    </Badge>
+                  )}
+
+                  {startup.fundingStage && startup.fundingStage !== 'unknown' && (
+                    <Badge variant="secondary" className="text-xs rounded-lg px-2 py-0.5 font-medium">
+                      {formatFundingStage(startup.fundingStage)}
+                    </Badge>
+                  )}
+
+                  {startup.employeeCountRange && (
+                    <span className="text-xs text-muted-foreground font-medium">
+                      {startup.employeeCountRange} employees
+                    </span>
+                  )}
+
+                  {startup.hiring ? (
+                    <Badge className="text-xs rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 gap-1 px-2.5 py-0.5 font-semibold">
+                      <Zap className="w-3 h-3" />
+                      {startup.activeJobCount} Open {startup.activeJobCount === 1 ? 'Position' : 'Positions'}
+                    </Badge>
                   ) : (
-                    <Bookmark className="w-3 h-3" />
+                    <Badge variant="outline" className="text-xs rounded-lg text-muted-foreground px-2 py-0.5">
+                      No open positions
+                    </Badge>
                   )}
-                  {!isLoaded ? '...' : isSaved ? 'Saved' : 'Save'}
-                </button>
+                </div>
 
-                {startup.website && (
-                  <a href={startup.website} target="_blank" rel="noopener noreferrer">
-                    <Button variant="outline" size="sm" className="h-7 px-2.5 text-[10px] rounded-lg gap-1">
-                      <Globe className="w-3 h-3" />
-                      Website
-                      <ExternalLink className="w-2.5 h-2.5" />
-                    </Button>
-                  </a>
+                {/* Middle Address Text (styled cleanly in a subtle chip) */}
+                {startup.location && startup.location !== startup.city && (
+                  <div className="mt-3 flex items-start gap-1.5 text-xs text-muted-foreground bg-muted/40 dark:bg-muted/20 px-3 py-1.5 rounded-xl border border-border/50 max-w-2xl">
+                    <MapPin className="w-3.5 h-3.5 text-primary/70 flex-shrink-0 mt-0.5" />
+                    <span className="leading-relaxed">{startup.location}</span>
+                  </div>
+                )}
+
+                {/* Description */}
+                {startup.description && (
+                  <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed mt-3 max-w-2xl">
+                    {startup.description}
+                  </p>
                 )}
               </div>
+            </div>
+
+            {/* Right: Actions (Save Button & Website) */}
+            <div className="flex sm:flex-col lg:flex-row items-center gap-2 flex-shrink-0 sm:self-start pt-1 sm:pt-0">
+              <Button
+                onClick={handleSaveToggle}
+                disabled={saveLoading}
+                variant={isSaved ? "default" : "outline"}
+                size="sm"
+                className={cn(
+                  "h-8 sm:h-9 px-3.5 rounded-xl text-xs font-semibold gap-1.5 transition-all shadow-xs cursor-pointer w-full sm:w-auto justify-center",
+                  isSaved
+                    ? "bg-primary text-primary-foreground hover:bg-primary/90"
+                    : "border-border/80 bg-background text-foreground hover:bg-accent hover:border-border hover:text-primary"
+                )}
+              >
+                {saveLoading ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : isSaved ? (
+                  <BookmarkCheck className="w-3.5 h-3.5 fill-current" />
+                ) : (
+                  <Bookmark className="w-3.5 h-3.5" />
+                )}
+                <span>{!isLoaded ? "..." : isSaved ? "Saved" : "Save Startup"}</span>
+              </Button>
+
+              {startup.website && (
+                <a href={startup.website} target="_blank" rel="noopener noreferrer" className="w-full sm:w-auto">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-8 sm:h-9 px-3.5 rounded-xl text-xs font-semibold gap-1.5 border-border/80 bg-background text-foreground hover:bg-accent hover:text-primary transition-all shadow-xs w-full justify-center"
+                  >
+                    <Globe className="w-3.5 h-3.5 text-muted-foreground" />
+                    <span>Website</span>
+                    <ExternalLink className="w-3 h-3 text-muted-foreground" />
+                  </Button>
+                </a>
+              )}
             </div>
           </div>
         </div>
@@ -415,16 +412,40 @@ export default function StartupDetailPage() {
                 {jobs.map(job => (
                   <div key={job.id} className="card-premium p-3.5 hover:border-border/80 transition-all group">
                     <div className="flex items-start justify-between gap-3">
-                      <div className="flex items-start gap-2.5 min-w-0 flex-1">
-                        <div className="w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0 overflow-hidden" style={{ backgroundColor: `${job.companyColor}15` }}>
-                          {job.companyLogo ? (
-                            <img src={job.companyLogo} alt={job.company} className="w-full h-full object-cover" />
-                          ) : (
-                            <Building2 className="w-4 h-4" style={{ color: job.companyColor }} />
-                          )}
-                        </div>
+                      <div className="flex items-start gap-3 min-w-0 flex-1">
+                        {(() => {
+                          const logoSrc = (job.companyLogo && (job.companyLogo.startsWith('http') || job.companyLogo.includes('/')))
+                            ? job.companyLogo
+                            : (startup?.logoUrl && (startup.logoUrl.startsWith('http') || startup.logoUrl.includes('/')))
+                              ? startup.logoUrl
+                              : null;
+                          const initial = (job.companyLogo && job.companyLogo.length <= 2)
+                            ? job.companyLogo
+                            : job.company?.charAt(0) || 'J';
+
+                          return (
+                            <div
+                              className="w-10 h-10 rounded-xl flex items-center justify-center text-white font-bold text-sm shadow-xs flex-shrink-0 overflow-hidden relative select-none"
+                              style={{ backgroundColor: job.companyColor || '#6366f1' }}
+                            >
+                              <span className="leading-none select-none uppercase">
+                                {initial}
+                              </span>
+                              {logoSrc && (
+                                <img
+                                  src={`/api/proxy-image?url=${encodeURIComponent(logoSrc)}&company=${encodeURIComponent(job.company)}&color=${encodeURIComponent(job.companyColor || '#6366f1')}`}
+                                  alt={job.company}
+                                  className="absolute inset-0 w-full h-full object-cover"
+                                  onError={(e) => {
+                                    e.currentTarget.style.display = 'none';
+                                  }}
+                                />
+                              )}
+                            </div>
+                          );
+                        })()}
                         <div className="min-w-0 flex-1">
-                          <h3 className="text-sm font-semibold text-foreground group-hover:text-primary transition-colors truncate leading-tight">
+                          <h3 className="text-sm font-semibold text-foreground group-hover:text-primary transition-colors truncate leading-snug">
                             {job.title}
                           </h3>
                           <p className="text-[11px] text-muted-foreground truncate mt-0.5">
@@ -471,8 +492,8 @@ export default function StartupDetailPage() {
                         </span>
                         <Button
                           size="sm"
-                          className="h-6 px-2.5 text-[10px] rounded-lg gradient-brand text-white border-0 gap-1"
-                          onClick={() => openJob(job.applyUrl || job.sourceUrl, job.source || undefined)}
+                          className="h-7 px-3 text-[11px] font-semibold rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 shadow-xs gap-1 transition-all cursor-pointer"
+                          onClick={() => handleApply(job.applyUrl || job.sourceUrl, job.source)}
                         >
                           Apply
                           <ExternalLink className="w-2.5 h-2.5" />
@@ -510,79 +531,6 @@ export default function StartupDetailPage() {
                 </div>
               )}
             </>
-          )}
-        </div>
-
-        {/* ─── Job Pulse ───────────────────────────────────────────────── */}
-        <div className="pb-8">
-          <div className="flex items-center gap-2 mb-3">
-            <Zap className="w-4 h-4 text-primary" />
-            <h2 className="text-base font-bold text-foreground">
-              Job Pulse
-            </h2>
-            <span className="text-[10px] text-muted-foreground">Recent from Delhi NCR startups</span>
-          </div>
-
-          {pulseLoading ? (
-            <div className="space-y-3">
-              {[1, 2, 3].map(i => (
-                <div key={i} className="h-20 bg-muted/30 rounded-xl animate-pulse" />
-              ))}
-            </div>
-          ) : pulseJobs.length === 0 ? (
-            <div className="card-premium p-6 text-center">
-              <Zap className="w-8 h-8 text-muted-foreground mx-auto mb-2" />
-              <p className="text-xs text-muted-foreground">No recent startup jobs found</p>
-            </div>
-          ) : (
-            <div className="space-y-1.5">
-              {pulseJobs.map(job => (
-                <div key={job.id} className="card-premium p-2.5 hover:border-border/80 transition-all group">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 min-w-0 flex-1">
-                      <div className="w-7 h-7 rounded-md bg-primary/10 flex items-center justify-center flex-shrink-0 overflow-hidden">
-                        {job.startup?.logoUrl ? (
-                          <img src={job.startup.logoUrl} alt={job.company} className="w-full h-full object-cover" />
-                        ) : job.companyLogo ? (
-                          <img src={job.companyLogo} alt={job.company} className="w-full h-full object-cover" />
-                        ) : (
-                          <Building2 className="w-3.5 h-3.5 text-primary" />
-                        )}
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <h4 className="text-[11px] font-semibold text-foreground truncate group-hover:text-primary transition-colors">
-                          {job.title}
-                        </h4>
-                        <p className="text-[9px] text-muted-foreground truncate">
-                          {job.company}
-                          {job.location && ` · ${job.location}`}
-                          {job.startup?.sector && ` · ${job.startup.sector}`}
-                        </p>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-1.5 flex-shrink-0">
-                      {job.source && (
-                        <Badge className={cn('text-[8px] rounded-full border px-1 py-0', getSourceBadgeColor(job.source))}>
-                          {job.source}
-                        </Badge>
-                      )}
-                      <span className="text-[9px] text-muted-foreground whitespace-nowrap">
-                        {formatRelativeTime(job.postedAtDate)}
-                      </span>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="h-5 px-1.5 text-[9px] rounded-md gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity"
-                        onClick={() => openJob(job.applyUrl || job.sourceUrl, job.source || undefined)}
-                      >
-                        Apply
-                        <ExternalLink className="w-2 h-2" />
-                      </Button>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
           )}
         </div>
       </div>
