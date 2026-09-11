@@ -5,7 +5,7 @@ import { useTheme } from 'next-themes';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import Supercluster from 'supercluster';
-import { Building2, ChevronDown } from 'lucide-react';
+import { Building2, ChevronDown, Briefcase } from 'lucide-react';
 import type { Startup } from './startup-card';
 import { cn } from '@/lib/utils';
 import { REGIONS } from '@/lib/startup-radar/constants';
@@ -18,6 +18,7 @@ interface StartupMapProps {
   viewMode?: 'map' | 'grid';
   showFilters?: boolean;
   totalStartupsCount?: number;
+  totalJobsCount?: number;
   onOpenList?: () => void;
   loading?: boolean;
 }
@@ -318,7 +319,7 @@ function planClusterInteraction(index: Supercluster, clusterId: number, map: L.M
 
 export default function StartupMap({
   startups, center, selectedStartup, onSelectStartup, viewMode = 'map', showFilters = false,
-  totalStartupsCount, onOpenList, loading = false,
+  totalStartupsCount, totalJobsCount, onOpenList, loading = false,
 }: StartupMapProps) {
   const mapRef            = useRef<HTMLDivElement>(null);
   const mapInstanceRef    = useRef<L.Map | null>(null);
@@ -701,6 +702,13 @@ export default function StartupMap({
           <span className="hidden sm:inline text-muted-foreground ml-1">startups on map</span>
           <span className="sm:hidden text-muted-foreground ml-1">on map</span>
         </div>
+        {totalJobsCount !== undefined && (
+          <div className="backdrop-blur-md bg-background/90 px-2 sm:px-2.5 py-1 sm:py-1.5 text-[10px] sm:text-xs font-medium border border-border/80 rounded-lg sm:rounded-xl shadow-xs flex items-center shrink-0">
+            <Briefcase className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-primary mr-1 shrink-0" />
+            <span className="text-foreground font-semibold">{totalJobsCount.toLocaleString()}</span>
+            <span className="text-muted-foreground ml-1">jobs</span>
+          </div>
+        )}
         <button
           onClick={handleFocusDelhi}
           className="backdrop-blur-md bg-background/90 px-2 sm:px-2.5 py-1 sm:py-1.5 text-[10px] sm:text-xs font-medium text-primary hover:bg-primary/10 transition-colors cursor-pointer border border-border/80 rounded-lg sm:rounded-xl shadow-xs whitespace-nowrap shrink-0"

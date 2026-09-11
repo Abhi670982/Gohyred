@@ -80,7 +80,7 @@ export default function RotatingAdCard({
   const renderAdContent = (ad: Ad) => {
     if (placement === 'startup-radar') {
       return (
-        <div className="relative group/ad w-full max-w-[280px] sm:max-w-[300px] mx-auto rounded-xl border border-border/70 bg-card/95 dark:bg-zinc-950/95 backdrop-blur-md shadow-lg hover:shadow-xl transition-all duration-200 p-2.5 sm:p-3">
+        <div className="relative group/ad w-full max-w-[280px] sm:max-w-[300px] max-sm:max-w-[360px] mx-auto rounded-xl max-sm:rounded-[22px] border border-border/70 bg-card/95 dark:bg-zinc-950/95 backdrop-blur-md shadow-lg hover:shadow-xl transition-all duration-200 p-2.5 sm:p-3 max-sm:p-4">
           {onClose && (
             <button
               type="button"
@@ -129,11 +129,11 @@ export default function RotatingAdCard({
                 </p>
               </div>
             </div>
-            <p className="text-[10px] text-muted-foreground mt-2 line-clamp-2 leading-relaxed">
+            <p className="text-[10px] text-muted-foreground mt-2 line-clamp-2 leading-relaxed max-sm:text-[11px] max-sm:mt-1.5">
               {ad.adDescription}
             </p>
-            <div className="mt-2 flex items-center justify-end">
-              <span className="text-[9px] font-semibold text-primary flex items-center gap-0.5">
+            <div className="mt-2 flex items-center justify-end max-sm:mt-1.5">
+              <span className="text-[9px] font-semibold text-primary flex items-center gap-0.5 max-sm:text-[11px]">
                 {ad.ctaText || 'Learn More'} <ExternalLink className="w-2.5 h-2.5" />
               </span>
             </div>
@@ -194,7 +194,7 @@ export default function RotatingAdCard({
   const renderFallbackCard = () => {
     if (placement === 'startup-radar') {
       return (
-        <div className="relative group/ad w-full max-w-[280px] sm:max-w-[300px] mx-auto rounded-xl border border-primary/25 bg-card/95 dark:bg-zinc-950/95 bg-gradient-to-br from-primary/[0.06] via-primary/[0.10] to-primary/[0.06] shadow-lg backdrop-blur-md p-2.5 sm:p-3 transition-all duration-200 hover:shadow-xl hover:border-primary/40">
+        <div className="relative group/ad w-full max-w-[280px] sm:max-w-[300px] max-sm:max-w-[360px] mx-auto rounded-xl max-sm:rounded-[22px] border border-primary/25 bg-card/95 dark:bg-zinc-950/95 bg-gradient-to-br from-primary/[0.06] via-primary/[0.10] to-primary/[0.06] shadow-lg backdrop-blur-md p-2.5 sm:p-3 max-sm:p-4 transition-all duration-200 hover:shadow-xl hover:border-primary/40">
           {onClose && (
             <button
               type="button"
@@ -215,15 +215,15 @@ export default function RotatingAdCard({
             onClick={() => setFormOpen(true)}
             className="w-full text-left block cursor-pointer"
           >
-            <div className="flex items-center gap-1.5 mb-1 pr-6">
-              <p className="text-[10px] font-bold text-foreground uppercase tracking-wider">
+            <div className="flex items-center gap-1.5 mb-1 pr-6 max-sm:mb-1.5">
+              <p className="text-[10px] font-bold text-foreground uppercase tracking-wider max-sm:text-[13px] max-sm:leading-tight">
                 Promote Your Startup
               </p>
             </div>
-            <p className="text-[9px] text-muted-foreground leading-relaxed mb-1.5 pr-4">
+            <p className="text-[9px] text-muted-foreground leading-relaxed mb-1.5 pr-4 max-sm:text-[11px] max-sm:leading-snug max-sm:line-clamp-2">
               Put your company in front of professionals exploring Gohyred.
             </p>
-            <span className="text-[9px] font-semibold text-primary flex items-center gap-0.5">
+            <span className="text-[9px] font-semibold text-primary flex items-center gap-0.5 max-sm:text-[11px] max-sm:mt-0.5">
               Get Featured <ArrowRight className="w-2.5 h-2.5" />
             </span>
           </button>

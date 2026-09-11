@@ -2,13 +2,13 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { LayoutDashboard, Briefcase, Map, Bookmark, FileText } from 'lucide-react';
+import { LayoutDashboard, Briefcase, Radar, Bookmark, FileText } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 const mobileNavItems = [
   { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { href: '/jobs', label: 'Jobs', icon: Briefcase },
-  { href: '/startup-radar', label: 'Radar', icon: Map },
+  { href: '/startup-radar', label: 'Radar', icon: Radar },
   { href: '/jobs/saved', label: 'Saved', icon: Bookmark },
   { href: '/resume', label: 'Resume', icon: FileText },
 ];
