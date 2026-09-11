@@ -35,14 +35,49 @@ export default function LayoutWrapper({ children }: { children: React.ReactNode 
     (path) => pathname === path || (path !== '/' && pathname.startsWith(path + '/'))
   );
 
-  // Check if current route is a public content page (about, blog, legal, contact, company, shared-job, short /j URLs)
+  // Check if current route is startup radar map (NOT company profile pages)
+  const isStartupRadarMap = pathname === '/startup-radar';
+
+  // Check if current route is a public content page (about, blog, legal, contact, company, shared-job, short /j URLs, startup detail)
   // These should render a normal navbar without the dashboard sidebar, even if logged in.
-  const isPublicContentRoute = ['/about', '/features', '/blog', '/privacy-policy', '/terms-of-service', '/cookie-policy', '/gdpr-compliance', '/refund-policy', '/contact', '/company', '/shared-job', '/j'].some(
-    (path) => pathname === path || pathname.startsWith(path + '/')
-  );
+  const isPublicContentRoute =
+    pathname.startsWith('/startup-radar/') ||
+    ['/about', '/features', '/blog', '/privacy-policy', '/terms-of-service', '/cookie-policy', '/gdpr-compliance', '/refund-policy', '/contact', '/company', '/shared-job', '/j'].some(
+      (path) => pathname === path || pathname.startsWith(path + '/')
+    );
 
   if (!isPortalRoute) {
     return <>{children}</>;
+  }
+
+  // ── STARTUP RADAR FULL-SCREEN MAP LAYOUT ─────────────────────────────────
+  // Startup Radar requires a strict full-height, overflow-hidden viewport so that
+  // the Leaflet map container does not stretch to the height of the entire startup list (~32,000px).
+  if (isStartupRadarMap) {
+    if (isSignedIn && isLoaded) {
+      return (
+        <div className="flex h-screen w-full overflow-hidden bg-background">
+          <Sidebar />
+          <div className="flex-1 flex flex-col min-w-0 h-screen relative">
+            <Navbar hideLogoOnDesktop={true} />
+            <main className="flex-1 flex flex-col min-h-0 pb-16 lg:pb-0 overflow-hidden">
+              {children}
+            </main>
+            <MobileBottomNav />
+          </div>
+        </div>
+      );
+    }
+
+    // Public / Non-logged in visitors on Startup Radar map:
+    return (
+      <div className="flex flex-col h-screen w-full overflow-hidden bg-background">
+        <Navbar />
+        <main className="flex-1 flex flex-col min-h-0 w-full overflow-hidden">
+          {children}
+        </main>
+      </div>
+    );
   }
 
   // ── PREVENT CLERK AUTH LAYOUT FLICKER / CLS ──────────────────────────────
@@ -63,15 +98,12 @@ export default function LayoutWrapper({ children }: { children: React.ReactNode 
   }
 
   // Authenticated Dashboard Layout (only rendered once auth is confirmed loaded and signed in)
-  // Check if current route is startup radar map (NOT company profile pages)
-  const isStartupRadarMap = pathname === '/startup-radar';
-
   return (
     <div className="flex h-screen w-full overflow-hidden bg-background">
       <Sidebar />
       <div className="flex-1 flex flex-col min-w-0 h-screen relative">
         <Navbar hideLogoOnDesktop={true} />
-        <main className={cn("flex-1 flex flex-col min-h-0 pb-16 lg:pb-0", isStartupRadarMap ? "overflow-hidden" : "overflow-y-auto")}>
+        <main className="flex-1 flex flex-col min-h-0 pb-16 lg:pb-0 overflow-y-auto">
           {children}
         </main>
         <MobileBottomNav />

@@ -6,20 +6,27 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import type { Startup } from './startup-card';
 import StartupLogo from './startup-logo';
+import { cn } from '@/lib/utils';
 
 interface DetailPanelProps {
   startup: Startup;
   onClose: () => void;
+  hasBottomNav?: boolean;
 }
 
-export default function StartupDetailPanel({ startup, onClose }: DetailPanelProps) {
+export default function StartupDetailPanel({ startup, onClose, hasBottomNav = false }: DetailPanelProps) {
   return (
     <>
       {/* Invisible backdrop to dismiss panel when clicking map */}
-      <div className="fixed inset-0 z-[1000] pointer-events-auto" onClick={onClose} />
+      <div className="fixed inset-0 z-[7490] pointer-events-auto" onClick={onClose} />
 
       {/* Compact Floating Map Card */}
-      <div className="fixed bottom-6 left-1/2 -translate-x-1/2 sm:bottom-8 z-[1001] w-[min(340px,calc(100vw-2rem))] flex flex-col bg-background/95 backdrop-blur-md rounded-2xl border border-border/60 shadow-[0_8px_40px_rgba(0,0,0,0.25)] animate-in fade-in zoom-in-95 slide-in-from-bottom-4 duration-200 overflow-hidden pointer-events-auto">
+      <div
+        className={cn(
+          "fixed left-1/2 -translate-x-1/2 sm:bottom-8 z-[7500] w-[min(340px,calc(100vw-2rem))] flex flex-col bg-background/95 backdrop-blur-md rounded-2xl border border-border/60 shadow-[0_8px_40px_rgba(0,0,0,0.25)] animate-in fade-in zoom-in-95 slide-in-from-bottom-4 duration-200 overflow-hidden pointer-events-auto",
+          hasBottomNav ? "bottom-[72px]" : "bottom-6"
+        )}
+      >
         <div className="p-4">
           <div className="flex items-start justify-between gap-3">
             <StartupLogo

@@ -123,15 +123,23 @@ function formatTime(dateStr?: string) {
 
 export default function DashboardPage() {
   const router = useRouter();
-  const [loading, setLoading] = useState(true);
-  const [user, setUser] = useState<DbUser | null>(null);
-  const [profile, setProfile] = useState<DbProfile | null>(null);
-  const [stats, setStats] = useState<any>({ visitedCount: 0, skillsCount: 0, savedCount: 0, appliedCount: 0, todayJobVisits: 0 });
-  const [activities, setActivities] = useState<any[]>([]);
-  const [chartData, setChartData] = useState<any[]>([]);
-  const [matchesCount, setMatchesCount] = useState(0);
-  const [subscription, setSubscription] = useState<any>(null);
-  const [usage, setUsage] = useState<any>(null);
+  const [cachedDash] = useState<any>(() => {
+    if (typeof window === 'undefined') return null;
+    try {
+      const raw = sessionStorage.getItem('gohyred_dashboard_data');
+      return raw ? JSON.parse(raw) : null;
+    } catch { return null; }
+  });
+
+  const [loading, setLoading] = useState(() => !cachedDash);
+  const [user, setUser] = useState<DbUser | null>(() => cachedDash?.user || null);
+  const [profile, setProfile] = useState<DbProfile | null>(() => cachedDash?.profile || null);
+  const [stats, setStats] = useState<any>(() => cachedDash?.stats || { visitedCount: 0, skillsCount: 0, savedCount: 0, appliedCount: 0, todayJobVisits: 0 });
+  const [activities, setActivities] = useState<any[]>(() => cachedDash?.recentActivities || []);
+  const [chartData, setChartData] = useState<any[]>(() => cachedDash?.chartData || []);
+  const [matchesCount, setMatchesCount] = useState<number>(() => cachedDash?.totalCount || 0);
+  const [subscription, setSubscription] = useState<any>(() => cachedDash?.subscription || null);
+  const [usage, setUsage] = useState<any>(() => cachedDash?.usage || null);
 
 
   useEffect(() => {
@@ -149,12 +157,22 @@ export default function DashboardPage() {
           if (dash.stats) setStats(dash.stats);
           if (dash.recentActivities) setActivities(dash.recentActivities);
           if (dash.chartData) setChartData(dash.chartData);
+
+          try {
+            sessionStorage.setItem('gohyred_dashboard_data', JSON.stringify(dash));
+            if (dash.subscription?.planId) {
+              const isPro = dash.subscription.planId === 'pro_monthly' || dash.subscription.planId === 'pro_yearly';
+              sessionStorage.setItem('gohyred_is_pro', String(isPro));
+            }
+          } catch {}
         } else {
           router.push('/sign-in');
         }
       } catch (error) {
         console.error("Dashboard Load Error", error);
-        router.push('/sign-in');
+        if (!cachedDash) {
+          router.push('/sign-in');
+        }
       } finally {
         setLoading(false);
       }

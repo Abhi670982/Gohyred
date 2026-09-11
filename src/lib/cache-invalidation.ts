@@ -15,17 +15,14 @@
  * 2. The profile_updated window event
  * 3. TTL expiration (5 minutes)
  */
-import { prisma } from './prisma';
-
 export async function invalidateUserPlanCache(clerkUserId?: string, email?: string): Promise<void> {
   const identifier = clerkUserId || email || 'unknown';
   console.log(`[Cache Invalidation] Plan cache invalidated for user: ${identifier}`);
 
-  const { getRedisClient } = await import("./redis");
-  const redis = getRedisClient();
-  if (!redis) return;
-
   try {
+    const { prisma } = await import("./prisma");
+    const { delCache } = await import("./server-cache");
+
     let user;
     if (clerkUserId) {
       user = await prisma.user.findUnique({ where: { clerkId: clerkUserId } });
@@ -34,12 +31,15 @@ export async function invalidateUserPlanCache(clerkUserId?: string, email?: stri
     }
 
     if (user) {
-      await redis.del(`gohyred:plan:${user.id}`);
-      await redis.del(`gohyred:user:${user.clerkId}`);
-      await redis.del(`gohyred:profile:${user.id}`);
+      await delCache([
+        `gohyred:plan:${user.id}`,
+        `gohyred:user:${user.clerkId}`,
+        `gohyred:profile:${user.id}`,
+        `gohyred:dashboard:${user.id}`,
+      ]);
     }
   } catch (err) {
-    console.error("[Cache Invalidation] Failed to clear redis:", err);
+    console.error("[Cache Invalidation] Failed to clear server cache:", err);
   }
 }
 

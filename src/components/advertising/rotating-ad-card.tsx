@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { ExternalLink, Building2, ArrowRight, Star } from 'lucide-react';
+import { ExternalLink, Building2, ArrowRight, Star, X } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -25,6 +25,7 @@ interface RotatingAdCardProps {
   rotationInterval?: number;
   fadeDuration?: number;
   className?: string;
+  onClose?: () => void;
 }
 
 const DEFAULT_ROTATION_INTERVAL = 7000;
@@ -36,6 +37,7 @@ export default function RotatingAdCard({
   rotationInterval = DEFAULT_ROTATION_INTERVAL,
   fadeDuration = DEFAULT_FADE_DURATION,
   className,
+  onClose,
 }: RotatingAdCardProps) {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isFading, setIsFading] = useState(false);
@@ -74,48 +76,74 @@ export default function RotatingAdCard({
     setIsFading(false);
   }, [ads.length]);
 
-  const renderAdContent = (ad: Ad) => (
-    <a
-      href={ad.destinationUrl}
-      target="_blank"
-      rel="noopener noreferrer"
-      className="block"
-    >
-      {placement === 'startup-radar' ? (
-        <div className="rounded-xl border border-border/60 bg-card/95 dark:bg-zinc-950/95 backdrop-blur-md shadow-lg hover:shadow-xl transition-all duration-200 p-3 w-[280px]">
-          <div className="flex items-center gap-1.5 mb-1.5">
-            <Badge className="text-[7px] font-bold uppercase tracking-wider rounded px-1 py-0 bg-primary/10 text-primary border-primary/20">
-              Sponsored
-            </Badge>
-          </div>
-          <div className="flex items-start gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-muted/50 flex items-center justify-center flex-shrink-0 overflow-hidden">
-              {ad.logoUrl ? (
-                <img src={ad.logoUrl} alt={ad.companyName} className="w-full h-full object-cover" />
-              ) : (
-                <Building2 className="w-4 h-4 text-muted-foreground" />
-              )}
+  const renderAdContent = (ad: Ad) => {
+    if (placement === 'startup-radar') {
+      return (
+        <div className="relative group/ad w-full max-w-[280px] sm:max-w-[300px] mx-auto rounded-xl border border-border/70 bg-card/95 dark:bg-zinc-950/95 backdrop-blur-md shadow-lg hover:shadow-xl transition-all duration-200 p-2.5 sm:p-3">
+          {onClose && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                onClose();
+              }}
+              className="absolute top-2 right-2 p-1.5 rounded-full text-muted-foreground hover:text-foreground hover:bg-muted/80 transition-colors z-20"
+              title="Dismiss sponsored card"
+              aria-label="Dismiss sponsored card"
+            >
+              <X className="w-3 h-3" />
+            </button>
+          )}
+          <a
+            href={ad.destinationUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="block"
+          >
+            <div className="flex items-center gap-1.5 mb-1.5 pr-6">
+              <Badge className="text-[7px] font-bold uppercase tracking-wider rounded px-1 py-0 bg-primary/10 text-primary border-primary/20">
+                Sponsored
+              </Badge>
             </div>
-            <div className="min-w-0 flex-1">
-              <p className="text-xs font-bold text-foreground truncate">{ad.companyName}</p>
-              <p className="text-[9px] text-muted-foreground truncate">
-                {ad.industry && `${ad.industry} `}
-                {ad.industry && ad.location && '· '}
-                {ad.location || 'Delhi NCR'}
-              </p>
+            <div className="flex items-start gap-2.5">
+              <div className="w-8 h-8 rounded-lg bg-muted/50 flex items-center justify-center flex-shrink-0 overflow-hidden">
+                {ad.logoUrl ? (
+                  <img src={ad.logoUrl} alt={ad.companyName} className="w-full h-full object-cover" />
+                ) : (
+                  <Building2 className="w-4 h-4 text-muted-foreground" />
+                )}
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-bold text-foreground truncate">{ad.companyName}</p>
+                <p className="text-[9px] text-muted-foreground truncate">
+                  {ad.industry && `${ad.industry} `}
+                  {ad.industry && ad.location && '· '}
+                  {ad.location || 'Delhi NCR'}
+                </p>
+              </div>
             </div>
-          </div>
-          <p className="text-[10px] text-muted-foreground mt-2 line-clamp-2 leading-relaxed">
-            {ad.adDescription}
-          </p>
-          <div className="mt-2 flex items-center justify-end">
-            <span className="text-[9px] font-semibold text-primary flex items-center gap-0.5">
-              {ad.ctaText || 'Learn More'} <ExternalLink className="w-2.5 h-2.5" />
-            </span>
-          </div>
+            <p className="text-[10px] text-muted-foreground mt-2 line-clamp-2 leading-relaxed">
+              {ad.adDescription}
+            </p>
+            <div className="mt-2 flex items-center justify-end">
+              <span className="text-[9px] font-semibold text-primary flex items-center gap-0.5">
+                {ad.ctaText || 'Learn More'} <ExternalLink className="w-2.5 h-2.5" />
+              </span>
+            </div>
+          </a>
         </div>
-      ) : (
-        <div className="rounded-xl border border-border/60 bg-card hover:border-primary/30 transition-all duration-200 p-4 group">
+      );
+    }
+
+    return (
+      <div className="relative group/ad rounded-xl border border-border/60 bg-card hover:border-primary/30 transition-all duration-200 p-4 group">
+        <a
+          href={ad.destinationUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="block"
+        >
           <div className="flex items-center gap-1.5 mb-2">
             <Badge className="text-[8px] font-bold uppercase tracking-wider rounded px-1.5 py-0 bg-primary/10 text-primary border-primary/20">
               Sponsored
@@ -152,61 +180,84 @@ export default function RotatingAdCard({
               </span>
             </div>
           </div>
-        </div>
-      )}
-    </a>
-  );
+        </a>
+      </div>
+    );
+  };
 
-  const renderFallbackCard = () => (
-    <button
-      onClick={() => setFormOpen(true)}
-      className={cn(
-        'w-full text-left transition-all duration-200',
-        placement === 'startup-radar'
-          ? 'rounded-xl border border-primary/25 bg-gradient-to-br from-primary/[0.06] via-primary/[0.10] to-primary/[0.06] p-3 shadow-lg'
-          : 'rounded-xl border border-dashed border-primary/25 bg-gradient-to-r from-primary/[0.03] via-primary/[0.06] to-primary/[0.03] p-4 sm:p-5 hover:border-primary/40'
-      )}
-    >
-      {placement === 'startup-radar' ? (
-        <>
-          <div className="flex items-center gap-1.5 mb-1.5">
-            <p className="text-[10px] font-bold text-foreground uppercase tracking-wider">
-              Promote Your Startup
-            </p>
-          </div>
-          <p className="text-[9px] text-muted-foreground leading-relaxed mb-1.5">
-            Put your company in front of professionals exploring Gohyred.
-          </p>
-          <span className="text-[9px] font-semibold text-primary flex items-center gap-0.5">
-            Get Featured <ArrowRight className="w-2.5 h-2.5" />
-          </span>
-        </>
-      ) : (
-        <div className="flex items-start gap-3 sm:gap-4">
-          <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center flex-shrink-0">
-            <Building2 className="w-5 h-5 text-primary" />
-          </div>
-          <div className="flex-1 min-w-0">
-            <div className="flex items-center gap-1.5 mb-0.5">
-              <Star className="w-3 h-3 text-primary fill-primary/20" />
-              <p className="text-[10px] font-bold text-primary uppercase tracking-wider">
-                Sponsored
+  const renderFallbackCard = () => {
+    if (placement === 'startup-radar') {
+      return (
+        <div className="relative group/ad w-full max-w-[280px] sm:max-w-[300px] mx-auto rounded-xl border border-primary/25 bg-card/95 dark:bg-zinc-950/95 bg-gradient-to-br from-primary/[0.06] via-primary/[0.10] to-primary/[0.06] shadow-lg backdrop-blur-md p-2.5 sm:p-3 transition-all duration-200 hover:shadow-xl hover:border-primary/40">
+          {onClose && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                onClose();
+              }}
+              className="absolute top-2 right-2 p-1.5 rounded-full text-muted-foreground hover:text-foreground hover:bg-muted/80 transition-colors z-20"
+              title="Dismiss card"
+              aria-label="Dismiss card"
+            >
+              <X className="w-3 h-3" />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setFormOpen(true)}
+            className="w-full text-left block cursor-pointer"
+          >
+            <div className="flex items-center gap-1.5 mb-1 pr-6">
+              <p className="text-[10px] font-bold text-foreground uppercase tracking-wider">
+                Promote Your Startup
               </p>
             </div>
-            <h3 className="text-sm font-semibold text-foreground mb-0.5">
-              Want your company in front of job seekers?
-            </h3>
-            <p className="text-xs text-muted-foreground leading-relaxed mb-3 max-w-lg">
-              Promote your company on Gohyred and reach thousands of professionals actively exploring opportunities.
+            <p className="text-[9px] text-muted-foreground leading-relaxed mb-1.5 pr-4">
+              Put your company in front of professionals exploring Gohyred.
             </p>
-            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-primary">
-              Promote Your Company <ArrowRight className="w-3 h-3" />
+            <span className="text-[9px] font-semibold text-primary flex items-center gap-0.5">
+              Get Featured <ArrowRight className="w-2.5 h-2.5" />
             </span>
-          </div>
+          </button>
         </div>
-      )}
-    </button>
-  );
+      );
+    }
+
+    return (
+      <div className="relative group/ad rounded-xl border border-dashed border-primary/25 bg-gradient-to-r from-primary/[0.03] via-primary/[0.06] to-primary/[0.03] p-4 sm:p-5 hover:border-primary/40 transition-all duration-200">
+        <button
+          type="button"
+          onClick={() => setFormOpen(true)}
+          className="w-full text-left block cursor-pointer"
+        >
+          <div className="flex items-start gap-3 sm:gap-4">
+            <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center flex-shrink-0">
+              <Building2 className="w-5 h-5 text-primary" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <div className="flex items-center gap-1.5 mb-0.5">
+                <Star className="w-3 h-3 text-primary fill-primary/20" />
+                <p className="text-[10px] font-bold text-primary uppercase tracking-wider">
+                  Sponsored
+                </p>
+              </div>
+              <h3 className="text-sm font-semibold text-foreground mb-0.5">
+                Want your company in front of job seekers?
+              </h3>
+              <p className="text-xs text-muted-foreground leading-relaxed mb-3 max-w-lg">
+                Promote your company on Gohyred and reach thousands of professionals actively exploring opportunities.
+              </p>
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-primary">
+                Promote Your Company <ArrowRight className="w-3 h-3" />
+              </span>
+            </div>
+          </div>
+        </button>
+      </div>
+    );
+  };
 
   if (totalItems === 0) {
     return (

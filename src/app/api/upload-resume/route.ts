@@ -377,13 +377,11 @@ export async function POST(req: NextRequest) {
       include: { skills: true }
     });
 
-    const { getRedisClient } = await import("@/lib/redis");
-    const redis = getRedisClient();
-    if (redis) {
-      try {
-        await redis.del(`gohyred:profile:${userId}`);
-      } catch (err) {}
-    }
+    const { delCache } = await import("@/lib/server-cache");
+    await delCache([
+      `gohyred:profile:${userId}`,
+      `gohyred:dashboard:${userId}`
+    ]);
 
     return NextResponse.json({
       success: true,

@@ -5,6 +5,7 @@ import { useTheme } from 'next-themes';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import Supercluster from 'supercluster';
+import { Building2, ChevronDown } from 'lucide-react';
 import type { Startup } from './startup-card';
 import { cn } from '@/lib/utils';
 import { REGIONS } from '@/lib/startup-radar/constants';
@@ -16,6 +17,9 @@ interface StartupMapProps {
   onSelectStartup: (startup: Startup) => void;
   viewMode?: 'map' | 'grid';
   showFilters?: boolean;
+  totalStartupsCount?: number;
+  onOpenList?: () => void;
+  loading?: boolean;
 }
 
 delete (L.Icon.Default.prototype as any)._getIconUrl;
@@ -307,6 +311,7 @@ function planClusterInteraction(index: Supercluster, clusterId: number, map: L.M
 
 export default function StartupMap({
   startups, center, selectedStartup, onSelectStartup, viewMode = 'map', showFilters = false,
+  totalStartupsCount, onOpenList, loading = false,
 }: StartupMapProps) {
   const mapRef            = useRef<HTMLDivElement>(null);
   const mapInstanceRef    = useRef<L.Map | null>(null);
@@ -323,6 +328,7 @@ export default function StartupMap({
   // marker (possibly a member of a locally expanded cluster) — such changes
   // must NOT re-fly the map; only list/sidebar selections navigate.
   const selectViaMapRef    = useRef(false);
+  const isFirstFitRef      = useRef(true);
 
   // ── Live data refs — updated every render, read by the stable renderMarkers ──
   // This pattern avoids stale closures without re-registering Leaflet listeners.
@@ -551,18 +557,31 @@ export default function StartupMap({
     if (startups !== prevDataRef.current) {
       prevDataRef.current = startups;
       expandedClusterRef.current = null;
-    }
-    if (fn) fn();
-
-    if (startups.length > 0 && !userInteractedRef.current) {
+      
       const coords = startups
         .filter(s => s.latitude != null && s.longitude != null)
         .map(s => [s.latitude!, s.longitude!] as [number, number]);
-      if (coords.length) {
+        
+      if (coords.length > 0) {
         const b = L.latLngBounds(coords);
-        if (b.isValid()) map.fitBounds(b, { padding: [40, 40], maxZoom: 13 });
+        if (b.isValid()) {
+          // Fit to filtered startups bounds
+          map.invalidateSize({ animate: false });
+          map.fitBounds(b, { padding: [40, 40], maxZoom: 13, animate: !isFirstFitRef.current });
+          isFirstFitRef.current = false;
+        }
+      } else {
+        // Fallback to Delhi NCR bounds if no valid coordinates
+        const r = REGIONS['Delhi NCR'];
+        if (r) {
+          const [s, w, n, e] = r.bounds;
+          map.invalidateSize({ animate: false });
+          map.fitBounds([[s, w], [n, e]] as L.LatLngBoundsExpression, { padding: [40, 40], maxZoom: r.zoom, animate: !isFirstFitRef.current });
+        }
       }
     }
+    
+    if (fn) fn();
   }, [startups, selectedStartup, isLight]);
 
   // ── Tile theme switch ─────────────────────────────────────────────────────
@@ -658,14 +677,30 @@ export default function StartupMap({
       <div ref={mapRef} className="w-full h-full" />
       <div className="absolute inset-0 z-[400] pointer-events-none shadow-[inset_0_0_24px_rgba(0,0,0,0.06)] dark:shadow-[inset_0_0_32px_rgba(0,0,0,0.4)]" />
 
-      <div className={cn('absolute left-3 z-[1000] flex items-center gap-2 transition-all duration-200', showFilters ? 'top-[145px] md:top-[115px]' : 'top-3')}>
-        <div className="backdrop-blur-md bg-background/90 px-3 py-1.5 text-xs font-medium border border-border/80 rounded-xl shadow-xs">
+      <div className={cn('absolute left-2 sm:left-3 z-[1000] flex items-center gap-1.5 sm:gap-2 transition-all duration-200 pointer-events-auto', showFilters ? 'top-[145px] md:top-[115px]' : 'top-2.5 sm:top-3')}>
+        <div className="backdrop-blur-md bg-background/90 px-2 sm:px-2.5 py-1 sm:py-1.5 text-[10px] sm:text-xs font-medium border border-border/80 rounded-lg sm:rounded-xl shadow-xs flex items-center shrink-0">
           <span className="text-foreground font-semibold">{startups.length}</span>
-          <span className="text-muted-foreground ml-1">startups on map</span>
+          <span className="hidden sm:inline text-muted-foreground ml-1">startups on map</span>
+          <span className="sm:hidden text-muted-foreground ml-1">on map</span>
         </div>
-        <button onClick={handleFocusDelhi} className="backdrop-blur-md bg-background/90 px-3 py-1.5 text-xs font-medium text-primary hover:bg-primary/10 transition-colors cursor-pointer border border-border/80 rounded-xl shadow-xs" title="Reset to Delhi NCR view">
+        <button
+          onClick={handleFocusDelhi}
+          className="backdrop-blur-md bg-background/90 px-2 sm:px-2.5 py-1 sm:py-1.5 text-[10px] sm:text-xs font-medium text-primary hover:bg-primary/10 transition-colors cursor-pointer border border-border/80 rounded-lg sm:rounded-xl shadow-xs whitespace-nowrap shrink-0"
+          title="Reset to Delhi NCR view"
+        >
           📍 Delhi NCR
         </button>
+        {totalStartupsCount !== undefined && onOpenList && (
+          <button
+            onClick={onOpenList}
+            className="lg:hidden backdrop-blur-md gradient-brand text-white px-2.5 sm:px-3 py-1 sm:py-1.5 text-[10px] sm:text-xs font-semibold hover:opacity-95 active:scale-95 transition-all cursor-pointer rounded-lg sm:rounded-xl shadow-xs flex items-center gap-1.5 whitespace-nowrap shrink-0 border border-white/20"
+            title="View all startups in directory"
+          >
+            <Building2 className="w-3.5 h-3.5" />
+            <span>{totalStartupsCount.toLocaleString()} Startups</span>
+            <ChevronDown className="w-3 h-3 opacity-80" />
+          </button>
+        )}
       </div>
 
       <style jsx global>{`

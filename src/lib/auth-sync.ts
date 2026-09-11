@@ -1,7 +1,6 @@
 import { cache } from 'react';
 import { currentUser, auth } from "@clerk/nextjs/server";
 import { prisma } from "./prisma";
-import { getRedisClient } from "./redis";
 
 const USER_CACHE_TTL = 300; // 5 minutes
 
@@ -22,18 +21,13 @@ export const getOrCreateMongoUser = cache(async () => {
     return null;
   }
 
-  const redis = getRedisClient();
+
+
   const cacheKey = `gohyred:user:${clerkId}`;
-  
-  if (redis) {
-    try {
-      const cached = await redis.get(cacheKey);
-      if (cached) {
-        return JSON.parse(cached);
-      }
-    } catch (err) {
-      console.warn("[Auth Sync] Redis GET error:", err);
-    }
+  const { getCache, setCache } = await import("./server-cache");
+  const cachedUser = await getCache<any>(cacheKey);
+  if (cachedUser) {
+    return cachedUser;
   }
 
   console.log(`[WELCOME DEBUG] Clerk userId: ${clerkId.substring(0, 8)}...`);
@@ -114,11 +108,7 @@ export const getOrCreateMongoUser = cache(async () => {
             _id: user.id,
             _isNewUser: false,
           };
-          if (redis) {
-            try {
-              await redis.set(cacheKey, JSON.stringify(finalLinkedUser), "EX", USER_CACHE_TTL);
-            } catch (err) {}
-          }
+          await setCache(cacheKey, finalLinkedUser, USER_CACHE_TTL);
           return finalLinkedUser;
         }
       }
@@ -160,11 +150,7 @@ export const getOrCreateMongoUser = cache(async () => {
       _id: user.id,
       _isNewUser: isNewUser,
     };
-    if (redis) {
-      try {
-        await redis.set(cacheKey, JSON.stringify(finalUser), "EX", USER_CACHE_TTL);
-      } catch (err) {}
-    }
+    await setCache(cacheKey, finalUser, USER_CACHE_TTL);
     return finalUser;
   } catch (dbError) {
     console.error("[Auth Sync] Database error:", dbError);

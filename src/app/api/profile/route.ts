@@ -153,17 +153,11 @@ export async function GET() {
     const { user: mongoUser, errorResponse } = await requireAuthUser();
     if (errorResponse) return errorResponse;
 
-    const { getRedisClient } = await import("@/lib/redis");
-    const redis = getRedisClient();
     const cacheKey = `gohyred:profile:${mongoUser.id}`;
-
-    if (redis) {
-      try {
-        const cached = await redis.get(cacheKey);
-        if (cached) {
-          return NextResponse.json({ success: true, data: JSON.parse(cached) });
-        }
-      } catch (err) {}
+    const { getCache, setCache } = await import("@/lib/server-cache");
+    const cached = await getCache<any>(cacheKey);
+    if (cached) {
+      return NextResponse.json({ success: true, data: cached });
     }
 
     const pgProfile = await prisma.profile.findUnique({
@@ -190,11 +184,7 @@ export async function GET() {
 
     const mappedData = mapProfile(pgProfile, pgUser || mongoUser);
 
-    if (redis) {
-      try {
-        await redis.set(cacheKey, JSON.stringify(mappedData), "EX", 300);
-      } catch (err) {}
-    }
+    await setCache(cacheKey, mappedData, 300);
 
     return NextResponse.json({ 
       success: true, 
@@ -414,13 +404,11 @@ export async function PUT(req: NextRequest) {
 
     const mappedData = mapProfile(updatedProfile, pgUser || mongoUser);
 
-    const { getRedisClient } = await import("@/lib/redis");
-    const redis = getRedisClient();
-    if (redis) {
-      try {
-        await redis.del(`gohyred:profile:${mongoUser.id}`);
-      } catch (err) {}
-    }
+    const { delCache } = await import("@/lib/server-cache");
+    await delCache([
+      `gohyred:profile:${mongoUser.id}`,
+      `gohyred:dashboard:${mongoUser.id}`
+    ]);
 
     return NextResponse.json({ success: true, data: mappedData });
   } catch (error: unknown) {

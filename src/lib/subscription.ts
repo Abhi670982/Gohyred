@@ -8,7 +8,6 @@ import type { PlanId, SubscriptionInfo, FeatureGateResult, AIUsageInfo } from '@
 import { prisma } from './prisma';
 import { getOrCreateMongoUser } from './auth-sync';
 import { usageService } from './usageService';
-import { getRedisClient } from './redis';
 
 const DEFAULT_FREE_SUBSCRIPTION: SubscriptionInfo = {
   planId: 'free',
@@ -31,19 +30,16 @@ export const getCurrentPlan = cache(async (userId?: string): Promise<Subscriptio
     targetUserId = user.id;
   }
 
-  const redis = getRedisClient();
+
   const cacheKey = `gohyred:plan:${targetUserId}`;
-  if (redis) {
-    try {
-      const cached = await redis.get(cacheKey);
-      if (cached) {
-        const rawData = JSON.parse(cached);
-        return {
-          ...rawData,
-          currentPeriodEnd: rawData.currentPeriodEnd ? new Date(rawData.currentPeriodEnd) : null,
-        };
-      }
-    } catch (err) {}
+  const { getCache, setCache } = await import("./server-cache");
+
+  const cached = await getCache<any>(cacheKey);
+  if (cached) {
+    return {
+      ...cached,
+      currentPeriodEnd: cached.currentPeriodEnd ? new Date(cached.currentPeriodEnd) : null,
+    };
   }
 
   const fetchPlanData = unstable_cache(
@@ -78,12 +74,7 @@ export const getCurrentPlan = cache(async (userId?: string): Promise<Subscriptio
   );
 
   const rawData = await fetchPlanData(targetUserId);
-
-  if (redis) {
-    try {
-      await redis.set(cacheKey, JSON.stringify(rawData), "EX", 300); // 5 mins
-    } catch (err) {}
-  }
+  await setCache(cacheKey, rawData, 300);
 
   return {
     ...rawData,

@@ -136,16 +136,18 @@ export default function QuickQuestionsCard({ page }: QuickQuestionsCardProps) {
           aria-label="Open Quick Questions"
           className={cn(
             'fixed z-[9000] cursor-pointer pointer-events-auto',
-            'w-12 h-12 flex items-center justify-center',
+            'w-10 h-10 sm:w-12 sm:h-12 flex items-center justify-center',
             'rounded-full',
             'bg-primary text-primary-foreground',
             'shadow-lg hover:shadow-xl',
             'hover:scale-105 active:scale-95',
             'transition-all duration-200',
-            'bottom-5 right-5 md:bottom-6 md:right-6'
+            page === 'startup-radar'
+              ? 'bottom-24 right-3.5 sm:bottom-6 sm:right-6'
+              : 'bottom-5 right-5 md:bottom-6 md:right-6'
           )}
         >
-          <MessageCircleQuestion className="w-5 h-5" />
+          <MessageCircleQuestion className="w-4 h-4 sm:w-5 sm:h-5" />
         </button>
       )}
 

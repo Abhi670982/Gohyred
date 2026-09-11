@@ -35,9 +35,28 @@ interface AnalyzerStatusBrief {
 
 
 export default function ResumePage() {
-  const [loading, setLoading]             = useState(true);
-  const [user, setUser]                   = useState<DbUser | null>(null);
-  const [profile, setProfile]             = useState<DbProfile | null>(null);
+  const [user, setUser]                   = useState<DbUser | null>(() => {
+    if (typeof window === 'undefined') return null;
+    try {
+      const u = sessionStorage.getItem('gohyred_user');
+      return u ? JSON.parse(u) : null;
+    } catch { return null; }
+  });
+  const [profile, setProfile]             = useState<DbProfile | null>(() => {
+    if (typeof window === 'undefined') return null;
+    try {
+      const p = sessionStorage.getItem('gohyred_profile');
+      return p ? JSON.parse(p) : null;
+    } catch { return null; }
+  });
+  const [planId, setPlanId]               = useState<string>(() => {
+    if (typeof window === 'undefined') return 'free';
+    return sessionStorage.getItem('gohyred_user_plan_id') || 'free';
+  });
+  const [loading, setLoading]             = useState(() => {
+    if (typeof window === 'undefined') return true;
+    return !sessionStorage.getItem('gohyred_profile');
+  });
   const [dragging, setDragging]           = useState(false);
   const [uploading, setUploading]         = useState(false);
   const [parsing, setParsing]             = useState(false);
@@ -51,7 +70,6 @@ export default function ResumePage() {
   const [proLimitInfo, setProLimitInfo] = useState<{ title?: string; description?: string; resetLabel?: string } | null>(null);
   const [analyzerStatus, setAnalyzerStatus] = useState<AnalyzerStatusBrief | null>(null);
   const [uploadUsage, setUploadUsage] = useState<{ used: number; limit: number; remaining: number; allowed: boolean } | null>(null);
-  const [planId, setPlanId] = useState<string>('free');
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Post-upload workflow states
@@ -64,15 +82,11 @@ export default function ResumePage() {
   useEffect(() => {
     async function loadData() {
       try {
-        setLoading(true);
-
-
         // Fire ALL independent fetches in parallel instead of sequentially
         const [currentUser, planRes, profileData] = await Promise.all([
           fetchCurrentUser(),
           fetchUserPlanCurrent(),
-          fetchProfile(), // backend knows the user securely, no need to wait for ID
-          // Analyzer status is non-blocking — fire and forget
+          fetchProfile(),
           fetch('/api/resume-analyzer/status')
             .then(r => r.json())
             .then(d => { if (d.success) setAnalyzerStatus(d.data); })
@@ -81,14 +95,27 @@ export default function ResumePage() {
 
         // Apply plan data immediately (doesn't depend on user)
         if (planRes?.subscription) {
-          if (planRes.subscription.planId) setPlanId(planRes.subscription.planId);
+          if (planRes.subscription.planId) {
+            setPlanId(planRes.subscription.planId);
+            try {
+              sessionStorage.setItem('gohyred_user_plan_id', planRes.subscription.planId);
+              const isProPlan = planRes.subscription.planId === 'pro_monthly' || planRes.subscription.planId === 'pro_yearly';
+              sessionStorage.setItem('gohyred_is_pro', String(isProPlan));
+            } catch {}
+          }
           if (planRes.subscription.usage?.resumeUploads) {
             setUploadUsage(planRes.subscription.usage.resumeUploads);
           }
         }
 
-        if (currentUser) setUser(currentUser);
-        if (profileData) setProfile(profileData);
+        if (currentUser) {
+          setUser(currentUser);
+          try { sessionStorage.setItem('gohyred_user', JSON.stringify(currentUser)); } catch {}
+        }
+        if (profileData) {
+          setProfile(profileData);
+          try { sessionStorage.setItem('gohyred_profile', JSON.stringify(profileData)); } catch {}
+        }
 
       } catch (err) {
         console.error("Error loading resume details:", err);
