@@ -118,8 +118,15 @@ function createClusterIcon(count: number, isLight: boolean): L.DivIcon {
 // expansion never touches the startup records or their stored lat/lng; any
 // map zoom, panning the cluster out of view, clicking elsewhere, or a dataset
 // change returns to pure supercluster rendering.
+const MIN_MAP_ZOOM = 9;
 const MAX_MAP_ZOOM = 19; // must cover the tile layer's max zoom
 const CLUSTER_RADIUS = 80; // supercluster tile px (≈40 px on the Leaflet map)
+
+// Bounding box for Delhi NCR and surrounding cities region (Meerut, Panipat, Rohtak, Rewari, Palwal, Hapur)
+const NCR_BOUNDS: L.LatLngBoundsLiteral = [
+  [27.3, 75.8], // South-West perimeter
+  [30.0, 78.6], // North-East perimeter
+];
 
 const indexCache = new WeakMap<Startup[], Supercluster | null>();
 
@@ -351,12 +358,23 @@ export default function StartupMap({
     if (!mapRef.current || mapInstanceRef.current) return;
 
     const map = L.map(mapRef.current, {
-      center, zoom: 11, zoomControl: false, attributionControl: true,
-      zoomAnimation: true, fadeAnimation: true,
+      center,
+      zoom: 11,
+      minZoom: MIN_MAP_ZOOM,
+      maxZoom: MAX_MAP_ZOOM,
+      maxBounds: NCR_BOUNDS,
+      maxBoundsViscosity: 1.0,
+      zoomControl: false,
+      attributionControl: true,
+      zoomAnimation: true,
+      fadeAnimation: true,
     });
 
     const tile = L.tileLayer(isLightRef.current ? LIGHT_URL : DARK_URL, {
-      attribution: CARTO_ATTR, subdomains: 'abcd', maxZoom: 19,
+      attribution: CARTO_ATTR,
+      subdomains: 'abcd',
+      minZoom: MIN_MAP_ZOOM,
+      maxZoom: MAX_MAP_ZOOM,
     }).addTo(map);
 
     tileLayerRef.current    = tile;

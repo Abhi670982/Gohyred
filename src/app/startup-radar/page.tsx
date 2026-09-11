@@ -110,6 +110,18 @@ export default function StartupRadarPage() {
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
 
+  // Ensure viewMode is 'map' on mobile/tablet screens (< 1024px)
+  useEffect(() => {
+    const handleResize = () => {
+      if (window.innerWidth < 1024 && viewMode !== 'map') {
+        setViewMode('map');
+      }
+    };
+    handleResize();
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, [viewMode]);
+
   const debounceRef = useRef<NodeJS.Timeout | null>(null);
 
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -327,51 +339,32 @@ export default function StartupRadarPage() {
           
           {/* ─── PHONE & TABLET (< lg) LAYOUT: 2 Clean Rows, Zero Clipping ─── */}
           <div className="flex flex-col gap-2 lg:hidden">
-            {/* Row 1: Title + View Toggle on Left, Action CTAs on Right */}
+            {/* Row 1: Title on Left, Action CTAs on Right (City + Submit) */}
             <div className="flex items-center justify-between gap-1.5 min-w-0">
-              <div className="flex items-center gap-1.5 min-w-0">
-                <h1 className="text-xs sm:text-sm font-bold shrink-0 whitespace-nowrap text-foreground" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
-                  Startup Radar
-                </h1>
-
-                {/* Compact Map / Grid Toggle */}
-                <div className="flex items-center bg-muted/50 rounded-lg p-0.5 border border-border/60 shrink-0">
-                  {(['map', 'grid'] as const).map(mode => (
-                    <button
-                      key={mode}
-                      onClick={() => setViewMode(mode)}
-                      className={cn(
-                        'flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded text-[9px] sm:text-[10px] font-medium transition-all',
-                        viewMode === mode ? 'bg-background text-primary border border-border/80 shadow-xs font-semibold' : 'text-muted-foreground hover:text-foreground'
-                      )}
-                    >
-                      {mode === 'map' ? <Map className="w-2.5 h-2.5" /> : <LayoutGrid className="w-2.5 h-2.5" />}
-                      <span>{mode === 'map' ? 'Map' : 'Grid'}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
+              <h1 className="text-sm sm:text-base font-bold shrink-0 whitespace-nowrap text-foreground" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
+                Startup Radar
+              </h1>
 
               {/* Action Buttons: City + Submit */}
-              <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+              <div className="flex items-center gap-1.5 shrink-0">
                 <Button
                   onClick={handleOpenCityModal}
                   size="sm"
                   variant="outline"
-                  className="h-6.5 sm:h-7 px-1.5 sm:px-2 rounded-lg text-[10px] sm:text-[11px] font-medium gap-1 border-border/70 text-muted-foreground hover:text-foreground shrink-0 touch-auto"
+                  className="h-7 sm:h-7.5 px-2 sm:px-2.5 rounded-lg text-[11px] sm:text-xs font-medium gap-1 border-border/70 text-muted-foreground hover:text-foreground shrink-0 touch-auto"
                   title="Suggest a city"
                 >
-                  <MapPin className="w-3 h-3 text-primary" />
+                  <MapPin className="w-3.5 h-3.5 text-primary" />
                   <span>City</span>
                 </Button>
 
                 <Button
                   onClick={handleOpenSubmitModal}
                   size="sm"
-                  className="h-6.5 sm:h-7 px-2 sm:px-2.5 rounded-lg text-[10px] sm:text-[11px] font-semibold gap-1 gradient-brand text-white border-0 shadow-xs shrink-0 touch-auto"
+                  className="h-7 sm:h-7.5 px-2.5 sm:px-3 rounded-lg text-[11px] sm:text-xs font-semibold gap-1 gradient-brand text-white border-0 shadow-xs shrink-0 touch-auto"
                   title="Submit your startup"
                 >
-                  <Rocket className="w-3 h-3" />
+                  <Rocket className="w-3.5 h-3.5" />
                   <span>Submit</span>
                 </Button>
               </div>

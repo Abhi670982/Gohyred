@@ -32,9 +32,10 @@ export default function AdRequestForm({ open, onClose }: AdRequestFormProps) {
   const [adDescription, setAdDescription] = useState('');
   const [ctaText, setCtaText] = useState('Learn More');
   const [destinationUrl, setDestinationUrl] = useState('');
+  const [bannerUrl, setBannerUrl] = useState('');
   const [placement, setPlacement] = useState('both');
-  const [startDate, setStartDate] = useState('');
-  const [endDate, setEndDate] = useState('');
+  const [startDate, setStartDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [endDate, setEndDate] = useState(() => new Date(Date.now() + 14 * 86400000).toISOString().split('T')[0]);
   const [contactName, setContactName] = useState('');
   const [contactEmail, setContactEmail] = useState('');
   const [contactPhone, setContactPhone] = useState('');
@@ -65,7 +66,7 @@ export default function AdRequestForm({ open, onClose }: AdRequestFormProps) {
         body: JSON.stringify({
           companyName, companyWebsite, companyEmail, companyPhone,
           logoUrl, description, industry, location, linkedinUrl,
-          adTitle, adDescription, ctaText, destinationUrl,
+          adTitle, adDescription, ctaText, destinationUrl, bannerUrl,
           placement, startDate, endDate,
           contactName, contactEmail, contactPhone,
         }),
@@ -119,10 +120,10 @@ export default function AdRequestForm({ open, onClose }: AdRequestFormProps) {
               <div className="w-12 h-12 rounded-full bg-emerald-500/10 flex items-center justify-center">
                 <Check className="w-6 h-6 text-emerald-500" />
               </div>
-              <h3 className="text-base font-bold text-foreground">Request Submitted</h3>
+              <h3 className="text-base font-bold text-foreground">Promotion Submitted for Review</h3>
               <p className="text-sm text-muted-foreground text-center max-w-sm">
-                Thanks! Your advertising request has been sent for review.
-                Your campaign will only appear on Gohyred after approval.
+                Thank you! Your startup promotion request has been sent to our admin team for review.
+                Once approved by the admin, your banner will immediately go live on Gohyred.
               </p>
               <Button variant="outline" size="sm" onClick={onClose} className="rounded-xl text-xs mt-2">Close</Button>
             </div>
@@ -179,6 +180,9 @@ export default function AdRequestForm({ open, onClose }: AdRequestFormProps) {
                     <Input value={destinationUrl} onChange={e => setDestinationUrl(e.target.value)} placeholder="https://careers.acme.com" className="h-9 text-xs" />
                   </Field>
                 </div>
+                <Field label="Banner Image URL (Optional)">
+                  <Input value={bannerUrl} onChange={e => setBannerUrl(e.target.value)} placeholder="https://... (image banner URL)" className="h-9 text-xs" />
+                </Field>
               </Section>
 
               {/* Section 3: Campaign */}
