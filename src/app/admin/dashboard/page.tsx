@@ -26,7 +26,8 @@ import {
   CreditCard,
   DollarSign,
   Loader2,
-  Check
+  Check,
+  Building2
 } from "lucide-react";
 
 interface KPI {
@@ -51,6 +52,7 @@ interface DashboardStats {
   freeUsers: KPI;
   totalAIRequests: KPI;
   todayAIRequests: KPI;
+  pendingStartupSubmissions?: KPI;
 }
 
 interface ServiceHealth {
@@ -186,6 +188,7 @@ export default function AdminDashboard() {
     { title: "Total Applications", icon: Send, data: stats?.totalApplications, href: "/admin/analytics", color: "text-pink-400" },
     { title: "Saved Jobs", icon: Star, data: stats?.savedJobs, href: "/admin/analytics", color: "text-rose-400" },
     { title: "Pending Reports", icon: AlertTriangle, data: stats?.pendingReports, href: "/admin/reports", color: "text-orange-400" },
+    { title: "Startup Submissions", icon: Building2, data: stats?.pendingStartupSubmissions, href: "/admin/startup-submissions", color: "text-amber-400" },
     { title: "System Health", icon: Heart, data: stats?.systemHealth, href: "/admin/dashboard", color: "text-teal-400" },
   ];
 

@@ -11,6 +11,7 @@ interface Ad {
   id: string;
   companyName: string;
   logoUrl?: string | null;
+  bannerUrl?: string | null;
   adTitle: string;
   adDescription: string;
   ctaText?: string | null;
@@ -106,6 +107,11 @@ export default function RotatingAdCard({
                 Sponsored
               </Badge>
             </div>
+            {ad.bannerUrl && (
+              <div className="w-full h-20 rounded-lg overflow-hidden mb-2 border border-border/40">
+                <img src={ad.bannerUrl} alt={ad.adTitle} className="w-full h-full object-cover" />
+              </div>
+            )}
             <div className="flex items-start gap-2.5">
               <div className="w-8 h-8 rounded-lg bg-muted/50 flex items-center justify-center flex-shrink-0 overflow-hidden">
                 {ad.logoUrl ? (

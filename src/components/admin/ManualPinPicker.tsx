@@ -54,9 +54,16 @@ export default function ManualPinPicker({ city, pin, onPinChange }: ManualPinPic
     const map = L.map(containerRef.current, {
       center: pin ? [pin.latitude, pin.longitude] : (center as [number, number]),
       zoom: pin ? 16 : 11,
+      minZoom: 9,
+      maxZoom: 19,
+      maxBounds: [
+        [27.3, 75.8],
+        [30.0, 78.6],
+      ],
+      maxBoundsViscosity: 1.0,
       scrollWheelZoom: true,
     });
-    L.tileLayer(TILE_URL, { attribution: TILE_ATTR, maxZoom: 19 }).addTo(map);
+    L.tileLayer(TILE_URL, { attribution: TILE_ATTR, minZoom: 9, maxZoom: 19 }).addTo(map);
 
     const place = (lat: number, lng: number) => {
       if (markerRef.current) {

@@ -56,8 +56,12 @@ export async function POST(req: NextRequest) {
     if (isNaN(startDate.getTime()) || isNaN(endDate.getTime())) {
       return NextResponse.json({ success: false, error: "Invalid dates" }, { status: 400 });
     }
+    // Set startDate to start of day and endDate to end of day
+    startDate.setHours(0, 0, 0, 0);
+    endDate.setHours(23, 59, 59, 999);
+
     if (endDate <= startDate) {
-      return NextResponse.json({ success: false, error: "End date must be after start date" }, { status: 400 });
+      return NextResponse.json({ success: false, error: "End date must be on or after start date" }, { status: 400 });
     }
 
     // Validate email

@@ -67,6 +67,8 @@ export async function GET(req: NextRequest) {
       freeUsers,
       totalAIRequests,
       todayAIRequests,
+      pendingDirSubmissions,
+      pendingPromotions,
     ] = await Promise.all([
       safeQuery("totalUsers", () => prisma.user.count(), 0),
       safeQuery("newUsersToday", () => prisma.user.count({ where: { createdAt: { gte: todayStart } } }), 0),
@@ -100,6 +102,8 @@ export async function GET(req: NextRequest) {
         where: { usageDate: { startsWith: todayStr } },
         _sum: { usageCount: true }
       }), { _sum: { usageCount: 0 } }),
+      safeQuery("pendingDirSubmissions", () => prisma.startupSubmission.count({ where: { status: "PENDING" } }), 0),
+      safeQuery("pendingPromotions", () => prisma.advertisingRequest.count({ where: { status: "PENDING" } }), 0),
     ]);
 
     const activeUsersCount = activeUsersList.length;
@@ -198,6 +202,12 @@ export async function GET(req: NextRequest) {
         trend: "up",
         percentage: 0,
         label: "requests today"
+      },
+      pendingStartupSubmissions: {
+        value: pendingDirSubmissions + pendingPromotions,
+        trend: (pendingDirSubmissions + pendingPromotions) > 0 ? "up" : "flat",
+        percentage: 0,
+        label: `${pendingPromotions} promos, ${pendingDirSubmissions} dir`
       }
     };
 
