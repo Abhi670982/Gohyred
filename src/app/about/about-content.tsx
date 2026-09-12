@@ -1,6 +1,6 @@
 'use client';
 
-import { Search, ArrowRight, Check, Layers, Lightbulb } from 'lucide-react';
+import { Search, ArrowRight, Check, Layers, Lightbulb, Radar } from 'lucide-react';
 import { motion, type Variants } from 'framer-motion';
 import Link from 'next/link';
 import { useAuth } from '@clerk/nextjs';
@@ -536,22 +536,24 @@ export default function AboutContent() {
           >
             What We Do
           </h2>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
 
             {/* Unified Job Search */}
             <div className="bg-card dark:bg-card/30 backdrop-blur-sm border border-border/80
                             dark:border-border/50 rounded-3xl p-8 hover:border-primary/30
-                            dark:hover:border-primary/30 transition-all duration-300 shadow-sm">
-              <div className="w-12 h-12 bg-primary/10 rounded-xl flex items-center justify-center mb-6 text-primary">
-                <Layers className="w-6 h-6" />
+                            dark:hover:border-primary/30 transition-all duration-300 shadow-sm flex flex-col justify-between">
+              <div>
+                <div className="w-12 h-12 bg-primary/10 rounded-xl flex items-center justify-center mb-6 text-primary">
+                  <Layers className="w-6 h-6" />
+                </div>
+                <h3 className="text-xl font-bold mb-3 text-foreground" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
+                  Unified Job Search
+                </h3>
+                <p className="text-muted-foreground leading-relaxed mb-6">
+                  Explore opportunities from multiple trusted job portals and company career pages,
+                  all from one place.
+                </p>
               </div>
-              <h3 className="text-xl font-bold mb-3 text-foreground" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
-                Unified Job Search
-              </h3>
-              <p className="text-muted-foreground leading-relaxed mb-6">
-                Explore opportunities from multiple trusted job portals and company career pages,
-                all from one place.
-              </p>
               <ul className="space-y-2">
                 {['Jobs from multiple trusted sources', 'Real-time opportunity discovery', 'Smart filtering and search'].map((it) => (
                   <li key={it} className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -565,17 +567,19 @@ export default function AboutContent() {
             {/* AI Resume Matching */}
             <div className="bg-card dark:bg-card/30 backdrop-blur-sm border border-border/80
                             dark:border-border/50 rounded-3xl p-8 hover:border-primary/30
-                            dark:hover:border-primary/30 transition-all duration-300 shadow-sm">
-              <div className="w-12 h-12 bg-primary/10 rounded-xl flex items-center justify-center mb-6 text-primary">
-                <Lightbulb className="w-6 h-6" />
+                            dark:hover:border-primary/30 transition-all duration-300 shadow-sm flex flex-col justify-between">
+              <div>
+                <div className="w-12 h-12 bg-primary/10 rounded-xl flex items-center justify-center mb-6 text-primary">
+                  <Lightbulb className="w-6 h-6" />
+                </div>
+                <h3 className="text-xl font-bold mb-3 text-foreground" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
+                  AI Resume Matching
+                </h3>
+                <p className="text-muted-foreground leading-relaxed mb-6">
+                  Our AI analyzes your resume, understands your skills, and surfaces roles that
+                  genuinely match your profile.
+                </p>
               </div>
-              <h3 className="text-xl font-bold mb-3 text-foreground" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
-                AI Resume Matching
-              </h3>
-              <p className="text-muted-foreground leading-relaxed mb-6">
-                Our AI analyzes your resume, understands your skills, and surfaces roles that
-                genuinely match your profile.
-              </p>
               <ul className="space-y-2">
                 {['Intelligent skill matching', 'Personalized recommendations', 'Better job relevance'].map((it) => (
                   <li key={it} className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -585,6 +589,32 @@ export default function AboutContent() {
                 ))}
               </ul>
             </div>
+
+            {/* Interactive Startup Radar */}
+            <div className="bg-card dark:bg-card/30 backdrop-blur-sm border border-border/80
+                            dark:border-border/50 rounded-3xl p-8 hover:border-primary/30
+                            dark:hover:border-primary/30 transition-all duration-300 shadow-sm flex flex-col justify-between">
+              <div>
+                <div className="w-12 h-12 bg-primary/10 rounded-xl flex items-center justify-center mb-6 text-primary">
+                  <Radar className="w-6 h-6" />
+                </div>
+                <h3 className="text-xl font-bold mb-3 text-foreground" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
+                  Startup Radar Map
+                </h3>
+                <p className="text-muted-foreground leading-relaxed mb-6">
+                  Discover fast-growing startups across tech hubs. Filter by funding stage, office locations, and live hiring openings.
+                </p>
+              </div>
+              <ul className="space-y-2">
+                {['Interactive geo-cluster mapping', 'Funding stage & hiring filters', 'Direct official career links'].map((it) => (
+                  <li key={it} className="flex items-center gap-2 text-sm text-muted-foreground">
+                    <Check className="w-4 h-4 text-primary flex-shrink-0" />
+                    {it}
+                  </li>
+                ))}
+              </ul>
+            </div>
+
           </div>
         </motion.div>
 

@@ -187,51 +187,18 @@ function matchesSidebarFilters(
 export default function JobsPage() {
   const router = useRouter();
 
-  const [cachedInitialCareers] = useState<{ jobs: DbJob[]; total: number } | null>(() => {
-    if (typeof window === 'undefined') return null;
-    try {
-      const raw = sessionStorage.getItem('gohyred_initial_careers_jobs');
-      const total = Number(sessionStorage.getItem('gohyred_careers_total') || 0);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          return { jobs: parsed, total };
-        }
-      }
-    } catch {}
-    return null;
-  });
-
-  const [loading, setLoading] = useState(() => !cachedInitialCareers);
+  const [loading, setLoading] = useState(true);
   const [isSearching, setIsSearching] = useState(false);
   const [isManualSearching, setIsManualSearching] = useState(false);
   const [filterLoading, setFilterLoading] = useState(false);
   const [staleRefresh, setStaleRefresh] = useState(false);
-  const [profileLoading, setProfileLoading] = useState(() => {
-    if (typeof window === 'undefined') return true;
-    return !sessionStorage.getItem('gohyred_profile');
-  });
-  const [user, setUser] = useState<DbUser | null>(() => {
-    if (typeof window === 'undefined') return null;
-    try {
-      const u = sessionStorage.getItem('gohyred_user');
-      return u ? JSON.parse(u) : null;
-    } catch { return null; }
-  });
-  const [profile, setProfile] = useState<DbProfile | null>(() => {
-    if (typeof window === 'undefined') return null;
-    try {
-      const p = sessionStorage.getItem('gohyred_profile');
-      return p ? JSON.parse(p) : null;
-    } catch { return null; }
-  });
-  const [jobs, setJobs] = useState<DbJob[]>(() => cachedInitialCareers?.jobs || []);
-  const [basePreviewJobs, setBasePreviewJobs] = useState<DbJob[]>(() => cachedInitialCareers?.jobs || []);
-  const [totalJobsCount, setTotalJobsCount] = useState(() => cachedInitialCareers?.total || 0);
-  const [totalPortalJobsCount, setTotalPortalJobsCount] = useState(() => {
-    if (typeof window === 'undefined') return 0;
-    return Number(sessionStorage.getItem('gohyred_portal_count') || 0);
-  });
+  const [profileLoading, setProfileLoading] = useState(true);
+  const [user, setUser] = useState<DbUser | null>(null);
+  const [profile, setProfile] = useState<DbProfile | null>(null);
+  const [jobs, setJobs] = useState<DbJob[]>([]);
+  const [basePreviewJobs, setBasePreviewJobs] = useState<DbJob[]>([]);
+  const [totalJobsCount, setTotalJobsCount] = useState(0);
+  const [totalPortalJobsCount, setTotalPortalJobsCount] = useState(0);
   const [savedJobIds, setSavedJobIds] = useState<Set<string>>(new Set());
   const [appliedJobIds, setAppliedJobIds] = useState<Set<string>>(new Set());
   const [activeAds, setActiveAds] = useState<any[]>([]);
@@ -279,10 +246,7 @@ export default function JobsPage() {
 
   const [showUpgradeModal, setShowUpgradeModal] = useState(false);
   const [usageStats, setUsageStats] = useState<any>(null);
-  const [isPro, setIsPro] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return false;
-    return sessionStorage.getItem('gohyred_is_pro') === 'true';
-  });
+  const [isPro, setIsPro] = useState<boolean>(false);
   // Free limit → Upgrade to Pro modal · Pro limit → reset card
   const [upgradeInfo, setUpgradeInfo] = useState<{ title?: string; subtitle?: string; featureName?: string } | null>(null);
   const [showProLimitCard, setShowProLimitCard] = useState(false);
@@ -596,6 +560,33 @@ export default function JobsPage() {
 
   // 1. Initial Load: Fetch auth, saved jobs, applied jobs, health stats, and initial query string
   useEffect(() => {
+    // 0. Synchronously restore cached session data on client mount to eliminate layout lag without SSR mismatch
+    try {
+      const u = sessionStorage.getItem('gohyred_user');
+      if (u) setUser(JSON.parse(u));
+      const p = sessionStorage.getItem('gohyred_profile');
+      if (p) {
+        setProfile(JSON.parse(p));
+        setProfileLoading(false);
+      }
+      const rawCareers = sessionStorage.getItem('gohyred_initial_careers_jobs');
+      const totalCareers = Number(sessionStorage.getItem('gohyred_careers_total') || 0);
+      if (rawCareers) {
+        const parsed = JSON.parse(rawCareers);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          setJobs(parsed);
+          setBasePreviewJobs(parsed);
+          setTotalJobsCount(totalCareers);
+          setLoading(false);
+        }
+      }
+      const portalCount = Number(sessionStorage.getItem('gohyred_portal_count') || 0);
+      if (portalCount) setTotalPortalJobsCount(portalCount);
+      if (sessionStorage.getItem('gohyred_is_pro') === 'true') {
+        setIsPro(true);
+      }
+    } catch {}
+
     // Clear guest search if it was used to route here
     sessionStorage.removeItem('guestSearch');
 
@@ -1115,7 +1106,8 @@ export default function JobsPage() {
           <div>
             <h1 className="text-xl sm:text-2xl font-bold mb-1" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
               Find Your Next Role
-            </h1>              <p className="text-muted-foreground text-sm">
+            </h1>
+            <p className="text-muted-foreground text-sm" suppressHydrationWarning>
               {!canShowJobs && !profileLoading
                 ? 'Upload your resume to see matched jobs'
                 : combinedJobsCount > 0

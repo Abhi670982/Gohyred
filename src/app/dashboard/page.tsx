@@ -123,26 +123,37 @@ function formatTime(dateStr?: string) {
 
 export default function DashboardPage() {
   const router = useRouter();
-  const [cachedDash] = useState<any>(() => {
-    if (typeof window === 'undefined') return null;
-    try {
-      const raw = sessionStorage.getItem('gohyred_dashboard_data');
-      return raw ? JSON.parse(raw) : null;
-    } catch { return null; }
-  });
-
-  const [loading, setLoading] = useState(() => !cachedDash);
-  const [user, setUser] = useState<DbUser | null>(() => cachedDash?.user || null);
-  const [profile, setProfile] = useState<DbProfile | null>(() => cachedDash?.profile || null);
-  const [stats, setStats] = useState<any>(() => cachedDash?.stats || { visitedCount: 0, skillsCount: 0, savedCount: 0, appliedCount: 0, todayJobVisits: 0 });
-  const [activities, setActivities] = useState<any[]>(() => cachedDash?.recentActivities || []);
-  const [chartData, setChartData] = useState<any[]>(() => cachedDash?.chartData || []);
-  const [matchesCount, setMatchesCount] = useState<number>(() => cachedDash?.totalCount || 0);
-  const [subscription, setSubscription] = useState<any>(() => cachedDash?.subscription || null);
-  const [usage, setUsage] = useState<any>(() => cachedDash?.usage || null);
-
+  const [loading, setLoading] = useState(true);
+  const [user, setUser] = useState<DbUser | null>(null);
+  const [profile, setProfile] = useState<DbProfile | null>(null);
+  const [stats, setStats] = useState<any>({ visitedCount: 0, skillsCount: 0, savedCount: 0, appliedCount: 0, todayJobVisits: 0 });
+  const [activities, setActivities] = useState<any[]>([]);
+  const [chartData, setChartData] = useState<any[]>([]);
+  const [matchesCount, setMatchesCount] = useState<number>(0);
+  const [subscription, setSubscription] = useState<any>(null);
+  const [usage, setUsage] = useState<any>(null);
 
   useEffect(() => {
+    let hasCache = false;
+    try {
+      const raw = sessionStorage.getItem('gohyred_dashboard_data');
+      if (raw) {
+        const cached = JSON.parse(raw);
+        if (cached?.user) {
+          hasCache = true;
+          setUser(cached.user);
+          if (cached.profile) setProfile(cached.profile);
+          if (cached.usage) setUsage(cached.usage);
+          if (cached.totalCount) setMatchesCount(cached.totalCount);
+          if (cached.subscription) setSubscription(cached.subscription);
+          if (cached.stats) setStats(cached.stats);
+          if (cached.recentActivities) setActivities(cached.recentActivities);
+          if (cached.chartData) setChartData(cached.chartData);
+          setLoading(false);
+        }
+      }
+    } catch {}
+
     async function loadData() {
       try {
         const dash = await fetchDashboardData(); 
@@ -170,7 +181,7 @@ export default function DashboardPage() {
         }
       } catch (error) {
         console.error("Dashboard Load Error", error);
-        if (!cachedDash) {
+        if (!hasCache) {
           router.push('/sign-in');
         }
       } finally {
@@ -186,7 +197,7 @@ export default function DashboardPage() {
     return () => { window.removeEventListener('focus', handleFocus); };
   }, [router]);
 
-  const firstName = user?.fullName.split(' ')[0] || 'User';
+  const firstName = user?.fullName?.split(' ')[0] || 'User';
 
   const incompleteTasks = [];
   if (!profile?.resumeUrl) incompleteTasks.push("Upload Resume");

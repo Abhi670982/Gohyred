@@ -111,22 +111,9 @@ export default function Sidebar() {
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
   const isStartupRadar = pathname === '/startup-radar' || pathname.startsWith('/startup-radar/');
-  const [user, setUser] = useState<DbUser | null>(() => {
-    if (typeof window === 'undefined') return null;
-    try {
-      const cached = sessionStorage.getItem('gohyred_user');
-      return cached ? JSON.parse(cached) : null;
-    } catch { return null; }
-  });
-  const [savedCount, setSavedCount] = useState<number>(() => {
-    if (typeof window === 'undefined') return 0;
-    const c = sessionStorage.getItem('gohyred_saved_count');
-    return c ? parseInt(c, 10) : 0;
-  });
-  const [isPro, setIsPro] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return false;
-    return sessionStorage.getItem('gohyred_is_pro') === 'true';
-  });
+  const [user, setUser] = useState<DbUser | null>(null);
+  const [savedCount, setSavedCount] = useState<number>(0);
+  const [isPro, setIsPro] = useState<boolean>(false);
 
 
   useEffect(() => {

@@ -35,28 +35,10 @@ interface AnalyzerStatusBrief {
 
 
 export default function ResumePage() {
-  const [user, setUser]                   = useState<DbUser | null>(() => {
-    if (typeof window === 'undefined') return null;
-    try {
-      const u = sessionStorage.getItem('gohyred_user');
-      return u ? JSON.parse(u) : null;
-    } catch { return null; }
-  });
-  const [profile, setProfile]             = useState<DbProfile | null>(() => {
-    if (typeof window === 'undefined') return null;
-    try {
-      const p = sessionStorage.getItem('gohyred_profile');
-      return p ? JSON.parse(p) : null;
-    } catch { return null; }
-  });
-  const [planId, setPlanId]               = useState<string>(() => {
-    if (typeof window === 'undefined') return 'free';
-    return sessionStorage.getItem('gohyred_user_plan_id') || 'free';
-  });
-  const [loading, setLoading]             = useState(() => {
-    if (typeof window === 'undefined') return true;
-    return !sessionStorage.getItem('gohyred_profile');
-  });
+  const [user, setUser]                   = useState<DbUser | null>(null);
+  const [profile, setProfile]             = useState<DbProfile | null>(null);
+  const [planId, setPlanId]               = useState<string>('free');
+  const [loading, setLoading]             = useState(true);
   const [dragging, setDragging]           = useState(false);
   const [uploading, setUploading]         = useState(false);
   const [parsing, setParsing]             = useState(false);
@@ -80,6 +62,18 @@ export default function ResumePage() {
 
 
   useEffect(() => {
+    try {
+      const u = sessionStorage.getItem('gohyred_user');
+      if (u) setUser(JSON.parse(u));
+      const p = sessionStorage.getItem('gohyred_profile');
+      if (p) {
+        setProfile(JSON.parse(p));
+        setLoading(false);
+      }
+      const cachedPlan = sessionStorage.getItem('gohyred_user_plan_id');
+      if (cachedPlan) setPlanId(cachedPlan);
+    } catch {}
+
     async function loadData() {
       try {
         // Fire ALL independent fetches in parallel instead of sequentially
