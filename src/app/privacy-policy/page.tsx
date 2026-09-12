@@ -83,6 +83,12 @@ export default function PrivacyPolicyPage() {
                       <strong className="text-foreground">Communications</strong> – messages you send via our contact form or support channels.
                     </span>
                   </li>
+                  <li className="flex items-start gap-3 text-muted-foreground">
+                    <span className="w-1.5 h-1.5 rounded-full bg-primary/70 mt-2.5 shrink-0" />
+                    <span className="leading-relaxed">
+                      <strong className="text-foreground">Startup Radar submissions</strong> – company name, website domain, careers portal URL, headquarters/office address, funding stage, hiring status, and submitter contact information provided when submitting a startup or suggesting a new city for the Startup Radar directory.
+                    </span>
+                  </li>
                 </ul>
               </div>
 
@@ -96,6 +102,12 @@ export default function PrivacyPolicyPage() {
                     <span className="w-1.5 h-1.5 rounded-full bg-primary/70 mt-2.5 shrink-0" />
                     <span className="leading-relaxed">
                       <strong className="text-foreground">Usage data</strong> – pages viewed, jobs clicked or saved, search queries, session duration, features used, and general navigation patterns.
+                    </span>
+                  </li>
+                  <li className="flex items-start gap-3 text-muted-foreground">
+                    <span className="w-1.5 h-1.5 rounded-full bg-primary/70 mt-2.5 shrink-0" />
+                    <span className="leading-relaxed">
+                      <strong className="text-foreground">Map interactions and regional filters</strong> – selected tech hubs (e.g. Gurugram, Noida, South Delhi), map viewport/zoom states, and view preferences used while browsing the Startup Radar map. We do not continuously track your device’s precise background GPS location without your consent.
                     </span>
                   </li>
                   <li className="flex items-start gap-3 text-muted-foreground">
@@ -168,6 +180,10 @@ export default function PrivacyPolicyPage() {
                 </li>
                 <li className="flex items-start gap-3 text-muted-foreground">
                   <span className="w-1.5 h-1.5 rounded-full bg-primary/70 mt-2.5 shrink-0" />
+                  <span className="leading-relaxed">Verify, moderate, and publish startup profiles, tech hubs, and active hiring status on Startup Radar;</span>
+                </li>
+                <li className="flex items-start gap-3 text-muted-foreground">
+                  <span className="w-1.5 h-1.5 rounded-full bg-primary/70 mt-2.5 shrink-0" />
                   <span className="leading-relaxed">Provide ATS resume optimization suggestions;</span>
                 </li>
                 <li className="flex items-start gap-3 text-muted-foreground">
@@ -217,6 +233,12 @@ export default function PrivacyPolicyPage() {
                   <span className="w-1.5 h-1.5 rounded-full bg-primary/70 mt-2.5 shrink-0" />
                   <span className="leading-relaxed">
                     <strong className="text-foreground">Job applications you initiate</strong> – if you apply to a listing through Gohyred, the relevant details you choose to submit (e.g., resume, contact info) are shared with the employer or the third-party platform hosting that listing, in accordance with their own privacy practices.
+                  </span>
+                </li>
+                <li className="flex items-start gap-3 text-muted-foreground">
+                  <span className="w-1.5 h-1.5 rounded-full bg-primary/70 mt-2.5 shrink-0" />
+                  <span className="leading-relaxed">
+                    <strong className="text-foreground">Public Startup Radar directory</strong> – verified business information (such as company name, official website, public career page link, funding stage, and office location) submitted to Startup Radar is made publicly visible on the interactive map to help job seekers discover local opportunities. Submitter personal email addresses are kept confidential and used solely for administrative verification.
                   </span>
                 </li>
                 <li className="flex items-start gap-3 text-muted-foreground">

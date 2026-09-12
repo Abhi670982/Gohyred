@@ -145,6 +145,14 @@ export const COMPARISON_ROWS: ComparisonRow[] = [
     pro_monthly: 'Unlimited',
     pro_yearly: 'Unlimited',
   },
+  {
+    feature: 'Startup Radar Access',
+    category: 'Job Discovery',
+    description: 'Explore high-growth tech startups on interactive regional maps, filter by funding stage and live hiring status.',
+    free: 'Full Access',
+    pro_monthly: 'Full Access',
+    pro_yearly: 'Full Access',
+  },
   // Resume & AI
   {
     feature: 'Resume Uploads',
@@ -186,6 +194,11 @@ export const FAQ_ITEMS = [
     question: 'Is Gohyred really free?',
     answer:
       'Yes! We offer a generous Free plan that gives you access to basic job matching, resume uploads, and up to 20 saved jobs. You only pay when you want to unlock advanced Pro features such as unlimited job searches, higher daily job openings limits, and 5 Resume Analysis per week.',
+  },
+  {
+    question: 'Is Startup Radar included in the Free plan?',
+    answer:
+      'Yes! Startup Radar is freely accessible to all users. Anyone can browse the interactive startup map, filter companies by city or funding stage, and discover active hiring signals without any restrictions.',
   },
   {
     question: 'What is the difference between monthly and yearly billing?',

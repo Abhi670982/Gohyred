@@ -247,6 +247,12 @@ export const features = [
     highlight: 'Real-time multi-source sync',
   },
   {
+    icon: 'radar',
+    title: 'Startup Radar & Geo-Map',
+    description: 'Explore high-growth startups on an interactive cluster map. Filter by funding stage, micro-location hubs across Delhi NCR, and direct hiring openings.',
+    highlight: 'Interactive startup ecosystem map',
+  },
+  {
     icon: 'file-text',
     title: 'AI Resume Parser',
     description: 'Upload your PDF resume to automatically extract your core skills, experience, and projects to instantly build your professional profile.',

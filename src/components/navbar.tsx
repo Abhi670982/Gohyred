@@ -47,10 +47,7 @@ export default function Navbar({ hideLogoOnDesktop = false }: { hideLogoOnDeskto
 
   const { isSignedIn, user } = useUser();
   const { signOut } = useClerk();
-  const [isPro, setIsPro] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return false;
-    return sessionStorage.getItem('gohyred_is_pro') === 'true';
-  });
+  const [isPro, setIsPro] = useState<boolean>(false);
 
   useEffect(() => { setMounted(true); }, []);
 

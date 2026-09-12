@@ -18,6 +18,9 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${baseUrl}/startup-radar`, lastModified: new Date(), changeFrequency: "daily", priority: 0.9 },
     { url: `${baseUrl}/pricing`, lastModified: new Date(), changeFrequency: "weekly", priority: 0.8 },
     { url: `${baseUrl}/jobs`, lastModified: new Date(), changeFrequency: "daily", priority: 0.9 },
+    { url: `${baseUrl}/features/startup-radar`, lastModified: new Date(), changeFrequency: "weekly", priority: 0.8 },
+    { url: `${baseUrl}/features/dashboard-analytics`, lastModified: new Date(), changeFrequency: "weekly", priority: 0.8 },
+    { url: `${baseUrl}/features/ai-resume-optimization`, lastModified: new Date(), changeFrequency: "weekly", priority: 0.8 },
     { url: `${baseUrl}/privacy-policy`, lastModified: new Date(), changeFrequency: "monthly", priority: 0.5 },
     { url: `${baseUrl}/terms-of-service`, lastModified: new Date(), changeFrequency: "monthly", priority: 0.5 },
     { url: `${baseUrl}/cookie-policy`, lastModified: new Date(), changeFrequency: "monthly", priority: 0.5 },
@@ -41,7 +44,23 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       priority: 0.6,
     }));
 
-    return [...staticRoutes, ...dynamicRoutes];
+    // Safely query active startups for Startup Radar directory pages
+    const activeStartups = await prisma.startup.findMany({
+      select: { slug: true, updatedAt: true },
+      orderBy: { updatedAt: "desc" },
+      take: 500,
+    });
+
+    const startupRoutes: MetadataRoute.Sitemap = activeStartups
+      .filter((s) => Boolean(s.slug))
+      .map((s) => ({
+        url: `${baseUrl}/startup-radar/${s.slug}`,
+        lastModified: s.updatedAt,
+        changeFrequency: "weekly",
+        priority: 0.7,
+      }));
+
+    return [...staticRoutes, ...dynamicRoutes, ...startupRoutes];
   } catch (error) {
     console.error("Error generating dynamic sitemap routes:", error);
     // Graceful fallback to static routes if database or Prisma fails
