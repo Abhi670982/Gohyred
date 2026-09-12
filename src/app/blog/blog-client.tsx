@@ -12,6 +12,7 @@ import {
   Link2,
   Check,
   ArrowRight,
+  ChevronDown,
   ChevronRight,
   BookOpen,
   Search,
@@ -28,7 +29,7 @@ import {
   Bookmark,
   CheckCircle2,
 } from 'lucide-react';
-import { BLOG_POSTS, getBlogPost, BlogPost } from '@/lib/blog-data';
+import { BLOG_POSTS, getBlogPost, BlogPost, DELHI_STARTUP_MAP_FAQS } from '@/lib/blog-data';
 
 const LinkedinIcon = ({ className }: { className?: string }) => (
   <svg
@@ -126,7 +127,7 @@ export default function BlogClient({ initialPostId }: BlogClientProps) {
   const currentPost = selectedPostId ? getBlogPost(selectedPostId) : undefined;
 
   // Filter blog posts on listing page
-  const categories = ['All', 'Pricing & Plans', 'Career Strategy'];
+  const categories = ['All', 'Pricing & Plans', 'Career Strategy', 'Product'];
   const filteredPosts = BLOG_POSTS.filter((post) => {
     const matchesCategory = selectedCategory === 'All' || post.category === selectedCategory;
     const matchesSearch =
@@ -143,6 +144,7 @@ export default function BlogClient({ initialPostId }: BlogClientProps) {
   if (selectedPostId && currentPost) {
     const isPricingPost = selectedPostId === 'free-vs-pro-pricing-guide';
     const isComparisonPost = selectedPostId === 'gohyred-vs-linkedin-naukri-indeed-internshala';
+    const isRadarPost = selectedPostId === 'delhi-startup-map';
 
     return (
       <div className="min-h-screen pt-12 pb-24 bg-background relative selection:bg-primary/20">
@@ -671,6 +673,217 @@ export default function BlogClient({ initialPostId }: BlogClientProps) {
                     </ul>
                   </section>
                 </>
+              ) : isRadarPost ? (
+                /* DELHI STARTUP MAP ARTICLE */
+                <>
+                  <div className="space-y-4 text-muted-foreground leading-relaxed">
+                    <p>
+                      Think about how most job searches start. A job title typed into a search box. A company name. A location filter. Then scroll: scan listings, open a few tabs, apply, and repeat tomorrow. It's a workflow built around listings — and it works, up to a point. But it has a blind spot most of us never question: it assumes you already know what to look for.
+                    </p>
+                    <p>
+                      What if you don't? What if the honest version of your search is more like: <em>"I know startups are being built around me. I have no idea which ones, where they are, or whether any of them is hiring someone like me."</em>
+                    </p>
+                    <p>
+                      That's the gap the <strong className="text-foreground">Delhi Startup Map</strong> — our name for the map experience inside <Link href="/startup-radar" className="text-primary font-semibold hover:underline">Gohyred Startup Radar</Link> — is designed to close. Sometimes the best way to find your next opportunity isn't to search harder. It's to explore differently.
+                    </p>
+                  </div>
+
+                  {/* WHAT IS THE DELHI STARTUP MAP */}
+                  <section className="pt-8 border-t border-border space-y-4">
+                    <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
+                      What Is the Delhi Startup Map?
+                    </h2>
+                    <p className="text-muted-foreground leading-relaxed">
+                      Strip away the tooling and the idea is simple: take the startups across Delhi NCR, put each one on a map at its actual location, and let people explore the ecosystem the way they'd explore a city — visually, by area, at their own pace. That's the Delhi Startup Map. On Gohyred it isn't a static infographic or a list pretending to be a map; it's the interactive view inside Startup Radar, covering Delhi, Gurugram, Noida, Ghaziabad, and Faridabad.
+                    </p>
+                    <p className="text-muted-foreground leading-relaxed">
+                      The mental shift is subtle but real. A conventional search answers <em>"which companies have a job matching this title?"</em> The map answers a different question: <em>"what does the startup ecosystem around me actually look like?"</em> Which neighbourhoods have startup density. Which areas are quiet. Who's hiring right now, and who isn't. Both questions matter — they just lead to different kinds of discovery.
+                    </p>
+                  </section>
+
+                  {/* WHAT IS STARTUP RADAR */}
+                  <section className="pt-8 border-t border-border space-y-4">
+                    <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
+                      What Is Gohyred Startup Radar?
+                    </h2>
+                    <p className="text-muted-foreground leading-relaxed">
+                      Startup Radar is Gohyred's interactive way to discover startups across Delhi NCR. Open it and you get two complementary views: a <strong className="text-foreground">live map</strong> where every startup appears as a marker at its real location, and a <strong className="text-foreground">grid view</strong> when you'd rather browse startups as cards. Both stay in sync with your filters, and the whole dataset loads up front so moving between areas, searches, and filters is instant.
+                    </p>
+                    <p className="text-muted-foreground leading-relaxed">
+                      Each startup carries the context you'd want before deciding to care: where it's located, what sector it works in, its funding stage, team size, and — importantly — whether it's hiring right now. A "Hiring Now" filter isolates startups with active openings, and every profile links directly to those open positions, which come from the same aggregated feed that powers Gohyred's wider job search.
+                    </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+                      <div className="p-3.5 rounded-xl border border-border bg-card text-xs sm:text-sm space-y-1">
+                        <span className="font-bold text-foreground block">Interactive Delhi NCR map</span>
+                        <span className="text-muted-foreground">Startups plotted at their actual locations, explorable by area.</span>
+                      </div>
+                      <div className="p-3.5 rounded-xl border border-border bg-card text-xs sm:text-sm space-y-1">
+                        <span className="font-bold text-foreground block">Map + grid views</span>
+                        <span className="text-muted-foreground">Explore visually or browse startups as cards — same data, same filters.</span>
+                      </div>
+                      <div className="p-3.5 rounded-xl border border-border bg-card text-xs sm:text-sm space-y-1">
+                        <span className="font-bold text-foreground block">Filters that help you think</span>
+                        <span className="text-muted-foreground">Filter by area (Delhi, Gurugram, Noida, Ghaziabad, Faridabad) or by hiring status.</span>
+                      </div>
+                      <div className="p-3.5 rounded-xl border border-border bg-card text-xs sm:text-sm space-y-1">
+                        <span className="font-bold text-foreground block">Connected to real jobs</span>
+                        <span className="text-muted-foreground">Open positions on every profile, drawn from Gohyred's aggregated feed.</span>
+                      </div>
+                    </div>
+                  </section>
+
+                  {/* WHY WE BUILT IT */}
+                  <section className="pt-8 border-t border-border space-y-4">
+                    <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
+                      Why We Built Startup Radar
+                    </h2>
+                    <p className="text-muted-foreground leading-relaxed">
+                      Here's an honest observation from building a job platform: job boards have gotten very good at answering a question most people eventually outgrow. "Show me openings for this title in this city" is useful — but it quietly assumes you already know the landscape. It can't answer the question almost everyone actually has first: <em>what's even out there around me?</em>
+                    </p>
+                    <p className="text-muted-foreground leading-relaxed">
+                      We kept running into the same scenario. Someone in Noida searching "developer jobs" sees listings from every pin code with a Noida address — and never learns that three startups a metro ride away are quietly building interesting things. Someone curious about the local ecosystem finds essays <em>about</em> it, but nothing they can actually point at, click, and explore.
+                    </p>
+                    <p className="text-muted-foreground leading-relaxed">
+                      We didn't want to build another place to scroll. The questions we wanted Gohyred to answer are the ones people actually ask out loud: <em>What's around me? Which startups are here? Who's hiring? What opportunities exist nearby?</em> Those are geographic, exploratory questions — so we built a geographic, exploratory tool. That's the whole idea behind Startup Radar and the Delhi Startup Map.
+                    </p>
+                  </section>
+
+                  {/* HOW IT WORKS */}
+                  <section className="pt-8 border-t border-border space-y-4">
+                    <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
+                      How the Delhi Startup Map Works
+                    </h2>
+                    <p className="text-muted-foreground leading-relaxed">
+                      The flow from "open the page" to "reading about a real opening" is deliberately short:
+                    </p>
+                    <ol className="space-y-3 text-muted-foreground leading-relaxed list-decimal list-inside">
+                      <li><strong className="text-foreground">Open Startup Radar.</strong> The map loads centered on Delhi NCR with the full startup dataset, so everything after this step is instant.</li>
+                      <li><strong className="text-foreground">Explore the map.</strong> Pan and zoom freely, or jump straight to a specific area. Prefer browsing? Switch to the grid view.</li>
+                      <li><strong className="text-foreground">Filter and search.</strong> Narrow to Delhi, Gurugram, Noida, Ghaziabad, or Faridabad; flip on "Hiring Now"; or search by name or sector.</li>
+                      <li><strong className="text-foreground">Open a startup.</strong> Select a marker or card to see its profile — location, sector, funding stage, team size, and current openings.</li>
+                      <li><strong className="text-foreground">Review its open positions.</strong> Each role shows its type (full-time, internship, part-time, contract, freelance), its source platform, and when it was posted.</li>
+                      <li><strong className="text-foreground">Act on it.</strong> Apply through the original listing, or save the startup to keep an eye on its hiring activity.</li>
+                    </ol>
+                    <p className="text-muted-foreground leading-relaxed">
+                      Notice what never happened in that sequence: nobody typed a job title into a search box.
+                    </p>
+                  </section>
+
+                  {/* STARTUP JOBS IN DELHI NCR */}
+                  <section className="pt-8 border-t border-border space-y-4">
+                    <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
+                      Exploring Startup Jobs in Delhi NCR
+                    </h2>
+                    <p className="text-muted-foreground leading-relaxed">
+                      For anyone looking for startup jobs in Delhi NCR — whether that's a first job, an internship, or a next move — the map changes what you're actually looking <em>at</em>. Instead of one long undifferentiated list of openings, you're looking at companies: who they are, where they are, and what they need. The openings arrive through Gohyred's aggregated feed, so a single startup's profile can carry full-time roles, internships, part-time, contract, and freelance positions side by side, each tagged with its source platform.
+                    </p>
+                    <p className="text-muted-foreground leading-relaxed">
+                      A practical habit worth adopting: turn on <strong className="text-foreground">"Hiring Now"</strong> before you start browsing. It filters out every startup without active openings and turns the map into a live picture of who's growing in your city this week. Found a company you like that isn't hiring? Save it. Startups' needs change fast, and a company you save today is often the one posting your kind of role next quarter.
+                    </p>
+                    <div className="p-4 rounded-xl border-l-4 border-l-primary border border-border bg-card shadow-xs">
+                      <p className="text-sm italic text-foreground font-medium">
+                        &ldquo;Start with the map, not the search box. Find companies worth caring about first — the roles follow.&rdquo;
+                      </p>
+                    </div>
+                  </section>
+
+                  {/* WHY A MAP CHANGES DISCOVERY */}
+                  <section className="pt-8 border-t border-border space-y-4">
+                    <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
+                      Why a Map Can Change the Way You Discover Jobs
+                    </h2>
+                    <p className="text-muted-foreground leading-relaxed">
+                      Most discovery tools — job boards included — inherit the same shape: a search box at the top, a list below. That shape is great when you know what you want. It's poor at surfacing what you didn't know to want. A map has a different shape: space, position, and proximity do the sorting instead of an algorithm's best guess at your query.
+                    </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+                      <div className="p-4 rounded-xl border border-border bg-card space-y-1.5">
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground block">Traditional flow</span>
+                        <p className="text-sm text-foreground font-medium">Job title &rarr; Search &rarr; Filter &rarr; Scroll &rarr; Apply</p>
+                        <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">Efficient when you know the role and company type. Every result is pre-shaped by the words you typed.</p>
+                      </div>
+                      <div className="p-4 rounded-xl border border-primary/30 bg-primary/[0.03] dark:bg-primary/[0.06] space-y-1.5">
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-primary block">Exploratory flow</span>
+                        <p className="text-sm text-foreground font-medium">Location &rarr; Startup &rarr; Company &rarr; Opportunities &rarr; Apply</p>
+                        <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">You browse the ecosystem first, then drill into the companies that catch your interest — discovery isn't bounded by your search vocabulary.</p>
+                      </div>
+                    </div>
+                    <p className="text-muted-foreground leading-relaxed">
+                      To be clear: the map isn't a replacement for search, and we wouldn't claim it's universally better. It's a complementary discovery method — a different door into the same room. When you're new to a city, changing fields, or simply curious about the ecosystem you live inside, exploring first and searching second tends to surface opportunities that pure keyword search structurally cannot.
+                    </p>
+                  </section>
+
+                  {/* WHO CAN USE IT */}
+                  <section className="pt-8 border-t border-border space-y-4">
+                    <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
+                      Who Can Use Gohyred Startup Radar?
+                    </h2>
+                    <p className="text-muted-foreground leading-relaxed">
+                      Anyone curious about the Delhi NCR startup ecosystem will find the map useful, but a few groups get outsized value from it:
+                    </p>
+                    <ul className="space-y-2.5 text-muted-foreground leading-relaxed list-disc list-inside">
+                      <li><strong className="text-foreground">Students and freshers</strong> building their first picture of which companies exist around them — and where.</li>
+                      <li><strong className="text-foreground">Internship seekers</strong> looking for startups offering internships among their open positions.</li>
+                      <li><strong className="text-foreground">Engineers, designers, and product candidates</strong> researching the startup landscape before deciding where to aim next.</li>
+                      <li><strong className="text-foreground">Anyone considering a startup career</strong> who wants to understand the ecosystem before committing to applications.</li>
+                      <li><strong className="text-foreground">The passively curious</strong> — happily employed, but keen to know what's being built in their city.</li>
+                    </ul>
+                  </section>
+
+                  {/* BEYOND THE MAP */}
+                  <section className="pt-8 border-t border-border space-y-4">
+                    <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
+                      Beyond the Delhi Startup Map
+                    </h2>
+                    <p className="text-muted-foreground leading-relaxed">
+                      Startup Radar is one layer of a bigger picture. Gohyred brings job opportunities from multiple platforms and direct company career pages into one unified job discovery experience — search, AI-assisted matching, and application tracking live in the same place. The Radar extends that idea spatially: the same openings that power Gohyred's <Link href="/jobs" className="text-primary font-semibold hover:underline">job search</Link> also appear on the startup profiles you explore on the map.
+                    </p>
+                    <p className="text-muted-foreground leading-relaxed">
+                      Discover a startup through the map, save it, and when openings appear they surface in the same feed you already use — so exploration and job hunting stay connected instead of living in separate tools.
+                    </p>
+                  </section>
+
+                  {/* HOW TO EXPLORE */}
+                  <section className="pt-8 border-t border-border space-y-4">
+                    <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
+                      How to Explore the Delhi Startup Map on Gohyred
+                    </h2>
+                    <p className="text-muted-foreground leading-relaxed">
+                      Getting started takes about a minute:
+                    </p>
+                    <ul className="space-y-2.5 text-muted-foreground leading-relaxed list-disc list-inside">
+                      <li>Open <Link href="/startup-radar" className="text-primary font-semibold hover:underline">Gohyred Startup Radar</Link> — the Delhi NCR map loads immediately.</li>
+                      <li>Filter to your area — Delhi, Gurugram, Noida, Ghaziabad, or Faridabad — or turn on "Hiring Now" to see only startups with active openings.</li>
+                      <li>Open a startup that interests you, review its profile and open positions, and apply through the original listing.</li>
+                      <li>While you're there, <Link href="/jobs" className="text-primary font-semibold hover:underline">browse jobs on Gohyred</Link> to see the same aggregated feed across the wider market.</li>
+                    </ul>
+                    <p className="text-muted-foreground leading-relaxed">
+                      No app install, no paywall to peek at the map — just go to the site and start exploring. Signing in comes into play when you apply or save.
+                    </p>
+                  </section>
+
+                  {/* FAQ */}
+                  <section className="pt-8 border-t border-border space-y-5">
+                    <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
+                      Frequently Asked Questions
+                    </h2>
+                    <div className="space-y-3">
+                      {DELHI_STARTUP_MAP_FAQS.map((faq) => (
+                        <details
+                          key={faq.question}
+                          className="group rounded-xl border border-border bg-card overflow-hidden"
+                        >
+                          <summary className="flex items-center justify-between gap-3 px-4 py-3.5 cursor-pointer select-none text-sm font-bold text-foreground hover:bg-muted/40 transition-colors">
+                            {faq.question}
+                            <ChevronDown className="w-4 h-4 text-muted-foreground shrink-0 transition-transform duration-200 group-open:rotate-180" />
+                          </summary>
+                          <div className="px-4 pb-4 text-sm text-muted-foreground leading-relaxed">
+                            {faq.answer}
+                          </div>
+                        </details>
+                      ))}
+                    </div>
+                  </section>
+                </>
               ) : (
                 /* ONE SEARCH EVERY OPPORTUNITY ARTICLE */
                 <>
@@ -901,11 +1114,13 @@ export default function BlogClient({ initialPostId }: BlogClientProps) {
                   Supercharge Your Job Search
                 </Badge>
                 <h3 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-foreground">
-                  {isPricingPost ? 'Ready to Choose Your Plan?' : 'Start Job Hunting Smarter Today'}
+                  {isPricingPost ? 'Ready to Choose Your Plan?' : isRadarPost ? 'Start Exploring the Delhi Startup Map' : 'Start Job Hunting Smarter Today'}
                 </h3>
                 <p className="text-muted-foreground text-sm sm:text-base leading-relaxed">
                   {isPricingPost
                     ? 'Explore all features with Free or unlock maximum application quotas and AI resume tools with Pro.'
+                    : isRadarPost
+                    ? 'Discover startups across Delhi NCR on an interactive map, see who is hiring, and explore their open positions.'
                     : 'Aggregated live jobs, AI compatibility scores, automated tracking, and ATS optimization tools in one dashboard.'}
                 </p>
 
@@ -921,6 +1136,20 @@ export default function BlogClient({ initialPostId }: BlogClientProps) {
                       <Link href="/pricing#comparison" className="w-full sm:w-auto">
                         <Button size="lg" variant="outline" className="w-full sm:w-auto rounded-xl font-semibold px-8 cursor-pointer">
                           Full Feature Matrix
+                        </Button>
+                      </Link>
+                    </>
+                  ) : isRadarPost ? (
+                    <>
+                      <Link href="/startup-radar" prefetch={false} className="w-full sm:w-auto">
+                        <Button size="lg" className="w-full sm:w-auto rounded-xl font-bold px-8 shadow-md cursor-pointer">
+                          Open Startup Radar
+                          <ArrowRight className="w-4 h-4 ml-2" />
+                        </Button>
+                      </Link>
+                      <Link href="/jobs" prefetch={false} className="w-full sm:w-auto">
+                        <Button size="lg" variant="outline" className="w-full sm:w-auto rounded-xl font-semibold px-8 cursor-pointer">
+                          Browse Jobs
                         </Button>
                       </Link>
                     </>
