@@ -35,59 +35,84 @@ const DARK_URL   = `https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.pn
 const LIGHT_URL  = `https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png${CARTO_KEY ? `?key=${CARTO_KEY}` : ''}`;
 const CARTO_ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>';
 
+import {
+  getStartupLogoCandidateUrls,
+  getInitials,
+  getInitialsScheme
+} from '@/lib/startup-radar/logo-resolver';
+
 // ─── Marker icon ─────────────────────────────────────────────────────────────
 
-function getInitials(name: string): string {
-  const w = name.trim().split(/\s+/);
-  return w.length === 1 ? w[0][0].toUpperCase() : (w[0][0] + w[1][0]).toUpperCase();
-}
-
 function createMarkerIcon(
-  startup: { name: string; logoUrl?: string | null; hiring: boolean; activeJobCount: number },
+  startup: {
+    name: string;
+    logoUrl?: string | null;
+    domain?: string | null;
+    website?: string | null;
+    hiring: boolean;
+    activeJobCount: number;
+  },
   isSelected: boolean,
   isLight: boolean,
 ): L.DivIcon {
-  const { name, logoUrl, hiring, activeJobCount } = startup;
-  let size = activeJobCount >= 10 ? 48 : activeJobCount >= 4 ? 42 : activeJobCount >= 1 ? 36 : 30;
+  const { name, hiring, activeJobCount } = startup;
+  let size = activeJobCount >= 10 ? 46 : activeJobCount >= 4 ? 40 : activeJobCount >= 1 ? 36 : 32;
   if (isSelected) size += 8;
+
+  const candidates = getStartupLogoCandidateUrls(startup);
+  const primaryUrl = candidates[0] || null;
+  const fallbackUrls = candidates.slice(1);
+  const initials = getInitials(name);
+  const initialsScheme = getInitialsScheme(name);
 
   const borderColor = isSelected
     ? (isLight ? '#4f46e5' : '#818cf8')
-    : hiring ? (isLight ? '#4338ca' : '#6366f1') : (isLight ? '#94a3b8' : '#475569');
+    : hiring
+      ? (isLight ? '#4338ca' : '#6366f1')
+      : (isLight ? '#94a3b8' : '#475569');
 
   const shadow = isSelected
     ? (isLight
-        ? '0 0 0 3px rgba(79,70,229,0.3),0 8px 24px rgba(79,70,229,0.22),inset 0 1px 1px rgba(255,255,255,0.6)'
-        : '0 0 0 3px rgba(129,140,248,0.3),0 4px 16px rgba(0,0,0,0.4)')
+        ? '0 0 0 3px rgba(79,70,229,0.35),0 8px 24px rgba(79,70,229,0.25)'
+        : '0 0 0 3px rgba(129,140,248,0.4),0 6px 20px rgba(0,0,0,0.6)')
     : hiring
-      ? (isLight ? '0 4px 12px rgba(67,56,202,0.22),0 1px 3px rgba(0,0,0,0.1)' : '0 2px 8px rgba(0,0,0,0.3)')
-      : (isLight ? '0 2px 6px rgba(0,0,0,0.1)' : '0 1px 4px rgba(0,0,0,0.2)');
+      ? (isLight
+          ? '0 3px 10px rgba(67,56,202,0.2),0 1px 2px rgba(0,0,0,0.1)'
+          : '0 2px 10px rgba(0,0,0,0.4),0 0 0 1px rgba(255,255,255,0.08)')
+      : (isLight
+          ? '0 2px 6px rgba(0,0,0,0.1)'
+          : '0 1px 6px rgba(0,0,0,0.3)');
 
-  const bg = logoUrl
-    ? (isLight ? '#ffffff' : '#1e293b')
-    : (isLight ? 'linear-gradient(135deg,#4f46e5,#3b82f6)' : 'linear-gradient(135deg,#312e81,#1e40af)');
-
-  const initialsColor = hiring
-    ? (isLight ? '#ffffff' : '#c7d2fe')
-    : (isLight ? '#475569' : '#94a3b8');
-
-  const inner = logoUrl
-    ? `<img src="${logoUrl}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:50%;" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'" />`
-    : '';
-  const initialsDisplay = logoUrl ? 'none' : 'flex';
   const bb = isLight ? '#ffffff' : '#0f172a';
   const badge = hiring && activeJobCount > 0
-    ? `<div style="position:absolute;bottom:-4px;right:-4px;min-width:18px;height:18px;border-radius:9px;background:#10b981;color:#fff;font-size:9px;font-weight:700;display:flex;align-items:center;justify-content:center;padding:0 4px;border:2px solid ${bb};font-family:system-ui;">${activeJobCount}</div>`
+    ? `<div style="position:absolute;bottom:-3px;right:-3px;min-width:18px;height:18px;border-radius:9px;background:#10b981;color:#ffffff;font-size:9px;font-weight:700;display:flex;align-items:center;justify-content:center;padding:0 4px;border:2px solid ${bb};font-family:system-ui,-apple-system,sans-serif;box-shadow:0 1px 4px rgba(0,0,0,0.3);z-index:10;pointer-events:none;">${activeJobCount}</div>`
     : '';
 
-  const html = `<div style="width:${size}px;height:${size}px;border-radius:50%;border:${isSelected ? 3 : 2}px solid ${borderColor};box-shadow:${shadow};position:relative;overflow:visible;background:${bg};">
-    ${inner}
-    <div style="display:${initialsDisplay};align-items:center;justify-content:center;width:100%;height:100%;border-radius:50%;color:${initialsColor};font-size:${size > 40 ? 14 : size > 34 ? 12 : 10}px;font-weight:700;font-family:system-ui;">${getInitials(name)}</div>
+  const innerSize = size >= 48 ? 30 : size >= 44 ? 26 : size >= 40 ? 24 : size >= 36 ? 22 : 20;
+  const fontSize = size > 44 ? 14 : size > 36 ? 12 : 10;
+  const safeName = (name || '').replace(/["'<>&]/g, '');
+  const fallbacksStr = fallbackUrls.join('|').replace(/"/g, '&quot;');
+
+  const logoHtml = primaryUrl
+    ? `<div class="marker-logo-container" style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;box-sizing:border-box;border-radius:50%;overflow:hidden;background:#ffffff;">
+        <div style="width:${innerSize}px;height:${innerSize}px;display:flex;align-items:center;justify-content:center;box-sizing:border-box;flex-shrink:0;">
+          <img src="${primaryUrl}" data-fallbacks="${fallbacksStr}" data-fallback-idx="0" alt="${safeName}" loading="lazy" style="max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain;display:block;margin:auto;" onerror="const f=(this.getAttribute('data-fallbacks')||'').split('|').filter(Boolean);const i=parseInt(this.getAttribute('data-fallback-idx')||'0',10);if(i<f.length){this.setAttribute('data-fallback-idx',String(i+1));this.src=f[i];}else{const c=this.closest('.marker-logo-container');if(c){c.style.display='none';const n=c.nextElementSibling;if(n){n.style.display='flex';}}}}" />
+        </div>
+      </div>`
+    : '';
+
+  const initialsDisplay = primaryUrl ? 'none' : 'flex';
+  const initialsHtml = `<div class="marker-initials-container" style="display:${initialsDisplay};align-items:center;justify-content:center;width:100%;height:100%;border-radius:50%;background:${initialsScheme.bg};color:${initialsScheme.color};font-size:${fontSize}px;font-weight:700;font-family:system-ui,-apple-system,sans-serif;letter-spacing:0.5px;box-sizing:border-box;">${initials}</div>`;
+
+  const html = `<div class="startup-marker-node" style="width:${size}px;height:${size}px;border-radius:50%;border:${isSelected ? 2.5 : 2}px solid ${borderColor};box-shadow:${shadow};position:relative;overflow:visible;background:#ffffff;box-sizing:border-box;cursor:pointer;">
+    ${logoHtml}
+    ${initialsHtml}
     ${badge}
   </div>`;
 
   return L.divIcon({ className: '', html, iconSize: [size, size], iconAnchor: [size / 2, size / 2], popupAnchor: [0, -size / 2 - 4] });
 }
+
 
 // ─── Cluster icon ─────────────────────────────────────────────────────────────
 
@@ -348,11 +373,13 @@ export default function StartupMap({
   const { resolvedTheme, theme } = useTheme();
   const isLight = (resolvedTheme || theme) === 'light';
 
-  // Keep data refs current every render — no effect needed
-  startupsRef.current        = startups;
-  selectedStartupRef.current = selectedStartup;
-  onSelectRef.current        = onSelectStartup;
-  isLightRef.current         = isLight;
+  // Keep data refs current
+  useEffect(() => {
+    startupsRef.current        = startups;
+    selectedStartupRef.current = selectedStartup;
+    onSelectRef.current        = onSelectStartup;
+    isLightRef.current         = isLight;
+  }, [startups, selectedStartup, onSelectStartup, isLight]);
 
   // ── Map init (once) ───────────────────────────────────────────────────────
   useEffect(() => {

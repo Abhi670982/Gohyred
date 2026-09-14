@@ -435,7 +435,7 @@ export default function StartupDetailPage() {
                                 <img
                                   src={`/api/proxy-image?url=${encodeURIComponent(logoSrc)}&company=${encodeURIComponent(job.company)}&color=${encodeURIComponent(job.companyColor || '#6366f1')}`}
                                   alt={job.company}
-                                  className="absolute inset-0 w-full h-full object-cover"
+                                  className="absolute inset-0 w-full h-full object-contain p-1"
                                   onError={(e) => {
                                     e.currentTarget.style.display = 'none';
                                   }}
