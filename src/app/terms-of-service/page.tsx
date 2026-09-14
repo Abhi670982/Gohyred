@@ -83,6 +83,12 @@ export default function TermsOfServicePage() {
                     <strong className="text-foreground">Visited Jobs Tracking & Dashboard Analytics</strong> – maintains a private history of jobs you view or save and visualizes your activity.
                   </span>
                 </li>
+                <li className="flex items-start gap-3 text-muted-foreground">
+                  <span className="w-1.5 h-1.5 rounded-full bg-primary/70 mt-2.5 shrink-0" />
+                  <span className="leading-relaxed">
+                    <strong className="text-foreground">Startup Radar (Ecosystem Map & Directory)</strong> – an interactive geospatial discovery and directory tool allowing users to explore high-growth startups, corporate zones/tech parks, funding stages, and direct hiring openings across regional hubs.
+                  </span>
+                </li>
               </ul>
               <p className="text-muted-foreground leading-relaxed mt-4">
                 Gohyred is a discovery and productivity tool. We are not a recruitment agency, staffing firm, or employer, and we do not guarantee that use of the Service will result in a job offer, interview, or any specific employment outcome.
@@ -249,6 +255,12 @@ export default function TermsOfServicePage() {
                   <span className="w-1.5 h-1.5 rounded-full bg-primary/70 mt-2.5 shrink-0" />
                   <span className="leading-relaxed">
                     You are solely responsible for exercising diligence — including verifying legitimacy and avoiding potential job scams — before sharing personal information or applying through any listing.
+                  </span>
+                </li>
+                <li className="flex items-start gap-3 text-muted-foreground">
+                  <span className="w-1.5 h-1.5 rounded-full bg-primary/70 mt-2.5 shrink-0" />
+                  <span className="leading-relaxed">
+                    <strong className="text-foreground">Startup Radar Submissions & Accuracy:</strong> When you submit a startup, office address, careers URL, or city suggestion to Startup Radar, you warrant that the provided details are truthful, authentic, and authorized. Gohyred reserves full editorial discretion to verify, approve, edit, re-classify, or remove any startup listing, geocoding coordinate, or advertisement without prior notice. Inclusion on the Startup Radar map does not constitute an endorsement, warranty, or investment recommendation by Gohyred.
                   </span>
                 </li>
                 <li className="flex items-start gap-3 text-muted-foreground">

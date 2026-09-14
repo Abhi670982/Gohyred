@@ -60,8 +60,8 @@ export const metadata: Metadata = {
   metadataBase: new URL('https://www.gohyred.com'),
   title: 'Gohyred – One Search. Every Opportunity.',
   description:
-    'Gohyred is an AI-powered job aggregation platform that helps you find your next career opportunity by searching job openings from across the web.',
-  keywords: ['jobs', 'AI job search', 'job aggregator', 'career', 'employment', 'remote jobs'],
+    'Gohyred is an AI-powered job aggregation and startup discovery platform. Explore thousands of job openings and discover fast-growing startups on the interactive Startup Radar map.',
+  keywords: ['jobs', 'AI job search', 'job aggregator', 'career', 'employment', 'remote jobs', 'startup radar', 'startups hiring in delhi ncr', 'startup ecosystem map', 'indian startups hiring'],
   alternates: {
     canonical: '/',
   },

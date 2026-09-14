@@ -1,4 +1,5 @@
 import { Metadata } from 'next';
+import Link from 'next/link';
 
 export const metadata: Metadata = {
   title: 'Company | Gohyred',
@@ -27,6 +28,17 @@ export default function CompanyPage() {
                 <li><strong className="text-foreground">Innovation:</strong> We continuously improve our AI algorithms to match candidates with their ideal roles.</li>
                 <li><strong className="text-foreground">Empowerment:</strong> We equip job seekers with the tools they need to succeed in their career journey.</li>
               </ul>
+            </section>
+
+            <section>
+              <h2 className="text-2xl font-semibold text-foreground mb-4">Startup Ecosystem & Radar</h2>
+              <p className="text-muted-foreground leading-relaxed">
+                Beyond traditional job aggregation, Gohyred powers{' '}
+                <Link href="/startup-radar" className="text-primary hover:underline font-semibold">
+                  Startup Radar
+                </Link>
+                —an interactive geospatial intelligence platform mapping fast-growing ventures, tech parks, funding stages, and direct hiring opportunities across metropolitan tech corridors.
+              </p>
             </section>
           </div>
         </div>

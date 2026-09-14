@@ -22,6 +22,10 @@ const FAQS = [
     answer: "Our platform syncs continuously with major job boards and company career pages, meaning new opportunities are surfaced in real-time as soon as they're posted."
   },
   {
+    question: "What is Startup Radar and how does it help my job search?",
+    answer: "Startup Radar is Gohyred's interactive ecosystem discovery tool. It maps fast-growing startups across major technology hubs (starting with Delhi NCR — Gurugram Cyber City, Noida Sector 62, South Delhi, Okhla) and lets you filter by funding stage (Bootstrapped to Series C+), industry, and live hiring openings so you can discover and apply directly to emerging companies."
+  },
+  {
     question: "Can I cancel my Pro subscription at any time?",
     answer: "Yes, you can manage or cancel your subscription at any time from your billing dashboard. There are no long-term contracts unless you explicitly choose the annual plan."
   }

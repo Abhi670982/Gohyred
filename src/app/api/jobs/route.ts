@@ -25,6 +25,7 @@ import {
   calculateFinalRelevance,
   SEARCH_INTENT_STOP_WORDS,
 } from "@/lib/taxonomy";
+import { expandLocationTerms } from "@/lib/location-aliases";
 
 export const dynamic = "force-dynamic";
 
@@ -166,11 +167,33 @@ function buildQueryConditions(params: {
 
   // 1. Full-text search augmented with deterministic query intent
   if (q) {
-    const textOrConditions: Prisma.JobWhereInput[] = [
-      { title: { contains: q, mode: "insensitive" } },
-      { company: { contains: q, mode: "insensitive" } },
-      { description: { contains: q, mode: "insensitive" } },
-    ];
+    const qTrimmed = q.trim();
+    const qVariants = new Set<string>([qTrimmed]);
+    const qLower = qTrimmed.toLowerCase();
+    if (qLower.includes("full stack")) {
+      qVariants.add(qTrimmed.replace(/full\s+stack/gi, "Fullstack"));
+    } else if (qLower.includes("fullstack")) {
+      qVariants.add(qTrimmed.replace(/fullstack/gi, "Full Stack"));
+    }
+    if (qLower.includes("front end")) {
+      qVariants.add(qTrimmed.replace(/front\s+end/gi, "Frontend"));
+    } else if (qLower.includes("frontend")) {
+      qVariants.add(qTrimmed.replace(/frontend/gi, "Front End"));
+    }
+    if (qLower.includes("back end")) {
+      qVariants.add(qTrimmed.replace(/back\s+end/gi, "Backend"));
+    } else if (qLower.includes("backend")) {
+      qVariants.add(qTrimmed.replace(/backend/gi, "Back End"));
+    }
+
+    const textOrConditions: Prisma.JobWhereInput[] = [];
+    for (const v of qVariants) {
+      textOrConditions.push(
+        { title: { contains: v, mode: "insensitive" } },
+        { company: { contains: v, mode: "insensitive" } },
+        { description: { contains: v, mode: "insensitive" } }
+      );
+    }
 
     const occupations =
       parsedIntent?.occupations && parsedIntent.occupations.length > 0
@@ -183,10 +206,20 @@ function buildQueryConditions(params: {
       textOrConditions.push({
         title: { contains: occ.canonicalTitle, mode: "insensitive" },
       });
+      if (occ.canonicalTitle.toLowerCase().includes("full stack")) {
+        textOrConditions.push({
+          title: { contains: occ.canonicalTitle.replace(/full\s+stack/gi, "Fullstack"), mode: "insensitive" },
+        });
+      }
       if (occ.name !== occ.canonicalTitle) {
         textOrConditions.push({
           title: { contains: occ.name, mode: "insensitive" },
         });
+        if (occ.name.toLowerCase().includes("full stack")) {
+          textOrConditions.push({
+            title: { contains: occ.name.replace(/full\s+stack/gi, "Fullstack"), mode: "insensitive" },
+          });
+        }
       }
     }
 
@@ -274,13 +307,16 @@ function buildQueryConditions(params: {
 
   // 4. Location
   if (location) {
-    andConditions.push({
-      OR: [
-        { location: { contains: location, mode: "insensitive" } },
-        { city: { contains: location, mode: "insensitive" } },
-        { country: { contains: location, mode: "insensitive" } },
-      ],
-    });
+    const locTerms = expandLocationTerms(location);
+    const locOrConditions: Prisma.JobWhereInput[] = [];
+    for (const term of locTerms) {
+      locOrConditions.push(
+        { location: { contains: term, mode: "insensitive" } },
+        { city: { contains: term, mode: "insensitive" } },
+        { country: { contains: term, mode: "insensitive" } }
+      );
+    }
+    andConditions.push({ OR: locOrConditions });
   }
 
   // 5. Job type
@@ -445,16 +481,21 @@ export async function GET(req: NextRequest) {
       tracker.incCacheOp(1);
       if (cached) {
         const ageSec = (Date.now() - cached.createdAt) / 1000;
-        if (ageSec < DEFAULT_JOBS_CACHE_TTL_SECONDS) {
+        // Negative cache guard: empty results expire after 60s instead of 6 hours
+        const isFresh = (cached.data && cached.data.length > 0)
+          ? ageSec < DEFAULT_JOBS_CACHE_TTL_SECONDS
+          : ageSec < 60;
+        if (isFresh) {
           incMetric("hit");
           if (tracker.enabled) console.log(`[jobs-cache] key=${cacheKey.slice(0, 60)}.. hit=fresh tier=${cacheTierSuffix} src=${source || 'all'} page=${page}`);
-          const resp = NextResponse.json({ success: true, data: cached.data, total: cached.total, page: cached.page, totalPages: cached.totalPages });
+          const effectiveCachedTotal = Math.max(cached.total, (cached.data || []).length);
+          const resp = NextResponse.json({ success: true, data: cached.data, total: effectiveCachedTotal, page: cached.page, totalPages: Math.ceil(effectiveCachedTotal / limit) || cached.totalPages });
           resp.headers.set("Cache-Control", "private, no-store");
           resp.headers.set("X-Jobs-Version", globalVersion);
           resp.headers.set("X-Jobs-Source-Version", sourceCat);
           return tracker.applyHeaders(resp);
         }
-        if (ageSec < HARD_EXPIRY_SECONDS) {
+        if (ageSec < HARD_EXPIRY_SECONDS && cached.data && cached.data.length > 0) {
           incMetric("staleHit");
           if (tracker.enabled) console.log(`[jobs-cache] key=${cacheKey.slice(0, 60)}.. hit=stale tier=${cacheTierSuffix} age=${Math.round(ageSec)}s`);
           fireBackgroundRefresh(cacheKey, async () => {
@@ -493,13 +534,15 @@ export async function GET(req: NextRequest) {
               }),
             ]);
 
-            if (bgCachedCount === null) {
-              await setCachedCount(bgCountCacheKey, total);
+            const effectiveTotal = Math.max(total, dbJobs.length);
+            if (bgCachedCount === null || (bgCachedCount === 0 && dbJobs.length > 0)) {
+              await setCachedCount(bgCountCacheKey, effectiveTotal);
             }
 
-            return { data: dbJobs.map(mapJobListJob), total, page, totalPages: Math.ceil(total / limit) || 1 };
+            return { data: dbJobs.map(mapJobListJob), total: effectiveTotal, page, totalPages: Math.ceil(effectiveTotal / limit) || 1 };
           });
-          const resp = NextResponse.json({ success: true, data: cached.data, total: cached.total, page: cached.page, totalPages: cached.totalPages });
+          const effectiveCachedTotal = Math.max(cached.total, (cached.data || []).length);
+          const resp = NextResponse.json({ success: true, data: cached.data, total: effectiveCachedTotal, page: cached.page, totalPages: Math.ceil(effectiveCachedTotal / limit) || cached.totalPages });
           resp.headers.set("Cache-Control", "private, no-store");
           resp.headers.set("X-Jobs-Version", globalVersion);
           resp.headers.set("X-Jobs-Source-Version", sourceCat);
@@ -574,17 +617,18 @@ export async function GET(req: NextRequest) {
 
         const [total, dbJobs] = await tracker.time("parallel_jobs_data_wall", () => Promise.all([countPromise, findManyPromise]));
 
+        const effectiveTotal = Math.max(total, dbJobs.length);
         // Store count in cache for future page navigations or sort changes with same filters
-        if (cachedCount === null) {
-          await tracker.time("count_cache_write", () => setCachedCount(countCacheKey, total));
+        if (cachedCount === null || (cachedCount === 0 && dbJobs.length > 0)) {
+          await tracker.time("count_cache_write", () => setCachedCount(countCacheKey, effectiveTotal));
           tracker.incCacheOp(1);
         }
-        const totalPages = Math.ceil(total / limit) || 1;
+        const totalPages = Math.ceil(effectiveTotal / limit) || 1;
         const jobs = tracker.timeSync("response_processing", () => dbJobs.map(mapJobListJob));
-        await tracker.time("cache_write", () => setCachedJobs(cacheKey, { data: jobs, total, page, totalPages, createdAt: Date.now() }));
+        await tracker.time("cache_write", () => setCachedJobs(cacheKey, { data: jobs, total: effectiveTotal, page, totalPages, createdAt: Date.now() }));
         tracker.incCacheOp(1);
 
-        const resp = NextResponse.json({ success: true, data: jobs, total, page, totalPages });
+        const resp = NextResponse.json({ success: true, data: jobs, total: effectiveTotal, page, totalPages });
         resp.headers.set("Cache-Control", "private, no-store");
         resp.headers.set("X-Jobs-Version", globalVersion);
         resp.headers.set("X-Jobs-Source-Version", sourceCat);

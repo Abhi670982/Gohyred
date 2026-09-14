@@ -16,6 +16,9 @@ const AnnouncementBanner = dynamic(() => import('@/components/announcement-banne
 const FeaturesSection = dynamic(() => import('@/components/landing/features-section'), {
   loading: () => <div className="min-h-[400px]" />
 });
+const StartupRadarShowcase = dynamic(() => import('@/components/landing/startup-radar-showcase'), {
+  loading: () => <div className="min-h-[400px]" />
+});
 const HowItWorksSection = dynamic(() => import('@/components/landing/how-it-works-section'), {
   loading: () => <div className="min-h-[400px]" />
 });
@@ -56,6 +59,7 @@ export default function LandingPage() {
 
         {/* ── BELOW-THE-FOLD SECTIONS (PROGRESSIVE BACKGROUND LOADING) ──────── */}
         <FeaturesSection />
+        <StartupRadarShowcase />
         <HowItWorksSection />
         <PricingSection />
         <FaqSection />

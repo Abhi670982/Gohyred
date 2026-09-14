@@ -122,14 +122,14 @@ export default function CookiePolicyPage() {
                         <Sliders className="w-4 h-4" />
                       </div>
                       <h3 className="font-semibold text-foreground text-base">
-                        c) Functionality Cookies
+                        c) Functionality Cookies & Storage
                       </h3>
                     </div>
                     <span className="inline-block text-[11px] font-semibold uppercase tracking-wider text-amber-600 dark:text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded-full">
                       Preferences
                     </span>
                     <p className="text-sm text-muted-foreground leading-relaxed pt-1">
-                      Remember your preferences (such as saved filters, job location preferences, or display settings) to give you a more personalized experience on return visits.
+                      Remember your preferences (such as saved filters, job location choices, Startup Radar view mode preference between map and grid, dismissed announcement banners, or display settings) to give you a seamless experience across sessions.
                     </p>
                   </div>
                 </div>
@@ -142,14 +142,14 @@ export default function CookiePolicyPage() {
                         <ExternalLink className="w-4 h-4" />
                       </div>
                       <h3 className="font-semibold text-foreground text-base">
-                        d) Advertising & Third-Party Cookies
+                        d) Third-Party Integrations & Map Tiles
                       </h3>
                     </div>
                     <span className="inline-block text-[11px] font-semibold uppercase tracking-wider text-purple-600 dark:text-purple-400 bg-purple-500/10 px-2 py-0.5 rounded-full">
                       Integrations
                     </span>
                     <p className="text-sm text-muted-foreground leading-relaxed pt-1">
-                      May be used to measure the effectiveness of our marketing, or set by third-party job boards or embedded content (e.g., LinkedIn, Indeed widgets) when their content is displayed within the Service. These providers may use cookies to build a profile of your interests across other sites.
+                      Loaded by third-party services such as open geospatial map tile providers (OpenStreetMap / Leaflet) and geocoding services (Photon / Nominatim) to render the interactive Startup Radar map, or by external platforms when accessing direct career portals.
                     </p>
                   </div>
                 </div>

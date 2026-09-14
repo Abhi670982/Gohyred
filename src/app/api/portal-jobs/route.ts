@@ -16,6 +16,7 @@ import {
   ParsedQueryIntent,
   SEARCH_INTENT_STOP_WORDS,
 } from "@/lib/taxonomy";
+import { expandLocationTerms } from "@/lib/location-aliases";
 
 export const dynamic = "force-dynamic";
 
@@ -379,11 +380,32 @@ async function fetchPortalJobsFromDB(params: {
   // Keyword Filter
   if (keyword.trim()) {
     const q = keyword.trim();
-    const textOrConditions: Prisma.JobWhereInput[] = [
-      { title: { contains: q, mode: "insensitive" } },
-      { company: { contains: q, mode: "insensitive" } },
-      { description: { contains: q, mode: "insensitive" } },
-    ];
+    const qVariants = new Set<string>([q]);
+    const qLower = q.toLowerCase();
+    if (qLower.includes("full stack")) {
+      qVariants.add(q.replace(/full\s+stack/gi, "Fullstack"));
+    } else if (qLower.includes("fullstack")) {
+      qVariants.add(q.replace(/fullstack/gi, "Full Stack"));
+    }
+    if (qLower.includes("front end")) {
+      qVariants.add(q.replace(/front\s+end/gi, "Frontend"));
+    } else if (qLower.includes("frontend")) {
+      qVariants.add(q.replace(/frontend/gi, "Front End"));
+    }
+    if (qLower.includes("back end")) {
+      qVariants.add(q.replace(/back\s+end/gi, "Backend"));
+    } else if (qLower.includes("backend")) {
+      qVariants.add(q.replace(/backend/gi, "Back End"));
+    }
+
+    const textOrConditions: Prisma.JobWhereInput[] = [];
+    for (const v of qVariants) {
+      textOrConditions.push(
+        { title: { contains: v, mode: "insensitive" } },
+        { company: { contains: v, mode: "insensitive" } },
+        { description: { contains: v, mode: "insensitive" } }
+      );
+    }
 
     const occupations =
       parsedIntent?.occupations && parsedIntent.occupations.length > 0
@@ -396,10 +418,20 @@ async function fetchPortalJobsFromDB(params: {
       textOrConditions.push({
         title: { contains: occ.canonicalTitle, mode: "insensitive" },
       });
+      if (occ.canonicalTitle.toLowerCase().includes("full stack")) {
+        textOrConditions.push({
+          title: { contains: occ.canonicalTitle.replace(/full\s+stack/gi, "Fullstack"), mode: "insensitive" },
+        });
+      }
       if (occ.name !== occ.canonicalTitle) {
         textOrConditions.push({
           title: { contains: occ.name, mode: "insensitive" },
         });
+        if (occ.name.toLowerCase().includes("full stack")) {
+          textOrConditions.push({
+            title: { contains: occ.name.replace(/full\s+stack/gi, "Fullstack"), mode: "insensitive" },
+          });
+        }
       }
     }
 
@@ -456,14 +488,16 @@ async function fetchPortalJobsFromDB(params: {
 
   // Location Filter
   if (location.trim() && location.trim().toLowerCase() !== "india") {
-    const loc = location.trim();
-    andConditions.push({
-      OR: [
-        { location: { contains: loc, mode: "insensitive" } },
-        { city: { contains: loc, mode: "insensitive" } },
-        { country: { contains: loc, mode: "insensitive" } },
-      ],
-    });
+    const locTerms = expandLocationTerms(location.trim());
+    const locOrConditions: Prisma.JobWhereInput[] = [];
+    for (const term of locTerms) {
+      locOrConditions.push(
+        { location: { contains: term, mode: "insensitive" } },
+        { city: { contains: term, mode: "insensitive" } },
+        { country: { contains: term, mode: "insensitive" } }
+      );
+    }
+    andConditions.push({ OR: locOrConditions });
   }
 
   // Job Type Filter
