@@ -18,23 +18,23 @@ import { Badge } from '@/components/ui/badge';
 const HIGHLIGHTS = [
   {
     icon: Map,
-    title: 'Geospatial cluster map',
-    desc: 'See exactly where startups cluster, across tech parks, corporate zones, and metro corridors.',
+    title: 'Interactive Startup Map',
+    desc: 'See exactly where startups are located — across tech parks, business hubs, and metro corridors near you.',
   },
   {
     icon: TrendingUp,
-    title: 'Funding stage radar',
-    desc: 'Filter startups from bootstrapped and seed all the way to series A, B, and unicorns.',
+    title: 'Filter by Funding Stage',
+    desc: 'Easily find companies by stage — from bootstrapped and seed startups to Series A, B, and unicorns.',
   },
   {
     icon: Zap,
-    title: 'Verified hiring signals',
-    desc: 'See live job openings the moment they’re posted, with a direct link to the official careers page.',
+    title: 'Live Job Openings',
+    desc: 'See which startups are actively hiring right now, with direct links to apply on their official careers page.',
   },
   {
     icon: Users,
-    title: 'Community submissions',
-    desc: 'Founders and members add new startups and flag emerging hubs before they trend.',
+    title: 'Community-Added Startups',
+    desc: 'Founders and members can submit new startups to the map, helping you discover fresh hiring companies early.',
   },
 ];
 
@@ -81,7 +81,7 @@ export default function StartupRadarShowcase() {
             className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-primary/10 border border-primary/20 text-primary text-xs font-semibold mb-4 shadow-xs"
           >
             <Radar className="w-3.5 h-3.5 animate-spin" style={{ animationDuration: '6s' }} />
-            <span>Ecosystem Intelligence</span>
+            <span>Interactive Startup Radar</span>
             <span className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse" />
           </motion.div>
 
@@ -104,7 +104,7 @@ export default function StartupRadarShowcase() {
             transition={{ delay: 0.2 }}
             className="text-muted-foreground text-base sm:text-lg leading-relaxed max-w-2xl mx-auto"
           >
-            Discover who is hiring near you. Explore Delhi NCR tech hubs, filter by funding stage, and connect directly with high-velocity venture-backed teams.
+            Discover who is hiring near you. Explore Delhi NCR tech hubs, filter by funding stage, and connect directly with fast-growing startup teams.
           </motion.p>
         </div>
 
@@ -171,7 +171,7 @@ export default function StartupRadarShowcase() {
 
               {/* Description Paragraph */}
               <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed relative z-10">
-                Tap any startup to unlock its full profile, official website, address, and real-time hiring status. Browse open roles and click straight through to apply on the company’s site.
+                Click any startup to view its office address, official website, and active job openings. Browse open roles and apply directly on the company’s careers page.
               </p>
 
               {/* Stats Counters */}
@@ -213,13 +213,13 @@ export default function StartupRadarShowcase() {
               {/* Filter Callout Action Card */}
               <div className="p-4 rounded-2xl bg-muted/50 dark:bg-zinc-900/80 border border-border/60 relative z-10 flex flex-col gap-1.5">
                 <p className="text-xs sm:text-[13px] text-muted-foreground font-normal">
-                  Filter by seed, series A-C+, bootstrapped and hiring status
+                  Filter by Bootstrapped, Seed, Series A–C+, or active hiring
                 </p>
                 <Link
                   href="/startup-radar"
                   className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-primary hover:underline group w-fit mt-0.5"
                 >
-                  <span>Open radar</span>
+                  <span>Explore Startup Radar</span>
                   <span className="transition-transform group-hover:translate-x-0.5">→</span>
                 </Link>
               </div>

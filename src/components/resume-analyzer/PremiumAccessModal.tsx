@@ -79,11 +79,11 @@ export function PremiumAccessModal({ open, onClose }: PremiumAccessModalProps) {
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.2 }}
-              className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm"
+              className="fixed inset-0 z-[9990] bg-black/60 backdrop-blur-sm"
               onClick={onClose}
             />
 
-            <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6" role="dialog" aria-modal="true">
+            <div className="fixed inset-0 z-[9990] flex items-center justify-center p-4 sm:p-6" role="dialog" aria-modal="true">
               <motion.div
                 initial={{ opacity: 0, scale: 0.96 }}
                 animate={{ opacity: 1, scale: 1 }}

@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   RefreshCw, AlertTriangle, ChevronLeft, ChevronRight,
@@ -348,6 +349,45 @@ export default function JobPortalsSection({
   const [selectedSkills, setSelectedSkills] = useState<string[]>([]);
   const [skillInput, setSkillInput] = useState<string>('');
   const [sortBy, setSortBy] = useState<'postedAt' | 'oldest'>('postedAt');
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => { setMounted(true); }, []);
+
+  const portalActiveFilterCount = useMemo(() => {
+    let count = 0;
+    if (selectedJobType) count++;
+    if (selectedExpLevel) count++;
+    if (datePosted) count++;
+    if (remoteOnly) count++;
+    if (selectedSkills.length > 0) count += selectedSkills.length;
+    return count;
+  }, [selectedJobType, selectedExpLevel, datePosted, remoteOnly, selectedSkills]);
+
+  useEffect(() => {
+    if (mobileFilters) {
+      document.documentElement.style.overflow = 'hidden';
+      document.body.style.overflow = 'hidden';
+      const mainEls = document.querySelectorAll('main');
+      mainEls.forEach(el => (el.style.overflow = 'hidden'));
+    } else {
+      document.documentElement.style.overflow = '';
+      document.body.style.overflow = '';
+      const mainEls = document.querySelectorAll('main');
+      mainEls.forEach(el => (el.style.overflow = ''));
+    }
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && mobileFilters) {
+        setMobileFilters(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.documentElement.style.overflow = '';
+      document.body.style.overflow = '';
+      const mainEls = document.querySelectorAll('main');
+      mainEls.forEach(el => (el.style.overflow = ''));
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [mobileFilters, setMobileFilters]);
 
   const lastFetchedKeys = useRef<Record<string, string>>({});
   const abortControllersRef = useRef<Record<string, AbortController | null>>({});
@@ -681,181 +721,238 @@ export default function JobPortalsSection({
     return portalErrors[activePortal] || null;
   }, [portalErrors, activePortal]);
 
-  return (
-    <div className="grid grid-cols-1 lg:grid-cols-4 gap-6 items-start">
-
-      {/* ─── 1. Left Filtering Sidebar ──────────────────────────────────────── */}
-      <aside className={cn(
-        "lg:col-span-1 space-y-6 card-premium p-5",
-        mobileFilters ? "fixed inset-0 z-40 bg-background/95 backdrop-blur-md p-6 overflow-y-auto block space-y-6" : (filtersCollapsed ? "hidden" : "hidden lg:block")
-      )}>
-        <div className="flex items-center justify-between lg:hidden mb-2">
-          <h3 className="font-bold">Filters</h3>
-          <Button size="icon" variant="ghost" onClick={() => setMobileFilters(false)}>
-            <X className="w-5 h-5" />
-          </Button>
-        </div>
-
-        {/* 1. Job Type */}
-        <div className="space-y-3">
-          <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Job Type</h4>
-          <div className="space-y-2.5">
-            {JOB_TYPES.map(type => (
-              <div key={type.value} className="flex items-center gap-2.5">
-                <input
-                  type="radio"
-                  id={`portal-type-${type.value}`}
-                  name="portalJobType"
-                  checked={selectedJobType === type.value}
-                  onChange={() => {
-                    const nextVal = selectedJobType === type.value ? '' : type.value;
-                    setSelectedJobType(nextVal);
-                    trackGAEvent('job_filter', { filter_type: 'job_type', filter_value: type.value });
-                  }}
-                  className="w-3.5 h-3.5 text-primary border-border focus:ring-primary cursor-pointer accent-primary"
-                />
-                <Label htmlFor={`portal-type-${type.value}`} className="text-xs font-semibold cursor-pointer select-none">
-                  {type.label}
-                </Label>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        <Separator />
-
-        {/* 2. Experience Level */}
-        <div className="space-y-3">
-          <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Experience Level</h4>
-          <div className="space-y-2.5">
-            {EXP_LEVELS.map(lvl => (
-              <div key={lvl.value} className="flex items-center gap-2.5">
-                <input
-                  type="radio"
-                  id={`portal-lvl-${lvl.value}`}
-                  name="portalExpLevel"
-                  checked={selectedExpLevel === lvl.value}
-                  onChange={() => {
-                    const nextVal = selectedExpLevel === lvl.value ? '' : lvl.value;
-                    setSelectedExpLevel(nextVal);
-                    trackGAEvent('job_filter', { filter_type: 'experience_level', filter_value: lvl.value });
-                  }}
-                  className="w-3.5 h-3.5 text-primary border-border focus:ring-primary cursor-pointer accent-primary"
-                />
-                <Label htmlFor={`portal-lvl-${lvl.value}`} className="text-xs font-semibold cursor-pointer select-none">
-                  {lvl.label}
-                </Label>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        <Separator />
-
-        {/* 3. Remote Only */}
-        <div className="flex items-center justify-between">
-          <div>
-            <Label htmlFor="portal-remote-toggle" className="text-xs font-bold cursor-pointer select-none">Remote Only</Label>
-            <p className="text-[10px] text-muted-foreground mt-0.5">Show only work-from-home roles</p>
-          </div>
-          <Checkbox
-            id="portal-remote-toggle"
-            checked={remoteOnly}
-            onCheckedChange={() => {
-              const nextVal = !remoteOnly;
-              setRemoteOnly(nextVal);
-              trackGAEvent('job_filter', { filter_type: 'remote', filter_value: nextVal ? 'true' : 'false' });
-            }}
-            className="rounded-lg border-border"
-          />
-        </div>
-
-        <Separator />
-
-        {/* 4. Date Posted */}
-        <div className="space-y-3">
-          <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Date Posted</h4>
-          <div className="space-y-2.5">
-            {DATE_POSTED.map(item => (
-              <div key={item.value} className="flex items-center gap-2.5">
-                <input
-                  type="radio"
-                  id={`portal-date-${item.value}`}
-                  name="portalDatePosted"
-                  checked={datePosted === item.value}
-                  onChange={() => {
-                    setDatePosted(item.value);
-                    trackGAEvent('job_filter', { filter_type: 'date_posted', filter_value: item.value });
-                  }}
-                  className="w-3.5 h-3.5 text-primary border-border focus:ring-primary cursor-pointer accent-primary"
-                />
-                <Label htmlFor={`portal-date-${item.value}`} className="text-xs font-semibold cursor-pointer select-none">
-                  {item.label}
-                </Label>
-              </div>
-            ))}
-            <div className="flex items-center gap-2.5">
+  const renderPortalFilterFields = () => (
+    <>
+      {/* 1. Job Type */}
+      <div className="space-y-3">
+        <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Job Type</h4>
+        <div className="space-y-2.5">
+          {JOB_TYPES.map(type => (
+            <div key={type.value} className="flex items-center gap-2.5">
               <input
                 type="radio"
-                id="portal-date-all"
-                name="portalDatePosted"
-                checked={datePosted === ''}
+                id={`portal-type-${type.value}`}
+                name="portalJobType"
+                checked={selectedJobType === type.value}
                 onChange={() => {
-                  setDatePosted('');
-                  trackGAEvent('job_filter', { filter_type: 'date_posted', filter_value: 'any_time' });
+                  const nextVal = selectedJobType === type.value ? '' : type.value;
+                  setSelectedJobType(nextVal);
+                  trackGAEvent('job_filter', { filter_type: 'job_type', filter_value: type.value });
                 }}
                 className="w-3.5 h-3.5 text-primary border-border focus:ring-primary cursor-pointer accent-primary"
               />
-              <Label htmlFor="portal-date-all" className="text-xs font-semibold cursor-pointer select-none">
-                Any Time
+              <Label htmlFor={`portal-type-${type.value}`} className="text-xs font-semibold cursor-pointer select-none">
+                {type.label}
               </Label>
             </div>
+          ))}
+        </div>
+      </div>
+
+      <Separator />
+
+      {/* 2. Experience Level */}
+      <div className="space-y-3">
+        <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Experience Level</h4>
+        <div className="space-y-2.5">
+          {EXP_LEVELS.map(lvl => (
+            <div key={lvl.value} className="flex items-center gap-2.5">
+              <input
+                type="radio"
+                id={`portal-lvl-${lvl.value}`}
+                name="portalExpLevel"
+                checked={selectedExpLevel === lvl.value}
+                onChange={() => {
+                  const nextVal = selectedExpLevel === lvl.value ? '' : lvl.value;
+                  setSelectedExpLevel(nextVal);
+                  trackGAEvent('job_filter', { filter_type: 'experience_level', filter_value: lvl.value });
+                }}
+                className="w-3.5 h-3.5 text-primary border-border focus:ring-primary cursor-pointer accent-primary"
+              />
+              <Label htmlFor={`portal-lvl-${lvl.value}`} className="text-xs font-semibold cursor-pointer select-none">
+                {lvl.label}
+              </Label>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <Separator />
+
+      {/* 3. Remote Only */}
+      <div className="flex items-center justify-between">
+        <div>
+          <Label htmlFor="portal-remote-toggle" className="text-xs font-bold cursor-pointer select-none">Remote Only</Label>
+          <p className="text-[10px] text-muted-foreground mt-0.5">Show only work-from-home roles</p>
+        </div>
+        <Checkbox
+          id="portal-remote-toggle"
+          checked={remoteOnly}
+          onCheckedChange={() => {
+            const nextVal = !remoteOnly;
+            setRemoteOnly(nextVal);
+            trackGAEvent('job_filter', { filter_type: 'remote', filter_value: nextVal ? 'true' : 'false' });
+          }}
+          className="rounded-lg border-border"
+        />
+      </div>
+
+      <Separator />
+
+      {/* 4. Date Posted */}
+      <div className="space-y-3">
+        <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Date Posted</h4>
+        <div className="space-y-2.5">
+          {DATE_POSTED.map(item => (
+            <div key={item.value} className="flex items-center gap-2.5">
+              <input
+                type="radio"
+                id={`portal-date-${item.value}`}
+                name="portalDatePosted"
+                checked={datePosted === item.value}
+                onChange={() => {
+                  setDatePosted(item.value);
+                  trackGAEvent('job_filter', { filter_type: 'date_posted', filter_value: item.value });
+                }}
+                className="w-3.5 h-3.5 text-primary border-border focus:ring-primary cursor-pointer accent-primary"
+              />
+              <Label htmlFor={`portal-date-${item.value}`} className="text-xs font-semibold cursor-pointer select-none">
+                {item.label}
+              </Label>
+            </div>
+          ))}
+          <div className="flex items-center gap-2.5">
+            <input
+              type="radio"
+              id="portal-date-all"
+              name="portalDatePosted"
+              checked={datePosted === ''}
+              onChange={() => {
+                setDatePosted('');
+                trackGAEvent('job_filter', { filter_type: 'date_posted', filter_value: 'any_time' });
+              }}
+              className="w-3.5 h-3.5 text-primary border-border focus:ring-primary cursor-pointer accent-primary"
+            />
+            <Label htmlFor="portal-date-all" className="text-xs font-semibold cursor-pointer select-none">
+              Any Time
+            </Label>
           </div>
         </div>
+      </div>
 
-        <Separator />
+      <Separator />
 
-        {/* 5. Filter by Skills */}
-        <div className="space-y-3">
-          <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Filter by Skills</h4>
-          {selectedSkills.length > 0 && (
-            <div className="flex gap-1.5 flex-wrap mb-2">
-              {selectedSkills.map(skill => (
-                <span key={skill} className="inline-flex items-center gap-1 text-xs bg-secondary text-secondary-foreground rounded-full px-2.5 py-0.5 capitalize">
-                  {skill}
-                  <button
-                    onClick={() => setSelectedSkills(prev => prev.filter(s => s !== skill))}
-                    className="hover:text-foreground text-muted-foreground ml-0.5"
-                  >
-                    <X className="w-3 h-3" />
-                  </button>
-                </span>
-              ))}
-            </div>
-          )}
-          <Input
-            value={skillInput}
-            onChange={(e) => setSkillInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && skillInput.trim()) {
-                e.preventDefault();
-                const newSkill = skillInput.trim().toLowerCase();
-                if (!selectedSkills.includes(newSkill)) {
-                  setSelectedSkills(prev => [...prev, newSkill]);
-                }
-                setSkillInput('');
+      {/* 5. Filter by Skills */}
+      <div className="space-y-3">
+        <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Filter by Skills</h4>
+        {selectedSkills.length > 0 && (
+          <div className="flex gap-1.5 flex-wrap mb-2">
+            {selectedSkills.map(skill => (
+              <span key={skill} className="inline-flex items-center gap-1 text-xs bg-secondary text-secondary-foreground rounded-full px-2.5 py-0.5 capitalize">
+                {skill}
+                <button
+                  onClick={() => setSelectedSkills(prev => prev.filter(s => s !== skill))}
+                  className="hover:text-foreground text-muted-foreground ml-0.5"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
+        <Input
+          value={skillInput}
+          onChange={(e) => setSkillInput(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && skillInput.trim()) {
+              e.preventDefault();
+              const newSkill = skillInput.trim().toLowerCase();
+              if (!selectedSkills.includes(newSkill)) {
+                setSelectedSkills(prev => [...prev, newSkill]);
               }
-            }}
-            placeholder="Type skill (e.g. React)..."
-            className="h-10 text-xs rounded-xl border-border bg-background"
-          />
-        </div>
+              setSkillInput('');
+            }
+          }}
+          placeholder="Type skill (e.g. React)..."
+          className="h-10 text-xs rounded-xl border-border bg-background"
+        />
+      </div>
+    </>
+  );
 
-        {/* 6. Reset All Filters */}
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-4 gap-6 items-start">
+
+      {/* ─── 1. Left Filtering Sidebar (Desktop Only) ────────────────────────── */}
+      <aside className={cn(
+        "hidden lg:block lg:col-span-1 card-premium space-y-6 p-5",
+        filtersCollapsed && "lg:hidden"
+      )}>
+        {renderPortalFilterFields()}
         <Button onClick={clearAllFilters} variant="outline" className="w-full rounded-xl text-xs h-9 font-medium">
           Reset All Filters
         </Button>
       </aside>
+
+      {/* ─── Mobile Filter Overlay (Portal to document.body) ────────────────── */}
+      {mounted && mobileFilters && createPortal(
+        <div className="fixed inset-0 z-[9999] bg-background flex flex-col animate-in fade-in-0 slide-in-from-bottom-3 duration-200 lg:hidden">
+          {/* Mobile Header (Sticky at top) */}
+          <div className="sticky top-0 z-20 flex items-center justify-between px-5 py-3.5 pt-[max(0.875rem,env(safe-area-inset-top))] border-b border-border/80 bg-background/95 backdrop-blur-md">
+            <div className="flex items-center gap-2">
+              <h3 className="font-bold text-base text-foreground">Filters</h3>
+              {portalActiveFilterCount > 0 && (
+                <span className="px-2 py-0.5 text-xs font-semibold rounded-full bg-primary/10 text-primary">
+                  {portalActiveFilterCount}
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              {portalActiveFilterCount > 0 && (
+                <button
+                  type="button"
+                  onClick={clearAllFilters}
+                  className="text-xs text-muted-foreground hover:text-foreground font-medium px-2 py-1 rounded-lg hover:bg-muted transition-colors cursor-pointer"
+                >
+                  Clear all
+                </button>
+              )}
+              <Button
+                size="icon"
+                variant="ghost"
+                onClick={() => setMobileFilters(false)}
+                className="h-9 w-9 rounded-full bg-muted/60 hover:bg-muted text-foreground flex items-center justify-center cursor-pointer transition-colors"
+                aria-label="Close filters"
+              >
+                <X className="w-5 h-5" />
+              </Button>
+            </div>
+          </div>
+
+          {/* Scrollable Filter Options */}
+          <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-6 overscroll-contain no-scrollbar">
+            {renderPortalFilterFields()}
+          </div>
+
+          {/* Mobile Sticky Footer */}
+          <div className="sticky bottom-0 z-20 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-border/80 bg-background/95 backdrop-blur-md flex items-center gap-3">
+            <Button
+              onClick={clearAllFilters}
+              variant="outline"
+              className="flex-1 rounded-xl text-xs h-11 font-medium"
+            >
+              Reset All
+            </Button>
+            <Button
+              onClick={() => setMobileFilters(false)}
+              className="flex-1 rounded-xl gradient-brand text-white text-xs h-11 font-semibold shadow-md"
+            >
+              Apply Filters
+            </Button>
+          </div>
+        </div>,
+        document.body
+      )}
 
       {/* ─── 2. Right Content feed ─────────────────────────────────────────── */}
       <div className={cn("space-y-4", filtersCollapsed ? "lg:col-span-4" : "lg:col-span-3")}>
@@ -866,10 +963,15 @@ export default function JobPortalsSection({
             variant="outline"
             size="sm"
             onClick={() => setMobileFilters(true)}
-            className="lg:hidden rounded-xl gap-1.5 h-9 text-xs"
+            className="lg:hidden rounded-xl gap-1.5 h-9 text-xs relative"
           >
             <SlidersHorizontal className="w-4 h-4" />
-            Filters
+            <span>Filters</span>
+            {portalActiveFilterCount > 0 && (
+              <span className="ml-0.5 px-1.5 py-0.2 text-[10px] font-bold rounded-full bg-primary text-primary-foreground">
+                {portalActiveFilterCount}
+              </span>
+            )}
           </Button>
 
           <Button
