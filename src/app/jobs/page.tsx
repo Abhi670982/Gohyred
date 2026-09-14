@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
 import Link from 'next/link';
@@ -116,6 +117,8 @@ function normalizeJobsQueryString(raw: string): string {
   const p = new URLSearchParams(raw);
   // 'postedAt' is the legacy default for 'latest' — unify them
   if (p.get('sortBy') === 'postedAt') p.set('sortBy', 'latest');
+  // Strip dynamic timestamp so cache key is deterministic and stable across calls
+  p.delete('postedAfter');
   return new URLSearchParams(
     Array.from(p.entries()).sort(([a], [b]) => a.localeCompare(b))
   ).toString();
@@ -187,6 +190,10 @@ function matchesSidebarFilters(
 export default function JobsPage() {
   const router = useRouter();
 
+  // Unauthenticated users can view and search all jobs; auth is required when applying
+  const isLoggedOut = false;
+  const isRestricted = false;
+
   const [loading, setLoading] = useState(true);
   const [isSearching, setIsSearching] = useState(false);
   const [isManualSearching, setIsManualSearching] = useState(false);
@@ -241,6 +248,47 @@ export default function JobsPage() {
   const [matchedAllJobs, setMatchedAllJobs] = useState<any[]>([]); // ALL matched jobs from server-side /api/jobs/match
 
   const [filtersCollapsed, setFiltersCollapsed] = useState(false);
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => { setMounted(true); }, []);
+
+  const careersActiveFilterCount = useMemo(() => {
+    let count = 0;
+    count += selectedJobTypes.length;
+    count += selectedExpLevels.length;
+    if (datePosted) count++;
+    if (remoteOnly) count++;
+    count += selectedSkills.length;
+    return count;
+  }, [selectedJobTypes, selectedExpLevels, datePosted, remoteOnly, selectedSkills]);
+
+  // Prevent background scroll and allow ESC to close when mobile filter drawer is open
+  useEffect(() => {
+    if (mobileFilters) {
+      document.documentElement.style.overflow = 'hidden';
+      document.body.style.overflow = 'hidden';
+      const mainEls = document.querySelectorAll('main');
+      mainEls.forEach(el => (el.style.overflow = 'hidden'));
+    } else {
+      document.documentElement.style.overflow = '';
+      document.body.style.overflow = '';
+      const mainEls = document.querySelectorAll('main');
+      mainEls.forEach(el => (el.style.overflow = ''));
+    }
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && mobileFilters) {
+        setMobileFilters(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.documentElement.style.overflow = '';
+      document.body.style.overflow = '';
+      const mainEls = document.querySelectorAll('main');
+      mainEls.forEach(el => (el.style.overflow = ''));
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [mobileFilters]);
+
   // API error state — distinguishes server errors from genuine zero-results
   const [apiError, setApiError] = useState<string | null>(null);
 
@@ -354,12 +402,9 @@ export default function JobsPage() {
       params.set('datePosted', datePosted);
     }
     params.set('page', String(currentPage));
-    // Match the limit that handleFilterChange / initial fetch uses so the cache key is identical.
-    const cachedIsPro = sessionStorage.getItem('gohyred_is_pro') === 'true';
-    const limit = cachedIsPro ? '20' : '20'; // Always 20 for logged-in; logged-out also uses default 20
-    params.set('limit', limit);
+    params.set('limit', isLoggedOut ? '40' : '20');
     return params.toString();
-  }, [activeQuery, activeLocation, remoteOnly, sortBy, selectedSources, selectedJobTypes, selectedExpLevels, selectedSkills, datePosted, currentPage]);
+  }, [activeQuery, activeLocation, remoteOnly, sortBy, selectedSources, selectedJobTypes, selectedExpLevels, selectedSkills, datePosted, currentPage, isLoggedOut]);
 
   // 2. Fetch jobs — serve from the in-memory cache when possible.
   //    The cache survives client-side navigation (component remount) but is
@@ -569,15 +614,18 @@ export default function JobsPage() {
         setProfile(JSON.parse(p));
         setProfileLoading(false);
       }
-      const rawCareers = sessionStorage.getItem('gohyred_initial_careers_jobs');
-      const totalCareers = Number(sessionStorage.getItem('gohyred_careers_total') || 0);
-      if (rawCareers) {
-        const parsed = JSON.parse(rawCareers);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          setJobs(parsed);
-          setBasePreviewJobs(parsed);
-          setTotalJobsCount(totalCareers);
-          setLoading(false);
+      const hasExplicitUrlParams = Boolean(typeof window !== 'undefined' && window.location.search && window.location.search.length > 1);
+      if (!hasExplicitUrlParams) {
+        const rawCareers = sessionStorage.getItem('gohyred_initial_careers_jobs');
+        const totalCareers = Number(sessionStorage.getItem('gohyred_careers_total') || 0);
+        if (rawCareers) {
+          const parsed = JSON.parse(rawCareers);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            setJobs(parsed);
+            setBasePreviewJobs(parsed);
+            setTotalJobsCount(totalCareers);
+            setLoading(false);
+          }
         }
       }
       const portalCount = Number(sessionStorage.getItem('gohyred_portal_count') || 0);
@@ -604,45 +652,95 @@ export default function JobsPage() {
 
         const params = new URLSearchParams(searchString.replace(/^\?/, ''));
 
+        // 1. Restore filter UI state from URL params immediately before cache check or fetch
+        const initialQ = params.get('q') || '';
+        const initialLoc = params.get('location') || '';
+        const initialRemote = params.get('remote') === 'true';
+        const initialSortBy = (params.get('sortBy') as any) || 'latest';
+        const initialOrder = (params.get('order') as any) || (initialSortBy === 'oldest' ? 'asc' : 'desc');
+        const initialDatePosted = params.get('datePosted') || '';
+        const initialPage = parseInt(params.get('page') || '1', 10);
+        const initialSources = params.get('source') ? params.get('source')!.split(',') : ['careers'];
+        const initialJobTypes = params.get('jobType') ? params.get('jobType')!.split(',') : [];
+        const initialExpLevels = params.get('experienceLevel') ? params.get('experienceLevel')!.split(',') : [];
+        const initialSkills = params.get('skills') ? params.get('skills')!.split(',') : [];
+
+        if (initialQ) {
+          setQueryInput(initialQ);
+          setActiveQuery(initialQ);
+        }
+        if (initialLoc) {
+          setLocationInput(initialLoc);
+          setActiveLocation(initialLoc);
+        }
+        if (initialRemote) setRemoteOnly(true);
+        if (params.get('sortBy')) setSortBy(initialSortBy);
+        if (params.get('order')) setOrder(initialOrder);
+        if (initialDatePosted) setDatePosted(initialDatePosted);
+        if (params.get('page')) setCurrentPage(initialPage);
+        if (params.get('source')) setSelectedSources(initialSources);
+        if (params.get('jobType')) setSelectedJobTypes(initialJobTypes);
+        if (params.get('experienceLevel')) setSelectedExpLevels(initialExpLevels);
+        if (initialSkills.length > 0) setSelectedSkills(initialSkills);
+
+        // 2. Build canonical Careers query string with STRICT COMPANY_CAREER category
+        // This ensures the initial fetch and in-memory cache key exactly match buildCurrentCareersQuery()
+        const canonicalCareersParams = new URLSearchParams();
+        if (initialQ) canonicalCareersParams.set('q', initialQ);
+        if (initialLoc) canonicalCareersParams.set('location', initialLoc);
+        if (initialRemote) canonicalCareersParams.set('remote', 'true');
+        canonicalCareersParams.set('sortBy', initialSortBy === 'oldest' ? 'oldest' : 'latest');
+        canonicalCareersParams.set('order', initialSortBy === 'oldest' || initialOrder === 'asc' ? 'asc' : 'desc');
+        canonicalCareersParams.set('source', initialSources.join(','));
+        canonicalCareersParams.set('sourceCategory', 'COMPANY_CAREER');
+        if (initialJobTypes.length > 0) canonicalCareersParams.set('jobType', initialJobTypes.join(','));
+        if (initialExpLevels.length > 0) canonicalCareersParams.set('experienceLevel', initialExpLevels.join(','));
+        if (initialSkills.length > 0) canonicalCareersParams.set('skills', initialSkills.join(','));
+        if (initialDatePosted) {
+          const date = new Date();
+          if (initialDatePosted === '24h') date.setHours(date.getHours() - 24);
+          else if (initialDatePosted === '3d') date.setDate(date.getDate() - 3);
+          else if (initialDatePosted === '7d') date.setDate(date.getDate() - 7);
+          canonicalCareersParams.set('postedAfter', date.toISOString());
+          canonicalCareersParams.set('datePosted', initialDatePosted);
+        }
+        canonicalCareersParams.set('page', String(initialPage));
+        canonicalCareersParams.set('limit', isLoggedOut ? '40' : '20');
+        const canonicalCareersQuery = canonicalCareersParams.toString();
+        const canonicalCareersCacheKey = JOBS_CACHE_PREFIX + normalizeJobsQueryString(canonicalCareersQuery);
+
         // ── EARLY CAREERS CACHE CHECK (no skeleton, no fetch) ────────────
         // Before starting any fetch pipeline, probe the module-scope cache
-        // using the persisted key. This eliminates the skeleton flash that
-        // occurred when the component remounted after client-side navigation.
+        // using the canonical key or persisted key. This eliminates the skeleton flash
+        // and eliminates redundant API egress.
         let careersCacheRestoredFresh = false;
         let careersCacheRestoredStale = false;
         const storedCareersKey = (() => { try { return sessionStorage.getItem(CAREERS_CACHE_KEY_SESSION); } catch { return null; } })();
-        if (storedCareersKey) {
-          const cached = jobsMemoryCache.get(storedCareersKey);
-          __ccLog('REMOUNT storedKey:', storedCareersKey, '| mapHit:', !!cached, '| mapSize:', jobsMemoryCache.size);
-          if (cached) {
-            const age = Date.now() - cached.timestamp;
-            __ccLog('REMOUNT cache age:', age, 'ms | ttl:', JOBS_CACHE_TTL, '| fresh:', age < JOBS_CACHE_TTL, '| jobs:', cached.jobs?.length);
-            setJobs(cached.jobs || []);
-            setTotalJobsCount(cached.total || 0);
-            setTotalPages(cached.totalPages || 1);
-            setLoading(false);
-            __ccLog('REMOUNT → setJobs + setLoading(false) queued');
-            if (age < JOBS_CACHE_TTL) {
-              careersCacheRestoredFresh = true;
-              __ccLog('REMOUNT → FRESH, will skip fetch');
-            } else {
-              careersCacheRestoredStale = true;
-              setStaleRefresh(true);
-              __ccLog('REMOUNT → STALE, will background refresh');
-            }
+        const cached = jobsMemoryCache.get(canonicalCareersCacheKey);
+        __ccLog('REMOUNT canonicalKey:', canonicalCareersCacheKey, '| mapHit:', !!cached, '| mapSize:', jobsMemoryCache.size);
+        if (cached) {
+          const age = Date.now() - cached.timestamp;
+          __ccLog('REMOUNT cache age:', age, 'ms | ttl:', JOBS_CACHE_TTL, '| fresh:', age < JOBS_CACHE_TTL, '| jobs:', cached.jobs?.length);
+          setJobs(cached.jobs || []);
+          setTotalJobsCount(cached.total || 0);
+          setTotalPages(cached.totalPages || 1);
+          setLoading(false);
+          __ccLog('REMOUNT → setJobs + setLoading(false) queued');
+          if (age < JOBS_CACHE_TTL) {
+            careersCacheRestoredFresh = true;
+            __ccLog('REMOUNT → FRESH, will skip fetch');
           } else {
-            __ccLog('REMOUNT → key in sessionStorage but NOT in memoryMap!');
+            careersCacheRestoredStale = true;
+            setStaleRefresh(true);
+            __ccLog('REMOUNT → STALE, will background refresh');
           }
         } else {
-          __ccLog('REMOUNT → no stored careers key in sessionStorage');
+          __ccLog('REMOUNT → no stored careers key in sessionStorage or memoryMap');
         }
 
         // ── VERSION CHECK: Detect server-side crawler updates ───────────────
-        // Even when client cache is "fresh" (< 5 min TTL), the crawler may have
-        // bumped the server version. We do a lightweight version probe to detect
-        // this and invalidate stale client cache automatically.
         let serverVersionMismatch = false;
-        if (careersCacheRestoredFresh && storedCareersKey) {
+        if (careersCacheRestoredFresh && (storedCareersKey || canonicalCareersCacheKey)) {
           try {
             const vRes = await fetch('/api/jobs?source=careers&sourceCategory=COMPANY_CAREER&sortBy=latest&order=desc&page=1&limit=1', { signal: AbortSignal.timeout(5000) });
             const serverVer = vRes.headers.get('X-Jobs-Version');
@@ -650,11 +748,13 @@ export default function JobsPage() {
             if (serverVer && lastKnownServerVersion && serverVer !== lastKnownServerVersion) {
               __ccLog('REMOUNT → VERSION MISMATCH: cached=', lastKnownServerVersion, 'server=', serverVer, '→ invalidating cache');
               serverVersionMismatch = true;
-              jobsMemoryCache.delete(storedCareersKey);
+              jobsMemoryCache.delete(canonicalCareersCacheKey);
+              if (storedCareersKey) jobsMemoryCache.delete(storedCareersKey);
             } else if (serverSrcVer && lastKnownSourceVersion && serverSrcVer !== lastKnownSourceVersion) {
               __ccLog('REMOUNT → SOURCE VERSION MISMATCH: cached=', lastKnownSourceVersion, 'server=', serverSrcVer, '→ invalidating cache');
               serverVersionMismatch = true;
-              jobsMemoryCache.delete(storedCareersKey);
+              jobsMemoryCache.delete(canonicalCareersCacheKey);
+              if (storedCareersKey) jobsMemoryCache.delete(storedCareersKey);
             } else if (serverVer) {
               lastKnownServerVersion = serverVer;
               if (serverSrcVer) lastKnownSourceVersion = serverSrcVer;
@@ -667,37 +767,18 @@ export default function JobsPage() {
         // ── FIRE JOBS FETCH IMMEDIATELY (don't wait for auth) ──────────────
         // Jobs are public — render them ASAP. Auth/profile arrive later.
         // When the early cache check restored fresh data, we skip the
-        // careers fetch entirely (zero network cost). Stale data triggers a
-        // background-only refresh so the UI is never blocked by a skeleton.
-        let searchStringForJobs = searchString;
-        const paramsForJobs = new URLSearchParams(searchStringForJobs.replace(/^\?/, ''));
-        const hasExplicitFilters = Boolean(
-          paramsForJobs.get('q') || paramsForJobs.get('location') || paramsForJobs.get('remote') ||
-          paramsForJobs.get('source') || paramsForJobs.get('jobType') || paramsForJobs.get('experienceLevel') ||
-          paramsForJobs.get('skills')
-        );
+        // careers fetch entirely (zero network cost, zero egress).
         let jobsFetchPromise: Promise<void>;
         if (serverVersionMismatch) {
-          // Server version changed — must fetch fresh data
           __ccLog('REMOUNT → VERSION CHANGED, fetching fresh data');
-          const freshQuery = hasExplicitFilters
-            ? normalizeJobsQueryString(paramsForJobs.toString())
-            : 'source=careers&sourceCategory=COMPANY_CAREER&sortBy=latest&order=desc&page=1&limit=20';
-          jobsFetchPromise = fetchFilteredJobs(freshQuery, false);
+          jobsFetchPromise = fetchFilteredJobs(canonicalCareersQuery, false);
         } else if (careersCacheRestoredFresh) {
-          // Fresh cache restored — no API request needed.
           __ccLog('REMOUNT → SKIP fetch (fresh cache)');
           jobsFetchPromise = Promise.resolve();
         } else if (careersCacheRestoredStale) {
-          // Stale cache restored — fire background refresh only.
-          const bgQuery = hasExplicitFilters
-            ? normalizeJobsQueryString(paramsForJobs.toString())
-            : 'source=careers&sourceCategory=COMPANY_CAREER&sortBy=latest&order=desc&page=1&limit=20';
-          jobsFetchPromise = fetchFilteredJobs(bgQuery, false, true);
+          jobsFetchPromise = fetchFilteredJobs(canonicalCareersQuery, false, true);
         } else {
-          jobsFetchPromise = hasExplicitFilters
-            ? fetchFilteredJobs(paramsForJobs.toString(), false)
-            : fetchFilteredJobs(`source=careers&sourceCategory=COMPANY_CAREER&sortBy=postedAt&order=desc&page=1&limit=20`, false);
+          jobsFetchPromise = fetchFilteredJobs(canonicalCareersQuery, false);
         }
 
         // ── PARALLEL AUTH + DATA FETCH (non-blocking) ─────────────────────────────
@@ -727,30 +808,6 @@ export default function JobsPage() {
         }
         if (usageRes.status === 'fulfilled' && usageRes.value?.success) {
           setUsageStats(usageRes.value.data);
-        }
-
-        // Restore filter UI state from URL params (must happen before jobs fetch
-        // so the cache key includes the correct filter state)
-        if (params.get('q')) {
-          setQueryInput(params.get('q') || '');
-          setActiveQuery(params.get('q') || '');
-        }
-        if (params.get('location')) {
-          setLocationInput(params.get('location') || '');
-          setActiveLocation(params.get('location') || '');
-        }
-        if (params.get('remote') === 'true') setRemoteOnly(true);
-        if (params.get('sortBy')) setSortBy(params.get('sortBy') as any);
-        if (params.get('order')) setOrder(params.get('order') as any);
-        if (params.get('datePosted')) setDatePosted(params.get('datePosted') || '');
-        if (params.get('page')) setCurrentPage(parseInt(params.get('page') || '1', 10));
-        if (params.get('source')) setSelectedSources(params.get('source')!.split(','));
-        if (params.get('jobType')) setSelectedJobTypes(params.get('jobType')!.split(','));
-        if (params.get('experienceLevel')) setSelectedExpLevels(params.get('experienceLevel')!.split(','));
-
-        if (params.get('skills')) {
-          const loadedSkills = params.get('skills')!.split(',');
-          setSelectedSkills(loadedSkills);
         }
 
         // Wait for the jobs fetch (started above in parallel with auth) to complete.
@@ -865,15 +922,20 @@ export default function JobsPage() {
     }
   };
 
-  // Debounced auto-search: fires 300ms after the user stops typing.
-  // Only triggers for logged-in users on the careers tab.
   const handleSearchInput = (value: string) => {
     if (isLoggedOut) return;
     setQueryInput(value);
     // Clear any pending debounced search
     if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
-    // Don't auto-search empty queries — only search when there's input
-    if (!value.trim()) return;
+    if (!value.trim()) {
+      searchDebounceTimer = setTimeout(() => {
+        setActiveQuery('');
+        setCurrentPage(1);
+        setFilterLoading(true);
+        handleFilterChange(1, '', undefined, false);
+      }, 300);
+      return;
+    }
     searchDebounceTimer = setTimeout(() => {
       setActiveQuery(value);
       setCurrentPage(1);
@@ -933,10 +995,7 @@ export default function JobsPage() {
 
   // Derive authoritative resume and explicit filter status
   const profileSkills = profile?.skills?.map((s: any) => typeof s === 'string' ? s : s.name) || [];
-  // Unauthenticated users can view and search all jobs; auth is required when applying
-  const isLoggedOut = false; 
   const hasResume = Boolean(profile?.resumeUrl || profile?.resumeText || profileSkills.length > 0);
-  const isRestricted = false;
   const hasExplicitInput = Boolean(
     queryInput.trim() ||
     locationInput.trim() ||
@@ -1079,6 +1138,140 @@ export default function JobsPage() {
   const activeSectionCount = activeTab === 'careers'
     ? effectiveCareersCount
     : (isRestricted ? Math.min(totalPortalJobsCount, 40) : totalPortalJobsCount);
+
+  const renderCareersFilterFields = () => (
+    <>
+      {/* Job Type Checklist */}
+      <div className="space-y-3">
+        <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Job Type</h4>
+        <div className="space-y-2.5">
+          {JOB_TYPES.map(type => (
+            <div key={type.value} className="flex items-center gap-2.5">
+              <Checkbox
+                id={`type-${type.value}`}
+                checked={selectedJobTypes.includes(type.value)}
+                onCheckedChange={() => toggleJobType(type.value)}
+                className="rounded-lg border-border"
+              />
+              <Label htmlFor={`type-${type.value}`} className="text-xs font-semibold cursor-pointer">
+                {type.label}
+              </Label>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <Separator />
+
+      {/* Experience Level Checklist */}
+      <div className="space-y-3">
+        <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Experience Level</h4>
+        <div className="space-y-2.5">
+          {EXPERIENCE_LEVELS.map(lvl => (
+            <div key={lvl.value} className="flex items-center gap-2.5">
+              <Checkbox
+                id={`lvl-${lvl.value}`}
+                checked={selectedExpLevels.includes(lvl.value)}
+                onCheckedChange={() => toggleExpLevel(lvl.value)}
+                className="rounded-lg border-border"
+              />
+              <Label htmlFor={`lvl-${lvl.value}`} className="text-xs font-semibold cursor-pointer">
+                {lvl.label}
+              </Label>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <Separator />
+
+      {/* Remote Toggle */}
+      <div className="flex items-center justify-between">
+        <div>
+          <Label htmlFor="remote-toggle" className="text-xs font-bold cursor-pointer">Remote Only</Label>
+          <p className="text-[10px] text-muted-foreground mt-0.5">Show only work-from-home roles</p>
+        </div>
+        <Checkbox
+          id="remote-toggle"
+          checked={remoteOnly}
+          onCheckedChange={() => {
+            const nextVal = !remoteOnly;
+            setRemoteOnly(nextVal);
+            trackGAEvent('job_filter', { filter_type: 'remote', filter_value: nextVal ? 'true' : 'false' });
+          }}
+          className="rounded-lg border-border"
+        />
+      </div>
+
+      <Separator />
+
+      {/* Date Posted */}
+      <div className="space-y-3">
+        <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Date Posted</h4>
+        <div className="space-y-2.5">
+          {DATE_POSTED.map(item => (
+            <div key={item.value} className="flex items-center gap-2.5">
+              <input
+                type="radio"
+                id={`date-${item.value}`}
+                name="datePosted"
+                checked={datePosted === item.value}
+                onChange={() => {
+                  setDatePosted(item.value);
+                  trackGAEvent('job_filter', { filter_type: 'date_posted', filter_value: item.value });
+                }}
+                className="w-3.5 h-3.5 text-primary border-border focus:ring-primary cursor-pointer accent-primary"
+              />
+              <Label htmlFor={`date-${item.value}`} className="text-xs font-semibold cursor-pointer">
+                {item.label}
+              </Label>
+            </div>
+          ))}
+          <div className="flex items-center gap-2.5">
+            <input
+              type="radio"
+              id="date-all"
+              name="datePosted"
+              checked={datePosted === ''}
+              onChange={() => {
+                setDatePosted('');
+                trackGAEvent('job_filter', { filter_type: 'date_posted', filter_value: 'any_time' });
+              }}
+              className="w-3.5 h-3.5 text-primary border-border focus:ring-primary cursor-pointer accent-primary"
+            />
+            <Label htmlFor="date-all" className="text-xs font-semibold cursor-pointer">
+              Any Time
+            </Label>
+          </div>
+        </div>
+      </div>
+
+      <Separator />
+
+      {/* Skills Search */}
+      <div className="relative space-y-3">
+        <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Filter by Skills</h4>
+        <div className="flex gap-1.5 flex-wrap">
+          {selectedSkills.map(skill => (
+            <Badge key={skill} variant="secondary" className="rounded-full pl-2 pr-1.5 py-0.5 gap-1 capitalize text-xs">
+              {skill}
+              <button onClick={() => removeSkill(skill)} className="touch-auto">
+                <X className="w-3 h-3 text-muted-foreground hover:text-foreground" />
+              </button>
+            </Badge>
+          ))}
+        </div>
+        <AutocompleteInput
+          value={skillSearch}
+          onChange={(e) => setSkillSearch(e.target.value)}
+          dataSource="skills"
+          onSelect={(skill) => addSkill(skill)}
+          placeholder="Type skill (e.g. React)..."
+          className="rounded-xl bg-muted/40 text-xs border-border/80"
+        />
+      </div>
+    </>
+  );
 
   return (
     <>
@@ -1304,156 +1497,76 @@ export default function JobsPage() {
               transition={{ duration: 0.25, ease: 'easeOut' }}
             >
               <div className="grid grid-cols-1 lg:grid-cols-4 gap-6 items-start">
-
-                {/* 1. Left Filtering Sidebar */}
+                {/* 1. Left Filtering Sidebar (Desktop Only) */}
                 <aside className={cn(
-                  "lg:col-span-1 space-y-6 card-premium p-5",
-                  mobileFilters ? "fixed inset-0 z-40 bg-background/95 backdrop-blur-md p-6 overflow-y-auto block space-y-6" : (filtersCollapsed ? "hidden" : "hidden lg:block")
+                  "hidden lg:block lg:col-span-1 space-y-6 card-premium p-5",
+                  filtersCollapsed && "lg:hidden"
                 )}>
-                  <div className="flex items-center justify-between lg:hidden mb-2">
-                    <h3 className="font-bold">Filters</h3>
-                    <Button size="icon" variant="ghost" onClick={() => setMobileFilters(false)}>
-                      <X className="w-5 h-5" />
-                    </Button>
-                  </div>
-
-
-
-                  {/* Job Type Checklist */}
-                  <div className="space-y-3">
-                    <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Job Type</h4>
-                    <div className="space-y-2.5">
-                      {JOB_TYPES.map(type => (
-                        <div key={type.value} className="flex items-center gap-2.5">
-                          <Checkbox
-                            id={`type-${type.value}`}
-                            checked={selectedJobTypes.includes(type.value)}
-                            onCheckedChange={() => toggleJobType(type.value)}
-                            className="rounded-lg border-border"
-                          />
-                          <Label htmlFor={`type-${type.value}`} className="text-xs font-semibold cursor-pointer">
-                            {type.label}
-                          </Label>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  <Separator />
-
-                  {/* Experience Level Checklist */}
-                  <div className="space-y-3">
-                    <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Experience Level</h4>
-                    <div className="space-y-2.5">
-                      {EXPERIENCE_LEVELS.map(lvl => (
-                        <div key={lvl.value} className="flex items-center gap-2.5">
-                          <Checkbox
-                            id={`lvl-${lvl.value}`}
-                            checked={selectedExpLevels.includes(lvl.value)}
-                            onCheckedChange={() => toggleExpLevel(lvl.value)}
-                            className="rounded-lg border-border"
-                          />
-                          <Label htmlFor={`lvl-${lvl.value}`} className="text-xs font-semibold cursor-pointer">
-                            {lvl.label}
-                          </Label>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  <Separator />
-
-                  {/* Remote Toggle */}
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <Label htmlFor="remote-toggle" className="text-xs font-bold cursor-pointer">Remote Only</Label>
-                      <p className="text-[10px] text-muted-foreground mt-0.5">Show only work-from-home roles</p>
-                    </div>
-                    <Checkbox
-                      id="remote-toggle"
-                      checked={remoteOnly}
-                      onCheckedChange={() => {
-                        const nextVal = !remoteOnly;
-                        setRemoteOnly(nextVal);
-                        trackGAEvent('job_filter', { filter_type: 'remote', filter_value: nextVal ? 'true' : 'false' });
-                      }}
-                      className="rounded-lg border-border"
-                    />
-                  </div>
-
-                  <Separator />
-
-                  {/* Date Posted */}
-                  <div className="space-y-3">
-                    <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Date Posted</h4>
-                    <div className="space-y-2.5">
-                      {DATE_POSTED.map(item => (
-                        <div key={item.value} className="flex items-center gap-2.5">
-                          <input
-                            type="radio"
-                            id={`date-${item.value}`}
-                            name="datePosted"
-                            checked={datePosted === item.value}
-                            onChange={() => {
-                              setDatePosted(item.value);
-                              trackGAEvent('job_filter', { filter_type: 'date_posted', filter_value: item.value });
-                            }}
-                            className="w-3.5 h-3.5 text-primary border-border focus:ring-primary cursor-pointer accent-primary"
-                          />
-                          <Label htmlFor={`date-${item.value}`} className="text-xs font-semibold cursor-pointer">
-                            {item.label}
-                          </Label>
-                        </div>
-                      ))}
-                      <div className="flex items-center gap-2.5">
-                        <input
-                          type="radio"
-                          id="date-all"
-                          name="datePosted"
-                          checked={datePosted === ''}
-                          onChange={() => {
-                            setDatePosted('');
-                            trackGAEvent('job_filter', { filter_type: 'date_posted', filter_value: 'any_time' });
-                          }}
-                          className="w-3.5 h-3.5 text-primary border-border focus:ring-primary cursor-pointer accent-primary"
-                        />
-                        <Label htmlFor="date-all" className="text-xs font-semibold cursor-pointer">
-                          Any Time
-                        </Label>
-                      </div>
-                    </div>
-                  </div>
-
-                  <Separator />
-
-                  {/* Skills Search */}
-                  <div className="relative space-y-3">
-                    <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Filter by Skills</h4>
-                    <div className="flex gap-1.5 flex-wrap">
-                      {selectedSkills.map(skill => (
-                        <Badge key={skill} variant="secondary" className="rounded-full pl-2 pr-1.5 py-0.5 gap-1 capitalize text-xs">
-                          {skill}
-                          <button onClick={() => removeSkill(skill)} className="touch-auto">
-                            <X className="w-3 h-3 text-muted-foreground hover:text-foreground" />
-                          </button>
-                        </Badge>
-                      ))}
-                    </div>
-                    <AutocompleteInput
-                      value={skillSearch}
-                      onChange={(e) => setSkillSearch(e.target.value)}
-                      dataSource="skills"
-                      onSelect={(skill) => addSkill(skill)}
-                      placeholder="Type skill (e.g. React)..."
-                      className="rounded-xl bg-muted/40 text-xs border-border/80"
-                    />
-                  </div>
-
-                  {/* Reset All */}
+                  {renderCareersFilterFields()}
                   <Button onClick={clearAll} variant="outline" className="w-full rounded-xl text-xs h-9">
                     Reset All Filters
                   </Button>
                 </aside>
+
+                {/* Mobile Filter Overlay (Portal to document.body) */}
+                {mounted && mobileFilters && createPortal(
+                  <div className="fixed inset-0 z-[9999] bg-background flex flex-col animate-in fade-in-0 slide-in-from-bottom-3 duration-200 lg:hidden">
+                    {/* Mobile Header (Sticky at top) */}
+                    <div className="sticky top-0 z-20 flex items-center justify-between px-5 py-3.5 pt-[max(0.875rem,env(safe-area-inset-top))] border-b border-border/80 bg-background/95 backdrop-blur-md">
+                      <div className="flex items-center gap-2">
+                        <h3 className="font-bold text-base text-foreground">Filters</h3>
+                        {careersActiveFilterCount > 0 && (
+                          <span className="px-2 py-0.5 text-xs font-semibold rounded-full bg-primary/10 text-primary">
+                            {careersActiveFilterCount}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {careersActiveFilterCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={clearAll}
+                            className="text-xs text-muted-foreground hover:text-foreground font-medium px-2 py-1 rounded-lg hover:bg-muted transition-colors cursor-pointer"
+                          >
+                            Clear all
+                          </button>
+                        )}
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          onClick={() => setMobileFilters(false)}
+                          className="h-9 w-9 rounded-full bg-muted/60 hover:bg-muted text-foreground flex items-center justify-center cursor-pointer transition-colors"
+                          aria-label="Close filters"
+                        >
+                          <X className="w-5 h-5" />
+                        </Button>
+                      </div>
+                    </div>
+
+                    {/* Scrollable Filter Options */}
+                    <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-6 overscroll-contain no-scrollbar">
+                      {renderCareersFilterFields()}
+                    </div>
+
+                    {/* Mobile Sticky Footer */}
+                    <div className="sticky bottom-0 z-20 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-border/80 bg-background/95 backdrop-blur-md flex items-center gap-3">
+                      <Button
+                        onClick={clearAll}
+                        variant="outline"
+                        className="flex-1 rounded-xl text-xs h-11 font-medium"
+                      >
+                        Reset All
+                      </Button>
+                      <Button
+                        onClick={() => setMobileFilters(false)}
+                        className="flex-1 rounded-xl gradient-brand text-white text-xs h-11 font-semibold shadow-md"
+                      >
+                        Apply Filters
+                      </Button>
+                    </div>
+                  </div>,
+                  document.body
+                )}
 
                 {/* 2. Right Job Cards feed */}
                 <div className={cn("space-y-4", filtersCollapsed ? "lg:col-span-4" : "lg:col-span-3")}>
@@ -1466,10 +1579,15 @@ export default function JobsPage() {
                       variant="outline"
                       size="sm"
                       onClick={() => setMobileFilters(true)}
-                      className="lg:hidden rounded-xl gap-1.5 h-9 text-xs"
+                      className="lg:hidden rounded-xl gap-1.5 h-9 text-xs relative"
                     >
                       <SlidersHorizontal className="w-4 h-4" />
-                      Filters
+                      <span>Filters</span>
+                      {careersActiveFilterCount > 0 && (
+                        <span className="ml-0.5 px-1.5 py-0.2 text-[10px] font-bold rounded-full bg-primary text-primary-foreground">
+                          {careersActiveFilterCount}
+                        </span>
+                      )}
                     </Button>
 
                     {/* Desktop Filter toggle button */}

@@ -504,6 +504,15 @@ img { max-width: 100%; height: auto; }
 /* Table scroll */
 .table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 
+/* Hide scrollbar while preserving scrolling */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
 /* Safe area */
 @supports (padding-bottom: env(safe-area-inset-bottom)) {
   .safe-bottom {
