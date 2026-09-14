@@ -26,6 +26,7 @@
 import { prisma } from "@/lib/prisma";
 import { normalizeCompanyName } from "./company-normalizer";
 import { classifyCompany, clearClassificationCache } from "./company-classifier";
+import { getCanonicalCompanyDomain } from "./company-domains";
 import { invalidateStartupRadarCache } from "./cache";
 import { ensurePendingEnrichment } from "./location-registry";
 
@@ -324,11 +325,16 @@ export async function syncStartupsFromJobBatch(
           slugSuffix++;
         }
 
+        const domain = getCanonicalCompanyDomain(company.name) || null;
+        const website = domain ? `https://${domain}` : null;
+
         const startup = await prisma.startup.create({
           data: {
             name: company.name,
             slug,
             city,
+            domain,
+            website,
             logoUrl: company.logoUrl || null,
             dataSource: "crawler",
             latitude: null,

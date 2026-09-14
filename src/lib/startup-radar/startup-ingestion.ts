@@ -22,6 +22,7 @@
 
 import { prisma } from "@/lib/prisma";
 import { normalizeCompanyName } from "./company-normalizer";
+import { getCanonicalCompanyDomain } from "./company-domains";
 import { invalidateStartupRadarCache } from "./cache";
 import { ensurePendingEnrichment } from "./location-registry";
 
@@ -211,12 +212,17 @@ export async function ingestStartupsFromJobs(): Promise<{
         slugSuffix++;
       }
 
+      const domain = getCanonicalCompanyDomain(company.name) || null;
+      const website = domain ? `https://${domain}` : null;
+
       // Create startup with precomputed activeJobCount and null coordinates initially.
       const startup = await prisma.startup.create({
         data: {
           name: company.name,
           slug,
           city,
+          domain,
+          website,
           logoUrl: company.logoUrl || null,
           dataSource: "crawler",
           latitude: null,
