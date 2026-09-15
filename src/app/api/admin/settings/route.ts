@@ -24,7 +24,7 @@ export async function GET() {
           maintenanceMode: false,
           homepageAnnouncement: "",
           geminiKeyPlaceholder: "",
-          featureFlags: { resumeParsing: true, scraperEnabled: true, aiRecommendations: true },
+          featureFlags: { resumeParsing: true, scraperEnabled: true, aiRecommendations: true, quickQuestionsFeedback: true, quickQuestionsFeedbackV: 1 },
           futureIntegrations: {},
           allowedAdminEmails: [
             "akchauhan1172@gmail.com",
@@ -70,11 +70,30 @@ export async function POST(req: NextRequest) {
 
     const body = await req.json();
 
+    // Read current flags before upsert (needed for Quick Questions campaign versioning).
+    const current = await prisma.settings.findUnique({
+      where: { settingsId: "global" },
+      select: { featureFlags: true },
+    });
+
     const updateData: any = {};
     if (body.maintenanceMode !== undefined) updateData.maintenanceMode = body.maintenanceMode;
     if (body.homepageAnnouncement !== undefined) updateData.homepageAnnouncement = body.homepageAnnouncement;
     if (body.geminiKeyPlaceholder !== undefined) updateData.geminiKeyPlaceholder = body.geminiKeyPlaceholder;
-    if (body.featureFlags !== undefined) updateData.featureFlags = body.featureFlags;
+    if (body.featureFlags !== undefined) {
+      // Quick Questions campaign versioning: bump the version when the flag is
+      // toggled OFF -> ON so previously dismissed visitors become eligible again
+      // (dismissible state lives client-side only, never in the DB).
+      const prevFlags = (current?.featureFlags as Record<string, unknown>) || {};
+      const nextFlags = (body.featureFlags as Record<string, unknown>) || {};
+      const wasEnabled = prevFlags.quickQuestionsFeedback === true;
+      const willBeEnabled = nextFlags.quickQuestionsFeedback === true;
+      if (!wasEnabled && willBeEnabled) {
+        const prevV = typeof prevFlags.quickQuestionsFeedbackV === "number" ? prevFlags.quickQuestionsFeedbackV : 0;
+        nextFlags.quickQuestionsFeedbackV = prevV + 1;
+      }
+      updateData.featureFlags = nextFlags;
+    }
     if (body.futureIntegrations !== undefined) updateData.futureIntegrations = body.futureIntegrations;
     if (body.allowedAdminEmails !== undefined) updateData.allowedAdminEmails = body.allowedAdminEmails;
     if (body.contactEmail !== undefined) updateData.contactEmail = body.contactEmail;
@@ -87,7 +106,7 @@ export async function POST(req: NextRequest) {
         maintenanceMode: body.maintenanceMode || false,
         homepageAnnouncement: body.homepageAnnouncement || "",
         geminiKeyPlaceholder: body.geminiKeyPlaceholder || "",
-        featureFlags: body.featureFlags || { resumeParsing: true, scraperEnabled: true, aiRecommendations: true },
+        featureFlags: body.featureFlags || { resumeParsing: true, scraperEnabled: true, aiRecommendations: true, quickQuestionsFeedback: true, quickQuestionsFeedbackV: 1 },
         futureIntegrations: body.futureIntegrations || {},
         allowedAdminEmails: body.allowedAdminEmails || [],
         contactEmail: body.contactEmail || "akchauhan1172@gmail.com",
@@ -97,6 +116,12 @@ export async function POST(req: NextRequest) {
     // Invalidate announcement cache when admin updates announcement settings
     if (body.homepageAnnouncement !== undefined) {
       revalidateTag("announcement", "max");
+    }
+
+    // Invalidate feedback-config cache so Quick Questions toggle takes effect
+    // on the frontend immediately instead of after the 5-minute cache window.
+    if (body.featureFlags !== undefined) {
+      revalidateTag("feedback-config", "max");
     }
 
     const mappedSettings = {

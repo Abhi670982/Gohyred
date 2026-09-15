@@ -37,6 +37,7 @@ const isPublicRoute = createRouteMatcher([
   "/contact",
   "/api/contact(.*)",
   "/api/announcement(.*)",
+  "/api/feedback-config(.*)",
   "/jobs",
   "/jobs/(.*)",
   "/about-us(.*)",

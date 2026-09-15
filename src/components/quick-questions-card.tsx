@@ -2,7 +2,8 @@
 
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { MessageCircleQuestion, X, Check, Loader2, Send, Lock } from 'lucide-react';
+import { useAuth } from '@clerk/nextjs';
+import { X, Check, Loader2, Send, Lock } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
@@ -40,7 +41,31 @@ const PAGE_CONFIGS: Record<string, PageConfig> = {
 };
 
 const USAGE_OPTIONS = ['First time', '2–5 times', 'Almost daily'];
-const DISMISS_KEY_PREFIX = 'gohyred_quick_q_dismissed_';
+
+/** Campaign version key: bumping it (admin OFF → ON) makes dismissed users eligible again. */
+const DISMISS_KEY_PREFIX = 'gohyred_quick_q_dismissed_v';
+
+/** After dismissing, the card stays hidden for this long (unless a new campaign starts). */
+const DISMISS_COOLDOWN_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+
+interface FeedbackConfig {
+  enabled: boolean;
+  campaignVersion: number;
+}
+
+/** Read the versioned dismissal record from localStorage. */
+function readDismissal(version: number): boolean {
+  try {
+    const raw = localStorage.getItem(DISMISS_KEY_PREFIX + version);
+    if (!raw) return false;
+    if (raw === '1') return true; // legacy value: permanent dismiss for this version
+    const { at } = JSON.parse(raw) as { at?: number };
+    // Expired cooldown → treat as not dismissed
+    return typeof at === 'number' && Date.now() - at < DISMISS_COOLDOWN_MS;
+  } catch {
+    return false;
+  }
+}
 
 /* ─── Component ─────────────────────────────────────────────────────────── */
 
@@ -50,8 +75,11 @@ interface QuickQuestionsCardProps {
 
 export default function QuickQuestionsCard({ page }: QuickQuestionsCardProps) {
   const config = PAGE_CONFIGS[page];
+  // Auth gate: existing Clerk client auth state. Anonymous users render
+  // nothing and never trigger the config fetch or any eligibility logic.
+  const { isLoaded, isSignedIn } = useAuth();
   const [mounted, setMounted] = useState(false);
-  const [showLauncher, setShowLauncher] = useState(false);
+  const [configState, setConfigState] = useState<FeedbackConfig | null>(null);
   const [open, setOpen] = useState(false);
   const [usage, setUsage] = useState('');
   const [purposes, setPurposes] = useState<string[]>([]);
@@ -63,31 +91,56 @@ export default function QuickQuestionsCard({ page }: QuickQuestionsCardProps) {
 
   useEffect(() => { setMounted(true); }, []);
 
-  // Show launcher after delay unless dismissed this session
+  // Load admin-gated feedback config once: one cached request per page visit,
+  // no polling. Server cache (s-maxage=300) means most hits never touch the DB.
   useEffect(() => {
-    if (!mounted) return;
+    // Signed-out (or auth not yet loaded): no config request at all.
+    if (!isLoaded || !isSignedIn) return;
+    let cancelled = false;
+    fetch('/api/feedback-config')
+      .then(res => res.json())
+      .then(json => {
+        if (!cancelled && json?.success && json.data) setConfigState(json.data as FeedbackConfig);
+      })
+      .catch(() => {
+        // Fail closed: if config can't be loaded, don't render the card.
+      });
+    return () => { cancelled = true; };
+  }, [isLoaded, isSignedIn]);
+
+  // Auto-open the FULL card when the visitor becomes eligible (feature ON +
+  // not dismissed within the current campaign's cooldown). One-shot: no timers
+  // beyond this single 800ms delay, no polling, no extra API calls. On dismiss
+  // or cooldown the card simply never opens — nothing renders (fail closed).
+  useEffect(() => {
+    if (!mounted || !isLoaded || !isSignedIn || !configState?.enabled) return;
     try {
-      if (!sessionStorage.getItem(DISMISS_KEY_PREFIX + page)) {
-        const t = setTimeout(() => setShowLauncher(true), 800);
+      if (!readDismissal(configState.campaignVersion)) {
+        const t = setTimeout(() => setOpen(true), 800);
         return () => clearTimeout(t);
       }
     } catch {
-      const t = setTimeout(() => setShowLauncher(true), 800);
+      const t = setTimeout(() => setOpen(true), 800);
       return () => clearTimeout(t);
     }
-  }, [mounted, page]);
+  }, [mounted, configState, isLoaded, isSignedIn]);
 
   // Escape to close
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') handleClose(); };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [open]);
 
   const togglePurpose = useCallback((opt: string) => {
     setPurposes(prev => prev.includes(opt) ? prev.filter(p => p !== opt) : [...prev, opt]);
   }, []);
+
+  /** Mark the current campaign as handled locally (cooldown). No API call. */
+  const persistDismissal = useCallback(() => {
+    try {
+      const version = configState?.campaignVersion ?? 1;
+      localStorage.setItem(
+        DISMISS_KEY_PREFIX + version,
+        JSON.stringify({ at: Date.now() })
+      );
+    } catch {}
+  }, [configState]);
 
   const canSubmit = usage && purposes.length > 0 && !submitting;
 
@@ -102,7 +155,10 @@ export default function QuickQuestionsCard({ page }: QuickQuestionsCardProps) {
         body: JSON.stringify({ source: config.source, usageFrequency: usage, purposes, featureWish: wish }),
       });
       const data = await res.json();
-      if (data.success) setSubmitted(true);
+      if (data.success) {
+        setSubmitted(true);
+        persistDismissal();
+      }
       else setError(data.error || 'Failed to send feedback.');
     } catch {
       setError('Something went wrong. Please try again.');
@@ -111,52 +167,38 @@ export default function QuickQuestionsCard({ page }: QuickQuestionsCardProps) {
     }
   };
 
-  const handleClose = () => {
+  const handleDismiss = useCallback(() => {
+    // Persist locally only — no API request for dismissal.
+    persistDismissal();
     setOpen(false);
+  }, [persistDismissal]);
+
+  const handleClose = useCallback(() => {
+    handleDismiss();
     setTimeout(() => {
       setUsage(''); setPurposes([]); setWish('');
       setSubmitted(false); setError('');
     }, 200);
-  };
+  }, [handleDismiss]);
 
-  const handleDismiss = () => {
-    try { sessionStorage.setItem(DISMISS_KEY_PREFIX + page, '1'); } catch {}
-    setShowLauncher(false);
-    setOpen(false);
-  };
+  // Escape to close (panel open only)
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') handleClose(); };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [open, handleClose]);
 
-  if (!mounted) return null;
+  if (!mounted || !isLoaded || !isSignedIn || !configState?.enabled) return null;
 
   const widget = (
     <>
-      {/* ═══ LAUNCHER BUTTON ═══════════════════════════════════════════════ */}
-      {showLauncher && !open && (
-        <button
-          onClick={() => setOpen(true)}
-          aria-label="Open Quick Questions"
-          className={cn(
-            'fixed z-[9000] cursor-pointer pointer-events-auto',
-            'w-10 h-10 sm:w-12 sm:h-12 flex items-center justify-center',
-            'rounded-full',
-            'bg-primary text-primary-foreground',
-            'shadow-lg hover:shadow-xl',
-            'hover:scale-105 active:scale-95',
-            'transition-all duration-200',
-            page === 'startup-radar'
-              ? 'bottom-24 right-3.5 sm:bottom-6 sm:right-6'
-              : 'bottom-5 right-5 md:bottom-6 md:right-6'
-          )}
-        >
-          <MessageCircleQuestion className="w-4 h-4 sm:w-5 sm:h-5" />
-        </button>
-      )}
-
       {/* ═══ FEEDBACK CARD ═════════════════════════════════════════════════ */}
       {open && (
         <>
           {/* Mobile backdrop */}
           <div
-            className="md:hidden fixed inset-0 z-[8999] bg-black/20 backdrop-blur-sm"
+            className="md:hidden fixed inset-0 z-[8999] bg-black/20 backdrop-blur-sm animate-fade-in"
             onClick={handleClose}
           />
 
@@ -169,12 +211,14 @@ export default function QuickQuestionsCard({ page }: QuickQuestionsCardProps) {
               'border border-border/80 dark:border-zinc-800/80',
               'shadow-2xl rounded-2xl',
               'w-[340px] max-w-[calc(100vw-24px)]',
+              // Smooth entrance: existing fade+scale utility (0.35s ease-out)
+              'animate-scale-in',
               'transition-all duration-200 ease-out',
               open
                 ? 'opacity-100 scale-100 translate-x-0'
                 : 'opacity-0 scale-95 translate-x-2',
-              // Desktop: bottom-right, card opens LEFT of launcher
-              'md:bottom-6 md:right-[72px]',
+              // Desktop: bottom-right corner
+              'md:bottom-6 md:right-6',
               // Mobile: centered bottom
               'bottom-5 right-3 left-3 md:left-auto md:w-[340px]'
             )}
