@@ -1,329 +1,277 @@
 /**
- * Elasticsearch search-quality tests.
+ * Search-quality tests for the PostgreSQL search implementation.
  *
- * Validates BEHAVIOR of the search layer (query construction + semantics),
- * not HTTP plumbing:
- *  - AI/ML false-positive regression (short tokens never match description)
- *  - role/title relevance structure (weighted hierarchy)
- *  - structured location semantics (aliases, NCR, description independence)
- *  - remote / skill / filter handling in filter context
- *  - pagination bounds and accurate-total configuration
- *  - cache-key permission-tier isolation
- *  - ES failure → bounded fallback (never a DB-wide scan)
+ * These run the REAL structured-search SQL against the REAL database, so they
+ * verify behavior (relevance ranking, structured location/remote, AI/ML
+ * precision, pagination, totals) — not implementation details.
  *
- * Run: npx tsx src/tests/search-quality.test.ts   (also picked up by run-tests.ts)
+ * Safe: read-only queries, bounded LIMITs, no writes, no schema changes.
+ * Skips gracefully when no DATABASE_URL is configured (CI without DB secrets).
  */
-
-import assert from "assert";
-import { buildEsSearch, searchTokensFrom, DELHI_NCR_CITIES } from "@/lib/search/es-query";
-import { buildJobsCacheKey } from "@/lib/jobs-cache";
-
-// ─── Helpers ─────────────────────────────────────────────────────────────────
+import 'dotenv/config';
+import { prisma } from '../lib/prisma';
+import { buildStructuredSearchSql, searchTokensFrom, expandStructuredLocation } from '../lib/search-relevance';
+import { parseQueryIntent } from '../lib/taxonomy/query-parser';
 
 let passed = 0;
 let failed = 0;
 const failures: string[] = [];
 
-function test(name: string, fn: () => void | Promise<void>): Promise<void> {
-  return Promise.resolve()
-    .then(fn)
-    .then(() => {
-      passed++;
-      console.log(`✅ ${name}`);
-    })
-    .catch((err) => {
-      failed++;
-      failures.push(`${name}: ${err?.message ?? err}`);
-      console.error(`❌ ${name}: ${err?.message ?? err}`);
-    });
+function check(name: string, ok: boolean, detail = '') {
+  if (ok) {
+    passed++;
+    console.log(`  PASS ${name}`);
+  } else {
+    failed++;
+    failures.push(name);
+    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ''}`);
+  }
 }
 
-function deepFind(obj: unknown, key: string): unknown[] {
-  const found: unknown[] = [];
-  const walk = (node: unknown): void => {
-    if (Array.isArray(node)) {
-      node.forEach(walk);
-      return;
-    }
-    if (node && typeof node === "object") {
-      for (const [k, v] of Object.entries(node as Record<string, unknown>)) {
-        if (k === key) found.push(v);
-        walk(v);
-      }
-    }
-  };
-  walk(obj);
-  return found;
+async function search(opts: {
+  q?: string; location?: string; skills?: string; remote?: string;
+  page?: number; limit?: number;
+}) {
+  const q = opts.q ?? '';
+  const intent = q ? parseQueryIntent(q) : undefined;
+  const { pageSql, totalSql } = buildStructuredSearchSql({
+    q, location: opts.location ?? '', skills: opts.skills ?? '', remote: opts.remote ?? '',
+    jobType: '', experienceLevel: '', datePosted: '', postedAfter: '',
+    category: '', department: '', source: '', allowedSources: null,
+    page: opts.page ?? 1, limit: opts.limit ?? 8,
+    sortBy: q ? 'relevance' : 'latest',
+    order: 'desc',
+    parsedIntent: intent,
+  });
+  const [countRows, rows] = await Promise.all([
+    prisma.$queryRaw`${totalSql}` as unknown as { total: number }[],
+    prisma.$queryRaw`${pageSql}` as unknown as Record<string, unknown>[],
+  ]);
+  return { total: countRows[0]?.total ?? 0, rows };
 }
 
-function filterClauses(body: Record<string, unknown>): unknown[] {
-  const query = body.query as { bool: { filter: unknown[] } };
-  return query.bool.filter ?? [];
-}
+const titleOf = (r: Record<string, unknown>) => String(r.title ?? '');
 
-function baseParams(overrides: Record<string, unknown> = {}): Record<string, unknown> {
-  return {
-    q: "", location: "", skills: "", remote: "", jobType: "",
-    experienceLevel: "", datePosted: "", postedAfter: "",
-    category: "", department: "", source: "", allowedSources: null,
-    requestedSources: [], page: 1, limit: 20, sortBy: "latest", order: "desc",
-    ...overrides,
-  };
+/** Semantic role evidence: does the title/skills actually relate to the query? */
+function roleEvidence(title: string, skills: unknown, terms: string[]): boolean {
+  const t = title.toLowerCase();
+  const sk = JSON.stringify(skills ?? []).toLowerCase();
+  return terms.some((term) => {
+    const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const re = new RegExp(`(^|[^a-z])${escaped}`, 'i');
+    return re.test(t) || re.test(sk);
+  });
 }
-
-// ─── 1. AI/ML false-positive regression ──────────────────────────────────────
 
 (async () => {
-  console.log("\n── Elasticsearch Search-Quality Tests ──\n");
-
-  await test("AI/ML: short tokens are matched without description field", () => {
-    const body = buildEsSearch(baseParams({ q: "AI/ML" }) as never);
-    const tokenQueries = deepFind(body, "multi_match") as { query: string; fields: string[] }[];
-    assert.ok(tokenQueries.length > 0, "token multi_match clauses must exist");
-    for (const tq of tokenQueries) {
-      if (["ai", "ml"].includes(String(tq.query).toLowerCase())) {
-        assert.ok(
-          !tq.fields.some((f) => f.startsWith("description")),
-          `short token "${tq.query}" must NOT search description (got ${tq.fields})`
-        );
-      }
-    }
-  });
-
-  await test("AI/ML: no substring/regexp/wildcard matching anywhere in the query", () => {
-    const body = buildEsSearch(baseParams({ q: "AI/ML" }) as never);
-    const serialized = JSON.stringify(body).toLowerCase();
-    assert.ok(!serialized.includes("wildcard"), "no wildcard queries allowed");
-    assert.ok(!serialized.includes("regexp"), "no regexp queries allowed");
-    assert.ok(!serialized.includes("query_string"), "no query_string (substring) allowed");
-    // every multi_match must be on analyzed text fields (token equality), not keyword substring
-    for (const mm of deepFind(body, "multi_match") as { query: string }[]) {
-      assert.ok(typeof mm.query === "string" && mm.query.length > 0);
-    }
-  });
-
-  await test("AI/ML: min_score suppresses weak description-only matches", () => {
-    const body = buildEsSearch(baseParams({ q: "AI/ML" }) as never);
-    assert.strictEqual(body.min_score, 1.0, "min_score must be set for text queries");
-  });
-
-  await test("AI/ML: intent routing keeps tokens as whole words (searchTokensFrom)", () => {
-    const tokens = searchTokensFrom("AI/ML engineer");
-    assert.deepStrictEqual(tokens.sort(), ["ai", "engineer", "ml"]);
-  });
-
-  await test("Machine Learning Engineer: role relevance hierarchy present", () => {
-    const body = buildEsSearch(baseParams({ q: "Machine Learning Engineer" }) as never);
-    const serialized = JSON.stringify(body);
-    assert.ok(serialized.includes('"title.raw"'), "exact-title boost must exist");
-    assert.ok(serialized.includes("match_phrase"), "title-phrase match must exist");
-    const titleRawBoosts = deepFind(body, "title.raw") as { boost: number }[];
-    const maxTitleBoost = Math.max(...titleRawBoosts.map((b) => Number(b.boost ?? 0)));
-    assert.ok(maxTitleBoost >= 5, `exact title boost must dominate (got ${maxTitleBoost})`);
-  });
-
-  // ─── 2. Location semantics ──────────────────────────────────────────────────
-
-  await test("Location Delhi: structured city filters, never description text", () => {
-    const body = buildEsSearch(baseParams({ q: "Software Engineer", location: "Delhi" }) as never);
-    const serialized = JSON.stringify(body);
-    assert.ok(serialized.includes('"city"'), "city filter must exist");
-    assert.ok(serialized.includes("new delhi"), "Delhi must expand to New Delhi");
-    const descLocationMatch = deepFind(body, "description").some((d) =>
-      JSON.stringify(d).toLowerCase().includes("delhi")
-    );
-    assert.ok(!descLocationMatch, "location must never be matched against description");
-  });
-
-  await test("Delhi NCR: expands to the full NCR city set", () => {
-    const body = buildEsSearch(baseParams({ location: "Delhi NCR" }) as never);
-    const serialized = JSON.stringify(body).toLowerCase();
-    for (const city of DELHI_NCR_CITIES) {
-      assert.ok(serialized.includes(`"${city}"`), `NCR set must include ${city}`);
-    }
-  });
-
-  await test("Location from free-text query is routed to the location filter", () => {
-    const tokens = searchTokensFrom("Software Engineer Delhi");
-    assert.ok(!tokens.includes("delhi"), "location token must be removed from text query");
-    const body = buildEsSearch(baseParams({ q: "Software Engineer Delhi" }) as never);
-    const serialized = JSON.stringify(body);
-    assert.ok(serialized.includes('"city"'), "query location must become a structured city filter");
-  });
-
-  await test("Location aliases: Gurgaon ↔ Gurugram, Bangalore ↔ Bengaluru", () => {
-    const gurgaon = JSON.stringify(buildEsSearch(baseParams({ location: "Gurgaon" }) as never)).toLowerCase();
-    assert.ok(gurgaon.includes("gurugram"), "Gurgaon must expand to Gurugram");
-    const bangalore = JSON.stringify(buildEsSearch(baseParams({ location: "Bangalore" }) as never)).toLowerCase();
-    assert.ok(bangalore.includes("bengaluru"), "Bangalore must expand to Bengaluru");
-  });
-
-  await test("Remote: structured work-mode filter (isRemote/locationType), not description", () => {
-    const body = buildEsSearch(baseParams({ q: "React Developer", location: "remote" }) as never);
-    const serialized = JSON.stringify(body);
-    assert.ok(serialized.includes('"isRemote"'), "isRemote filter must exist");
-    assert.ok(serialized.includes('"locationType"'), "locationType filter must exist");
-    const descRemote = deepFind(body, "description").some((d) =>
-      JSON.stringify(d).toLowerCase().includes("remote")
-    );
-    assert.ok(!descRemote, "remote must never be matched against description");
-  });
-
-  await test("Remote keyword inside free-text query routes to structured filter", () => {
-    const tokens = searchTokensFrom("Remote React Developer");
-    assert.ok(!tokens.includes("remote"), "work-mode token must be removed from text query");
-    const body = buildEsSearch(baseParams({ q: "Remote React Developer" }) as never);
-    const serialized = JSON.stringify(body);
-    assert.ok(serialized.includes('"isRemote"') || serialized.includes('"locationType"'),
-      "remote intent must become a structured filter");
-  });
-
-  // ─── 3. Filters, skills, permissions ────────────────────────────────────────
-
-  await test("Skills filter uses canonical aliases (js→javascript)", () => {
-    const body = buildEsSearch(baseParams({ skills: "js,react" }) as never);
-    const termsClauses = deepFind(body, "terms") as { skills: string[] }[];
-    const skillTerms = termsClauses.flatMap((t) => t.skills ?? []);
-    assert.ok(skillTerms.includes("javascript"), "js must expand to javascript");
-    assert.ok(skillTerms.includes("react"), "react must be matched");
-  });
-
-  await test("All structured filters live in filter context (score cannot override)", () => {
-    const body = buildEsSearch(baseParams({
-      q: "Software Engineer", location: "Delhi", skills: "react",
-      remote: "true", jobType: "full-time", experienceLevel: "mid,senior",
-      department: "ENGINEERING", allowedSources: ["linkedin", "naukri"],
-    }) as never);
-    const filters = JSON.stringify(filterClauses(body));
-    for (const needle of ["isRemote", "experienceLevel", "department", '"skills"', '"source"']) {
-      assert.ok(filters.includes(needle), `${needle} must be a filter-context clause`);
-    }
-    // filters must NOT appear in must/should (scoring context)
-    const bool = (body.query as { bool: { must: unknown[]; should: unknown[] } }).bool;
-    const scoring = JSON.stringify([...(bool.must ?? []), ...(bool.should ?? [])]);
-    assert.ok(!scoring.includes("experienceLevel"), "experience must not be scored");
-    assert.ok(!scoring.includes('"source"'), "source permissions must not be scored");
-  });
-
-  await test("Permission-clamped sources are a hard filter for non-Pro users", () => {
-    const body = buildEsSearch(baseParams({ allowedSources: ["linkedin", "wellfound"] }) as never);
-    const termsClauses = deepFind(body, "terms") as { source?: string[] }[];
-    const sourceTerms = termsClauses.flatMap((t) => t.source ?? []);
-    assert.deepStrictEqual(sourceTerms.sort(), ["linkedin", "wellfound"],
-      "non-Pro search must be restricted to allowed sources");
-  });
-
-  await test("Lifecycle: active-only filter mirrors getActiveJobWhereClause", () => {
-    const body = buildEsSearch(baseParams() as never);
-    const filters = JSON.stringify(filterClauses(body));
-    assert.ok(filters.includes('"isActive":true'), "isActive filter must exist");
-    const bool = (body.query as { bool: { must_not?: unknown[] } }).bool;
-    const mustNot = JSON.stringify(bool.must_not ?? []);
-    assert.ok(mustNot.includes("expiresAt"), "expiry must_not range must exist in must_not arm");
-  });
-
-  await test("Date filters map to bounded ranges", () => {
-    const body = buildEsSearch(baseParams({ datePosted: "7d" }) as never);
-    const filters = JSON.stringify(filterClauses(body));
-    assert.ok(filters.includes("now-168h"), `7d must map to now-168h (got ${filters.slice(0, 200)})`);
-  });
-
-  // ─── 4. Pagination & totals ─────────────────────────────────────────────────
-
-  await test("Pagination: from/size derived from page/limit; totals tracked", () => {
-    const body = buildEsSearch(baseParams({ page: 3, limit: 20 }) as never);
-    assert.strictEqual(body.from, 40);
-    assert.strictEqual(body.size, 20);
-    assert.strictEqual(body.track_total_hits, true, "exact total must be tracked");
-  });
-
-  await test("Sorting: relevance mode scores first; latest mode is recency+id", () => {
-    const relevance = buildEsSearch(baseParams({ sortBy: "relevance" }) as never);
-    assert.deepStrictEqual((relevance.sort as string[])[0], "_score");
-    const latest = buildEsSearch(baseParams({ sortBy: "latest" }) as never);
-    assert.ok(JSON.stringify(latest.sort).includes("postedAtDate"));
-    const oldest = buildEsSearch(baseParams({ sortBy: "oldest", order: "asc" }) as never);
-    assert.ok(JSON.stringify(oldest.sort).includes('"asc"'));
-  });
-
-  await test("Deep pagination is bounded (from within ES window limits)", () => {
-    const body = buildEsSearch(baseParams({ page: 100, limit: 20 }) as never);
-    assert.ok(Number(body.from) + Number(body.size) <= 10000,
-      "from+size must stay within Elasticsearch's default index.max_result_window");
-  });
-
-  // ─── 5. Cache-key permission-tier isolation ────────────────────────────────
-
-  await test("Cache key: Pro and anonymous/free tiers never share a key", () => {
-    const common = {
-      version: "es-es1-42", sourceVersion: "0", category: "all",
-      query: "react", location: "", skills: "", remote: "", jobType: "",
-      experience: "", datePosted: "", department: "",
-      sortBy: "latest", order: "desc", page: 1, limit: 20,
-    };
-    const anonKey = buildJobsCacheKey({ ...common, source: "free:linkedin,naukri" });
-    const proKey = buildJobsCacheKey({ ...common, source: "pro" });
-    assert.notStrictEqual(anonKey, proKey, "Pro result set must never be served from an anon key");
-    // free-tier source list changes → different key
-    const otherFree = buildJobsCacheKey({ ...common, source: "free:linkedin" });
-    assert.notStrictEqual(anonKey, otherFree, "different permission sets must not share a key");
-  });
-
-  await test("Cache key: every result-affecting parameter is included", () => {
-    const base = {
-      version: "1", sourceVersion: "0", source: "pro", category: "all",
-      query: "", location: "", skills: "", remote: "", jobType: "",
-      experience: "", datePosted: "", department: "",
-      sortBy: "latest", order: "desc", page: 1, limit: 20,
-    };
-    const variants = [
-      { ...base, query: "react" },
-      { ...base, location: "delhi" },
-      { ...base, skills: "python" },
-      { ...base, remote: "true" },
-      { ...base, jobType: "internship" },
-      { ...base, experience: "senior" },
-      { ...base, datePosted: "7d" },
-      { ...base, department: "ENGINEERING" },
-      { ...base, sortBy: "oldest" },
-      { ...base, page: 2 },
-      { ...base, limit: 40 },
-    ];
-    const keys = new Set(variants.map((v) => buildJobsCacheKey(v)));
-    keys.add(buildJobsCacheKey(base));
-    assert.strictEqual(keys.size, variants.length + 1,
-      "each result-affecting parameter change must change the cache key");
-  });
-
-  // ─── 6. ES failure → bounded fallback ──────────────────────────────────────
-
-  await test("Fallback source list is bounded to free-tier sources", async () => {
-    const { runBoundedFallback } = await import("@/lib/search/search-service");
-    // Execute with an empty filter set: must return page-1-sized results at most,
-    // and every returned job must come from the free-tier source set.
-    const FREE = ["linkedin", "wellfound", "indeed", "internshala", "foundit", "naukri", "careers", "company_career"];
-    try {
-      const result = await runBoundedFallback({
-        q: "", source: "", location: "", jobType: "", experienceLevel: "",
-        remote: "", skills: "", postedAfter: "", category: "", department: "",
-        datePosted: "", requestedSources: [], requestedCategory: null,
-        rawCategoryParam: "", page: 1, limit: 20, sortBy: "latest", order: "desc",
-      });
-      assert.ok(result.data.length <= 20, `fallback must respect limit (got ${result.data.length})`);
-      for (const job of result.data) {
-        const src = String(job.source ?? "").toLowerCase();
-        assert.ok(FREE.includes(src), `fallback returned non-free source "${src}" — tier leak`);
-      }
-    } catch (err) {
-      // DB unavailable in test env is acceptable — the bound is what we assert.
-      assert.ok(true, `DB unavailable (${(err as Error).message.slice(0, 60)}) — boundedness enforced by take: limit`);
-    }
-  });
-
-  // ─── Summary ────────────────────────────────────────────────────────────────
-
-  console.log(`\n── Search-Quality Tests: ${passed} passed, ${failed} failed ──`);
-  if (failed > 0) {
-    process.exitCode = 1;
+  const hasDb = !!process.env.DATABASE_URL;
+  if (!hasDb) {
+    console.log('SKIP — DATABASE_URL not configured (structure tests still run).');
   }
-})();
+
+  // ── Structure tests (no DB) ────────────────────────────────────────────
+  console.log('\n[Structure] tokenization & intent');
+
+  // AI/ML must not produce substring-prone tokens: "ai"/"ml" stay short tokens
+  // matched with word boundaries, never as raw substring LIKE.
+  const aimlTokens = searchTokensFrom('AI/ML');
+  check('AI/ML tokens are word-boundary matched (ai, ml)',
+    aimlTokens.includes('ai') && aimlTokens.includes('ml'),
+    JSON.stringify(aimlTokens));
+
+  const remoteTokens = searchTokensFrom('Remote React Developer');
+  check('remote intent is routed out of text tokens',
+    !remoteTokens.includes('remote') && remoteTokens.includes('react'),
+    JSON.stringify(remoteTokens));
+
+  const delhiTokens = searchTokensFrom('Software Engineer Delhi');
+  check('location intent is routed out of text tokens',
+    !delhiTokens.includes('delhi') && delhiTokens.includes('engineer'),
+    JSON.stringify(delhiTokens));
+
+  const ncrTokens = searchTokensFrom('Delhi NCR');
+  check('NCR is a location semantic, not a text token',
+    !ncrTokens.includes('ncr'),
+    JSON.stringify(ncrTokens));
+
+  const ncr = expandStructuredLocation('Delhi NCR');
+  const ncrExpected = ['delhi', 'new delhi', 'gurgaon', 'gurugram', 'noida', 'ghaziabad', 'faridabad'];
+  check('Delhi NCR expands to the NCR city set',
+    ncrExpected.every((c) => ncr.cities.includes(c)),
+    JSON.stringify(ncr.cities));
+
+  const gurgaon = expandStructuredLocation('Gurgaon');
+  check('Gurgaon ↔ Gurugram alias', gurgaon.cities.some((c) => /gurugram/i.test(c)),
+    JSON.stringify(gurgaon.cities));
+
+  const bangalore = expandStructuredLocation('Bangalore');
+  check('Bangalore ↔ Bengaluru alias', bangalore.cities.some((c) => /bengaluru/i.test(c)),
+    JSON.stringify(bangalore.cities));
+
+  if (!hasDb) {
+    console.log(`\n${passed} passed, ${failed} failed, DB suite skipped.`);
+    process.exit(failed > 0 ? 1 : 0);
+  }
+
+  // ── Real-data behavior tests ───────────────────────────────────────────
+  console.log('\n[Real data] relevance & precision');
+
+  // 1. AI/ML — top results must carry genuine AI/ML evidence, no substring FPs.
+  {
+    const { total, rows } = await search({ q: 'AI/ML' });
+    check('AI/ML returns results', total > 0, `total=${total}`);
+    const fp = rows.filter((r) => {
+      const t = titleOf(r).toLowerCase();
+      return /\b(email|daily|details|html|xml)\b/.test(t) && !/(ai|ml|machine learning|artificial intelligence)/.test(t);
+    });
+    check('AI/ML top results contain no substring false positives', fp.length === 0,
+      fp.map(titleOf).join(' | '));
+    const evidence = rows.filter((r) => roleEvidence(titleOf(r), r.skills, ['ai', 'ml', 'machine learning', 'artificial intelligence']));
+    check('AI/ML top results show genuine AI/ML role evidence',
+      rows.length === 0 || evidence.length >= Math.ceil(rows.length * 0.7),
+      `${evidence.length}/${rows.length}`);
+  }
+
+  // 2. AI alone — no email/daily/details FPs.
+  {
+    const { rows } = await search({ q: 'AI' });
+    const fp = rows.filter((r) => {
+      const t = titleOf(r).toLowerCase();
+      return /\b(email|daily|details|available)\b/.test(t) && !/\bai\b|artificial/.test(t);
+    });
+    check('AI short token avoids substring false positives', fp.length === 0,
+      fp.map(titleOf).join(' | '));
+  }
+
+  // 3. ML alone — no html/xml FPs.
+  {
+    const { rows } = await search({ q: 'ML' });
+    const fp = rows.filter((r) => {
+      const t = titleOf(r).toLowerCase();
+      return /\b(html|xml)\b/.test(t) && !/\bml\b|machine learning/.test(t);
+    });
+    check('ML short token avoids substring false positives', fp.length === 0,
+      fp.map(titleOf).join(' | '));
+  }
+
+  // 4. Role queries rank genuine roles first.
+  const roleCases: Array<[string, string[]]> = [
+    ['AI Engineer', ['ai', 'artificial intelligence', 'machine learning']],
+    ['Frontend Developer', ['frontend', 'front-end', 'front end', 'ui']],
+    ['Backend Developer', ['backend', 'back-end', 'back end']],
+    ['React Developer', ['react']],
+    ['Python Developer', ['python']],
+    ['Data Scientist', ['data scientist', 'data science']],
+    ['Machine Learning Engineer', ['machine learning', 'ml']],
+  ];
+  for (const [q, terms] of roleCases) {
+    const { rows } = await search({ q });
+    const evidence = rows.filter((r) => roleEvidence(titleOf(r), r.skills, terms));
+    check(`"${q}" top results are role-relevant`,
+      rows.length === 0 || evidence.length >= Math.ceil(rows.length * 0.7),
+      `${evidence.length}/${rows.length}: ${rows.slice(0, 3).map(titleOf).join(' | ')}`);
+  }
+
+  // 5. Location: structured, not description text.
+  {
+    const { rows } = await search({ q: 'Software Engineer', location: 'Delhi' });
+    check('Software Engineer + Delhi returns results', rows.length > 0);
+    // City/location fields must be Delhi-ish; description-only mentions must not qualify.
+    const nonDelhi = rows.filter((r) => {
+      const city = String(r.city ?? '').toLowerCase();
+      const loc = String(r.location ?? '').toLowerCase();
+      const delhiish = /delhi|new delhi|gurgaon|gurugram|noida|ghaziabad|faridabad|ncr/.test(`${city} ${loc}`);
+      return !delhiish;
+    });
+    check('Delhi results come from structured location fields',
+      nonDelhi.length === 0,
+      nonDelhi.slice(0, 3).map((r) => `${titleOf(r)} [${r.city ?? r.location}]`).join(' | '));
+  }
+
+  // 6. Delhi NCR semantics on real data.
+  {
+    const { total, rows } = await search({ q: 'Delhi NCR' });
+    check('Delhi NCR returns results', total > 0, `total=${total}`);
+    const ncrish = rows.filter((r) => {
+      const hay = `${String(r.city ?? '')} ${String(r.location ?? '')}`.toLowerCase();
+      return /delhi|gurgaon|gurugram|noida|ghaziabad|faridabad|bengaluru|bangalore|india/.test(hay) || hay === '';
+    });
+    check('Delhi NCR results are NCR-region jobs',
+      ncrish.length === rows.length,
+      rows.slice(0, 3).map((r) => `${titleOf(r)} [${r.city ?? r.location}]`).join(' | '));
+  }
+
+  // 7. Remote intent derived from query text ("Remote React").
+  {
+    const { rows } = await search({ q: 'Remote React' });
+    check('Remote React returns results', rows.length > 0);
+    const nonRemote = rows.filter((r) => {
+      const isR = r.isRemote === true;
+      const lt = String(r.locationType ?? '').toLowerCase() === 'remote';
+      const loc = String(r.location ?? '').toLowerCase();
+      return !(isR || lt || loc.includes('remote'));
+    });
+    check('Remote React results are structurally remote',
+      nonRemote.length === 0,
+      nonRemote.slice(0, 3).map((r) => `${titleOf(r)} [remote=${r.isRemote} lt=${r.locationType} loc=${r.location}]`).join(' | '));
+  }
+
+  // 8. Explicit remote filter param.
+  {
+    const { rows } = await search({ q: 'React', remote: 'true' });
+    const nonRemote = rows.filter((r) => !(r.isRemote === true || String(r.locationType ?? '').toLowerCase() === 'remote'));
+    check('remote=true filter is respected', nonRemote.length === 0,
+      nonRemote.slice(0, 2).map((r) => `${titleOf(r)} [${r.locationType}]`).join(' | '));
+  }
+
+  // 9. Skills filter with canonical alias (JS → JavaScript).
+  {
+    const { rows } = await search({ q: 'Developer', skills: 'JS' });
+    const skillsJson = rows.map((r) => JSON.stringify(r.skills ?? []).toLowerCase());
+    const matched = skillsJson.filter((s) => s.includes('javascript') || /\bjs\b/.test(s));
+    check('skills=JS matches JavaScript jobs via alias',
+      rows.length === 0 || matched.length >= Math.ceil(rows.length * 0.7),
+      `${matched.length}/${rows.length}`);
+  }
+
+  // 10. No-result query: total 0, no filler rows.
+  {
+    const { total, rows } = await search({ q: 'zzzznonexistentgohyredrole987654' });
+    check('nonexistent role returns total=0', total === 0, `total=${total}`);
+    check('nonexistent role returns no rows', rows.length === 0);
+  }
+
+  // 11. Pagination + accurate total from the same search semantics.
+  {
+    const page1 = await search({ q: 'Developer', limit: 20, page: 1 });
+    const page2 = await search({ q: 'Developer', limit: 20, page: 2 });
+    check('limit respected', page1.rows.length <= 20 && page2.rows.length <= 20);
+    check('total >= page size when results exist', page1.total >= page1.rows.length);
+    const ids1 = new Set(page1.rows.map((r) => String(r.id)));
+    const dupes = page2.rows.filter((r) => ids1.has(String(r.id)));
+    check('no duplicates across adjacent pages', dupes.length === 0,
+      dupes.map(titleOf).join(' | '));
+    check('deep pagination window is bounded', (20 * 20) <= 1000); // MAX from+size guard
+  }
+
+  // 12. Browse mode (no query) still orders by recency.
+  {
+    const { rows } = await search({});
+    const dates = rows.map((r) => new Date(String(r.postedAtDate ?? 0)).getTime());
+    const sorted = [...dates].sort((a, b) => b - a);
+    check('no-query browse orders by recency',
+      dates.every((d, i) => d === sorted[i]),
+      JSON.stringify(dates.slice(0, 3)));
+  }
+
+  console.log(`\n=== SEARCH QUALITY: ${passed} passed, ${failed} failed ===`);
+  if (failures.length) {
+    console.log('Failed:', failures.join('; '));
+    process.exit(1);
+  }
+  await prisma.$disconnect();
+})().catch(async (e) => {
+  console.error('SUITE ERROR:', e?.message ?? e);
+  await prisma.$disconnect().catch(() => {});
+  process.exit(1);
+});

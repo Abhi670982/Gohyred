@@ -54,8 +54,33 @@ jobs:
       - name: Install Playwright browsers
         run: npx playwright install chromium --with-deps
 
+      # Fail fast with an actionable message when boot-critical secrets are
+      # missing. Without these the Next.js dev server starts but ClerkProvider
+      # throws on every page render ("Missing publishableKey"), so Playwright's
+      # webServer readiness poll never sees a 200 and burns the full 180s
+      # timeout before reporting a confusing "Timed out waiting" error.
+      - name: Preflight boot-critical secrets
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }}
+          CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
+        run: |
+          missing=""
+          for s in DATABASE_URL NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY CLERK_SECRET_KEY; do
+            if [ -z "$(printenv "$s")" ]; then missing="$missing $s"; fi
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Missing boot-critical secrets:$missing"
+            echo "The app cannot serve pages without these: ClerkProvider throws on every"
+            echo "render and Playwright's webServer readiness poll times out (symptom:"
+            echo "'Timed out waiting 180000ms from config.webServer. No tests found')."
+            echo "Fix: add the listed keys in repo Settings → Secrets and variables → Actions."
+            echo "(NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY is a public pk_* key; CLERK_SECRET_KEY is sk_*.)"
+            exit 1
+          fi
+
       # Pass only what the app needs to boot and serve read-only smoke flows.
-      # Secrets are never echoed; the preflight below only reports set/missing.
+      # Secrets are never echoed; the post-run preflight only reports set/missing.
       - name: Run Playwright tests
         env:
           # Application runtime (read-only usage by the app under test)

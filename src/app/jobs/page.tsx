@@ -7,9 +7,9 @@ import { motion, AnimatePresence } from 'framer-motion';
 import Link from 'next/link';
 import {
   Search, SlidersHorizontal, X, MapPin,
-  LayoutGrid, List, Target,
+  Target,
   Building2, AlertTriangle, Check,
-  Activity, ArrowRight, ArrowLeft, Globe, Upload, FileText, Loader2, RefreshCw
+  ArrowRight, ArrowLeft, Globe, Upload, FileText, Loader2, RefreshCw, SearchX
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -19,10 +19,6 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { Separator } from '@/components/ui/separator';
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuCheckboxItem,
-  DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import JobCard from '@/components/job-card';
 import JobPortalsSection from '@/components/job-portals-section';
@@ -223,10 +219,7 @@ export default function JobsPage() {
 
   // Layout states
   const [mobileFilters, setMobileFilters] = useState(false);
-  const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [activeTab, setActiveTab] = useState<'careers' | 'portals'>('careers');
-  const [sortBy, setSortBy] = useState<'latest' | 'oldest' | 'relevance'>('latest');
-  const [order, setOrder] = useState<'asc' | 'desc'>('desc');
 
   // Filter states
   const [selectedSources, setSelectedSources] = useState<string[]>([]);
@@ -383,10 +376,10 @@ export default function JobsPage() {
     if (activeQuery) params.set('q', activeQuery);
     if (activeLocation) params.set('location', activeLocation);
     if (remoteOnly) params.set('remote', 'true');
-    const effectiveSortBy = sortBy === 'oldest' ? 'oldest' : sortBy === 'relevance' ? 'relevance' : 'latest';
-    const effectiveOrder = sortBy === 'oldest' ? 'asc' : 'desc';
-    params.set('sortBy', effectiveSortBy);
-    params.set('order', effectiveOrder);
+    // Sort controls were removed from the UI; the API ranks search results by
+    // relevance automatically when a query is present, recency otherwise.
+    params.set('sortBy', 'latest');
+    params.set('order', 'desc');
     const effectiveSources = selectedSources.length > 0 ? selectedSources : ['careers'];
     params.set('source', effectiveSources.join(','));
     params.set('sourceCategory', 'COMPANY_CAREER');
@@ -404,7 +397,7 @@ export default function JobsPage() {
     params.set('page', String(currentPage));
     params.set('limit', isLoggedOut ? '40' : '20');
     return params.toString();
-  }, [activeQuery, activeLocation, remoteOnly, sortBy, selectedSources, selectedJobTypes, selectedExpLevels, selectedSkills, datePosted, currentPage, isLoggedOut]);
+  }, [activeQuery, activeLocation, remoteOnly, selectedSources, selectedJobTypes, selectedExpLevels, selectedSkills, datePosted, currentPage, isLoggedOut]);
 
   // 2. Fetch jobs — serve from the in-memory cache when possible.
   //    The cache survives client-side navigation (component remount) but is
@@ -656,8 +649,6 @@ export default function JobsPage() {
         const initialQ = params.get('q') || '';
         const initialLoc = params.get('location') || '';
         const initialRemote = params.get('remote') === 'true';
-        const initialSortBy = (params.get('sortBy') as any) || 'latest';
-        const initialOrder = (params.get('order') as any) || (initialSortBy === 'oldest' ? 'asc' : 'desc');
         const initialDatePosted = params.get('datePosted') || '';
         const initialPage = parseInt(params.get('page') || '1', 10);
         const initialSources = params.get('source') ? params.get('source')!.split(',') : ['careers'];
@@ -674,8 +665,6 @@ export default function JobsPage() {
           setActiveLocation(initialLoc);
         }
         if (initialRemote) setRemoteOnly(true);
-        if (params.get('sortBy')) setSortBy(initialSortBy);
-        if (params.get('order')) setOrder(initialOrder);
         if (initialDatePosted) setDatePosted(initialDatePosted);
         if (params.get('page')) setCurrentPage(initialPage);
         if (params.get('source')) setSelectedSources(initialSources);
@@ -689,8 +678,8 @@ export default function JobsPage() {
         if (initialQ) canonicalCareersParams.set('q', initialQ);
         if (initialLoc) canonicalCareersParams.set('location', initialLoc);
         if (initialRemote) canonicalCareersParams.set('remote', 'true');
-        canonicalCareersParams.set('sortBy', initialSortBy === 'oldest' ? 'oldest' : 'latest');
-        canonicalCareersParams.set('order', initialSortBy === 'oldest' || initialOrder === 'asc' ? 'asc' : 'desc');
+        canonicalCareersParams.set('sortBy', 'latest');
+        canonicalCareersParams.set('order', 'desc');
         canonicalCareersParams.set('source', initialSources.join(','));
         canonicalCareersParams.set('sourceCategory', 'COMPANY_CAREER');
         if (initialJobTypes.length > 0) canonicalCareersParams.set('jobType', initialJobTypes.join(','));
@@ -847,11 +836,10 @@ export default function JobsPage() {
     if (locToUse) params.set('location', locToUse);
     if (remoteOnly) params.set('remote', 'true');
 
-    // Compute the effective sort mode.
-    const effectiveSortBy = sortBy === 'oldest' ? 'oldest' : sortBy === 'relevance' ? 'relevance' : 'latest';
-    const effectiveOrder = sortBy === 'oldest' ? 'asc' : 'desc';
-    params.set('sortBy', effectiveSortBy);
-    params.set('order', effectiveOrder);
+    // Sort controls were removed from the UI; the API ranks search results by
+    // relevance automatically when a query is present, recency otherwise.
+    params.set('sortBy', 'latest');
+    params.set('order', 'desc');
 
     // STRICT source separation — the careers tab always queries ONLY careers
     // jobs (the backend also enforces sourceCategory=COMPANY_CAREER). The live
@@ -960,7 +948,7 @@ export default function JobsPage() {
     }, 200);
     return () => { if (filterDebounceRef.current) clearTimeout(filterDebounceRef.current); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedSources, selectedJobTypes, selectedExpLevels, selectedSkills, datePosted, remoteOnly, sortBy, order]);
+  }, [selectedSources, selectedJobTypes, selectedExpLevels, selectedSkills, datePosted, remoteOnly]);
 
   const handlePageChange = (newPage: number) => {
     if (isRestricted && newPage > 2) return;
@@ -1083,6 +1071,35 @@ export default function JobsPage() {
     setSelectedSkills(prev => prev.filter(s => s !== skill));
   };
 
+  // Contextual no-results copy: reflects what the user actually searched for.
+  const noResultsTitle = activeQuery && activeLocation
+    ? `No active ${activeQuery} jobs in ${activeLocation} right now`
+    : activeQuery
+      ? `Jobs for this role aren't available right now`
+      : activeLocation
+        ? `No active jobs in ${activeLocation} right now`
+        : 'No jobs match your current filters';
+
+  const noResultsSubtext = activeQuery && activeLocation
+    ? `We couldn't find active openings for “${activeQuery}” in ${activeLocation}. Try a broader role, another location, or clear your filters to explore more opportunities.`
+    : activeQuery
+      ? `We couldn't find active openings matching “${activeQuery}”. Try a broader job title or explore related roles.`
+      : activeLocation
+        ? 'Try another location or broaden your search to nearby opportunities.'
+        : 'Try adjusting or clearing some filters to discover more opportunities.';
+
+  // True when the user has anything active worth clearing (sources count only
+  // when a non-default source is selected; ['careers'] is the default set).
+  const hasActiveFilters =
+    !!activeQuery ||
+    !!activeLocation ||
+    remoteOnly ||
+    !!datePosted ||
+    selectedJobTypes.length > 0 ||
+    selectedExpLevels.length > 0 ||
+    selectedSkills.length > 0 ||
+    selectedSources.some((src) => src !== 'careers');
+
   const clearAll = () => {
     trackGAEvent('job_filter', { filter_type: 'clear_all', filter_value: 'true' });
     setSelectedSources([]);
@@ -1094,8 +1111,6 @@ export default function JobsPage() {
     setActiveQuery('');
     setLocationInput('');
     setActiveLocation('');
-    setSortBy('latest');
-    setOrder('desc');
     setSkillMatchActive(false);
     setMatching(false);
     setMatchPage(1);
@@ -1571,8 +1586,10 @@ export default function JobsPage() {
                 {/* 2. Right Job Cards feed */}
                 <div className={cn("space-y-4", filtersCollapsed ? "lg:col-span-4" : "lg:col-span-3")}>
 
-                  {/* Header and Toolbar */}
-                  <div className="flex items-center justify-between bg-card/60 backdrop-blur-md p-3 rounded-2xl border border-border/85 shadow-sm">
+                  {/* Header and Toolbar. Result count is absolutely centered
+                      against the FULL toolbar width (left: 50% + translate(-50%))
+                      so button widths can never shift it. */}
+                  <div className="relative flex items-center justify-between bg-card/60 backdrop-blur-md p-3 rounded-2xl border border-border/85 shadow-sm">
 
                     {/* Mobile Filter toggle button */}
                     <Button
@@ -1601,8 +1618,8 @@ export default function JobsPage() {
                       {filtersCollapsed ? 'Show Filters' : 'Hide Filters'}
                     </Button>
 
-                    <div className="flex-1 flex justify-center px-2 sm:px-6 overflow-hidden">
-                      <p className="text-[11px] sm:text-xs text-muted-foreground font-semibold text-center truncate">
+                    <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 pointer-events-none">
+                      <p className="text-[11px] sm:text-xs text-muted-foreground font-semibold text-center whitespace-nowrap">
                         {profileLoading || loading ? (
                           'Searching opportunities...'
                         ) : (
@@ -1613,67 +1630,18 @@ export default function JobsPage() {
                       </p>
                     </div>
 
-                    <div className="flex items-center gap-3.5">
-                      {/* Sorting dropdown */}
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button variant="outline" size="sm" className="rounded-xl border-border h-9 font-medium gap-1 text-xs select-none hover:bg-accent touch-auto">
-                            Sort: {sortBy === 'oldest' ? 'Oldest Posted' : sortBy === 'relevance' ? 'Best Match' : 'Latest Posted'}
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="w-48 p-1.5 rounded-xl">
-                          <DropdownMenuCheckboxItem
-                            checked={sortBy === 'relevance'}
-                            onCheckedChange={() => {
-                              setSortBy('relevance');
-                              setOrder('desc');
-                            }}
-                            className="rounded-lg text-xs cursor-pointer"
-                          >
-                            Best Match (Relevance)
-                          </DropdownMenuCheckboxItem>
-                          <DropdownMenuCheckboxItem
-                            checked={sortBy === 'latest'}
-                            onCheckedChange={() => {
-                              setSortBy('latest');
-                              setOrder('desc');
-                            }}
-                            className="rounded-lg text-xs cursor-pointer"
-                          >
-                            Latest Posted
-                          </DropdownMenuCheckboxItem>
-                          <DropdownMenuCheckboxItem
-                            checked={sortBy === 'oldest'}
-                            onCheckedChange={() => {
-                              setSortBy('oldest');
-                              setOrder('asc');
-                            }}
-                            className="rounded-lg text-xs cursor-pointer"
-                          >
-                            Oldest Posted
-                          </DropdownMenuCheckboxItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-
-                      {/* Grid/List View switcher */}
-                      <div className="hidden sm:flex items-center gap-1">
+                    <div className="flex items-center gap-2 sm:gap-3.5">
+                      {hasActiveFilters ? (
                         <Button
-                          variant="ghost"
-                          size="icon"
-                          className={cn('rounded-xl w-8 h-8', viewMode === 'grid' && 'bg-accent')}
-                          onClick={() => setViewMode('grid')}
+                          variant="outline"
+                          size="sm"
+                          onClick={clearAll}
+                          className="rounded-xl border-border h-9 font-medium gap-1 text-xs select-none hover:bg-accent touch-auto"
                         >
-                          <LayoutGrid className="w-4 h-4" />
+                          <X className="w-3.5 h-3.5" />
+                          Clear
                         </Button>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className={cn('rounded-xl w-8 h-8', viewMode === 'list' && 'bg-accent')}
-                          onClick={() => setViewMode('list')}
-                        >
-                          <List className="w-4 h-4" />
-                        </Button>
-                      </div>
+                      ) : null}
                     </div>
                   </div>
 
@@ -1688,7 +1656,7 @@ export default function JobsPage() {
                       </div>
                     }
                   >
-                    <div className={cn('grid gap-4', viewMode === 'grid' ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1')}>
+                    <div className='grid gap-4 grid-cols-1 md:grid-cols-2'>
                       {(profileLoading || loading || (filterLoading && !staleRefresh)) ? (
                         Array.from({ length: 6 }).map((_, i) => (
                           <div key={i} className="card-premium p-6 rounded-2xl space-y-4 animate-pulse border border-border/40">
@@ -1759,23 +1727,19 @@ export default function JobsPage() {
                           </Button>
                         </div>
                       ) : displayedJobs.length === 0 ? (
-                        <div className="col-span-full flex flex-col items-center justify-center py-20 text-center bg-card/10 border border-dashed border-border/80 rounded-3xl p-8 space-y-4">
+                        <div className="col-span-full flex flex-col items-center justify-center py-16 text-center bg-card/10 border border-dashed border-border/80 rounded-3xl p-8 space-y-4">
                           <div className="w-16 h-16 rounded-2xl bg-muted flex items-center justify-center mb-2">
-                            <Activity className="w-8 h-8 text-muted-foreground" />
+                            <SearchX className="w-8 h-8 text-muted-foreground" />
                           </div>
                           <div className="space-y-1">
-                            <h3 className="font-semibold text-base">No jobs found</h3>
-                            <p className="text-muted-foreground text-xs max-w-xs mx-auto">
-                              {activeQuery && activeLocation
-                                ? `No jobs currently match “${activeQuery}” in ${activeLocation}. Try adjusting the role, location, or filters.`
-                                : activeQuery
-                                  ? `No jobs found for “${activeQuery}”. Try a related job title or broaden your search.`
-                                  : activeLocation
-                                    ? `No jobs are currently available for ${activeLocation}. Try another nearby location or expand your search area.`
-                                    : 'No aggregate jobs match your criteria. Try adjusting filters or clearing them.'}
-                            </p>
+                            <h3 className="font-semibold text-base">{noResultsTitle}</h3>
+                            <p className="text-muted-foreground text-xs max-w-sm mx-auto">{noResultsSubtext}</p>
                           </div>
-                          <Button onClick={clearAll} variant="outline" className="rounded-xl">Clear All Filters</Button>
+                          {hasActiveFilters ? (
+                            <Button onClick={clearAll} variant="outline" className="rounded-xl h-9 px-4 text-xs font-medium gap-1.5">
+                              <X className="w-3.5 h-3.5" /> Clear All Filters
+                            </Button>
+                          ) : null}
                         </div>
                       ) : (
                         <>
@@ -1866,8 +1830,6 @@ export default function JobsPage() {
                 setMobileFilters={setMobileFilters}
                 filtersCollapsed={filtersCollapsed}
                 setFiltersCollapsed={setFiltersCollapsed}
-                viewMode={viewMode}
-                setViewMode={setViewMode}
                 combinedJobsCount={combinedJobsCount}
                 initialUser={user}
                 initialSavedJobIds={savedJobIds}

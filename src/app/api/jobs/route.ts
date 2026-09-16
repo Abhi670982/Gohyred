@@ -4,7 +4,7 @@ import { validateJobsQuery } from "@/lib/api-validators";
 import { calculateRelevanceScore } from "@/lib/relevance";
 import { calculateCandidateSuitability } from "@/lib/candidate-suitability";
 import { KNOWN_JOB_PORTAL_PROVIDERS } from "@/lib/source-category";
-import { JOB_LIST_SELECT, LIGHT_JOB_LIST_SELECT, techRoleFallbackScore } from "@/lib/pipeline";
+import { techRoleFallbackScore } from "@/lib/pipeline";
 import { dedupeDbJobs } from "@/lib/job-identity";
 import { classifyJobDepartment } from "@/lib/departments";
 import { getActiveJobWhereClause } from "@/lib/job-freshness";
@@ -26,8 +26,7 @@ import {
   SEARCH_INTENT_STOP_WORDS,
 } from "@/lib/taxonomy";
 import { expandLocationTerms } from "@/lib/location-aliases";
-import { ES_ENABLED } from "@/lib/search/es-client";
-import { tryEsFastPath } from "@/lib/search/search-service";
+import { buildStructuredSearchSql, type StructuredSearchParams } from "@/lib/search-relevance";
 
 export const dynamic = "force-dynamic";
 
@@ -148,260 +147,6 @@ export async function POST(req: NextRequest) {
 }
 
 // ─── Shared helper: build query conditions from search params ───────────────
-function buildQueryConditions(params: {
-  q: string; source: string; location: string; jobType: string;
-  experienceLevel: string; remote: string; skills: string; postedAfter: string;
-  category: string; department: string; datePosted: string;
-  isProUser: boolean; allowedSources: string[] | null; requestedSources: string[];
-  requestedCategory: JobSourceCategory | null; rawCategoryParam: string;
-  isRelevanceMode: boolean;
-  parsedIntent?: ParsedQueryIntent;
-}): { conditions: Prisma.JobWhereInput; datePosted: string } {
-  const {
-    q, source, location, jobType, experienceLevel, remote, skills,
-    postedAfter, category, department, datePosted: datePostedParam,
-    isProUser, allowedSources, requestedSources, requestedCategory,
-    rawCategoryParam, isRelevanceMode, parsedIntent,
-  } = params;
-
-  const andConditions: Prisma.JobWhereInput[] = [];
-  const PORTAL_SOURCES = Array.from(KNOWN_JOB_PORTAL_PROVIDERS);
-
-  // 1. Full-text search augmented with deterministic query intent
-  if (q) {
-    const qTrimmed = q.trim();
-    const qVariants = new Set<string>([qTrimmed]);
-    const qLower = qTrimmed.toLowerCase();
-    if (qLower.includes("full stack")) {
-      qVariants.add(qTrimmed.replace(/full\s+stack/gi, "Fullstack"));
-    } else if (qLower.includes("fullstack")) {
-      qVariants.add(qTrimmed.replace(/fullstack/gi, "Full Stack"));
-    }
-    if (qLower.includes("front end")) {
-      qVariants.add(qTrimmed.replace(/front\s+end/gi, "Frontend"));
-    } else if (qLower.includes("frontend")) {
-      qVariants.add(qTrimmed.replace(/frontend/gi, "Front End"));
-    }
-    if (qLower.includes("back end")) {
-      qVariants.add(qTrimmed.replace(/back\s+end/gi, "Backend"));
-    } else if (qLower.includes("backend")) {
-      qVariants.add(qTrimmed.replace(/backend/gi, "Back End"));
-    }
-
-    const textOrConditions: Prisma.JobWhereInput[] = [];
-    for (const v of qVariants) {
-      textOrConditions.push(
-        { title: { contains: v, mode: "insensitive" } },
-        { company: { contains: v, mode: "insensitive" } },
-        { description: { contains: v, mode: "insensitive" } }
-      );
-    }
-
-    const occupations =
-      parsedIntent?.occupations && parsedIntent.occupations.length > 0
-        ? parsedIntent.occupations
-        : parsedIntent?.occupation
-        ? [parsedIntent.occupation]
-        : [];
-
-    for (const occ of occupations) {
-      textOrConditions.push({
-        title: { contains: occ.canonicalTitle, mode: "insensitive" },
-      });
-      if (occ.canonicalTitle.toLowerCase().includes("full stack")) {
-        textOrConditions.push({
-          title: { contains: occ.canonicalTitle.replace(/full\s+stack/gi, "Fullstack"), mode: "insensitive" },
-        });
-      }
-      if (occ.name !== occ.canonicalTitle) {
-        textOrConditions.push({
-          title: { contains: occ.name, mode: "insensitive" },
-        });
-        if (occ.name.toLowerCase().includes("full stack")) {
-          textOrConditions.push({
-            title: { contains: occ.name.replace(/full\s+stack/gi, "Fullstack"), mode: "insensitive" },
-          });
-        }
-      }
-    }
-
-    if (occupations.length === 0 && parsedIntent?.profession?.departmentCode) {
-      textOrConditions.push({
-        department: parsedIntent.profession.departmentCode,
-      });
-    }
-
-    if (parsedIntent?.skills && parsedIntent.skills.length > 0) {
-      const skillVariations: string[] = [];
-      for (const s of parsedIntent.skills) {
-        skillVariations.push(s, s.toLowerCase(), s.toUpperCase());
-        skillVariations.push(s.charAt(0).toUpperCase() + s.slice(1).toLowerCase());
-      }
-      textOrConditions.push({
-        skills: { hasSome: Array.from(new Set(skillVariations)) },
-      });
-    }
-
-    // Strict multi-token AND intersection for non-stopword tokens (e.g. "terraform devops")
-    const searchTokens = q
-      .toLowerCase()
-      .replace(/[|/•·–—,;:()[\]\\-]/g, " ")
-      .split(/\s+/)
-      .map((t) => t.trim())
-      .filter((t) => t.length > 1 && !SEARCH_INTENT_STOP_WORDS.has(t));
-
-    if (searchTokens.length > 1) {
-      const tokenAndConditions: Prisma.JobWhereInput[] = searchTokens.map((token) => {
-        const tokenVariations = [token, token.toUpperCase(), token.charAt(0).toUpperCase() + token.slice(1)];
-        return {
-          OR: [
-            { title: { contains: token, mode: "insensitive" } },
-            { description: { contains: token, mode: "insensitive" } },
-            { skills: { hasSome: tokenVariations } },
-          ],
-        };
-      });
-
-      textOrConditions.push({ AND: tokenAndConditions });
-    } else if (searchTokens.length === 1 && searchTokens[0] !== q.trim().toLowerCase()) {
-      const token = searchTokens[0];
-      const tokenVariations = [token, token.toUpperCase(), token.charAt(0).toUpperCase() + token.slice(1)];
-      textOrConditions.push(
-        { title: { contains: token, mode: "insensitive" } },
-        { description: { contains: token, mode: "insensitive" } },
-        { skills: { hasSome: tokenVariations } }
-      );
-    }
-
-    andConditions.push({ OR: textOrConditions });
-  }
-
-  // 2. Source-category separation
-  if (requestedCategory) {
-    if (requestedCategory === JobSourceCategory.COMPANY_CAREER) {
-      andConditions.push({
-        OR: [
-          { sourceCategory: JobSourceCategory.COMPANY_CAREER },
-          { AND: [{ source: "careers" }, { sourceCategory: null }] },
-        ],
-      });
-    } else {
-      andConditions.push({
-        OR: [
-          { sourceCategory: JobSourceCategory.JOB_PORTAL },
-          { AND: [{ source: { in: PORTAL_SOURCES } }, { sourceCategory: null }] },
-        ],
-      });
-    }
-  }
-
-  // 3. Source filter with subscription gating
-  if (!isProUser && allowedSources) {
-    if (source) {
-      const validSources = requestedSources.filter((s) => allowedSources!.includes(s));
-      andConditions.push({ source: { in: validSources.length > 0 ? validSources : allowedSources } });
-    } else {
-      andConditions.push({ source: { in: allowedSources } });
-    }
-  } else if (source) {
-    andConditions.push({ source: { in: requestedSources } });
-  }
-
-  // 4. Location
-  if (location) {
-    const locTerms = expandLocationTerms(location);
-    const locOrConditions: Prisma.JobWhereInput[] = [];
-    for (const term of locTerms) {
-      locOrConditions.push(
-        { location: { contains: term, mode: "insensitive" } },
-        { city: { contains: term, mode: "insensitive" } },
-        { country: { contains: term, mode: "insensitive" } }
-      );
-    }
-    andConditions.push({ OR: locOrConditions });
-  }
-
-  // 5. Job type
-  if (jobType) {
-    const types = jobType.split(",").map((t) => t.trim().toLowerCase());
-    const mappedTypes = types.map((t) => t === "full-time" ? "full_time" : t === "part-time" ? "part_time" : t);
-    andConditions.push({ OR: [{ type: { in: mappedTypes as JobType[] } }, { jobType: { in: types } }] });
-  }
-
-  // 6. Experience level
-  if (experienceLevel) {
-    const levels = experienceLevel.split(",").map((l) => l.trim().toLowerCase());
-    andConditions.push({ experienceLevel: { in: levels as ExperienceLevel[] } });
-  }
-
-  // 7. Department
-  if (department) {
-    const departments = department.split(",").map((d) => d.trim().toUpperCase()).filter(Boolean);
-    if (departments.length === 1) andConditions.push({ department: departments[0] });
-    else if (departments.length > 1) andConditions.push({ department: { in: departments } });
-  }
-
-  // 8. Remote
-  if (remote === "true") {
-    andConditions.push({
-      OR: [
-        { isRemote: true },
-        { locationType: "remote" },
-        { location: { contains: "remote", mode: "insensitive" } },
-      ],
-    });
-  }
-
-  // 9. Skills filter (only for non-relevance mode)
-  if (skills && !isRelevanceMode) {
-    const skillList = skills.split(",").map((s) => s.trim()).filter(Boolean);
-    if (skillList.length > 0) {
-      const variations: string[] = [];
-      for (const skill of skillList) {
-        variations.push(skill, skill.toLowerCase(), skill.toUpperCase());
-        variations.push(skill.charAt(0).toUpperCase() + skill.slice(1).toLowerCase());
-      }
-      andConditions.push({
-        OR: [
-          ...skillList.map((s) => ({ matchedSkill: { equals: s, mode: "insensitive" as const } })),
-          { skills: { hasSome: Array.from(new Set(variations)) } },
-        ],
-      });
-    }
-  }
-
-  // 10. Date posted filter
-  const clockSkewTolerance = new Date(Date.now() + 5 * 60 * 1000);
-  let dateLimit: Date | null = null;
-  if (datePostedParam) {
-    const d = new Date();
-    if (datePostedParam === "24h") d.setHours(d.getHours() - 24);
-    else if (datePostedParam === "3d") d.setDate(d.getDate() - 3);
-    else if (datePostedParam === "7d") d.setDate(d.getDate() - 7);
-    else if (datePostedParam === "30d") d.setDate(d.getDate() - 30);
-    dateLimit = d;
-  } else if (postedAfter) {
-    const parsed = new Date(postedAfter);
-    if (!isNaN(parsed.getTime())) dateLimit = parsed;
-  }
-  if (dateLimit) {
-    andConditions.push({ postedAtDate: { gte: dateLimit, lte: clockSkewTolerance } });
-  }
-
-  // 11. Category
-  if (category) {
-    andConditions.push({ category: { contains: category, mode: "insensitive" } });
-  }
-
-  // 12. Active jobs only
-  andConditions.push(getActiveJobWhereClause());
-
-  return {
-    conditions: andConditions.length > 0 ? { AND: andConditions } : {},
-    datePosted: datePostedParam,
-  };
-}
-
 // ─── GET - Read Jobs ───────────────────────────────────────────────────────
 export async function GET(req: NextRequest) {
   const tracker = new JobsDiagnosticsTracker("/api/jobs", req);
@@ -455,13 +200,28 @@ export async function GET(req: NextRequest) {
     // skipping all auth, permission, and profile DB queries.
     // ════════════════════════════════════════════════════════════════════
     if (!isRelevanceMode && !isMatchSkillsRequest) {
-      // Quick userId peek from Clerk (no DB) — needed only for cache key tier separation
+      // Resolve REAL permissions before the cache key: a Pro-only result set
+      // must never be stored under (or served from) an anonymous key.
+      let allowedSources: string[] | null = ["linkedin", "wellfound", "indeed", "internshala", "foundit", "naukri", "careers", "company_career"];
       let cacheTierSuffix = "anon";
       try {
         const { auth } = await import("@clerk/nextjs/server");
         const authData = await tracker.time("clerk_auth_peek", () => auth());
-        if (authData?.userId) cacheTierSuffix = "pro"; // optimistic — we cache pro tier on any auth
-      } catch { /* no Clerk → anon tier */ }
+        if (authData?.userId) {
+          const { getOrCreateMongoUser } = await import("@/lib/auth-sync");
+          const { getPermittedJobSources } = await import("@/lib/subscription");
+          const authUser = await tracker.time("auth_user_lookup", () => getOrCreateMongoUser(), true);
+          const perms = authUser ? await tracker.time("subscription_lookup", () => getPermittedJobSources(authUser.id), true) : null;
+          if (perms?.isPro) {
+            cacheTierSuffix = "pro";
+            allowedSources = null;
+          } else {
+            cacheTierSuffix = "free";
+            allowedSources = perms?.allowedSources ?? allowedSources;
+          }
+        }
+      } catch { /* no Clerk → anon/free tier */ }
+      const tierKey = cacheTierSuffix === "pro" ? "pro" : `free:${(allowedSources ?? []).slice().sort().join(",")}`;
 
       const [globalVersion, sourceCat] = await tracker.time("cache_versions_lookup", () => Promise.all([
         getJobsVersion(),
@@ -471,35 +231,9 @@ export async function GET(req: NextRequest) {
 
       const isSortOldest = (sortBy as string) === 'oldest' || searchParams.get('order') === 'asc';
 
-      // ── ELASTICSEARCH FAST PATH (flag-gated) ─────────────────────────────
-      // Resolves real permissions → tier-isolated Redis key → ONE ES search.
-      // Returns null (legacy path continues unchanged) when ES is disabled
-      // (default), unconfigured, or failing — never a DB-wide scan.
-      if (ES_ENABLED) {
-        const esResult = await tryEsFastPath({
-          q, source, location, jobType, experienceLevel, remote, skills,
-          postedAfter, category, department, datePosted,
-          rawCategoryParam, requestedSources, requestedCategory,
-          cacheTier: cacheTierSuffix as "anon" | "pro",
-          sortBy: sortBy as string, order: isSortOldest ? "asc" : "desc",
-          page, limit,
-          tracker: {
-            time: (name, fn, throwOnError) => tracker.time(name, fn, throwOnError),
-            incCacheOp: (n) => tracker.incCacheOp(n),
-          },
-        });
-        if (esResult) {
-          const resp = NextResponse.json({ success: true, ...esResult });
-          resp.headers.set("Cache-Control", "private, no-store");
-          resp.headers.set("X-Search-Engine", "elasticsearch");
-          return tracker.applyHeaders(resp);
-        }
-        // ES unavailable → bounded legacy path below handles the request.
-      }
-
       const cacheKey = buildJobsCacheKey({
         version: globalVersion, sourceVersion: sourceCat,
-        source: source || "all", category: rawCategoryParam || "all",
+        source: tierKey, category: rawCategoryParam || "all",
         query: q, location, skills, remote, jobType,
         experience: experienceLevel, datePosted, department,
         sortBy: sortBy as string, order: isSortOldest ? "asc" : "desc",
@@ -528,47 +262,25 @@ export async function GET(req: NextRequest) {
           incMetric("staleHit");
           if (tracker.enabled) console.log(`[jobs-cache] key=${cacheKey.slice(0, 60)}.. hit=stale tier=${cacheTierSuffix} age=${Math.round(ageSec)}s`);
           fireBackgroundRefresh(cacheKey, async () => {
-            // Background refresh uses DEFAULT (anon) source permissions — no Clerk/MongoDB auth.
-            // This is safe because: (1) cache key is user-agnostic, (2) the next real
-            // request will produce correctly-permissioned results, (3) anon sources
-            // are a superset that covers all users' needs for background data freshness.
-            const bgAllowed = ["linkedin", "wellfound", "indeed", "internshala", "foundit", "naukri", "careers", "company_career"] as string[];
-            const bgConditions = buildQueryConditions({
-              q, source, location, jobType, experienceLevel, remote, skills,
-              postedAfter, category, department, datePosted,
-              isProUser: false, allowedSources: bgAllowed, requestedSources, requestedCategory,
-              rawCategoryParam, isRelevanceMode: false,
+            // Background refresh re-runs the SAME tier-keyed search (same
+            // permissions as the cache key) — results can never leak across
+            // permission tiers.
+            const { pageSql: bgPageSql, totalSql: bgTotalSql } = buildStructuredSearchSql({
+              q, location, skills, remote, jobType, experienceLevel,
+              datePosted, postedAfter, category, department,
+              source, allowedSources,
+              page, limit,
+              sortBy: isSortOldest ? "oldest" : "latest",
+              order: isSortOldest ? "asc" : "desc",
               parsedIntent,
             });
-
-            const bgCountCacheKey = buildJobsCountCacheKey({
-              version: globalVersion, sourceVersion: sourceCat,
-              source: source || "all", category: rawCategoryParam || "all",
-              query: q, location, skills, remote: remote || "",
-              jobType, experience: experienceLevel, datePosted, department,
-              postedAfter,
-            });
-            const bgCachedCount = await getCachedCount(bgCountCacheKey);
-
-            const [total, dbJobs] = await Promise.all([
-              bgCachedCount !== null
-                ? Promise.resolve(bgCachedCount)
-                : prisma.job.count({ where: bgConditions.conditions }),
-              prisma.job.findMany({
-                where: bgConditions.conditions, select: LIGHT_JOB_LIST_SELECT,
-                orderBy: isSortOldest
-                  ? [{ postedAtDate: { sort: "asc", nulls: "last" } }, { id: "asc" }]
-                  : [{ postedAtDate: { sort: "desc", nulls: "last" } }, { id: "desc" }],
-                skip: (page - 1) * limit, take: limit,
-              }),
+            const [bgCountRows, bgRows] = await Promise.all([
+              prisma.$queryRaw`${bgTotalSql}` as unknown as { total: number }[],
+              prisma.$queryRaw`${bgPageSql}` as unknown as Record<string, unknown>[],
             ]);
-
-            const effectiveTotal = Math.max(total, dbJobs.length);
-            if (bgCachedCount === null || (bgCachedCount === 0 && dbJobs.length > 0)) {
-              await setCachedCount(bgCountCacheKey, effectiveTotal);
-            }
-
-            return { data: dbJobs.map(mapJobListJob), total: effectiveTotal, page, totalPages: Math.ceil(effectiveTotal / limit) || 1 };
+            const total = bgCountRows[0]?.total ?? 0;
+            const dbJobs = bgRows as unknown as Parameters<typeof mapJobListJob>[0][];
+            return { data: dbJobs.map(mapJobListJob), total, page, totalPages: Math.ceil(total / limit) || 1 };
           });
           const effectiveCachedTotal = Math.max(cached.total, (cached.data || []).length);
           const resp = NextResponse.json({ success: true, data: cached.data, total: effectiveCachedTotal, page: cached.page, totalPages: Math.ceil(effectiveCachedTotal / limit) || cached.totalPages });
@@ -596,30 +308,31 @@ export async function GET(req: NextRequest) {
         }
       }
 
-      // Now we need auth for DB query (subscription gating)
+      // Permissions were already resolved before the cache key (tierKey) —
+      // reuse them for the MISS query. No second auth round-trip.
       try {
-        const { getOrCreateMongoUser } = await import("@/lib/auth-sync");
-        const authUser = await tracker.time("auth_user_lookup", () => getOrCreateMongoUser(), true);
-        const { getPermittedJobSources } = await import("@/lib/subscription");
-        const permsResult = authUser
-          ? await tracker.time("subscription_lookup", () => getPermittedJobSources(authUser.id), true)
-          : { isPro: false, allowedSources: ["linkedin", "wellfound", "indeed", "internshala", "foundit", "naukri", "careers", "company_career"] as string[] | null };
-        const isProUser = authUser ? permsResult.isPro : false;
-        const allowedSources = authUser ? permsResult.allowedSources : ["linkedin", "wellfound", "indeed", "internshala", "foundit", "naukri", "careers", "company_career"];
+        const qIntent = parsedIntent;
+        const effectiveSortBy = isRelevanceMode ? "relevance" : isSortOldest ? "oldest" : "latest";
 
-        const queryConditions = buildQueryConditions({
-          q, source, location, jobType, experienceLevel, remote, skills,
-          postedAfter, category, department, datePosted,
-          isProUser, allowedSources, requestedSources, requestedCategory,
-          rawCategoryParam, isRelevanceMode: false,
-          parsedIntent,
-        });
+        // Structured search: ONE parameterized SQL pair (page + exact total)
+        // with permission clamping, structured location/remote, canonical skill
+        // aliases and weighted relevance ranking.
+        const searchParamsSql: StructuredSearchParams = {
+          q, location, skills, remote, jobType, experienceLevel,
+          datePosted, postedAfter, category, department,
+          source, allowedSources,
+          page, limit,
+          sortBy: effectiveSortBy,
+          order: isSortOldest ? "asc" : "desc",
+          parsedIntent: qIntent,
+        };
+        const { pageSql, totalSql } = buildStructuredSearchSql(searchParamsSql);
 
-        // Check count cache — avoids repeated COUNT(*) when navigating between pages
-        // or switching sort order with the same filters. Count is filter-dependent, not page/sort-dependent.
+        // Count cache: filter-dependent, not page/sort-dependent — include the
+        // permission tier so counts can never leak across tiers.
         const countCacheKey = buildJobsCountCacheKey({
           version: globalVersion, sourceVersion: sourceCat,
-          source: source || "all", category: rawCategoryParam || "all",
+          source: tierKey, category: rawCategoryParam || "all",
           query: q, location, skills, remote: remote || "",
           jobType, experience: experienceLevel, datePosted, department,
           postedAfter,
@@ -627,37 +340,30 @@ export async function GET(req: NextRequest) {
         const cachedCount = await tracker.time("count_cache_lookup", () => getCachedCount(countCacheKey));
         tracker.incCacheOp(1);
 
-        let countPromise: Promise<number>;
-        if (cachedCount !== null) {
-          tracker.timeSync("count_cache_hit", () => cachedCount);
-          countPromise = Promise.resolve(cachedCount);
-        } else {
-          tracker.timeSync("count_cache_miss", () => null);
-          countPromise = tracker.time("count_query", () => prisma.job.count({ where: queryConditions.conditions }), true);
-        }
+        const countPromise: Promise<number> = cachedCount !== null
+          ? Promise.resolve(cachedCount)
+          : tracker.time("count_query", async () => {
+              const rows = await prisma.$queryRaw`${totalSql}` as unknown as { total: number }[];
+              return rows[0]?.total ?? 0;
+            }, true);
 
-        const findManyPromise = tracker.time("jobs_findMany", () => prisma.job.findMany({
-          where: queryConditions.conditions, select: LIGHT_JOB_LIST_SELECT,
-          orderBy: isSortOldest
-            ? [{ postedAtDate: { sort: "asc", nulls: "last" } }, { id: "asc" }]
-            : [{ postedAtDate: { sort: "desc", nulls: "last" } }, { id: "desc" }],
-          skip: (page - 1) * limit, take: limit,
-        }), true);
+        const findManyPromise = tracker.time("jobs_findMany", async () => {
+          const rows = await prisma.$queryRaw`${pageSql}` as unknown as Record<string, unknown>[];
+          return rows as unknown as Parameters<typeof mapJobListJob>[0][];
+        }, true);
 
         const [total, dbJobs] = await tracker.time("parallel_jobs_data_wall", () => Promise.all([countPromise, findManyPromise]));
 
-        const effectiveTotal = Math.max(total, dbJobs.length);
-        // Store count in cache for future page navigations or sort changes with same filters
-        if (cachedCount === null || (cachedCount === 0 && dbJobs.length > 0)) {
-          await tracker.time("count_cache_write", () => setCachedCount(countCacheKey, effectiveTotal));
+        if (cachedCount === null) {
+          await tracker.time("count_cache_write", () => setCachedCount(countCacheKey, total));
           tracker.incCacheOp(1);
         }
-        const totalPages = Math.ceil(effectiveTotal / limit) || 1;
+        const totalPages = Math.ceil(total / limit) || 1;
         const jobs = tracker.timeSync("response_processing", () => dbJobs.map(mapJobListJob));
-        await tracker.time("cache_write", () => setCachedJobs(cacheKey, { data: jobs, total: effectiveTotal, page, totalPages, createdAt: Date.now() }));
+        await tracker.time("cache_write", () => setCachedJobs(cacheKey, { data: jobs, total, page, totalPages, createdAt: Date.now() }));
         tracker.incCacheOp(1);
 
-        const resp = NextResponse.json({ success: true, data: jobs, total: effectiveTotal, page, totalPages });
+        const resp = NextResponse.json({ success: true, data: jobs, total, page, totalPages });
         resp.headers.set("Cache-Control", "private, no-store");
         resp.headers.set("X-Jobs-Version", globalVersion);
         resp.headers.set("X-Jobs-Source-Version", sourceCat);
@@ -673,7 +379,6 @@ export async function GET(req: NextRequest) {
     // ════════════════════════════════════════════════════════════════════
     const { getOrCreateMongoUser } = await import("@/lib/auth-sync");
     const authUser = await tracker.time("auth_user_lookup", () => getOrCreateMongoUser(), true);
-    let isProUser = false;
     let allowedSources: string[] | null = null;
 
     const { getPermittedJobSources } = await import("@/lib/subscription");
@@ -721,18 +426,13 @@ export async function GET(req: NextRequest) {
     // ── Await parallel auth queries ────────────────────────────────────
     const [permissionsResult, userProfile] = await tracker.time("parallel_perms_profile_wall", () => Promise.all([permissionsPromise, profilePromise]));
     if (authUser) {
-      isProUser = permissionsResult.isPro;
+      void permissionsResult.isPro;
       allowedSources = permissionsResult.allowedSources;
     } else {
       allowedSources = ["linkedin", "wellfound", "indeed", "internshala", "foundit", "naukri", "careers", "company_career"];
     }
 
-    // ── Relevance mode disabled ────────────────────────────────────────
-    if (isRelevanceMode && !source && rawCategoryParam !== "COMPANY_CAREER") {
-      return tracker.applyHeaders(NextResponse.json({ success: false, disabled: true, error: "Relevance sorting is temporarily unavailable." }, { status: 503 }));
-    }
-
-    // ── Resolve user skills (for personalized scoring if needed later) ─
+    // ── Resolve user skills (for personalized scoring) ─────────────────
     let userResumeSkills: string[] = [];
     if (userProfile && userProfile.skills.length > 0) {
       userResumeSkills = userProfile.skills.map((s) => s.name);
@@ -741,27 +441,28 @@ export async function GET(req: NextRequest) {
       userResumeSkills = skills.split(",").map((s) => s.trim()).filter(Boolean);
     }
 
-    // ── Relevance mode (disabled, preserved for future) ────────────────
-    const { MAX_SAFE_QUERY_LIMIT } = await import("@/lib/pipeline");
-    const queryConditions = buildQueryConditions({
-      q, source, location, jobType, experienceLevel, remote, skills,
-      postedAfter, category, department, datePosted,
-      isProUser, allowedSources, requestedSources, requestedCategory,
-      rawCategoryParam, isRelevanceMode,
+    // ── Relevance mode (search: relevance-ranked, DB-side) ────────────
+    const { pageSql: relPageSql, totalSql: relTotalSql } = buildStructuredSearchSql({
+      q, location, skills, remote, jobType, experienceLevel,
+      datePosted, postedAfter, category, department,
+      source, allowedSources,
+      page, limit,
+      sortBy: "relevance",
+      order: "desc",
       parsedIntent,
     });
-    const allCandidateJobs = await tracker.time("relevance_candidate_query", () => prisma.job.findMany({
-      where: queryConditions.conditions, select: JOB_LIST_SELECT,
-      orderBy: [{ postedAtDate: { sort: "desc", nulls: "last" } }, { id: "desc" }], take: MAX_SAFE_QUERY_LIMIT,
-    }), true);
-
+    const [relCountRows, relRows] = await Promise.all([
+      tracker.time("relevance_count_query", async () => (prisma.$queryRaw`${relTotalSql}` as unknown as { total: number }[]), true),
+      tracker.time("relevance_page_query", async () => (prisma.$queryRaw`${relPageSql}` as unknown as Record<string, unknown>[]), true),
+    ]);
+    const relTotal = relCountRows[0]?.total ?? 0;
     const deduped = tracker.timeSync("relevance_dedupe", () => {
-      const { unique } = dedupeDbJobs(allCandidateJobs);
+      const { unique } = dedupeDbJobs(relRows as unknown as Parameters<typeof dedupeDbJobs>[0]);
       return unique;
     });
 
     const scoredJobs = tracker.timeSync("relevance_scoring", () => {
-      return deduped.map((job) => {
+      return deduped.map((job: any) => {
         const suitability = calculateCandidateSuitability(
           { title: job.title, company: job.company, skills: job.skills, description: job.description, requirements: job.requirements, postedAtDate: job.postedAtDate },
           { userSkills: userResumeSkills }
@@ -794,11 +495,10 @@ export async function GET(req: NextRequest) {
       });
     });
 
-    const total = scoredJobs.length;
-    const totalPages = Math.ceil(total / limit);
+    const totalPages = Math.ceil(relTotal / limit);
     const data = tracker.timeSync("response_processing", () => scoredJobs.slice((page - 1) * limit, page * limit).map(mapJobListJob));
 
-    return tracker.applyHeaders(NextResponse.json({ success: true, data, total, page, totalPages }));
+    return tracker.applyHeaders(NextResponse.json({ success: true, data, total: relTotal, page, totalPages }));
 
   } catch (error: unknown) {
     const errorMessage = error instanceof Error ? error.message : "Something went wrong";
@@ -858,9 +558,6 @@ export async function PUT(req: NextRequest) {
     else if (type === "part-time") dataToUpdate.type = "part_time";
     else if (type) dataToUpdate.type = type;
     const updatedJob = await prisma.job.update({ where: { id }, data: dataToUpdate });
-    // Keep the derived ES search document in sync (no-op when ES disabled; never blocks/throws).
-    const { syncJobsToIndexAsync } = await import("@/lib/search/es-index");
-    syncJobsToIndexAsync([updatedJob.id]);
     return NextResponse.json({ success: true, data: { _id: updatedJob.id, title: updatedJob.title, company: updatedJob.company, location: updatedJob.location, salary: updatedJob.salary, description: updatedJob.description, source: updatedJob.source, applyUrl: updatedJob.applyUrl, postedAt: updatedJob.postedAt, postedAtDate: updatedJob.postedAtDate, createdAt: updatedJob.createdAt, updatedAt: updatedJob.updatedAt } });
   } catch (error: unknown) {
     return safeErrorResponse(error, "Failed to update job");
@@ -875,9 +572,6 @@ export async function DELETE(req: NextRequest) {
     const id = searchParams.get("id");
     if (!id || typeof id !== "string") return NextResponse.json({ success: false, error: "Job id is required" }, { status: 400 });
     const deletedJob = await prisma.job.delete({ where: { id } });
-    // Remove the derived ES search document (no-op when ES disabled; never blocks/throws).
-    const { removeJobsFromIndex } = await import("@/lib/search/es-index");
-    void removeJobsFromIndex([deletedJob.id]).catch(() => {});
     return NextResponse.json({ success: true, data: { _id: deletedJob.id, title: deletedJob.title, company: deletedJob.company, location: deletedJob.location, salary: deletedJob.salary, description: deletedJob.description, source: deletedJob.source, applyUrl: deletedJob.applyUrl, postedAt: deletedJob.postedAt, postedAtDate: deletedJob.postedAtDate, createdAt: deletedJob.createdAt, updatedAt: deletedJob.updatedAt }, message: "Job deleted successfully" });
   } catch (error: unknown) {
     return safeErrorResponse(error, "Failed to delete job");
