@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ingestStartupsFromJobs, isIngestionNeeded } from "@/lib/startup-radar/startup-ingestion";
 import { getPublicStartupsDataset } from "@/lib/startup-radar/service";
+import { invalidateStartupRadarCache, getSyncCacheMeta } from "@/lib/startup-radar/cache";
 
 export const dynamic = "force-dynamic";
 
@@ -60,6 +61,11 @@ async function triggerIngestionIfNeeded(): Promise<void> {
 export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
+
+    const refresh = searchParams.get("refresh") === "true";
+    if (refresh) {
+      await invalidateStartupRadarCache();
+    }
 
     const search = (searchParams.get("search") || "").trim().toLowerCase();
     const area = (searchParams.get("area") || "").trim().toLowerCase();
@@ -133,9 +139,30 @@ export async function GET(req: NextRequest) {
 
     const totalCount = filtered.length;
 
+    // Generate ETag from cache timestamp + filtered count + query parameters
+    const cacheMeta = getSyncCacheMeta();
+    const queryHash = Buffer.from(
+      `${search}:${regionFilter}:${sector}:${fundingStage}:${hiringOnly}:${mode}:${page}:${limit}`
+    ).toString("base64url");
+    const etag = `W/"sr-${cacheMeta.cachedAt || 0}-${totalCount}-${queryHash}"`;
+
+    // Check If-None-Match header for HTTP 304 Not Modified (0 bytes body, zero egress)
+    const ifNoneMatch = req.headers.get("if-none-match");
+    if (ifNoneMatch && ifNoneMatch === etag) {
+      return new Response(null, {
+        status: 304,
+        headers: {
+          "ETag": etag,
+          "Cache-Control": isDatasetMode
+            ? "public, max-age=300, s-maxage=3600, stale-while-revalidate=86400"
+            : "public, max-age=120, s-maxage=1800, stale-while-revalidate=86400",
+        },
+      });
+    }
+
     if (isDatasetMode) {
       // Dataset mode: return ALL filtered startups (for map initial load)
-      return NextResponse.json({
+      const response = NextResponse.json({
         success: true,
         data: filtered,
         pagination: {
@@ -151,11 +178,14 @@ export async function GET(req: NextRequest) {
           mode: "dataset",
         },
       });
+      response.headers.set("ETag", etag);
+      response.headers.set("Cache-Control", "public, max-age=300, s-maxage=3600, stale-while-revalidate=86400");
+      return response;
     }
 
     const paginatedData = filtered.slice((page - 1) * limit, page * limit);
 
-    return NextResponse.json({
+    const response = NextResponse.json({
       success: true,
       data: paginatedData,
       pagination: {
@@ -170,6 +200,9 @@ export async function GET(req: NextRequest) {
         cached: true,
       },
     });
+    response.headers.set("ETag", etag);
+    response.headers.set("Cache-Control", "public, max-age=120, s-maxage=1800, stale-while-revalidate=86400");
+    return response;
   } catch (error: unknown) {
     const errorMessage = error instanceof Error ? error.message : "Failed to fetch startups";
     console.error("[Startup Radar API Error]:", errorMessage);

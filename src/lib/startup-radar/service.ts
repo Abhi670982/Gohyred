@@ -65,9 +65,9 @@ async function buildPublicEntries(rows: Array<Record<string, any>>): Promise<Sta
         entry.longitude = marker.longitude;
         if (marker.city) entry.city = marker.city;
         if (marker.address) entry.location = marker.address;
-      } else if (s.dataSource === "crawler") {
-        entry.latitude = null;
-        entry.longitude = null;
+      } else {
+        entry.latitude = s.latitude ?? null;
+        entry.longitude = s.longitude ?? null;
       }
       entry.hiring = (s.activeJobCount || 0) > 0;
       entry.createdAt = s.createdAt instanceof Date ? s.createdAt.toISOString() : String(s.createdAt);
@@ -77,12 +77,13 @@ async function buildPublicEntries(rows: Array<Record<string, any>>): Promise<Sta
 }
 
 export async function rebuildPublicDataset(): Promise<Startup[]> {
-  // Fetch verified startups, crawler-discovered startups, or startups with verified registry locations
+  // Fetch verified startups, crawler-discovered startups, imported startups, or startups with verified registry locations
   const startups = await prisma.startup.findMany({
     where: {
       OR: [
         { verified: true },
         { dataSource: "crawler" },
+        { dataSource: "imported" },
         { locations: { some: { isRadarEligible: true } } },
       ],
     },

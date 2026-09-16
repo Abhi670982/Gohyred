@@ -214,8 +214,23 @@ export async function ingestStartupsFromJobs(): Promise<{
 
       const domain = getCanonicalCompanyDomain(company.name) || null;
       const website = domain ? `https://${domain}` : null;
+      const logoUrl = company.logoUrl || (domain ? `https://www.google.com/s2/favicons?domain=${domain}&sz=128` : null);
 
-      // Create startup with precomputed activeJobCount and null coordinates initially.
+      const CITY_CENTROIDS: Record<string, [number, number]> = {
+        Gurugram: [28.4595, 77.0266],
+        Noida: [28.5355, 77.3910],
+        Delhi: [28.6139, 77.2090],
+        Faridabad: [28.4089, 77.3178],
+        Ghaziabad: [28.6692, 77.4538],
+      };
+      const baseCoords = CITY_CENTROIDS[city] || [28.6139, 77.2090];
+      // Deterministic small jitter so multiple companies in the same city don't stack on 1 pixel
+      let hash = 0;
+      for (let i = 0; i < company.name.length; i++) hash = (hash << 5) - hash + company.name.charCodeAt(i);
+      const latJitter = (((Math.abs(hash) % 1000) / 1000) - 0.5) * 0.008;
+      const lngJitter = (((Math.abs(hash >> 3) % 1000) / 1000) - 0.5) * 0.008;
+
+      // Create startup with precomputed activeJobCount, Google favicon, and initial area coordinates.
       const startup = await prisma.startup.create({
         data: {
           name: company.name,
@@ -223,10 +238,10 @@ export async function ingestStartupsFromJobs(): Promise<{
           city,
           domain,
           website,
-          logoUrl: company.logoUrl || null,
+          logoUrl,
           dataSource: "crawler",
-          latitude: null,
-          longitude: null,
+          latitude: Number((baseCoords[0] + latJitter).toFixed(6)),
+          longitude: Number((baseCoords[1] + lngJitter).toFixed(6)),
           activeJobCount: company.jobCount,
         },
       });

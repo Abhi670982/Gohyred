@@ -232,7 +232,7 @@ main()
     process.exitCode = 1;
   })
   .finally(async () => {
-    await prisma.();
+    await prisma.$disconnect();
     try {
       const { getRedisClient } = await import('../src/lib/redis');
       const redis = getRedisClient();

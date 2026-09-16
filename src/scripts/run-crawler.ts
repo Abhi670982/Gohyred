@@ -113,6 +113,19 @@ async function main() {
   console.log(`Failed Sources   : ${crawlRes.metrics.failedSources}`);
   console.log("============================================================");
 
+  // Automatically sync newly crawled Delhi NCR startups to Startup Radar
+  if ((crawlRes.metrics.jobsInserted || 0) > 0 || (crawlRes.metrics.jobsUpdated || 0) > 0) {
+    try {
+      console.log("[Crawl Runner] New/updated jobs detected — triggering automatic Startup Radar sync...");
+      const { ingestStartupsFromJobs, refreshAllActiveJobCounts } = await import("../lib/startup-radar/startup-ingestion");
+      const ingestRes = await ingestStartupsFromJobs();
+      await refreshAllActiveJobCounts();
+      console.log(`[Crawl Runner] Startup Radar sync complete: ${ingestRes.created} new startups created.`);
+    } catch (ingestErr: any) {
+      console.warn("[Crawl Runner] Startup Radar auto-sync warning:", ingestErr.message);
+    }
+  }
+
   if (crawlRes.metrics.status === "FAILED") {
     console.error("[Crawl Runner Failure] All crawler sources failed.");
     await prisma.$disconnect();

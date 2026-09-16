@@ -39,14 +39,22 @@ export async function GET(
       );
     }
 
-    // Use normalizedCompany for indexed exact match (no LIKE)
-    const normalizedCompany = startup.name.toLowerCase().trim();
+    // Match against canonical normalized company, raw lowercase, and exact company name
+    const { normalizeCompanyName } = await import("@/lib/startup-radar/company-normalizer");
+    const rawLower = startup.name.toLowerCase().trim();
+    const normalizedCanonical = normalizeCompanyName(startup.name);
+    const companyKeys = Array.from(new Set([rawLower, normalizedCanonical].filter(Boolean)));
 
     const activeJobClause = getActiveJobWhereClause();
     const where = {
       AND: [
         activeJobClause,
-        { normalizedCompany },
+        {
+          OR: [
+            { normalizedCompany: { in: companyKeys } },
+            { company: { equals: startup.name.trim(), mode: "insensitive" as const } },
+          ],
+        },
       ],
     };
 

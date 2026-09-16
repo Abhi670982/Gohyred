@@ -90,6 +90,29 @@ export function getCacheAgeMinutes(): number {
 }
 
 /**
+ * Retrieve cache metadata (cachedAt timestamp and item count).
+ * Used for ultra-lightweight ETag and version freshness checks.
+ */
+export async function getPublicStartupsCacheMeta(): Promise<{ cachedAt: number; count: number }> {
+  if (!memoryCache) {
+    await getCachedPublicStartups();
+  }
+  if (memoryCache) {
+    const count = Array.isArray(memoryCache.data) ? memoryCache.data.length : 0;
+    return { cachedAt: memoryCache.cachedAt, count };
+  }
+  return { cachedAt: 0, count: 0 };
+}
+
+export function getSyncCacheMeta(): { cachedAt: number; count: number } {
+  if (memoryCache) {
+    const count = Array.isArray(memoryCache.data) ? memoryCache.data.length : 0;
+    return { cachedAt: memoryCache.cachedAt, count };
+  }
+  return { cachedAt: 0, count: 0 };
+}
+
+/**
  * Store the public startup dataset in cache.
  * Writes to both L1 (memory) and L2 (Redis).
  */
