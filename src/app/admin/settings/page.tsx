@@ -22,6 +22,8 @@ interface FeatureFlags {
   aiRecommendations: boolean;
   scraperEnabled: boolean;
   resumeParsing: boolean;
+  quickQuestionsFeedback: boolean;
+  [key: string]: unknown;
 }
 
 interface AnnouncementConfig {
@@ -376,7 +378,7 @@ export default function AdminSettings() {
             </div>
 
             {/* Resume parsing flag */}
-            <div className="flex items-center justify-between py-2">
+            <div className="flex items-center justify-between py-2 border-b border-[#27272a]/60">
               <div className="space-y-0.5">
                 <p className="text-xs font-bold text-[#e4e4e7]">Resume Upload & Parse</p>
                 <p className="text-[10px] text-[#71717a]">Allow jobseekers to upload resumes and trigger parsing.</p>
@@ -386,6 +388,24 @@ export default function AdminSettings() {
                 className="p-1 text-[#71717a] hover:text-[#f4f4f5] transition-all touch-auto"
               >
                 {settings.featureFlags.resumeParsing ? (
+                  <ToggleRight className="w-8 h-8 text-indigo-400" />
+                ) : (
+                  <ToggleLeft className="w-8 h-8 text-[#52525b]" />
+                )}
+              </button>
+            </div>
+
+            {/* Quick Questions feedback flag */}
+            <div className="flex items-center justify-between py-2">
+              <div className="space-y-0.5">
+                <p className="text-xs font-bold text-[#e4e4e7]">Quick Questions Feedback</p>
+                <p className="text-[10px] text-[#71717a]">Show the 3-question feedback card to visitors. Re-enabling starts a new campaign, resetting dismissals.</p>
+              </div>
+              <button
+                onClick={() => handleToggleFlag("quickQuestionsFeedback")}
+                className="p-1 text-[#71717a] hover:text-[#f4f4f5] transition-all touch-auto"
+              >
+                {settings.featureFlags.quickQuestionsFeedback ? (
                   <ToggleRight className="w-8 h-8 text-indigo-400" />
                 ) : (
                   <ToggleLeft className="w-8 h-8 text-[#52525b]" />
