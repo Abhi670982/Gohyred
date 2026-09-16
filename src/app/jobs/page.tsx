@@ -225,7 +225,7 @@ export default function JobsPage() {
   const [mobileFilters, setMobileFilters] = useState(false);
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [activeTab, setActiveTab] = useState<'careers' | 'portals'>('careers');
-  const [sortBy, setSortBy] = useState<'latest' | 'oldest'>('latest');
+  const [sortBy, setSortBy] = useState<'latest' | 'oldest' | 'relevance'>('latest');
   const [order, setOrder] = useState<'asc' | 'desc'>('desc');
 
   // Filter states
@@ -383,7 +383,7 @@ export default function JobsPage() {
     if (activeQuery) params.set('q', activeQuery);
     if (activeLocation) params.set('location', activeLocation);
     if (remoteOnly) params.set('remote', 'true');
-    const effectiveSortBy = sortBy === 'oldest' ? 'oldest' : 'latest';
+    const effectiveSortBy = sortBy === 'oldest' ? 'oldest' : sortBy === 'relevance' ? 'relevance' : 'latest';
     const effectiveOrder = sortBy === 'oldest' ? 'asc' : 'desc';
     params.set('sortBy', effectiveSortBy);
     params.set('order', effectiveOrder);
@@ -848,7 +848,7 @@ export default function JobsPage() {
     if (remoteOnly) params.set('remote', 'true');
 
     // Compute the effective sort mode.
-    const effectiveSortBy = sortBy === 'oldest' ? 'oldest' : 'latest';
+    const effectiveSortBy = sortBy === 'oldest' ? 'oldest' : sortBy === 'relevance' ? 'relevance' : 'latest';
     const effectiveOrder = sortBy === 'oldest' ? 'asc' : 'desc';
     params.set('sortBy', effectiveSortBy);
     params.set('order', effectiveOrder);
@@ -1618,10 +1618,20 @@ export default function JobsPage() {
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
                           <Button variant="outline" size="sm" className="rounded-xl border-border h-9 font-medium gap-1 text-xs select-none hover:bg-accent touch-auto">
-                            Sort: {sortBy === 'oldest' ? 'Oldest Posted' : 'Latest Posted'}
+                            Sort: {sortBy === 'oldest' ? 'Oldest Posted' : sortBy === 'relevance' ? 'Best Match' : 'Latest Posted'}
                           </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end" className="w-48 p-1.5 rounded-xl">
+                          <DropdownMenuCheckboxItem
+                            checked={sortBy === 'relevance'}
+                            onCheckedChange={() => {
+                              setSortBy('relevance');
+                              setOrder('desc');
+                            }}
+                            className="rounded-lg text-xs cursor-pointer"
+                          >
+                            Best Match (Relevance)
+                          </DropdownMenuCheckboxItem>
                           <DropdownMenuCheckboxItem
                             checked={sortBy === 'latest'}
                             onCheckedChange={() => {
@@ -1755,7 +1765,15 @@ export default function JobsPage() {
                           </div>
                           <div className="space-y-1">
                             <h3 className="font-semibold text-base">No jobs found</h3>
-                            <p className="text-muted-foreground text-xs max-w-xs mx-auto">No aggregate jobs match your criteria. Try adjusting filters or clearing them.</p>
+                            <p className="text-muted-foreground text-xs max-w-xs mx-auto">
+                              {activeQuery && activeLocation
+                                ? `No jobs currently match “${activeQuery}” in ${activeLocation}. Try adjusting the role, location, or filters.`
+                                : activeQuery
+                                  ? `No jobs found for “${activeQuery}”. Try a related job title or broaden your search.`
+                                  : activeLocation
+                                    ? `No jobs are currently available for ${activeLocation}. Try another nearby location or expand your search area.`
+                                    : 'No aggregate jobs match your criteria. Try adjusting filters or clearing them.'}
+                            </p>
                           </div>
                           <Button onClick={clearAll} variant="outline" className="rounded-xl">Clear All Filters</Button>
                         </div>
