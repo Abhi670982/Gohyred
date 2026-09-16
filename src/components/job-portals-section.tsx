@@ -6,7 +6,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   RefreshCw, AlertTriangle, ChevronLeft, ChevronRight,
   SlidersHorizontal, X, Upload,
-  LayoutGrid, List, Activity, Clock
+  Activity, Clock
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -15,10 +15,6 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { Separator } from '@/components/ui/separator';
 import {
-  DropdownMenu,
-  DropdownMenuTrigger,
-  DropdownMenuContent,
-  DropdownMenuCheckboxItem,
 } from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
 import { trackGAEvent } from '@/lib/analytics';
@@ -249,8 +245,6 @@ interface JobPortalsSectionProps {
   setMobileFilters: React.Dispatch<React.SetStateAction<boolean>>;
   filtersCollapsed: boolean;
   setFiltersCollapsed: React.Dispatch<React.SetStateAction<boolean>>;
-  viewMode: 'grid' | 'list';
-  setViewMode: React.Dispatch<React.SetStateAction<'grid' | 'list'>>;
   combinedJobsCount?: number;
   /** Pre-fetched user data from parent to avoid duplicate API calls. */
   initialUser?: any;
@@ -275,8 +269,6 @@ export default function JobPortalsSection({
   setMobileFilters,
   filtersCollapsed,
   setFiltersCollapsed,
-  viewMode,
-  setViewMode,
   initialUser,
   initialSavedJobIds,
   skillMatchActive = false,
@@ -348,7 +340,6 @@ export default function JobPortalsSection({
   const [datePosted, setDatePosted] = useState<string>('');
   const [selectedSkills, setSelectedSkills] = useState<string[]>([]);
   const [skillInput, setSkillInput] = useState<string>('');
-  const [sortBy, setSortBy] = useState<'postedAt' | 'oldest'>('postedAt');
   const [mounted, setMounted] = useState(false);
   useEffect(() => { setMounted(true); }, []);
 
@@ -440,16 +431,11 @@ export default function JobPortalsSection({
   };
 
   const rawJobs = useMemo(() => {
+    // Portal results keep the API's recency ordering; the sort control was
+    // removed from the toolbar together with the view toggles.
     const jobs = portalJobs[activePortal] || [];
-    return [...jobs].sort((a, b) => {
-      const tsA = resolveTs(a);
-      const tsB = resolveTs(b);
-      if (sortBy === 'oldest') {
-        return tsA - tsB;
-      }
-      return tsB - tsA;
-    });
-  }, [portalJobs, activePortal, sortBy]);
+    return [...jobs].sort((a, b) => resolveTs(b) - resolveTs(a));
+  }, [portalJobs, activePortal]);
 
   const pagedJobs = rawJobs;
 
@@ -957,8 +943,10 @@ export default function JobPortalsSection({
       {/* ─── 2. Right Content feed ─────────────────────────────────────────── */}
       <div className={cn("space-y-4", filtersCollapsed ? "lg:col-span-4" : "lg:col-span-3")}>
 
-        {/* Toolbar row matching Careers */}
-        <div className="flex items-center justify-between bg-card/60 backdrop-blur-md p-3 rounded-2xl border border-border/85 shadow-sm">
+        {/* Toolbar row matching Careers. Result count is absolutely centered
+            against the FULL toolbar width (left: 50% + translateX(-50%)) so
+            button widths can never shift it. */}
+        <div className="relative flex items-center justify-between bg-card/60 backdrop-blur-md p-3 rounded-2xl border border-border/85 shadow-sm">
           <Button
             variant="outline"
             size="sm"
@@ -984,7 +972,7 @@ export default function JobPortalsSection({
             {filtersCollapsed ? 'Show Filters' : 'Hide Filters'}
           </Button>
 
-          <p className="text-xs text-muted-foreground font-semibold">
+          <p className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 text-xs text-muted-foreground font-semibold whitespace-nowrap pointer-events-none">
             {canShowPortalJobs ? (
               <>
                 <strong className="text-foreground text-sm">
@@ -998,50 +986,6 @@ export default function JobPortalsSection({
             )}
           </p>
 
-          <div className="flex items-center gap-3.5">
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="outline" size="sm" className="rounded-xl border-border h-9 font-medium gap-1 text-xs select-none hover:bg-accent touch-auto">
-                  Sort: {sortBy === 'oldest' ? 'Oldest Posted' : 'Latest Posted'}
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-44 p-1.5 rounded-xl">
-                <DropdownMenuCheckboxItem
-                  checked={sortBy === 'postedAt'}
-                  onCheckedChange={() => setSortBy('postedAt')}
-                  className="rounded-lg text-xs cursor-pointer"
-                >
-                  Latest Posted
-                </DropdownMenuCheckboxItem>
-                <DropdownMenuCheckboxItem
-                  checked={sortBy === 'oldest'}
-                  onCheckedChange={() => setSortBy('oldest')}
-                  className="rounded-lg text-xs cursor-pointer"
-                >
-                  Oldest Posted
-                </DropdownMenuCheckboxItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-
-            <div className="hidden sm:flex items-center gap-1">
-              <Button
-                variant="ghost"
-                size="icon"
-                className={cn('rounded-xl w-8 h-8', viewMode === 'grid' && 'bg-accent')}
-                onClick={() => setViewMode('grid')}
-              >
-                <LayoutGrid className="w-4 h-4" />
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon"
-                className={cn('rounded-xl w-8 h-8', viewMode === 'list' && 'bg-accent')}
-                onClick={() => setViewMode('list')}
-              >
-                <List className="w-4 h-4" />
-              </Button>
-            </div>
-          </div>
         </div>
 
         {/* Portal selection tabs */}
@@ -1148,12 +1092,12 @@ export default function JobPortalsSection({
               <div className="space-y-4">
                 <AnimatePresence mode="wait">
                   <motion.div
-                    key={`${activePortal}-${currentPage}-${viewMode}-${selectedJobType}-${selectedExpLevel}-${remoteOnly}-${datePosted}-${selectedSkills.join(',')}`}
+                    key={`${activePortal}-${currentPage}-${selectedJobType}-${selectedExpLevel}-${remoteOnly}-${datePosted}-${selectedSkills.join(',')}`}
                     initial={{ opacity: 0, y: 8 }}
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, y: -8 }}
                     transition={{ duration: 0.2 }}
-                    className={cn('grid gap-4', viewMode === 'grid' ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1')}
+                    className='grid gap-4 grid-cols-1 md:grid-cols-2'
                   >
                     {renderableJobs.map((job, i) => (
                       <PortalJobCard
@@ -1180,7 +1124,7 @@ export default function JobPortalsSection({
                 </AnimatePresence>
 
                 {isAnyLoading && (
-                  <div className={cn('grid gap-4 mt-4', viewMode === 'grid' ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1')}>
+                  <div className='grid gap-4 mt-4 grid-cols-1 md:grid-cols-2'>
                     {Array.from({ length: 2 }).map((_, i) => (
                       <PortalJobSkeleton key={`loading-more-${i}`} />
                     ))}
@@ -1188,7 +1132,7 @@ export default function JobPortalsSection({
                 )}
               </div>
             ) : isAnyLoading ? (
-              <div className={cn('grid gap-4', viewMode === 'grid' ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1')}>
+              <div className='grid gap-4 grid-cols-1 md:grid-cols-2'>
                 {Array.from({ length: 4 }).map((_, i) => (
                   <PortalJobSkeleton key={i} />
                 ))}
