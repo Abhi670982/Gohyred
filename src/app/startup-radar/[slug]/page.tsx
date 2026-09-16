@@ -163,7 +163,16 @@ export default function StartupDetailPage() {
   }, [isSignedIn, startup]);
 
   useEffect(() => { fetchStartup(); }, [fetchStartup]);
-  useEffect(() => { if (!loading && startup) { fetchJobs(); } }, [loading, startup, fetchJobs]);
+  useEffect(() => {
+    if (!loading && startup) {
+      if ((startup.activeJobCount || 0) > 0) {
+        fetchJobs();
+      } else {
+        setJobs([]);
+        setJobsLoading(false);
+      }
+    }
+  }, [loading, startup, fetchJobs]);
   useEffect(() => { fetchSavedStatus(); }, [fetchSavedStatus]);
 
   /* ─── Save/Unsave ────────────────────────────────────────────────────── */
