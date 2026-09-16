@@ -1,5 +1,6 @@
 import { ClerkProvider } from '@clerk/nextjs';
 import { GoogleAnalytics } from '@next/third-parties/google'
+import Script from 'next/script';
 import type { Metadata, Viewport } from 'next';
 import { Inter, Plus_Jakarta_Sans } from 'next/font/google';
 import './globals.css';
@@ -145,6 +146,13 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <Toaster position="bottom-right" richColors className="max-lg:mb-20" />
         </ClerkProvider>
         <GoogleAnalytics gaId="G-06453CV8BB" />
+        {/* Google AdSense site verification / publisher script — loads exactly
+            once, site-wide, in the initial SSR HTML (beforeInteractive). */}
+        <Script
+          src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-9271137770748399"
+          crossOrigin="anonymous"
+          strategy="beforeInteractive"
+        />
       </body>
     </html>
   );

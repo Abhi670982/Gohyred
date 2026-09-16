@@ -52,22 +52,24 @@ export const PUBLIC_STARTUP_SELECT = {
  * their coordinates as before.
  */
 async function buildPublicEntries(rows: Array<Record<string, any>>): Promise<Startup[]> {
-  const crawlerRows = rows.filter((s) => s.dataSource === "crawler");
+  const startupIds = rows.map((s) => s.id);
   const markers =
-    crawlerRows.length > 0 ? await getRadarMarkerByStartup(crawlerRows.map((s) => s.id)) : new Map<string, any>();
+    startupIds.length > 0 ? await getRadarMarkerByStartup(startupIds) : new Map<string, any>();
 
   return rows
-    .filter((s) => s.activeJobCount > 0)
     .map((s) => {
       const entry: Record<string, any> = { ...s };
-      if (s.dataSource === "crawler") {
-        const marker = markers.get(s.id);
-        entry.latitude = marker ? marker.latitude : null;
-        entry.longitude = marker ? marker.longitude : null;
-        if (marker && marker.city) entry.city = marker.city;
-        if (marker && marker.address) entry.location = marker.address;
+      const marker = markers.get(s.id);
+      if (marker) {
+        entry.latitude = marker.latitude;
+        entry.longitude = marker.longitude;
+        if (marker.city) entry.city = marker.city;
+        if (marker.address) entry.location = marker.address;
+      } else if (s.dataSource === "crawler") {
+        entry.latitude = null;
+        entry.longitude = null;
       }
-      entry.hiring = true;
+      entry.hiring = (s.activeJobCount || 0) > 0;
       entry.createdAt = s.createdAt instanceof Date ? s.createdAt.toISOString() : String(s.createdAt);
       return entry as Startup;
     })
@@ -75,9 +77,15 @@ async function buildPublicEntries(rows: Array<Record<string, any>>): Promise<Sta
 }
 
 export async function rebuildPublicDataset(): Promise<Startup[]> {
-  // Fetch verified startups or crawler-discovered startups (with precomputed activeJobCount)
+  // Fetch verified startups, crawler-discovered startups, or startups with verified registry locations
   const startups = await prisma.startup.findMany({
-    where: { OR: [{ verified: true }, { dataSource: "crawler" }] },
+    where: {
+      OR: [
+        { verified: true },
+        { dataSource: "crawler" },
+        { locations: { some: { isRadarEligible: true } } },
+      ],
+    },
     orderBy: { createdAt: "desc" },
     select: PUBLIC_STARTUP_SELECT,
   });

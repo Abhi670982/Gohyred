@@ -15,6 +15,7 @@ interface StartupMapProps {
   center: [number, number];
   selectedStartup: Startup | null;
   onSelectStartup: (startup: Startup) => void;
+  selectedArea?: string;
   viewMode?: 'map' | 'grid';
   showFilters?: boolean;
   totalStartupsCount?: number;
@@ -26,13 +27,13 @@ interface StartupMapProps {
 delete (L.Icon.Default.prototype as any)._getIconUrl;
 L.Icon.Default.mergeOptions({
   iconRetinaUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/images/marker-icon-2x.png',
-  iconUrl:       'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/images/marker-icon.png',
-  shadowUrl:     'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/images/marker-shadow.png',
+  iconUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/images/marker-icon.png',
+  shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/images/marker-shadow.png',
 });
 
-const CARTO_KEY  = process.env.NEXT_PUBLIC_CARTO_API_KEY || '';
-const DARK_URL   = `https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png${CARTO_KEY ? `?key=${CARTO_KEY}` : ''}`;
-const LIGHT_URL  = `https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png${CARTO_KEY ? `?key=${CARTO_KEY}` : ''}`;
+const CARTO_KEY = process.env.NEXT_PUBLIC_CARTO_API_KEY || '';
+const DARK_URL = `https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png${CARTO_KEY ? `?key=${CARTO_KEY}` : ''}`;
+const LIGHT_URL = `https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png${CARTO_KEY ? `?key=${CARTO_KEY}` : ''}`;
 const CARTO_ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>';
 
 import {
@@ -41,10 +42,43 @@ import {
   getInitialsScheme
 } from '@/lib/startup-radar/logo-resolver';
 
+// ─── Global Logo Fallback Handler (delegated to avoid duplicated inline scripts) ───
+if (typeof window !== 'undefined' && !(window as any).__srLogoFallback) {
+  (window as any).__srLogoFallback = (img: HTMLImageElement) => {
+    const f = (img.getAttribute('data-fallbacks') || '').split('|').filter(Boolean);
+    const i = parseInt(img.getAttribute('data-fallback-idx') || '0', 10);
+    if (i < f.length) {
+      img.setAttribute('data-fallback-idx', String(i + 1));
+      img.src = f[i];
+    } else {
+      const c = img.closest('.marker-logo-container') as HTMLElement | null;
+      if (c) {
+        c.style.display = 'none';
+        const n = c.nextElementSibling as HTMLElement | null;
+        if (n) n.style.display = 'flex';
+      }
+    }
+  };
+  (window as any).__srLogoLoad = (img: HTMLImageElement) => {
+    if (
+      (img.src.includes('google.com/s2/favicons') || img.src.includes('duckduckgo.com/ip3')) &&
+      img.naturalWidth <= 16 &&
+      img.naturalHeight <= 16
+    ) {
+      (window as any).__srLogoFallback(img);
+    }
+  };
+}
+
+// ─── Fast Icon Caches ────────────────────────────────────────────────────────
+const markerIconCache = new Map<string, L.DivIcon>();
+const clusterIconCache = new Map<string, L.DivIcon>();
+
 // ─── Marker icon ─────────────────────────────────────────────────────────────
 
 function createMarkerIcon(
   startup: {
+    id: string;
     name: string;
     logoUrl?: string | null;
     domain?: string | null;
@@ -55,6 +89,10 @@ function createMarkerIcon(
   isSelected: boolean,
   isLight: boolean,
 ): L.DivIcon {
+  const cacheKey = `${startup.id}_${isSelected ? 1 : 0}_${isLight ? 1 : 0}_${startup.activeJobCount}`;
+  const cached = markerIconCache.get(cacheKey);
+  if (cached) return cached;
+
   const { name, hiring, activeJobCount } = startup;
   let size = activeJobCount >= 10 ? 46 : activeJobCount >= 4 ? 40 : activeJobCount >= 1 ? 36 : 32;
   if (isSelected) size += 8;
@@ -73,19 +111,19 @@ function createMarkerIcon(
 
   const shadow = isSelected
     ? (isLight
-        ? '0 0 0 3px rgba(79,70,229,0.35),0 8px 24px rgba(79,70,229,0.25)'
-        : '0 0 0 3px rgba(129,140,248,0.4),0 6px 20px rgba(0,0,0,0.6)')
+      ? '0 0 0 3px rgba(79,70,229,0.35),0 8px 24px rgba(79,70,229,0.25)'
+      : '0 0 0 3px rgba(129,140,248,0.4),0 6px 20px rgba(0,0,0,0.6)')
     : hiring
       ? (isLight
-          ? '0 3px 10px rgba(67,56,202,0.2),0 1px 2px rgba(0,0,0,0.1)'
-          : '0 2px 10px rgba(0,0,0,0.4),0 0 0 1px rgba(255,255,255,0.08)')
+        ? '0 3px 10px rgba(67,56,202,0.2),0 1px 2px rgba(0,0,0,0.1)'
+        : '0 2px 10px rgba(0,0,0,0.4),0 0 0 1px rgba(255,255,255,0.08)')
       : (isLight
-          ? '0 2px 6px rgba(0,0,0,0.1)'
-          : '0 1px 6px rgba(0,0,0,0.3)');
+        ? '0 2px 6px rgba(0,0,0,0.1)'
+        : '0 1px 6px rgba(0,0,0,0.3)');
 
   const bb = isLight ? '#ffffff' : '#0f172a';
   const badge = hiring && activeJobCount > 0
-    ? `<div style="position:absolute;bottom:-3px;right:-3px;min-width:18px;height:18px;border-radius:9px;background:#10b981;color:#ffffff;font-size:9px;font-weight:700;display:flex;align-items:center;justify-content:center;padding:0 4px;border:2px solid ${bb};font-family:system-ui,-apple-system,sans-serif;box-shadow:0 1px 4px rgba(0,0,0,0.3);z-index:10;pointer-events:none;">${activeJobCount}</div>`
+    ? `<div class="marker-badge" style="border-color:${bb};">${activeJobCount}</div>`
     : '';
 
   const innerSize = size >= 48 ? 30 : size >= 44 ? 26 : size >= 40 ? 24 : size >= 36 ? 22 : 20;
@@ -94,59 +132,53 @@ function createMarkerIcon(
   const fallbacksStr = fallbackUrls.join('|').replace(/"/g, '&quot;');
 
   const logoHtml = primaryUrl
-    ? `<div class="marker-logo-container" style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;box-sizing:border-box;border-radius:50%;overflow:hidden;background:#ffffff;">
-        <div class="marker-logo-inner" style="width:${innerSize}px;height:${innerSize}px;max-width:${innerSize}px;max-height:${innerSize}px;display:flex;align-items:center;justify-content:center;box-sizing:border-box;flex-shrink:0;overflow:hidden;">
-          <img class="marker-logo-img" src="${primaryUrl}" data-fallbacks="${fallbacksStr}" data-fallback-idx="0" alt="${safeName}" loading="lazy" style="width:100% !important;height:100% !important;max-width:100% !important;max-height:100% !important;object-fit:contain !important;display:block;margin:auto;flex-shrink:0;" onload="if((this.src.indexOf('google.com/s2/favicons')!==-1||this.src.indexOf('duckduckgo.com/ip3')!==-1)&&this.naturalWidth<=16&&this.naturalHeight<=16){const f=(this.getAttribute('data-fallbacks')||'').split('|').filter(Boolean);const i=parseInt(this.getAttribute('data-fallback-idx')||'0',10);if(i<f.length){this.setAttribute('data-fallback-idx',String(i+1));this.src=f[i];}else{const c=this.closest('.marker-logo-container');if(c){c.style.display='none';const n=c.nextElementSibling;if(n){n.style.display='flex';}}}}" onerror="const f=(this.getAttribute('data-fallbacks')||'').split('|').filter(Boolean);const i=parseInt(this.getAttribute('data-fallback-idx')||'0',10);if(i<f.length){this.setAttribute('data-fallback-idx',String(i+1));this.src=f[i];}else{const c=this.closest('.marker-logo-container');if(c){c.style.display='none';const n=c.nextElementSibling;if(n){n.style.display='flex';}}}" />
+    ? `<div class="marker-logo-container">
+        <div class="marker-logo-inner" style="width:${innerSize}px;height:${innerSize}px;">
+          <img class="marker-logo-img" src="${primaryUrl}" data-fallbacks="${fallbacksStr}" data-fallback-idx="0" alt="${safeName}" loading="lazy" onload="window.__srLogoLoad&&window.__srLogoLoad(this)" onerror="window.__srLogoFallback&&window.__srLogoFallback(this)" />
         </div>
       </div>`
     : '';
 
   const initialsDisplay = primaryUrl ? 'none' : 'flex';
-  const initialsHtml = `<div class="marker-initials-container" style="display:${initialsDisplay};align-items:center;justify-content:center;width:100%;height:100%;border-radius:50%;background:${initialsScheme.bg};color:${initialsScheme.color};font-size:${fontSize}px;font-weight:700;font-family:system-ui,-apple-system,sans-serif;letter-spacing:0.5px;box-sizing:border-box;">${initials}</div>`;
+  const initialsHtml = `<div class="marker-initials-container" style="display:${initialsDisplay};background:${initialsScheme.bg};color:${initialsScheme.color};font-size:${fontSize}px;">${initials}</div>`;
 
-  const html = `<div class="startup-marker-node" style="width:${size}px;height:${size}px;border-radius:50%;border:${isSelected ? 2.5 : 2}px solid ${borderColor};box-shadow:${shadow};position:relative;overflow:visible;background:#ffffff;box-sizing:border-box;cursor:pointer;">
+  const html = `<div class="startup-marker-node" style="width:${size}px;height:${size}px;border:${isSelected ? 2.5 : 2}px solid ${borderColor};box-shadow:${shadow};">
     ${logoHtml}
     ${initialsHtml}
     ${badge}
   </div>`;
 
-  return L.divIcon({ className: '', html, iconSize: [size, size], iconAnchor: [size / 2, size / 2], popupAnchor: [0, -size / 2 - 4] });
+  const icon = L.divIcon({ className: '', html, iconSize: [size, size], iconAnchor: [size / 2, size / 2], popupAnchor: [0, -size / 2 - 4] });
+  markerIconCache.set(cacheKey, icon);
+  return icon;
 }
 
 
 // ─── Cluster icon ─────────────────────────────────────────────────────────────
 
 function createClusterIcon(count: number, isLight: boolean): L.DivIcon {
+  const cacheKey = `${count}_${isLight ? 1 : 0}`;
+  const cached = clusterIconCache.get(cacheKey);
+  if (cached) return cached;
+
   const size = 36;
-  const bg   = isLight ? 'linear-gradient(135deg,#4f46e5,#2563eb)' : 'linear-gradient(135deg,#312e81,#1e40af)';
-  const bo   = isLight ? '#ffffff' : '#6366f1';
-  const sh   = isLight ? '0 4px 14px rgba(37,99,235,0.28)' : '0 2px 8px rgba(0,0,0,0.3)';
-  return L.divIcon({
+  const bg = isLight ? 'linear-gradient(135deg,#4f46e5,#2563eb)' : 'linear-gradient(135deg,#312e81,#1e40af)';
+  const bo = isLight ? '#ffffff' : '#6366f1';
+  const sh = isLight ? '0 4px 14px rgba(37,99,235,0.28)' : '0 2px 8px rgba(0,0,0,0.3)';
+  const icon = L.divIcon({
     className: '',
-    html: `<div style="width:${size}px;height:${size}px;border-radius:50%;background:${bg};border:2px solid ${bo};box-shadow:${sh};display:flex;align-items:center;justify-content:center;color:#fff;font-size:13px;font-weight:700;font-family:system-ui;">${count}</div>`,
-    iconSize: [size, size], iconAnchor: [size / 2, size / 2],
+    html: `<div class="startup-cluster-node" style="width:${size}px;height:${size}px;background:${bg};border:2px solid ${bo};box-shadow:${sh};">${count}</div>`,
+    iconSize: [size, size],
+    iconAnchor: [size / 2, size / 2],
   });
+  clusterIconCache.set(cacheKey, icon);
+  return icon;
 }
 
 // ─── Supercluster — hierarchical geographic clustering ─────────────────────────
-// One lightweight index per dataset array (cached by identity) is queried by
-// viewport + zoom. Supercluster pre-computes the entire zoom hierarchy, so
-// zooming in produces genuinely progressive splits and individual markers are
-// returned at their exact stored coordinates. Clusters are spatial
-// aggregations: they only ever show a count, anchored at the geographic
-// centroid of their real members.
-//
-// Cluster *clicks* are hybrid (see planClusterInteraction): instead of flying
-// to the zoom where the clicked cluster fully dissolves, the map zooms only
-// +1..+2 levels and — when the cluster is small enough to stay together
-// there — its members are temporarily drawn as individual markers inside a
-// small bounded footprint around the geographic centroid. That display-only
-// expansion never touches the startup records or their stored lat/lng; any
-// map zoom, panning the cluster out of view, clicking elsewhere, or a dataset
-// change returns to pure supercluster rendering.
 const MIN_MAP_ZOOM = 9;
-const MAX_MAP_ZOOM = 19; // must cover the tile layer's max zoom
-const CLUSTER_RADIUS = 80; // supercluster tile px (≈40 px on the Leaflet map)
+const MAX_MAP_ZOOM = 19;
+const CLUSTER_RADIUS = 80;
 
 // Bounding box for Delhi NCR and surrounding cities region (Meerut, Panipat, Rohtak, Rewari, Palwal, Hapur)
 const NCR_BOUNDS: L.LatLngBoundsLiteral = [
@@ -179,206 +211,64 @@ function getClusterIndex(startups: Startup[]): Supercluster | null {
   return index;
 }
 
-// First integer zoom (>= fromZoom) at which a startup is returned as an
-// individual point instead of living inside a cluster. Returns null when it can
-// never be standalone, e.g. members that share identical coordinates.
-function firstStandaloneZoom(index: Supercluster, id: string, fromZoom: number): number | null {
-  for (let z = Math.max(0, Math.floor(fromZoom)); z <= MAX_MAP_ZOOM; z++) {
-    const items = index.getClusters([-180, -85, 180, 85], z) as any[];
+// Fast localized search for first integer zoom (>= fromZoom) at which a startup
+// is returned as an individual point instead of living inside a cluster.
+function firstStandaloneZoom(index: Supercluster, id: string, fromZoom: number, lat?: number | null, lng?: number | null): number | null {
+  const zStart = Math.max(0, Math.floor(fromZoom));
+  const bbox: [number, number, number, number] = (lat != null && lng != null)
+    ? [lng - 0.05, lat - 0.05, lng + 0.05, lat + 0.05]
+    : [-180, -85, 180, 85];
+
+  for (let z = zStart; z <= MAX_MAP_ZOOM; z++) {
+    const items = index.getClusters(bbox, z) as any[];
     if (items.some(f => !f.properties?.cluster && f.properties?.id === id)) return z;
   }
   return null;
 }
 
-// ─── Hybrid cluster click — limited zoom + bounded local expansion ───────────
-// Clicking a cluster does NOT fly to the zoom where it fully dissolves.
-// Instead the map zooms a limited +1..+2 levels (depending on size, capped at
-// the zoom that keeps the cluster's geographic area comfortably inside the
-// viewport). Normal pan/zoom keeps using plain supercluster rendering; the
-// expansion below is only the temporary display state of the single clicked
-// cluster while the map rests on that zoom.
-
-// Largest cluster that is allowed to locally expand its members after a click.
-// Anything bigger is never scattered — the user instead sees the smaller
-// geographic sub-clusters supercluster reveals as they keep drilling in.
-const EXPAND_MAX_COUNT = 24;
-
-// Hard cap on the marker-to-centroid offset of the local layout (screen px).
-const SPREAD_MAX_RADIUS = 56;
-
-interface ExpandedCluster {
-  memberIds: string[];        // leaf startup ids (supercluster leaf order)
-  memberSet: Set<string>;
-  count: number;              // === memberIds.length
-  centroid: [number, number]; // geographic cluster centroid (lat, lng)
-  zoom: number;               // integer map zoom this expansion is valid at
-  clusterIdAtZoom: number;    // supercluster node id at `zoom` (the bubble replaced)
-}
-
-// Deterministic, bounded, compact layout: member markers are placed on a
-// centred grid (short rows re-centred, small per-point jitter) so the group
-// reads as a small natural blob — never a spiderfy ring, fan or wide scatter.
-// The orthogonal half-extent grows with the member count (34px for a handful
-// up to a hard cap of SPREAD_MAX_RADIUS for ~24) so the whole footprint stays
-// visually tight at every cluster size. Pure display math — no data touched.
-function spreadOffsets(n: number): Array<[number, number]> {
-  const R = n <= 4 ? 34 : n <= 8 ? 44 : n <= 16 ? 52 : SPREAD_MAX_RADIUS;
-  let cols = Math.max(1, Math.ceil(Math.sqrt(n)));
-  let rows = Math.ceil(n / cols);
-  while (rows > cols) { cols += 1; rows = Math.ceil(n / cols); } // keep it squarish
-  const s = Math.max(cols, rows) > 1 ? (2 * R) / Math.max(cols - 1, rows - 1) : 0;
-
-  const out: Array<[number, number]> = [];
-  let i = 0;
-  for (let r = 0; r < rows && i < n; r++) {
-    const len = Math.min(cols, n - i);
-    for (let c = 0; c < len; c++) {
-      const seed = (i * 2654435761 + n * 40503) >>> 0;
-      const jx = (((seed >>> 13) % 9) - 4) * R * 0.018;
-      const jy = (((seed >>> 21) % 9) - 4) * R * 0.018;
-      out.push([
-        (c - (len - 1) / 2) * s + jx,
-        (r - (rows - 1) / 2) * s + jy,
-      ]);
-      i++;
-    }
-  }
-  return out.length ? out : [[0, 0]];
-}
-
-// Searches the whole cluster hierarchy at integer `zoom` for the cluster whose
-// member leaves are exactly `memberSet`. Used to keep a temporary local
-// expansion in sync with what supercluster would otherwise render.
-function findClusterWithLeaves(index: Supercluster, memberSet: Set<string>, count: number, zoom: number): any | null {
-  const items = index.getClusters([-180, -85, 180, 85], zoom) as any[];
-  for (const it of items) {
-    const p = it.properties as { cluster?: boolean; point_count?: number; cluster_id?: number } | null;
-    if (!p?.cluster || p.point_count !== count) continue;
-    const leaves = index.getLeaves(p.cluster_id as number, Infinity) as any[];
-    if (leaves.length !== count) continue;
-    let ok = true;
-    for (const lf of leaves) {
-      if (!memberSet.has(lf.properties?.id as string)) { ok = false; break; }
-    }
-    if (ok) return it;
-  }
-  return null;
-}
-
-interface ClusterPlan {
-  center: [number, number];
-  target: number;
-  expand: ExpandedCluster | null;
-}
-
-// Decide what a cluster click should do — purely client-side, using the loaded
-// index (0 API/DB calls). Returns the limited target zoom, the centre to fly
-// to, and (when the cluster stays whole there and is small enough) the local
-// expansion to apply once the map lands.
-function planClusterInteraction(index: Supercluster, clusterId: number, map: L.Map): ClusterPlan | null {
-  const leaves = index.getLeaves(clusterId, Infinity) as any[];
-  const ids: string[] = [];
-  const pts: [number, number][] = [];
-  for (const leaf of leaves) {
-    const pid = leaf.properties?.id as string | undefined;
-    if (pid == null) continue;
-    ids.push(pid);
-    const [lng, lat] = leaf.geometry.coordinates as [number, number];
-    if (Number.isFinite(lat) && Number.isFinite(lng)) pts.push([lat, lng]);
-  }
-  if (!ids.length) return null;
-
-  const count = ids.length;
-  const bounds = L.latLngBounds(pts);
-  const fallbackCenter: [number, number] = pts[0];
-  const cur = Math.floor(map.getZoom());
-  const delta = count > EXPAND_MAX_COUNT ? 1 : 2; // larger clusters zoom less
-
-  // Limited zoom: at most +1..+2 levels per click (never the full expansion
-  // zoom), and never past the zoom that fits the members' actual bounds inside
-  // the viewport with comfortable padding.
-  let target = cur + delta;
-  if (bounds.isValid()) {
-    const fit = map.getBoundsZoom(bounds, false, L.point(64, 64));
-    if (Number.isFinite(fit)) target = Math.floor(fit);
-  }
-  target = Math.min(Math.max(target, cur + 1), cur + delta, MAX_MAP_ZOOM);
-
-  // Predict what the index returns after that limited zoom.
-  const idSet = new Set(ids);
-  const still = findClusterWithLeaves(index, idSet, count, target);
-  let expand: ExpandedCluster | null = null;
-  if (still) {
-    const [clng, clat] = still.geometry.coordinates as [number, number];
-    if (count <= EXPAND_MAX_COUNT) {
-      // Small enough to show members directly: once the map lands on `target`,
-      // scatter them in the small bounded footprint (display-only positions).
-      expand = {
-        memberIds: ids,
-        memberSet: idSet,
-        count,
-        centroid: [clat, clng],
-        zoom: target,
-        clusterIdAtZoom: still.properties.cluster_id as number,
-      };
-    } else {
-      // Large clusters are never scattered. If supercluster's guaranteed split
-      // into smaller geographic sub-clusters is only slightly further away,
-      // take one extra bounded step so the user sees the hierarchy instead of
-      // clicking the same huge bubble repeatedly.
-      const ez = index.getClusterExpansionZoom(clusterId);
-      if (typeof ez === 'number' && Number.isFinite(ez) && ez > target && ez <= cur + 3) {
-        target = Math.min(ez, MAX_MAP_ZOOM);
-      }
-    }
-  }
-
-  return {
-    center: bounds.isValid() ? [bounds.getCenter().lat, bounds.getCenter().lng] : fallbackCenter,
-    target,
-    expand,
-  };
-}
-
 // ─── Component ───────────────────────────────────────────────────────────────
 
+interface MarkerRecord {
+  marker: L.Marker;
+  isCluster: boolean;
+  count?: number;
+  isSel?: boolean;
+  isLight?: boolean;
+}
+
 export default function StartupMap({
-  startups, center, selectedStartup, onSelectStartup, viewMode = 'map', showFilters = false,
+  startups, center, selectedStartup, onSelectStartup, selectedArea, viewMode = 'map', showFilters = false,
   totalStartupsCount, totalJobsCount, onOpenList, loading = false,
 }: StartupMapProps) {
-  const mapRef            = useRef<HTMLDivElement>(null);
-  const mapInstanceRef    = useRef<L.Map | null>(null);
-  const markersLayerRef   = useRef<L.LayerGroup | null>(null);
-  const tileLayerRef      = useRef<L.TileLayer | null>(null);
-  const resizeObsRef      = useRef<ResizeObserver | null>(null);
+  const mapRef = useRef<HTMLDivElement>(null);
+  const mapInstanceRef = useRef<L.Map | null>(null);
+  const markersLayerRef = useRef<L.LayerGroup | null>(null);
+  const renderedMarkersRef = useRef<Map<string, MarkerRecord>>(new Map());
+  const tileLayerRef = useRef<L.TileLayer | null>(null);
+  const resizeObsRef = useRef<ResizeObserver | null>(null);
   const userInteractedRef = useRef(false);
-  const flyToTimerRef     = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const prevSelIdRef      = useRef<string | null>(null);
-  // Temporary local expansion of one clicked cluster (hybrid click UX).
-  const expandedClusterRef = useRef<ExpandedCluster | null>(null);
-  const prevDataRef        = useRef<Startup[] | null>(null);
-  // True while the current selection change came from clicking an on-screen
-  // marker (possibly a member of a locally expanded cluster) — such changes
-  // must NOT re-fly the map; only list/sidebar selections navigate.
-  const selectViaMapRef    = useRef(false);
-  const isFirstFitRef      = useRef(true);
+  const flyToTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const prevSelIdRef = useRef<string | null>(null);
+  const prevDataRef = useRef<Startup[] | null>(null);
+  const prevAreaRef = useRef<string | undefined>(selectedArea);
+  const selectViaMapRef = useRef(false);
+  const isFirstFitRef = useRef(true);
 
   // ── Live data refs — updated every render, read by the stable renderMarkers ──
-  // This pattern avoids stale closures without re-registering Leaflet listeners.
-  const startupsRef        = useRef<Startup[]>(startups);
+  const startupsRef = useRef<Startup[]>(startups);
   const selectedStartupRef = useRef<Startup | null>(selectedStartup);
-  const onSelectRef        = useRef(onSelectStartup);
-  const isLightRef         = useRef(false);
+  const onSelectRef = useRef(onSelectStartup);
+  const isLightRef = useRef(false);
 
   const { resolvedTheme, theme } = useTheme();
   const isLight = (resolvedTheme || theme) === 'light';
 
   // Keep data refs current
   useEffect(() => {
-    startupsRef.current        = startups;
+    startupsRef.current = startups;
     selectedStartupRef.current = selectedStartup;
-    onSelectRef.current        = onSelectStartup;
-    isLightRef.current         = isLight;
+    onSelectRef.current = onSelectStartup;
+    isLightRef.current = isLight;
   }, [startups, selectedStartup, onSelectStartup, isLight]);
 
   // ── Map init (once) ───────────────────────────────────────────────────────
@@ -396,6 +286,7 @@ export default function StartupMap({
       attributionControl: true,
       zoomAnimation: true,
       fadeAnimation: true,
+      markerZoomAnimation: true,
     });
 
     const tile = L.tileLayer(isLightRef.current ? LIGHT_URL : DARK_URL, {
@@ -405,175 +296,143 @@ export default function StartupMap({
       maxZoom: MAX_MAP_ZOOM,
     }).addTo(map);
 
-    tileLayerRef.current    = tile;
+    tileLayerRef.current = tile;
     markersLayerRef.current = L.layerGroup().addTo(map);
     L.control.zoom({ position: 'topright' }).addTo(map);
 
     map.on('mousedown', () => { userInteractedRef.current = true; });
     map.on('zoomstart', () => { userInteractedRef.current = true; });
-    map.on('movestart',  () => { userInteractedRef.current = true; });
+    map.on('movestart', () => { userInteractedRef.current = true; });
 
-    // ── Single stable renderMarkers — registered once, never removed ───────
-    // Reads ALL data from refs so it always sees the latest values even though
-    // it was created at mount time and is never recreated.
+    // ── Key-based marker reconciliation with viewport padding ──
     const renderMarkers = () => {
-      const layer    = markersLayerRef.current;
-      const _map     = mapInstanceRef.current;
+      const layer = markersLayerRef.current;
+      const _map = mapInstanceRef.current;
       if (!layer || !_map) return;
-      layer.clearLayers();
 
-      const _startups  = startupsRef.current;
-      const _selected  = selectedStartupRef.current;
-      const _onSelect  = onSelectRef.current;
-      const _isLight   = isLightRef.current;
-      // ── 1. Query the hierarchical index for this viewport + zoom ──────
+      const _startups = startupsRef.current;
+      const _selected = selectedStartupRef.current;
+      const _onSelect = onSelectRef.current;
+      const _isLight = isLightRef.current;
+
       const index = getClusterIndex(_startups);
-      if (!index) return;
+      if (!index) {
+        layer.clearLayers();
+        renderedMarkersRef.current.clear();
+        return;
+      }
 
       const byId = new Map<string, Startup>();
       for (const s of _startups) byId.set(s.id, s);
 
-      const z  = Math.floor(_map.getZoom());
+      const z = Math.floor(_map.getZoom());
       const vb = _map.getBounds();
-      let items = index.getClusters(
-        [vb.getWest(), vb.getSouth(), vb.getEast(), vb.getNorth()],
+      const west = vb.getWest();
+      const south = vb.getSouth();
+      const east = vb.getEast();
+      const north = vb.getNorth();
+      // Apply 15% viewport buffer so slight panning does not constantly thrash boundary markers
+      const padLng = (east - west) * 0.15;
+      const padLat = (north - south) * 0.15;
+
+      const items = index.getClusters(
+        [west - padLng, south - padLat, east + padLng, north + padLat],
         z,
       ) as any[];
 
-      // Helper for every individual-startup marker (tooltip + select click).
+      const nextKeys = new Set<string>();
+
+      // Helper for every individual-startup marker
       const bindMarker = (m: L.Marker, s: Startup) => {
         const jc = _isLight ? '#047857' : '#10b981';
-        m.bindTooltip(`<div style="font-family:system-ui;font-size:11px;font-weight:600;white-space:nowrap;">${s.name}${s.hiring ? ` <span style="color:${jc};font-size:9px;margin-left:3px;font-weight:700;">${s.activeJobCount} jobs</span>` : ''}</div>`,
-          { className: 'startup-tooltip', direction: 'top', offset: [0, -8] });
+        m.bindTooltip(
+          `<div style="font-family:system-ui;font-size:11px;font-weight:600;white-space:nowrap;">${s.name}${s.hiring ? ` <span style="color:${jc};font-size:9px;margin-left:3px;font-weight:700;">${s.activeJobCount} jobs</span>` : ''}</div>`,
+          { className: 'startup-tooltip', direction: 'top', offset: [0, -8] }
+        );
         m.on('click', () => {
           userInteractedRef.current = true;
           selectViaMapRef.current = true;
-          // Clicking a marker outside the expanded cluster collapses it (and
-          // re-renders right away even if the selection did not change).
-          const exp = expandedClusterRef.current;
-          if (exp && !exp.memberSet.has(s.id)) {
-            expandedClusterRef.current = null;
-            (mapInstanceRef.current as any)?._renderMarkers?.();
-          }
           _onSelect(s);
         });
       };
 
-      // ── 2. Render clusters and individual markers ─────────────────────
-      // Temporary local expansion of the clicked cluster: while active it
-      // replaces that cluster's count bubble with its members (drawn in pass
-      // 3 below). It is only valid at the exact integer zoom it was created
-      // for and only while supercluster still reports those same members as
-      // one cluster.
-      let exp = expandedClusterRef.current;
-      if (exp) {
-        const fz = Math.floor(_map.getZoom());
-        if (fz !== exp.zoom) {
-          // Any zoom change (in or out) collapses the expansion.
-          exp = null;
-          expandedClusterRef.current = null;
-        } else {
-          const match = findClusterWithLeaves(index, exp.memberSet, exp.count, fz);
-          if (!match) {
-            exp = null;
-            expandedClusterRef.current = null;
-          } else {
-            const [mlng, mlat] = match.geometry.coordinates as [number, number];
-            if (!_map.getBounds().pad(0.25).contains([mlat, mlng])) {
-              // Panned well away — back to normal supercluster rendering.
-              exp = null;
-              expandedClusterRef.current = null;
-            } else {
-              exp.clusterIdAtZoom = match.properties.cluster_id as number;
-            }
-          }
-        }
-      }
-      if (exp) {
-        const cid = exp.clusterIdAtZoom;
-        items = items.filter(it => !(it.properties?.cluster && (it.properties.cluster_id as number) === cid));
-      }
-
       for (const item of items) {
         if (item.properties?.cluster) {
-          // A cluster is a spatial aggregation, not an exact location: show
-          // only its member count, anchored at the geographic centroid that
-          // supercluster computed from the members' real coordinates.
+          const clusterId = item.properties.cluster_id as number;
           const count = item.properties.point_count as number;
           const [lng, lat] = item.geometry.coordinates as [number, number];
           if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
 
-          const m = L.marker([lat, lng], { icon: createClusterIcon(count, _isLight) });
-          m.bindTooltip(`${count} startups in this area`,
-            { className: 'startup-tooltip', direction: 'top', offset: [0, -8] });
-          m.on('click', () => {
-            userInteractedRef.current = true;
-            // A new cluster interaction replaces any previous expansion.
-            expandedClusterRef.current = null;
-            const plan = planClusterInteraction(index, item.properties.cluster_id as number, _map);
-            if (!plan) return;
-            expandedClusterRef.current = plan.expand;
-            _map.flyTo(plan.center, plan.target, { duration: 0.55 });
-          });
-          layer.addLayer(m);
+          const key = `cluster-${clusterId}`;
+          nextKeys.add(key);
+
+          const existing = renderedMarkersRef.current.get(key);
+          if (existing) {
+            if (existing.count !== count || existing.isLight !== _isLight) {
+              existing.marker.setIcon(createClusterIcon(count, _isLight));
+              existing.count = count;
+              existing.isLight = _isLight;
+            }
+          } else {
+            const m = L.marker([lat, lng], { icon: createClusterIcon(count, _isLight) });
+            m.bindTooltip(`${count} startups in this area`, {
+              className: 'startup-tooltip',
+              direction: 'top',
+              offset: [0, -8],
+            });
+            m.on('click', () => {
+              userInteractedRef.current = true;
+              const ez = index.getClusterExpansionZoom(clusterId);
+              const targetZoom = Math.min(Math.max(ez, z + 1), MAX_MAP_ZOOM);
+              _map.flyTo([lat, lng], targetZoom, { duration: 0.5, easeLinearity: 0.25 });
+            });
+            layer.addLayer(m);
+            renderedMarkersRef.current.set(key, { marker: m, isCluster: true, count, isLight: _isLight });
+          }
         } else {
-          // Individual startup marker at its EXACT stored coordinates.
           const s = byId.get(item.properties?.id as string);
           if (!s || s.latitude == null || s.longitude == null) continue;
+
+          const key = `startup-${s.id}`;
+          nextKeys.add(key);
+
           const isSel = s.id === _selected?.id;
-          const m = L.marker([s.latitude, s.longitude], {
-            icon: createMarkerIcon(s, isSel, _isLight),
-            zIndexOffset: isSel ? 1000 : 0,
-          });
-          bindMarker(m, s);
-          layer.addLayer(m);
+          const existing = renderedMarkersRef.current.get(key);
+
+          if (existing) {
+            if (existing.isSel !== isSel || existing.isLight !== _isLight) {
+              existing.marker.setIcon(createMarkerIcon(s, isSel, _isLight));
+              existing.marker.setZIndexOffset(isSel ? 1000 : 0);
+              existing.isSel = isSel;
+              existing.isLight = _isLight;
+            }
+          } else {
+            const m = L.marker([s.latitude, s.longitude], {
+              icon: createMarkerIcon(s, isSel, _isLight),
+              zIndexOffset: isSel ? 1000 : 0,
+            });
+            bindMarker(m, s);
+            layer.addLayer(m);
+            renderedMarkersRef.current.set(key, { marker: m, isCluster: false, isSel, isLight: _isLight });
+          }
         }
       }
 
-      // ── 3. Expanded cluster members (temporary display positions) ──────
-      // The members of a locally expanded cluster are drawn as normal startup
-      // markers at display-only positions: the cluster's geographic centroid
-      // offset by a deterministic, bounded screen-pixel layout. Startup
-      // records and their stored lat/lng are never modified.
-      if (exp) {
-        const offs  = spreadOffsets(exp.count);
-        const zoomF = _map.getZoom();
-        const base  = _map.project(exp.centroid, zoomF);
-        let zi      = 200;
-        exp.memberIds.forEach((id, i) => {
-          const s = byId.get(id);
-          if (!s || s.latitude == null || s.longitude == null) return;
-          const [dx, dy] = offs[i % offs.length];
-          const p = _map.unproject([base.x + dx, base.y + dy], zoomF);
-          const isSel = s.id === _selected?.id;
-          const m = L.marker([p.lat, p.lng], {
-            icon: createMarkerIcon(s, isSel, _isLight),
-            zIndexOffset: zi++ + (isSel ? 1000 : 0),
-          });
-          bindMarker(m, s);
-          layer.addLayer(m);
-        });
+      // Remove markers that are no longer visible in the padded viewport/zoom
+      for (const [key, record] of renderedMarkersRef.current.entries()) {
+        if (!nextKeys.has(key)) {
+          layer.removeLayer(record.marker);
+          renderedMarkersRef.current.delete(key);
+        }
       }
     };
 
     // Register once — never removed, never recreated
     map.on('zoomend', renderMarkers);
-    map.on('moveend',  renderMarkers);
+    map.on('moveend', renderMarkers);
 
     // Also expose renderMarkers so the data-update effect can call it directly
     (map as any)._renderMarkers = renderMarkers;
-
-    // Clicking empty map space dismisses a temporary cluster expansion.
-    map.on('click', (e: L.LeafletMouseEvent) => {
-      const t = e.originalEvent?.target as HTMLElement | null;
-      if (t && typeof t.closest === 'function') {
-        if (t.closest('.leaflet-marker-icon') || t.closest('.leaflet-interactive')) return;
-      }
-      if (expandedClusterRef.current) {
-        expandedClusterRef.current = null;
-        renderMarkers();
-      }
-    });
 
     mapInstanceRef.current = map;
 
@@ -586,9 +445,10 @@ export default function StartupMap({
       if (flyToTimerRef.current) clearTimeout(flyToTimerRef.current);
       resizeObsRef.current?.disconnect();
       map.remove();
-      mapInstanceRef.current  = null;
+      mapInstanceRef.current = null;
       markersLayerRef.current = null;
-      tileLayerRef.current    = null;
+      renderedMarkersRef.current.clear();
+      tileLayerRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -599,36 +459,43 @@ export default function StartupMap({
     const map = mapInstanceRef.current;
     if (!map) return;
     const fn = (map as any)._renderMarkers as (() => void) | undefined;
-    // A different dataset (filters/search changed) invalidates any expansion.
+
+    const areaChanged = selectedArea !== prevAreaRef.current;
+    if (areaChanged) {
+      prevAreaRef.current = selectedArea;
+    }
+
     if (startups !== prevDataRef.current) {
       prevDataRef.current = startups;
-      expandedClusterRef.current = null;
-      
-      const coords = startups
-        .filter(s => s.latitude != null && s.longitude != null)
-        .map(s => [s.latitude!, s.longitude!] as [number, number]);
-        
-      if (coords.length > 0) {
-        const b = L.latLngBounds(coords);
-        if (b.isValid()) {
-          // Fit to filtered startups bounds
-          map.invalidateSize({ animate: false });
-          map.fitBounds(b, { padding: [40, 40], maxZoom: 13, animate: !isFirstFitRef.current });
-          isFirstFitRef.current = false;
-        }
-      } else {
-        // Fallback to Delhi NCR bounds if no valid coordinates
-        const r = REGIONS['Delhi NCR'];
-        if (r) {
-          const [s, w, n, e] = r.bounds;
-          map.invalidateSize({ animate: false });
-          map.fitBounds([[s, w], [n, e]] as L.LatLngBoundsExpression, { padding: [40, 40], maxZoom: r.zoom, animate: !isFirstFitRef.current });
+
+      // Only fit bounds on the very first load or when the Area filter explicitly changed
+      if (isFirstFitRef.current || areaChanged) {
+        const coords = startups
+          .filter(s => s.latitude != null && s.longitude != null)
+          .map(s => [s.latitude!, s.longitude!] as [number, number]);
+
+        if (coords.length > 0) {
+          const b = L.latLngBounds(coords);
+          if (b.isValid()) {
+            map.invalidateSize({ animate: false });
+            map.fitBounds(b, { padding: [40, 40], maxZoom: 13, animate: !isFirstFitRef.current });
+            isFirstFitRef.current = false;
+          }
+        } else if (isFirstFitRef.current) {
+          // Fallback to Delhi NCR bounds if no valid coordinates on first load
+          const r = REGIONS['Delhi NCR'];
+          if (r) {
+            const [s, w, n, e] = r.bounds;
+            map.invalidateSize({ animate: false });
+            map.fitBounds([[s, w], [n, e]] as L.LatLngBoundsExpression, { padding: [40, 40], maxZoom: r.zoom, animate: false });
+            isFirstFitRef.current = false;
+          }
         }
       }
     }
-    
+
     if (fn) fn();
-  }, [startups, selectedStartup, isLight]);
+  }, [startups, selectedStartup, isLight, selectedArea]);
 
   // ── Tile theme switch ─────────────────────────────────────────────────────
   useEffect(() => {
@@ -674,22 +541,13 @@ export default function StartupMap({
     return () => { clearTimeout(t1); clearTimeout(t2); };
   }, [viewMode]);
 
-  // ── Fly to selected startup (only once it is an individual marker) ─────────
-  // A selected startup is NEVER rendered on top of its cluster — while it is
-  // still inside one, the cluster bubble stays visually atomic. When a startup
-  // is selected (e.g. from the sidebar), fly to the first zoom at which it
-  // becomes a real individual marker, then render it there. Members that share
-  // identical coordinates can never become standalone; the map just centers
-  // their area and the cluster keeps representing them.
+  // ── Fly to selected startup ───────────────────────────────────────────────
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map) return;
     const id = selectedStartup?.id ?? null;
     if (id === prevSelIdRef.current) return;
     prevSelIdRef.current = id;
-    // Marker clicks never re-fly: the clicked marker is already on screen
-    // (possibly a member of a locally expanded cluster). Only list/sidebar
-    // selections navigate the map.
     if (selectViaMapRef.current) { selectViaMapRef.current = false; return; }
     const lat = selectedStartup?.latitude;
     const lng = selectedStartup?.longitude;
@@ -698,11 +556,11 @@ export default function StartupMap({
     flyToTimerRef.current = setTimeout(() => {
       const index = getClusterIndex(startupsRef.current);
       if (!index) return;
-      const standalone = firstStandaloneZoom(index, id, map.getZoom());
+      const standalone = firstStandaloneZoom(index, id, map.getZoom(), lat, lng);
       const target = standalone ?? Math.min(Math.max(Math.floor(map.getZoom()) + 1, 14), MAX_MAP_ZOOM);
       const pt = map.project([lat, lng], target);
       pt.y += 80;
-      map.flyTo(map.unproject(pt, target), target, { duration: 0.8 });
+      map.flyTo(map.unproject(pt, target), target, { duration: 0.65 });
     }, 120);
     return () => { if (flyToTimerRef.current) clearTimeout(flyToTimerRef.current); };
   }, [selectedStartup]);
@@ -714,7 +572,7 @@ export default function StartupMap({
     const r = REGIONS['Delhi NCR'];
     if (r) {
       const [s, w, n, e] = r.bounds;
-      map.flyToBounds([[s, w], [n, e]] as L.LatLngBoundsExpression, { padding: [40, 40], maxZoom: r.zoom, duration: 0.8 });
+      map.flyToBounds([[s, w], [n, e]] as L.LatLngBoundsExpression, { padding: [40, 40], maxZoom: r.zoom, duration: 0.65 });
     }
   }, []);
 
@@ -756,7 +614,7 @@ export default function StartupMap({
         )}
       </div>
 
-      <style jsx global>{`
+      <style dangerouslySetInnerHTML={{ __html: `
         .leaflet-container,.leaflet-container .leaflet-grab,.leaflet-grab{cursor:grab !important}
         .leaflet-container:active,.leaflet-drag-target,.leaflet-dragging .leaflet-container,.leaflet-grabbing{cursor:grabbing !important}
         .leaflet-interactive,.leaflet-marker-icon,.leaflet-control a{cursor:pointer !important}
@@ -778,13 +636,115 @@ export default function StartupMap({
         .dark .leaflet-control-zoom a:hover{background:oklch(0.175 0.012 242) !important;color:oklch(0.8 0.15 258) !important}
         .dark .leaflet-control-attribution{background:oklch(0.125 0.011 242/0.8) !important;color:oklch(0.58 0.012 245) !important}
         .dark .leaflet-control-attribution a{color:oklch(0.62 0.22 258) !important}
-        .leaflet-container .leaflet-marker-pane .marker-logo-container{display:flex !important;align-items:center !important;justify-content:center !important;border-radius:50% !important;overflow:hidden !important}
-        .leaflet-container .leaflet-marker-pane .marker-logo-inner{display:flex !important;align-items:center !important;justify-content:center !important;flex-shrink:0 !important;overflow:hidden !important}
-        .leaflet-container .leaflet-marker-pane .marker-logo-container img,
-        .leaflet-container .leaflet-marker-pane .marker-logo-inner img,
-        .leaflet-container .leaflet-marker-pane img.marker-logo-img,
-        .leaflet-container img.marker-logo-img{max-width:100% !important;max-height:100% !important;width:100% !important;height:100% !important;object-fit:contain !important;display:block !important;margin:auto !important;padding:0 !important}
-      `}</style>
+
+        /* Marker Styles */
+        .marker-badge {
+          position: absolute;
+          bottom: -3px;
+          right: -3px;
+          min-width: 18px;
+          height: 18px;
+          border-radius: 9px;
+          background: #10b981;
+          color: #ffffff;
+          font-size: 9px;
+          font-weight: 700;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          padding: 0 4px;
+          border-width: 2px;
+          border-style: solid;
+          font-family: system-ui, -apple-system, sans-serif;
+          box-shadow: 0 1px 4px rgba(0,0,0,0.3);
+          z-index: 10;
+          pointer-events: none;
+        }
+        .marker-logo-container {
+          width: 100%;
+          height: 100%;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          box-sizing: border-box;
+          border-radius: 50%;
+          overflow: hidden;
+          background: #ffffff;
+        }
+        .marker-logo-inner {
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          box-sizing: border-box;
+          flex-shrink: 0;
+          overflow: hidden;
+        }
+        .marker-logo-img {
+          width: 100% !important;
+          height: 100% !important;
+          max-width: 100% !important;
+          max-height: 100% !important;
+          object-fit: contain !important;
+          display: block;
+          margin: auto;
+          flex-shrink: 0;
+        }
+        .marker-initials-container {
+          align-items: center;
+          justify-content: center;
+          width: 100%;
+          height: 100%;
+          border-radius: 50%;
+          font-weight: 700;
+          font-family: system-ui, -apple-system, sans-serif;
+          letter-spacing: 0.5px;
+          box-sizing: border-box;
+        }
+        .startup-marker-node {
+          position: relative;
+          border-radius: 50%;
+          overflow: visible;
+          background: #ffffff;
+          box-sizing: border-box;
+          cursor: pointer;
+          will-change: transform;
+          transform: translateZ(0);
+          transition: transform 0.15s cubic-bezier(0.4, 0, 0.2, 1), box-shadow 0.15s ease;
+        }
+        .startup-cluster-node {
+          border-radius: 50%;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          color: #fff;
+          font-size: 13px;
+          font-weight: 700;
+          font-family: system-ui, -apple-system, sans-serif;
+          cursor: pointer;
+          box-sizing: border-box;
+          will-change: transform;
+          transform: translateZ(0);
+          transition: transform 0.15s cubic-bezier(0.4, 0, 0.2, 1), box-shadow 0.15s ease;
+        }
+        .startup-marker-node:hover {
+          transform: scale(1.12) translateZ(0);
+        }
+        .startup-cluster-node:hover {
+          transform: scale(1.08) translateZ(0);
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+          .startup-marker-node,
+          .startup-cluster-node {
+            transition: none !important;
+          }
+          .startup-marker-node:hover,
+          .startup-cluster-node:hover {
+            transform: none !important;
+          }
+        }
+      ` }} />
     </div>
   );
 }
+

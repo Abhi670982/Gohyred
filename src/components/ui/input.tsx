@@ -37,9 +37,6 @@ function getSuggestionsCategory(id?: string, name?: string, placeholder?: string
   if (checkString.includes('degree') || checkString.includes('edu') || checkString.includes('qualification')) {
     return 'degrees';
   }
-  if (checkString.includes('q') || checkString.includes('query') || checkString.includes('search')) {
-    return 'roles'; // Fallback search to roles
-  }
   
   return null;
 }
