@@ -1,41 +1,50 @@
-name: E2E Tests (Playwright)
+name: CI (Validate & E2E)
 
-# Playwright smoke suite. Runs ONLY here (GitHub Actions) and locally —
-# never inside the Vercel production runtime, crons, or API routes.
+# Central CI gate for every PR. One workflow, one job, ONE `npm ci`:
+#
+#   install -> preflight secrets -> TypeScript -> ESLint -> production build
+#           -> Playwright (existing smoke suite, unchanged)
+#
+# Reuses the existing Playwright implementation — no second Playwright
+# workflow, no duplicated suite, no repeated installs. Expensive browser
+# installation happens LAST so type/lint/build failures fail fast first.
 #
 # Triggers:
-# - pull_request: validate PRs before merge. Paths-filtered so docs-only
-#   changes don't burn CI minutes.
+# - pull_request: path-filtered so docs-only changes don't burn CI minutes.
 # - workflow_dispatch: manual runs from the Actions tab.
 #
 # Safety notes:
 # - The suite is read-only smoke testing through the app's public UI/API
 #   (anonymous browsing + optional pre-provisioned test-account sign-in).
-# - No DB writes, no schema changes, no crawler runs (CRAWLER_ENABLED=false),
-#   no AI calls needed by the smoke paths, workers=1 (single browser).
-# - DATABASE_URL / DIRECT_URL are provided as GitHub secrets and used by the
-#   app exactly as a normal visitor session would use them (read-only data
-#   flows through the app's own caches). No direct DB access from tests.
+# - No DB writes, no schema changes, no migrations, no crawler runs
+#   (CRAWLER_ENABLED=false), no AI calls, workers=1 (single browser).
+# - DATABASE_URL / DIRECT_URL are GitHub secrets used by the app exactly as a
+#   normal visitor session would use them. No direct DB access from tests.
+# - Secrets are never echoed; the post-run report prints set/missing only.
 
 on:
   pull_request:
     paths:
       - "src/**"
-      - "tests/e2e/**"
+      - "tests/**"
+      - "scripts/**"
       - "playwright.config.ts"
       - "package.json"
       - "package-lock.json"
-      - "prisma/schema.prisma"
-      - ".github/workflows/e2e-tests.yml"
+      - "tsconfig.json"
+      - "next.config.js"
+      - "eslint.config.mjs"
+      - "prisma/**"
+      - ".github/workflows/ci.yml"
   workflow_dispatch:
 
 concurrency:
-  group: e2e-${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  e2e:
-    name: Playwright smoke tests
+  validate-and-e2e:
+    name: Validate & Playwright smoke tests
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -51,14 +60,11 @@ jobs:
       - name: Install dependencies
         run: npm ci --prefer-offline
 
-      - name: Install Playwright browsers
-        run: npx playwright install chromium --with-deps
-
       # Fail fast with an actionable message when boot-critical secrets are
-      # missing. Without these the Next.js dev server starts but ClerkProvider
-      # throws on every page render ("Missing publishableKey"), so Playwright's
-      # webServer readiness poll never sees a 200 and burns the full 180s
-      # timeout before reporting a confusing "Timed out waiting" error.
+      # missing — BEFORE any expensive step. Without these the Next.js server
+      # starts but ClerkProvider throws on every page render ("Missing
+      # publishableKey"), so build/prerender and Playwright's readiness poll
+      # fail confusingly ("Timed out waiting 180000ms from config.webServer").
       - name: Preflight boot-critical secrets
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
@@ -71,13 +77,37 @@ jobs:
           done
           if [ -n "$missing" ]; then
             echo "::error::Missing boot-critical secrets:$missing"
-            echo "The app cannot serve pages without these: ClerkProvider throws on every"
-            echo "render and Playwright's webServer readiness poll times out (symptom:"
-            echo "'Timed out waiting 180000ms from config.webServer. No tests found')."
-            echo "Fix: add the listed keys in repo Settings → Secrets and variables → Actions."
+            echo "The app cannot build/serve pages without these: ClerkProvider throws on"
+            echo "every render and Playwright's webServer readiness poll times out."
+            echo "Fix: add the listed keys in repo Settings -> Secrets and variables -> Actions."
             echo "(NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY is a public pk_* key; CLERK_SECRET_KEY is sk_*.)"
             exit 1
           fi
+
+      - name: TypeScript check
+        run: npx tsc --noEmit
+
+      # Scoped lint (src + tests + scripts) instead of bare `eslint .`:
+      # identical result on CI's clean checkout (verified: 0 errors), but
+      # deterministic on dev machines where untracked local artifacts
+      # (.worktree-*/, .venv-*/) would otherwise pollute the root run.
+      - name: ESLint
+        run: npx eslint src tests scripts
+
+      # Real production build. Requires the boot-critical secrets above for
+      # Clerk/Prisma module initialization during static generation.
+      - name: Production build
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+          NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }}
+          CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
+          CRAWLER_ENABLED: "false"
+        run: npm run build
+
+      # Browsers install AFTER the cheap checks so failures above skip it.
+      - name: Install Playwright browsers
+        run: npx playwright install chromium --with-deps
 
       # Pass only what the app needs to boot and serve read-only smoke flows.
       # Secrets are never echoed; the post-run preflight only reports set/missing.
