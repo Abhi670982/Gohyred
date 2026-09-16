@@ -26,6 +26,8 @@ import {
   SEARCH_INTENT_STOP_WORDS,
 } from "@/lib/taxonomy";
 import { expandLocationTerms } from "@/lib/location-aliases";
+import { ES_ENABLED } from "@/lib/search/es-client";
+import { tryEsFastPath } from "@/lib/search/search-service";
 
 export const dynamic = "force-dynamic";
 
@@ -468,6 +470,33 @@ export async function GET(req: NextRequest) {
       tracker.incCacheOp(2);
 
       const isSortOldest = (sortBy as string) === 'oldest' || searchParams.get('order') === 'asc';
+
+      // ── ELASTICSEARCH FAST PATH (flag-gated) ─────────────────────────────
+      // Resolves real permissions → tier-isolated Redis key → ONE ES search.
+      // Returns null (legacy path continues unchanged) when ES is disabled
+      // (default), unconfigured, or failing — never a DB-wide scan.
+      if (ES_ENABLED) {
+        const esResult = await tryEsFastPath({
+          q, source, location, jobType, experienceLevel, remote, skills,
+          postedAfter, category, department, datePosted,
+          rawCategoryParam, requestedSources, requestedCategory,
+          cacheTier: cacheTierSuffix as "anon" | "pro",
+          sortBy: sortBy as string, order: isSortOldest ? "asc" : "desc",
+          page, limit,
+          tracker: {
+            time: (name, fn, throwOnError) => tracker.time(name, fn, throwOnError),
+            incCacheOp: (n) => tracker.incCacheOp(n),
+          },
+        });
+        if (esResult) {
+          const resp = NextResponse.json({ success: true, ...esResult });
+          resp.headers.set("Cache-Control", "private, no-store");
+          resp.headers.set("X-Search-Engine", "elasticsearch");
+          return tracker.applyHeaders(resp);
+        }
+        // ES unavailable → bounded legacy path below handles the request.
+      }
+
       const cacheKey = buildJobsCacheKey({
         version: globalVersion, sourceVersion: sourceCat,
         source: source || "all", category: rawCategoryParam || "all",
@@ -829,6 +858,9 @@ export async function PUT(req: NextRequest) {
     else if (type === "part-time") dataToUpdate.type = "part_time";
     else if (type) dataToUpdate.type = type;
     const updatedJob = await prisma.job.update({ where: { id }, data: dataToUpdate });
+    // Keep the derived ES search document in sync (no-op when ES disabled; never blocks/throws).
+    const { syncJobsToIndexAsync } = await import("@/lib/search/es-index");
+    syncJobsToIndexAsync([updatedJob.id]);
     return NextResponse.json({ success: true, data: { _id: updatedJob.id, title: updatedJob.title, company: updatedJob.company, location: updatedJob.location, salary: updatedJob.salary, description: updatedJob.description, source: updatedJob.source, applyUrl: updatedJob.applyUrl, postedAt: updatedJob.postedAt, postedAtDate: updatedJob.postedAtDate, createdAt: updatedJob.createdAt, updatedAt: updatedJob.updatedAt } });
   } catch (error: unknown) {
     return safeErrorResponse(error, "Failed to update job");
@@ -843,6 +875,9 @@ export async function DELETE(req: NextRequest) {
     const id = searchParams.get("id");
     if (!id || typeof id !== "string") return NextResponse.json({ success: false, error: "Job id is required" }, { status: 400 });
     const deletedJob = await prisma.job.delete({ where: { id } });
+    // Remove the derived ES search document (no-op when ES disabled; never blocks/throws).
+    const { removeJobsFromIndex } = await import("@/lib/search/es-index");
+    void removeJobsFromIndex([deletedJob.id]).catch(() => {});
     return NextResponse.json({ success: true, data: { _id: deletedJob.id, title: deletedJob.title, company: deletedJob.company, location: deletedJob.location, salary: deletedJob.salary, description: deletedJob.description, source: deletedJob.source, applyUrl: deletedJob.applyUrl, postedAt: deletedJob.postedAt, postedAtDate: deletedJob.postedAtDate, createdAt: deletedJob.createdAt, updatedAt: deletedJob.updatedAt }, message: "Job deleted successfully" });
   } catch (error: unknown) {
     return safeErrorResponse(error, "Failed to delete job");
