@@ -15,6 +15,12 @@ GEMINI.md
 # testing
 /coverage
 
+# playwright e2e
+tests/e2e/report/
+tests/e2e/artifacts/
+playwright-report/
+test-results/
+
 # next.js
 /.next/
 /out/
@@ -39,6 +45,7 @@ yarn-error.log*
 .env.production.local
 .env.test.local
 .env.*.local
+.env.e2e
 !.env.example
 
 # vercel
