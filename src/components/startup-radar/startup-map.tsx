@@ -95,8 +95,8 @@ function createMarkerIcon(
 
   const logoHtml = primaryUrl
     ? `<div class="marker-logo-container" style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;box-sizing:border-box;border-radius:50%;overflow:hidden;background:#ffffff;">
-        <div style="width:${innerSize}px;height:${innerSize}px;display:flex;align-items:center;justify-content:center;box-sizing:border-box;flex-shrink:0;">
-          <img src="${primaryUrl}" data-fallbacks="${fallbacksStr}" data-fallback-idx="0" alt="${safeName}" loading="lazy" style="max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain;display:block;margin:auto;" onerror="const f=(this.getAttribute('data-fallbacks')||'').split('|').filter(Boolean);const i=parseInt(this.getAttribute('data-fallback-idx')||'0',10);if(i<f.length){this.setAttribute('data-fallback-idx',String(i+1));this.src=f[i];}else{const c=this.closest('.marker-logo-container');if(c){c.style.display='none';const n=c.nextElementSibling;if(n){n.style.display='flex';}}}}" />
+        <div class="marker-logo-inner" style="width:${innerSize}px;height:${innerSize}px;max-width:${innerSize}px;max-height:${innerSize}px;display:flex;align-items:center;justify-content:center;box-sizing:border-box;flex-shrink:0;overflow:hidden;">
+          <img class="marker-logo-img" src="${primaryUrl}" data-fallbacks="${fallbacksStr}" data-fallback-idx="0" alt="${safeName}" loading="lazy" style="width:100% !important;height:100% !important;max-width:100% !important;max-height:100% !important;object-fit:contain !important;display:block;margin:auto;flex-shrink:0;" onload="if((this.src.indexOf('google.com/s2/favicons')!==-1||this.src.indexOf('duckduckgo.com/ip3')!==-1)&&this.naturalWidth<=16&&this.naturalHeight<=16){const f=(this.getAttribute('data-fallbacks')||'').split('|').filter(Boolean);const i=parseInt(this.getAttribute('data-fallback-idx')||'0',10);if(i<f.length){this.setAttribute('data-fallback-idx',String(i+1));this.src=f[i];}else{const c=this.closest('.marker-logo-container');if(c){c.style.display='none';const n=c.nextElementSibling;if(n){n.style.display='flex';}}}}" onerror="const f=(this.getAttribute('data-fallbacks')||'').split('|').filter(Boolean);const i=parseInt(this.getAttribute('data-fallback-idx')||'0',10);if(i<f.length){this.setAttribute('data-fallback-idx',String(i+1));this.src=f[i];}else{const c=this.closest('.marker-logo-container');if(c){c.style.display='none';const n=c.nextElementSibling;if(n){n.style.display='flex';}}}" />
         </div>
       </div>`
     : '';
@@ -778,6 +778,12 @@ export default function StartupMap({
         .dark .leaflet-control-zoom a:hover{background:oklch(0.175 0.012 242) !important;color:oklch(0.8 0.15 258) !important}
         .dark .leaflet-control-attribution{background:oklch(0.125 0.011 242/0.8) !important;color:oklch(0.58 0.012 245) !important}
         .dark .leaflet-control-attribution a{color:oklch(0.62 0.22 258) !important}
+        .leaflet-container .leaflet-marker-pane .marker-logo-container{display:flex !important;align-items:center !important;justify-content:center !important;border-radius:50% !important;overflow:hidden !important}
+        .leaflet-container .leaflet-marker-pane .marker-logo-inner{display:flex !important;align-items:center !important;justify-content:center !important;flex-shrink:0 !important;overflow:hidden !important}
+        .leaflet-container .leaflet-marker-pane .marker-logo-container img,
+        .leaflet-container .leaflet-marker-pane .marker-logo-inner img,
+        .leaflet-container .leaflet-marker-pane img.marker-logo-img,
+        .leaflet-container img.marker-logo-img{max-width:100% !important;max-height:100% !important;width:100% !important;height:100% !important;object-fit:contain !important;display:block !important;margin:auto !important;padding:0 !important}
       `}</style>
     </div>
   );
