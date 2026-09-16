@@ -79,6 +79,21 @@ export default function StartupLogo({
     setCandidateIdx((prev) => prev + 1);
   };
 
+  const handleImgLoad = (e: React.SyntheticEvent<HTMLImageElement>) => {
+    const img = e.currentTarget;
+    // Google Favicon (with sz=128) returns a 16x16 generic globe placeholder when no real favicon exists.
+    // DuckDuckGo also returns a 16x16 generic placeholder when it has no favicon.
+    // If a provider returned this generic placeholder, reject it and advance to the next fallback candidate.
+    if (
+      activeUrl &&
+      (activeUrl.includes('google.com/s2/favicons') || activeUrl.includes('duckduckgo.com/ip3')) &&
+      img.naturalWidth <= 16 &&
+      img.naturalHeight <= 16
+    ) {
+      setCandidateIdx((prev) => prev + 1);
+    }
+  };
+
   // No URL available or all candidates failed — show initials
   if (!activeUrl) {
     return (
@@ -111,6 +126,7 @@ export default function StartupLogo({
         src={activeUrl}
         alt={name}
         className="max-w-full max-h-full w-auto h-auto object-contain block m-auto"
+        onLoad={handleImgLoad}
         onError={handleImgError}
         loading="lazy"
       />

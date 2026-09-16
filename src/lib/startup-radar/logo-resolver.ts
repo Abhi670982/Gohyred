@@ -122,16 +122,16 @@ export function getStartupLogoCandidateUrls(startup: LogoResolvable): string[] {
       candidates.push(googleFavicon);
     }
 
-    // DuckDuckGo Favicon fallback
-    const ddgFavicon = `https://icons.duckduckgo.com/ip3/${encodeURIComponent(d)}.ico`;
-    if (!candidates.includes(ddgFavicon)) {
-      candidates.push(ddgFavicon);
-    }
-
     // Unavatar fallback
     const unavatar = `https://unavatar.io/${encodeURIComponent(d)}?fallback=false`;
     if (!candidates.includes(unavatar)) {
       candidates.push(unavatar);
+    }
+
+    // DuckDuckGo Favicon fallback
+    const ddgFavicon = `https://icons.duckduckgo.com/ip3/${encodeURIComponent(d)}.ico`;
+    if (!candidates.includes(ddgFavicon)) {
+      candidates.push(ddgFavicon);
     }
   }
 
