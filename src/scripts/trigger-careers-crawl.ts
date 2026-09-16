@@ -27,6 +27,17 @@ async function main() {
     console.log("[Trigger] Running controlled Company Careers acquisition directly via pipeline...");
     const res = await runSourceSync("careers", ["software engineer"]);
     console.log("[Trigger] Acquisition execution complete. Summary metrics:", res.metrics);
+    if ((res.metrics.jobsInserted || 0) > 0) {
+      try {
+        console.log("[Trigger] New jobs inserted — syncing Startup Radar...");
+        const { ingestStartupsFromJobs, refreshAllActiveJobCounts } = await import("../lib/startup-radar/startup-ingestion");
+        await ingestStartupsFromJobs();
+        await refreshAllActiveJobCounts();
+        console.log("[Trigger] Startup Radar sync complete.");
+      } catch (syncErr: any) {
+        console.warn("[Trigger] Startup Radar sync warning:", syncErr.message);
+      }
+    }
   }
 
   await prisma.$disconnect();

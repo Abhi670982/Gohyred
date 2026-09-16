@@ -184,27 +184,64 @@ export default function StartupRadarClient({ initialStartups }: StartupRadarClie
       const params = new URLSearchParams();
       params.set('mode', 'dataset');
 
-      const res = await fetch(`/api/map/startups?${params}`, { signal: controller.signal });
-      const data: ApiResponse = await res.json();
+      // Check for stored ETag to allow 304 Not Modified (0 bytes egress)
+      let storedEtag: string | null = null;
+      try {
+        storedEtag = localStorage.getItem('jobfusion_startup_radar_etag');
+      } catch {
+        // localStorage not accessible
+      }
+
+      const headers: Record<string, string> = {};
+      if (storedEtag) {
+        headers['If-None-Match'] = storedEtag;
+      }
+
+      const res = await fetch(`/api/map/startups?${params}`, {
+        signal: controller.signal,
+        headers,
+      });
 
       if (controller.signal.aborted) return;
 
-      if (data.success) {
-        setStartups(data.data);
-        setTotalCount(data.pagination.totalCount);
+      // HTTP 304 Not Modified: Cache is 100% fresh!
+      // DO NOT call res.json() (body is empty). 0 bytes transferred.
+      if (res.status === 304) {
         setInitialLoaded(true);
-        try {
-          localStorage.setItem('jobfusion_startup_radar_v1', JSON.stringify({
-            data: data.data,
-            totalCount: data.pagination.totalCount,
-            timestamp: Date.now(),
-          }));
-        } catch {
-          // localStorage disabled / quota
+        return;
+      }
+
+      if (res.ok) {
+        const data: ApiResponse = await res.json();
+        if (controller.signal.aborted) return;
+
+        if (data.success && Array.isArray(data.data)) {
+          setStartups(data.data);
+          setTotalCount(data.pagination.totalCount);
+          setInitialLoaded(true);
+
+          // Save fresh data & ETag in localStorage
+          const newEtag = res.headers.get('ETag');
+          try {
+            if (newEtag) {
+              localStorage.setItem('jobfusion_startup_radar_etag', newEtag);
+            }
+            localStorage.setItem('jobfusion_startup_radar_v1', JSON.stringify({
+              data: data.data,
+              totalCount: data.pagination.totalCount,
+              timestamp: Date.now(),
+            }));
+          } catch {
+            // localStorage disabled / quota
+          }
+        } else {
+          if (!isBackground && startups.length === 0) {
+            setError(data.error || 'Failed to load startups');
+          }
         }
       } else {
         if (!isBackground && startups.length === 0) {
-          setError(data.error || 'Failed to load startups');
+          setError('Failed to load startups');
         }
       }
     } catch (err: any) {
