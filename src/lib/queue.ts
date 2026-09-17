@@ -2,7 +2,7 @@ import { Queue } from "bullmq";
 import { JobSourceCategory } from "@prisma/client";
 import { crawlPortalJobs } from "./portal-fetcher/crawler";
 import { runSourceSync } from "./pipeline";
-import { JobSource } from "./adapters/types";
+import { runCompanyCareersCrawler } from "./company-crawler/service";
 import { classifySourceCategory } from "./source-category";
 import { getRedisClient } from "./redis";
 
@@ -30,6 +30,23 @@ export interface EnqueueCrawlParams {
   keyword: string;
   location?: string;
   userId?: string;
+  /**
+   * Optional pre-created CrawlerRun id for admin-triggered Company Careers
+   * runs. The worker re-uses that run row for telemetry instead of creating a
+   * scheduled run.
+   */
+  crawlerRunId?: string;
+  /**
+   * Labels the resulting CrawlerRun (used to isolate careers runs from the
+   * portal crawler-stats monitoring). See company-crawler/constants.ts.
+   */
+  triggeredBy?: string;
+  /**
+   * When set, overrides the deterministic job id. Admin Company Careers runs
+   * use a run-specific id so they are NOT deduplicated against the 8-hour
+   * scheduled job (the distributed lock serializes execution instead).
+   */
+  jobIdOverride?: string;
 }
 
 /**
@@ -51,7 +68,7 @@ export function normalizeCrawlKey(params: EnqueueCrawlParams): string {
  * Prevents 400 concurrent requests for the same query from creating 400 external crawls.
  */
 export async function enqueueCrawlJob(params: EnqueueCrawlParams): Promise<{ enqueued: boolean; jobId: string }> {
-  const jobId = normalizeCrawlKey(params);
+  const jobId = params.jobIdOverride || normalizeCrawlKey(params);
 
   // In-flight concurrent request deduplication
   if (inFlightEnqueues.has(jobId)) {
@@ -88,6 +105,8 @@ export async function enqueueCrawlJob(params: EnqueueCrawlParams): Promise<{ enq
             keyword: params.keyword,
             location: params.location || "India",
             userId: params.userId,
+            crawlerRunId: params.crawlerRunId,
+            triggeredBy: params.triggeredBy,
           },
           {
             jobId, // Deterministic safe identity without colons
@@ -152,7 +171,7 @@ export async function enqueueCrawlJob(params: EnqueueCrawlParams): Promise<{ enq
  * Called by BullMQ Worker in production and dev fallback when offline.
  */
 export async function executeBackgroundCrawl(params: EnqueueCrawlParams): Promise<void> {
-  const { category, provider, keyword, location } = params;
+  const { category, provider, keyword, location, crawlerRunId, triggeredBy } = params;
 
   // Strict Payload & Provider Validation
   const classified = classifySourceCategory(provider);
@@ -167,8 +186,17 @@ export async function executeBackgroundCrawl(params: EnqueueCrawlParams): Promis
     if (classified.category === JobSourceCategory.JOB_PORTAL) {
       throw new Error(`[Worker Security Violation] Rejected attempt to run JOB_PORTAL provider "${provider}" under COMPANY_CAREER category.`);
     }
-    const sourceKey = (provider.toLowerCase() || "careers") as JobSource;
-    await runSourceSync(sourceKey, [keyword]);
+    // Scheduled 8h cron, GH Actions cron, AND the admin button all go through
+    // this single service — one underlying crawl + one serialized lock. Reuses
+    // a pre-created admin run when crawlerRunId is provided.
+    const result = await runCompanyCareersCrawler({
+      keyword,
+      triggeredBy: triggeredBy || undefined,
+      crawlerRunId,
+    });
+    console.log(
+      `[Worker Sync Complete] Company Careers run ${result.runId}: status=${result.status}, rawFetched=${result.jobsFetched}, new=${result.newJobs}, updated=${result.updatedJobs}, sources ${result.successfulSources}/${result.totalSources} ok, ${result.failedSources} failed.`
+    );
   } else if (category === JobSourceCategory.JOB_PORTAL) {
     if (classified.category === JobSourceCategory.COMPANY_CAREER) {
       throw new Error(`[Worker Security Violation] Rejected attempt to run COMPANY_CAREER provider "${provider}" under JOB_PORTAL category.`);
