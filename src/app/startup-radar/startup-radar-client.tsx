@@ -431,24 +431,24 @@ export default function StartupRadarClient({ initialStartups }: StartupRadarClie
     <main className="flex-1 h-full min-h-0 flex flex-col overflow-hidden">
 
       {/* ─── Interactive Controls Bar ──────────────────────────────────── */}
-      <div className="flex-shrink-0 border-b border-border/60 bg-card/60 backdrop-blur-md relative z-[2000]">
-        <div className="max-w-[1600px] mx-auto px-3 sm:px-4 pt-3 pb-2.5 sm:pt-3.5 sm:pb-3 lg:pt-4 lg:pb-3.5 lg:px-6">
+      <div className="flex-shrink-0 border-b border-border/60 dark:border-white/10 bg-card/60 dark:bg-[#0B0F17]/80 backdrop-blur-md relative z-[2000]">
+        <div className="max-w-[1600px] mx-auto px-2.5 sm:px-4 py-2 sm:py-2.5 lg:pt-4 lg:pb-3.5 lg:px-6">
 
           {/* ─── PHONE & TABLET (< lg) LAYOUT ─── */}
-          <div className="flex flex-col gap-2 lg:hidden">
+          <div className="flex flex-col gap-1.5 sm:gap-2 lg:hidden">
             {/* Row 1: Title on Left, Action CTAs on Right (City + Submit) */}
             <div className="flex items-center justify-between gap-2 min-w-0">
-              <h1 className="text-[13px] sm:text-base font-bold shrink-0 whitespace-nowrap text-foreground pl-0.5" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
+              <h1 className="text-[18px] sm:text-[20px] font-semibold shrink-0 whitespace-nowrap text-foreground dark:text-[#F5F7FA] tracking-tight pl-0.5 leading-none" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
                 Startup Radar
               </h1>
 
               {/* Action Buttons: City + Submit */}
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
                 <Button
                   onClick={handleOpenCityModal}
                   size="sm"
                   variant="outline"
-                  className="h-7 sm:h-7.5 px-2 sm:px-2.5 rounded-lg text-[11px] sm:text-xs font-medium gap-1 border-border/70 text-muted-foreground hover:text-foreground shrink-0 touch-auto"
+                  className="h-7 px-2 sm:px-2.5 rounded-lg text-[11px] sm:text-xs font-medium gap-1 border-border/70 dark:border-white/10 text-muted-foreground dark:text-[#F5F7FA] hover:text-foreground dark:hover:bg-white/5 shrink-0 touch-auto"
                   title="Suggest a city"
                 >
                   <MapPin className="w-3.5 h-3.5 text-primary" />
@@ -458,7 +458,7 @@ export default function StartupRadarClient({ initialStartups }: StartupRadarClie
                 <Button
                   onClick={handleOpenSubmitModal}
                   size="sm"
-                  className="h-7 sm:h-7.5 px-2.5 sm:px-3 rounded-lg text-[11px] sm:text-xs font-semibold gap-1 gradient-brand text-white border-0 shadow-xs shrink-0 touch-auto"
+                  className="h-7 px-2.5 sm:px-3 rounded-lg text-[11px] sm:text-xs font-semibold gap-1 gradient-brand text-white border-0 shadow-xs shrink-0 touch-auto"
                   title="Submit your startup"
                 >
                   <Rocket className="w-3.5 h-3.5" />
@@ -468,16 +468,16 @@ export default function StartupRadarClient({ initialStartups }: StartupRadarClie
             </div>
 
             {/* Row 2: Search + Area + Filters + View Mode */}
-            <div className="flex items-center gap-2 w-full min-w-0">
+            <div className="flex items-center gap-1.5 sm:gap-2 w-full min-w-0">
               <div className="relative flex-1 min-w-0">
-                <Search className="absolute left-2 top-1/2 -translate-y-1/2 w-3 h-3 text-muted-foreground pointer-events-none" />
+                <Search className="absolute left-2 top-1/2 -translate-y-1/2 w-3 h-3 text-muted-foreground dark:text-[#D7DCE5] pointer-events-none" />
                 <Input
                   value={searchInput}
                   onChange={(e) => handleSearchChange(e.target.value)}
                   placeholder="Search startups..."
                   enableSuggestions={false}
                   className={cn(
-                    "pl-7 h-7 rounded-lg bg-muted/40 border-border/60 text-[11px] focus-visible:ring-1 focus-visible:ring-primary/30 w-full",
+                    "pl-7 h-7 rounded-lg bg-muted/40 dark:bg-zinc-900/60 border-border/60 dark:border-white/10 text-[11px] text-foreground dark:text-[#F5F7FA] placeholder:text-muted-foreground dark:placeholder:text-[#D7DCE5]/60 focus-visible:ring-1 focus-visible:ring-primary/30 w-full",
                     isSearching && searchInput ? "pr-12" : searchInput || isSearching ? "pr-7" : "pr-6"
                   )}
                 />
@@ -489,7 +489,7 @@ export default function StartupRadarClient({ initialStartups }: StartupRadarClie
                     <button
                       type="button"
                       onClick={handleClearSearch}
-                      className="p-0.5 rounded text-muted-foreground hover:text-foreground hover:bg-muted/80 transition-colors cursor-pointer"
+                      className="p-0.5 rounded text-muted-foreground hover:text-foreground dark:text-[#F5F7FA] hover:bg-muted/80 dark:hover:bg-white/10 transition-colors cursor-pointer"
                       title="Clear search"
                     >
                       <X className="w-2.5 h-2.5" />
@@ -517,7 +517,7 @@ export default function StartupRadarClient({ initialStartups }: StartupRadarClie
                 aria-haspopup="dialog"
                 aria-expanded={isFiltersOpen}
                 aria-label={hasActiveFilters ? 'Filters (active)' : 'Filters'}
-                className="h-7 px-2 rounded-lg text-[11px] font-medium gap-1 border-border/70 text-muted-foreground hover:text-foreground shrink-0 touch-auto relative"
+                className="h-7 px-2 rounded-lg text-[11px] font-medium gap-1 border-border/70 dark:border-white/10 text-muted-foreground dark:text-[#F5F7FA] hover:text-foreground dark:hover:bg-white/5 shrink-0 touch-auto relative"
                 title="Filter startups by area and type"
               >
                 <SlidersHorizontal className="w-3.5 h-3.5 text-primary" />
@@ -528,12 +528,12 @@ export default function StartupRadarClient({ initialStartups }: StartupRadarClie
               </Button>
 
               {/* Mobile View Mode Toggle */}
-              <div className="flex items-center bg-muted/50 rounded-lg p-0.5 border border-border/60 shrink-0">
+              <div className="flex items-center bg-muted/50 dark:bg-zinc-900/80 rounded-lg p-0.5 border border-border/60 dark:border-white/10 shrink-0">
                 <button
                   onClick={() => setViewMode('map')}
                   className={cn(
                     'p-1.5 rounded text-xs transition-all',
-                    viewMode === 'map' ? 'bg-background text-primary shadow-xs' : 'text-muted-foreground'
+                    viewMode === 'map' ? 'bg-background dark:bg-zinc-800 text-primary dark:text-[#38bdf8] shadow-xs' : 'text-muted-foreground dark:text-[#D7DCE5]'
                   )}
                   title="Map view"
                 >
@@ -543,7 +543,7 @@ export default function StartupRadarClient({ initialStartups }: StartupRadarClie
                   onClick={() => setViewMode('grid')}
                   className={cn(
                     'p-1.5 rounded text-xs transition-all',
-                    viewMode === 'grid' ? 'bg-background text-primary shadow-xs' : 'text-muted-foreground'
+                    viewMode === 'grid' ? 'bg-background dark:bg-zinc-800 text-primary dark:text-[#38bdf8] shadow-xs' : 'text-muted-foreground dark:text-[#D7DCE5]'
                   )}
                   title="Grid view"
                 >
@@ -556,7 +556,7 @@ export default function StartupRadarClient({ initialStartups }: StartupRadarClie
           {/* ─── DESKTOP (>= lg) LAYOUT ─── */}
           <div className="hidden lg:flex items-center gap-3 lg:gap-3.5 min-w-0">
             {/* Title */}
-            <h1 className="text-lg lg:text-xl font-bold tracking-tight text-foreground truncate flex-shrink-0" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
+            <h1 className="text-lg lg:text-xl font-bold tracking-tight text-foreground dark:text-[#F5F7FA] truncate flex-shrink-0" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
               Startup Radar
             </h1>
 
@@ -577,14 +577,14 @@ export default function StartupRadarClient({ initialStartups }: StartupRadarClie
 
             {/* Search */}
             <div className="relative group w-48 lg:w-56 flex-shrink-0">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground group-focus-within:text-primary transition-colors pointer-events-none" />
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground dark:text-[#D7DCE5] group-focus-within:text-primary transition-colors pointer-events-none" />
               <Input
                 value={searchInput}
                 onChange={(e) => handleSearchChange(e.target.value)}
                 placeholder="Search startups..."
                 enableSuggestions={false}
                 className={cn(
-                  "pl-9 h-8.5 lg:h-9 rounded-lg bg-muted/40 border-border/60 text-xs lg:text-sm focus-visible:ring-1 focus-visible:ring-primary/30 transition-all w-full",
+                  "pl-9 h-8.5 lg:h-9 rounded-lg bg-muted/40 dark:bg-zinc-900/60 border-border/60 dark:border-white/10 text-xs lg:text-sm text-foreground dark:text-[#F5F7FA] placeholder:text-muted-foreground dark:placeholder:text-[#D7DCE5]/60 focus-visible:ring-1 focus-visible:ring-primary/30 transition-all w-full",
                   isSearching && searchInput ? "pr-14" : searchInput || isSearching ? "pr-8" : "pr-7"
                 )}
               />
@@ -596,13 +596,13 @@ export default function StartupRadarClient({ initialStartups }: StartupRadarClie
                   <button
                     type="button"
                     onClick={handleClearSearch}
-                    className="p-0.5 rounded text-muted-foreground hover:text-foreground hover:bg-muted/80 transition-colors cursor-pointer"
+                    className="p-0.5 rounded text-muted-foreground hover:text-foreground dark:text-[#F5F7FA] hover:bg-muted/80 dark:hover:bg-white/10 transition-colors cursor-pointer"
                     title="Clear search"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
                 ) : (
-                  <div className="hidden sm:block text-[10px] font-medium text-muted-foreground/60 bg-background/50 border border-border/40 px-1.5 py-0.5 rounded pointer-events-none">
+                  <div className="hidden sm:block text-[10px] font-medium text-muted-foreground/60 dark:text-[#D7DCE5]/60 bg-background/50 dark:bg-zinc-800/60 border border-border/40 dark:border-white/10 px-1.5 py-0.5 rounded pointer-events-none">
                     /
                   </div>
                 )}
@@ -614,7 +614,7 @@ export default function StartupRadarClient({ initialStartups }: StartupRadarClie
               onClick={handleOpenCityModal}
               size="sm"
               variant="outline"
-              className="h-8.5 lg:h-9 px-3.5 rounded-lg text-xs lg:text-sm font-medium gap-2 flex-shrink-0 border-border/60 text-muted-foreground hover:text-foreground hover:border-border transition-all"
+              className="h-8.5 lg:h-9 px-3.5 rounded-lg text-xs lg:text-sm font-medium gap-2 flex-shrink-0 border-border/60 dark:border-white/10 text-muted-foreground dark:text-[#F5F7FA] hover:text-foreground hover:border-border dark:hover:bg-white/5 transition-all"
               title="Suggest a city for Startup Radar"
             >
               <MapPin className="w-4 h-4 text-primary" />
@@ -633,14 +633,14 @@ export default function StartupRadarClient({ initialStartups }: StartupRadarClie
             </Button>
 
             {/* Map / Grid Toggle */}
-            <div className="flex items-center bg-muted/50 rounded-xl p-1 border border-border/60 flex-shrink-0">
+            <div className="flex items-center bg-muted/50 dark:bg-zinc-900/80 rounded-xl p-1 border border-border/60 dark:border-white/10 flex-shrink-0">
               {(['map', 'grid'] as const).map(mode => (
                 <button
                   key={mode}
                   onClick={() => setViewMode(mode)}
                   className={cn(
                     'flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs lg:text-sm font-medium transition-all',
-                    viewMode === mode ? 'bg-background text-primary border border-border/80 shadow-xs font-semibold' : 'text-muted-foreground hover:text-foreground'
+                    viewMode === mode ? 'bg-background dark:bg-zinc-800 text-primary dark:text-[#38bdf8] border border-border/80 dark:border-white/10 shadow-xs font-semibold' : 'text-muted-foreground dark:text-[#D7DCE5] hover:text-foreground dark:hover:text-[#F5F7FA]'
                   )}
                 >
                   {mode === 'map' ? <Map className="w-3.5 h-3.5" /> : <LayoutGrid className="w-3.5 h-3.5" />}
@@ -745,16 +745,15 @@ export default function StartupRadarClient({ initialStartups }: StartupRadarClie
                 <RotatingAdCard
                   ads={activeAds}
                   placement="startup-radar"
-                  className="w-[280px]"
+                  className="w-[380px] sm:w-[420px] max-w-[calc(100vw-32px)]"
                   onClose={() => setAdDismissed(true)}
                 />
               </div>
 
               <div
                 className={cn(
-                  "lg:hidden fixed left-1/2 -translate-x-1/2 z-[5000] pointer-events-auto transition-all duration-300 px-3 w-full max-w-[320px] flex justify-center",
-                  "max-sm:px-0 max-sm:w-[calc(100%-32px)] max-sm:max-w-[360px]",
-                  hasBottomNav ? "bottom-[72px] max-sm:bottom-[80px]" : "bottom-3 max-sm:bottom-5",
+                  "lg:hidden fixed left-1/2 -translate-x-1/2 z-[5000] pointer-events-auto transition-all duration-300 w-[calc(100%-24px)] max-w-[420px] flex justify-center",
+                  hasBottomNav ? "bottom-[68px] sm:bottom-[76px]" : "bottom-2.5 sm:bottom-4",
                   showMobileList || viewMode !== 'map' ? "hidden" : "block"
                 )}
               >

@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { ArrowRight, Building2, Star } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 import AdRequestForm from './ad-request-form';
 
@@ -22,24 +23,39 @@ export default function PromoteCTA({ variant, className }: PromoteCTAProps) {
         <button
           onClick={() => setFormOpen(true)}
           className={cn(
-            'text-left rounded-xl border transition-all duration-200',
-            'bg-card/95 dark:bg-zinc-950/95 backdrop-blur-md',
-            'border-border/60 shadow-lg hover:shadow-xl hover:border-primary/30',
-            'p-3 group cursor-pointer pointer-events-auto',
+            'text-left rounded-2xl border transition-all duration-200',
+            'bg-card/95 dark:bg-[#0B0F17]/95 backdrop-blur-md',
+            'border-primary/25 shadow-xl hover:shadow-2xl hover:border-primary/40',
+            'p-2.5 sm:p-3 group cursor-pointer pointer-events-auto w-full',
             className
           )}
         >
-          <div className="flex items-center gap-2 mb-1">
-            <p className="text-[10px] font-bold text-foreground uppercase tracking-wider">
-              Promote Your Startup
-            </p>
+          <div className="flex items-center gap-1.5 mb-1.5">
+            <Badge className="text-[7.5px] font-bold uppercase tracking-wider rounded px-1.5 py-0.5 bg-primary/15 text-primary dark:text-[#38bdf8] border-primary/25">
+              Sponsored
+            </Badge>
           </div>
-          <p className="text-[9px] text-muted-foreground leading-relaxed mb-1.5">
-            Put your company in front of professionals exploring Gohyred.
+          <div className="flex items-start gap-2.5">
+            <div className="w-7 h-7 rounded-lg bg-primary/15 border border-primary/25 flex items-center justify-center shrink-0">
+              <Building2 className="w-3.5 h-3.5 text-primary dark:text-[#38bdf8]" />
+            </div>
+            <div className="min-w-0 flex-1 pr-2">
+              <p className="text-[12.5px] sm:text-[13px] font-bold text-foreground dark:text-[#F5F7FA] tracking-tight leading-tight truncate">
+                Promote Your Startup
+              </p>
+              <p className="text-[10px] text-muted-foreground dark:text-[#D7DCE5] leading-tight truncate mt-0.5">
+                Delhi NCR & Beyond
+              </p>
+            </div>
+          </div>
+          <p className="text-[11px] text-muted-foreground dark:text-[#D7DCE5] leading-snug line-clamp-2 mt-1.5 pr-2">
+            Put your company in front of professionals and engineers exploring Gohyred.
           </p>
-          <span className="text-[9px] font-semibold text-primary flex items-center gap-0.5 group-hover:gap-1 transition-all">
-            Get Featured <ArrowRight className="w-2.5 h-2.5" />
-          </span>
+          <div className="mt-1.5 flex items-center justify-end">
+            <span className="text-[11px] font-semibold text-primary dark:text-[#38bdf8] inline-flex items-center gap-1 group-hover:gap-1.5 transition-all">
+              Get Featured <ArrowRight className="w-3 h-3" />
+            </span>
+          </div>
         </button>
         <AdRequestForm open={formOpen} onClose={() => setFormOpen(false)} />
       </>

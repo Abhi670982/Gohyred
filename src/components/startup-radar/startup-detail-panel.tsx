@@ -23,7 +23,7 @@ export default function StartupDetailPanel({ startup, onClose, hasBottomNav = fa
       {/* Compact Floating Map Card */}
       <div
         className={cn(
-          "fixed left-1/2 -translate-x-1/2 sm:bottom-8 z-[7500] w-[min(340px,calc(100vw-2rem))] flex flex-col bg-background/95 backdrop-blur-md rounded-2xl border border-border/60 shadow-[0_8px_40px_rgba(0,0,0,0.25)] animate-in fade-in zoom-in-95 slide-in-from-bottom-4 duration-200 overflow-hidden pointer-events-auto",
+          "fixed left-1/2 -translate-x-1/2 sm:bottom-8 z-[7500] w-[min(340px,calc(100vw-2rem))] flex flex-col bg-background/95 dark:bg-[#0B0F17]/95 backdrop-blur-md rounded-2xl border border-border/60 dark:border-white/10 shadow-[0_8px_40px_rgba(0,0,0,0.25)] animate-in fade-in zoom-in-95 slide-in-from-bottom-4 duration-200 overflow-hidden pointer-events-auto",
           hasBottomNav ? "bottom-[72px]" : "bottom-6"
         )}
       >
@@ -38,7 +38,7 @@ export default function StartupDetailPanel({ startup, onClose, hasBottomNav = fa
             />
             <button
               onClick={onClose}
-              className="p-1.5 -mr-2 -mt-2 rounded-full hover:bg-muted/50 text-muted-foreground hover:text-foreground transition-colors flex-shrink-0"
+              className="p-1.5 -mr-2 -mt-2 rounded-full hover:bg-muted/50 dark:hover:bg-white/10 text-muted-foreground dark:text-[#F5F7FA] transition-colors flex-shrink-0 cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -46,11 +46,11 @@ export default function StartupDetailPanel({ startup, onClose, hasBottomNav = fa
           
           <div className="mt-3">
             <div className="flex items-center gap-1.5">
-              <h2 className="text-sm font-bold text-foreground truncate">{startup.name}</h2>
+              <h2 className="text-sm font-bold text-foreground dark:text-[#F5F7FA] truncate">{startup.name}</h2>
               {startup.verified && <Check className="w-3.5 h-3.5 text-primary flex-shrink-0" />}
             </div>
-            <p className="text-[11px] text-muted-foreground flex items-center gap-1 mt-1">
-              <MapPin className="w-3 h-3" />
+            <p className="text-[11px] text-muted-foreground dark:text-[#D7DCE5] flex items-center gap-1 mt-1">
+              <MapPin className="w-3 h-3 text-primary" />
               {startup.area || startup.location || startup.city || 'Delhi NCR'}
             </p>
           </div>
