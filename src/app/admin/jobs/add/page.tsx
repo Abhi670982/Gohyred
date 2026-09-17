@@ -275,7 +275,7 @@ export default function AddJobPage() {
                 type="url"
                 value={companyLogo}
                 onChange={(e) => setCompanyLogo(e.target.value)}
-                placeholder="e.g. https://logo.clearbit.com/acme.com"
+                placeholder="e.g. https://example.com/logo.png"
                 className="w-full bg-[#09090b]/60 border border-[#27272a] hover:border-[#3f3f46] text-xs text-[#f4f4f5] px-3.5 py-2.5 rounded-xl outline-none transition-all placeholder-[#71717a]"
               />
             </div>

@@ -581,22 +581,22 @@ export default function StartupMap({
       <div ref={mapRef} className="w-full h-full" />
       <div className="absolute inset-0 z-[400] pointer-events-none shadow-[inset_0_0_24px_rgba(0,0,0,0.06)] dark:shadow-[inset_0_0_32px_rgba(0,0,0,0.4)]" />
 
-      <div className={cn('absolute left-2 sm:left-3 z-[1000] flex items-center gap-1.5 sm:gap-2 pr-0.5 transition-all duration-200 pointer-events-auto max-w-[calc(100%-16px)] sm:max-w-none overflow-x-auto overscroll-x-contain scrollbar-thin', showFilters ? 'top-[145px] md:top-[115px]' : 'top-2.5 sm:top-3')}>
-        <div className="backdrop-blur-md bg-background/90 px-2 sm:px-2.5 py-1 sm:py-1.5 text-[10px] sm:text-xs font-medium border border-border/80 rounded-lg sm:rounded-xl shadow-xs flex items-center shrink-0 whitespace-nowrap">
-          <span className="text-foreground font-semibold tabular-nums">{startups.length}</span>
-          <span className="hidden sm:inline text-muted-foreground ml-1">startups on map</span>
-          <span className="sm:hidden text-muted-foreground ml-1">on map</span>
+      <div className={cn('absolute left-2 sm:left-3 z-[1000] flex items-center gap-1 sm:gap-2 pr-0.5 transition-all duration-200 pointer-events-auto max-w-[calc(100%-16px)] sm:max-w-none overflow-x-auto overscroll-x-contain scrollbar-none', showFilters ? 'top-[145px] md:top-[115px]' : 'top-2 sm:top-3')}>
+        <div className="backdrop-blur-md bg-background/90 dark:bg-[#0B0F17]/90 px-2 sm:px-2.5 py-0.5 sm:py-1.5 text-[10px] sm:text-xs font-medium border border-border/80 dark:border-white/10 rounded-lg sm:rounded-xl shadow-xs flex items-center shrink-0 whitespace-nowrap h-6 sm:h-7">
+          <span className="text-foreground dark:text-[#F5F7FA] font-semibold tabular-nums">{startups.length}</span>
+          <span className="hidden sm:inline text-muted-foreground dark:text-[#D7DCE5] ml-1">startups on map</span>
+          <span className="sm:hidden text-muted-foreground dark:text-[#D7DCE5] ml-1">on map</span>
         </div>
         {totalJobsCount !== undefined && (
-          <div className="backdrop-blur-md bg-background/90 px-2 sm:px-2.5 py-1 sm:py-1.5 text-[10px] sm:text-xs font-medium border border-border/80 rounded-lg sm:rounded-xl shadow-xs flex items-center shrink-0 whitespace-nowrap">
+          <div className="backdrop-blur-md bg-background/90 dark:bg-[#0B0F17]/90 px-2 sm:px-2.5 py-0.5 sm:py-1.5 text-[10px] sm:text-xs font-medium border border-border/80 dark:border-white/10 rounded-lg sm:rounded-xl shadow-xs flex items-center shrink-0 whitespace-nowrap h-6 sm:h-7">
             <Briefcase className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-primary mr-1 shrink-0" />
-            <span className="text-foreground font-semibold tabular-nums">{totalJobsCount.toLocaleString()}</span>
-            <span className="text-muted-foreground ml-1">jobs</span>
+            <span className="text-foreground dark:text-[#F5F7FA] font-semibold tabular-nums">{totalJobsCount.toLocaleString()}</span>
+            <span className="text-muted-foreground dark:text-[#D7DCE5] ml-1">jobs</span>
           </div>
         )}
         <button
           onClick={handleFocusDelhi}
-          className="backdrop-blur-md bg-background/90 px-2 sm:px-2.5 py-1 sm:py-1.5 text-[10px] sm:text-xs font-medium text-primary hover:bg-primary/10 transition-colors cursor-pointer border border-border/80 rounded-lg sm:rounded-xl shadow-xs whitespace-nowrap shrink-0"
+          className="backdrop-blur-md bg-background/90 dark:bg-[#0B0F17]/90 px-2 sm:px-2.5 py-0.5 sm:py-1.5 text-[10px] sm:text-xs font-medium text-primary dark:text-[#38bdf8] hover:bg-primary/10 transition-colors cursor-pointer border border-border/80 dark:border-white/10 rounded-lg sm:rounded-xl shadow-xs whitespace-nowrap shrink-0 h-6 sm:h-7 flex items-center"
           title="Reset to Delhi NCR view"
         >
           📍 Delhi NCR
@@ -604,12 +604,12 @@ export default function StartupMap({
         {totalStartupsCount !== undefined && onOpenList && (
           <button
             onClick={onOpenList}
-            className="lg:hidden backdrop-blur-md gradient-brand text-white px-2.5 sm:px-3 py-1 sm:py-1.5 text-[10px] sm:text-xs font-semibold hover:opacity-95 active:scale-95 transition-all cursor-pointer rounded-lg sm:rounded-xl shadow-xs flex items-center gap-1.5 whitespace-nowrap shrink-0 border border-white/20"
+            className="lg:hidden backdrop-blur-md gradient-brand text-white px-2 sm:px-3 py-0.5 sm:py-1.5 text-[10px] sm:text-xs font-semibold hover:opacity-95 active:scale-95 transition-all cursor-pointer rounded-lg sm:rounded-xl shadow-xs flex items-center gap-1 whitespace-nowrap shrink-0 border border-white/20 h-6 sm:h-7"
             title="View all startups in directory"
           >
-            <Building2 className="w-3.5 h-3.5" />
+            <Building2 className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
             <span className="tabular-nums">{totalStartupsCount.toLocaleString()} Startups</span>
-            <ChevronDown className="w-3 h-3 opacity-80" />
+            <ChevronDown className="w-2.5 h-2.5 sm:w-3 sm:h-3 opacity-80" />
           </button>
         )}
       </div>
@@ -623,19 +623,33 @@ export default function StartupMap({
         .leaflet-container{background:#f1f5f9 !important}
         .startup-tooltip{background:rgba(255,255,255,0.95) !important;backdrop-filter:blur(8px) !important;border:1px solid rgba(226,232,240,0.9) !important;color:#0f172a !important;border-radius:10px !important;padding:5px 10px !important;box-shadow:0 8px 20px rgba(0,0,0,0.08) !important;cursor:default !important}
         .startup-tooltip::before{border-top-color:#ffffff !important}
-        .leaflet-control-zoom{border:none !important;box-shadow:0 4px 16px rgba(0,0,0,0.08) !important;border-radius:12px !important;overflow:hidden !important}
+        
+        @media (max-width: 1023px) {
+          .leaflet-top.leaflet-right .leaflet-control-zoom {
+            margin-top: 42px !important;
+            margin-right: 8px !important;
+          }
+        }
+        @media (min-width: 1024px) {
+          .leaflet-top.leaflet-right .leaflet-control-zoom {
+            margin-top: 10px !important;
+            margin-right: 12px !important;
+          }
+        }
+
+        .leaflet-control-zoom{border:none !important;box-shadow:0 4px 16px rgba(0,0,0,0.15) !important;border-radius:12px !important;overflow:hidden !important}
         .leaflet-control-zoom a{background:rgba(255,255,255,0.92) !important;backdrop-filter:blur(8px) !important;color:#1e293b !important;border-color:#f1f5f9 !important;transition:background 0.15s ease !important}
         .leaflet-control-zoom a:hover{background:#ffffff !important;color:#4f46e5 !important}
         .leaflet-control-attribution{background:rgba(255,255,255,0.85) !important;backdrop-filter:blur(4px) !important;color:#64748b !important;font-size:9px !important;border-top-left-radius:6px !important}
         .leaflet-control-attribution a{color:#2563eb !important}
         .dark .leaflet-tile{filter:brightness(0.95) contrast(1.05)}
         .dark .leaflet-container{background:oklch(0.09 0.009 242) !important}
-        .dark .startup-tooltip{background:oklch(0.125 0.011 242/0.95) !important;backdrop-filter:blur(8px) !important;border:1px solid oklch(1 0 0/9%) !important;color:oklch(0.94 0.006 245) !important;box-shadow:0 4px 16px oklch(0 0 0/0.4) !important}
+        .dark .startup-tooltip{background:oklch(0.125 0.011 242/0.95) !important;backdrop-filter:blur(8px) !important;border:1px solid oklch(1 0 0/9%) !important;color:#F5F7FA !important;box-shadow:0 4px 16px oklch(0 0 0/0.4) !important}
         .dark .startup-tooltip::before{border-top-color:oklch(0.125 0.011 242) !important}
-        .dark .leaflet-control-zoom a{background:oklch(0.125 0.011 242/0.9) !important;backdrop-filter:blur(8px) !important;color:oklch(0.94 0.006 245) !important;border-color:oklch(1 0 0/9%) !important}
-        .dark .leaflet-control-zoom a:hover{background:oklch(0.175 0.012 242) !important;color:oklch(0.8 0.15 258) !important}
-        .dark .leaflet-control-attribution{background:oklch(0.125 0.011 242/0.8) !important;color:oklch(0.58 0.012 245) !important}
-        .dark .leaflet-control-attribution a{color:oklch(0.62 0.22 258) !important}
+        .dark .leaflet-control-zoom a{background:rgba(11, 15, 23, 0.95) !important;backdrop-filter:blur(8px) !important;color:#F5F7FA !important;border-color:rgba(255, 255, 255, 0.08) !important}
+        .dark .leaflet-control-zoom a:hover{background:rgba(30, 41, 59, 0.95) !important;color:#38bdf8 !important}
+        .dark .leaflet-control-attribution{background:oklch(0.125 0.011 242/0.8) !important;color:#D7DCE5 !important}
+        .dark .leaflet-control-attribution a{color:#38bdf8 !important}
 
         /* Marker Styles */
         .marker-badge {

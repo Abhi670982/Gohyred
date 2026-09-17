@@ -31,7 +31,7 @@ export async function GET(req: NextRequest) {
           industry: true,
           location: true,
         },
-        orderBy: { createdAt: "desc" },
+        orderBy: { createdAt: "asc" },
       });
 
       setCachedAds(ads);
