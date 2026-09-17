@@ -80,7 +80,7 @@ export default function RotatingAdCard({
   const renderAdContent = (ad: Ad) => {
     if (placement === 'startup-radar') {
       return (
-        <div className="relative group/ad w-full max-w-[280px] sm:max-w-[300px] max-sm:max-w-[360px] mx-auto rounded-xl max-sm:rounded-[22px] border border-border/70 bg-card/95 dark:bg-zinc-950/95 backdrop-blur-md shadow-lg hover:shadow-xl transition-all duration-200 p-2.5 sm:p-3 max-sm:p-4">
+        <div className="relative group/ad w-full max-w-[280px] sm:max-w-[300px] max-sm:max-w-[360px] mx-auto rounded-xl max-sm:rounded-[22px] border border-border/70 bg-card/95 dark:bg-zinc-950/95 backdrop-blur-md shadow-lg hover:shadow-xl transition-all duration-200 p-2.5 sm:p-3 max-sm:p-3">
           {onClose && (
             <button
               type="button"
@@ -108,7 +108,7 @@ export default function RotatingAdCard({
               </Badge>
             </div>
             {ad.bannerUrl && (
-              <div className="w-full h-20 rounded-lg overflow-hidden mb-2 border border-border/40">
+              <div className="w-full h-20 max-sm:h-16 rounded-lg overflow-hidden mb-2 max-sm:mb-1.5 border border-border/40">
                 <img src={ad.bannerUrl} alt={ad.adTitle} className="w-full h-full object-cover" />
               </div>
             )}
@@ -194,7 +194,7 @@ export default function RotatingAdCard({
   const renderFallbackCard = () => {
     if (placement === 'startup-radar') {
       return (
-        <div className="relative group/ad w-full max-w-[280px] sm:max-w-[300px] max-sm:max-w-[360px] mx-auto rounded-xl max-sm:rounded-[22px] border border-primary/25 bg-card/95 dark:bg-zinc-950/95 bg-gradient-to-br from-primary/[0.06] via-primary/[0.10] to-primary/[0.06] shadow-lg backdrop-blur-md p-2.5 sm:p-3 max-sm:p-4 transition-all duration-200 hover:shadow-xl hover:border-primary/40">
+        <div className="relative group/ad w-full max-w-[280px] sm:max-w-[300px] max-sm:max-w-[360px] mx-auto rounded-xl max-sm:rounded-[22px] border border-primary/25 bg-card/95 dark:bg-zinc-950/95 bg-gradient-to-br from-primary/[0.06] via-primary/[0.10] to-primary/[0.06] shadow-lg backdrop-blur-md p-2.5 sm:p-3 max-sm:p-3 transition-all duration-200 hover:shadow-xl hover:border-primary/40">
           {onClose && (
             <button
               type="button"
