@@ -11,7 +11,8 @@ import { extractNormalizedSkills, BROAD_TECH_ROLE_TITLES } from "./skills-extrac
 import { calculateCandidateSuitability } from "./candidate-suitability";
 import { buildCanonicalFingerprint, buildJobIdentity, buildSourceJobKey, dedupeDbJobs } from "./job-identity";
 import { saveCrawlerCheckpoint } from "./crawler-checkpoint";
-import { reconcileSourceJobs } from "./job-reconciliation";
+import { reconcileSourceJobs, reconcileCareersByCompany, selectCompanyReconcileTargets } from "./job-reconciliation";
+import type { CompanyCrawlerCompanyRunInfo } from "./company-crawler/live-status";
 import { identityColumnsAvailable } from "./identity-support";
 import { computeFeatured } from "./featured-detect";
 import { classifyJobDepartment } from "./departments";
@@ -546,6 +547,11 @@ export async function runSourceSync(
     const newJobsList: any[] = [];
     // Stable source identities seen in this run — used for reconciliation.
     const seenSourceJobKeys = new Set<string>();
+    // Same identities bucketed PER COMPANY (careers) — enables per-company
+    // reconciliation so one failed board cannot block the rest.
+    const seenSourceJobKeysByCompany = new Map<string, Set<string>>();
+    // Per-company metrics from CareersAdapter (surfaced for run telemetry).
+    let careersCompanyMetrics: any = null;
 
     if (source === "careers") {
       let allRawJobs: any[] = [];
@@ -564,6 +570,14 @@ export async function runSourceSync(
       indiaEligibleCount = allRawJobs.length;
 
       console.log(`[Pipeline] Total raw careers jobs acquired in single pass: ${rawFetchedCount}`);
+
+      // Surface per-company crawl metrics (success/failed/empty/backoff) so the
+      // run-level telemetry (service.ts) and reconcile gating can use them.
+      try {
+        careersCompanyMetrics = (adapter as any)?.getCompanyMetrics?.() || null;
+      } catch {
+        careersCompanyMetrics = null;
+      }
 
       // Normalize all fetched jobs in memory and deduplicate in-memory hash collisions
       const seenHashesInCrawl = new Set<string>();
@@ -610,9 +624,21 @@ export async function runSourceSync(
             unified.applyUrl = sanitizeApplyUrl(unified.applyUrl, source);
             unified.sourceUrl = sanitizeApplyUrl(unified.sourceUrl, source) || "";
 
-            // Record stable source identity for reconciliation.
+            // Record stable source identity for reconciliation (global +
+            // per-company bucket for careers).
             const sourceKey = buildSourceJobKey(source, unified.sourceJobId || unified.sourceId);
-            if (sourceKey) seenSourceJobKeys.add(sourceKey);
+            if (sourceKey) {
+              seenSourceJobKeys.add(sourceKey);
+              const companyName = typeof unified.company === "string" ? unified.company.trim() : "";
+              if (companyName) {
+                let bucket = seenSourceJobKeysByCompany.get(companyName);
+                if (!bucket) {
+                  bucket = new Set<string>();
+                  seenSourceJobKeysByCompany.set(companyName, bucket);
+                }
+                bucket.add(sourceKey);
+              }
+            }
 
             if (!unified.dedupeHash) {
               throw new Error("Missing dedupeHash from adapter mapping");
@@ -1089,12 +1115,54 @@ export async function runSourceSync(
     }
 
     // ── SOURCE RECONCILIATION: jobs the source no longer lists ────────────
-    // Only runs when this run actually saw stable source job IDs. Self-healing:
-    // a wrongly-closed job is revived by the next crawl that re-discovers it.
+    // Self-healing: a wrongly-closed job is revived by the next crawl that
+    // re-discovers it.
+    //
+    // CAREERS: PER-COMPANY reconciliation. Each company board is trusted
+    // independently — a failed/backoff board is excluded (its jobs are NEVER
+    // deactivated) while every reachable board still reconciles in the same
+    // pass. This replaces the old global gate that skipped reconciliation for
+    // ALL companies when even ONE board failed.
+    //
+    // OTHER SOURCES: unchanged global reconciliation (single provider).
     let closedJobs = 0;
-    if (seenSourceJobKeys.size > 0) {
-      const windowStart = new Date(Date.now() - THIRTY_DAYS_MS);
-      closedJobs = await reconcileSourceJobs(source, seenSourceJobKeys, windowStart);
+    const companyRunInfo: Record<string, CompanyCrawlerCompanyRunInfo> = {};
+    let companyReconcileSkipped = 0;
+    const reconcileWindowStart = new Date(Date.now() - THIRTY_DAYS_MS);
+
+    if (source === "careers") {
+      const outcomes = ((adapter as any)?.getCompanyOutcomes?.() || {}) as Record<
+        string,
+        { outcome: CompanyCrawlerCompanyRunInfo["outcome"]; error?: string | null }
+      >;
+      const { targets, skipped } = selectCompanyReconcileTargets(outcomes, seenSourceJobKeysByCompany);
+      companyReconcileSkipped = Object.keys(skipped).length;
+
+      const reconcileResult = await reconcileCareersByCompany(
+        source,
+        targets,
+        reconcileWindowStart
+      );
+      closedJobs = reconcileResult.closed;
+
+      for (const [company, info] of Object.entries(outcomes)) {
+        const rec = reconcileResult.perCompany[company];
+        companyRunInfo[company] = {
+          outcome: info.outcome,
+          reconciled: Boolean(rec?.reconciled),
+          closedJobs: rec?.closed ?? 0,
+          error: info.error ?? null,
+        };
+      }
+
+      if (companyReconcileSkipped > 0) {
+        console.warn(
+          `[Pipeline] Careers reconciliation skipped ${companyReconcileSkipped} unverified company board(s):`,
+          skipped
+        );
+      }
+    } else if (seenSourceJobKeys.size > 0) {
+      closedJobs = await reconcileSourceJobs(source, seenSourceJobKeys, reconcileWindowStart);
     }
 
     // ── SAVE CHECKPOINT (incremental watermark) ────────────────────────────
@@ -1176,9 +1244,24 @@ export async function runSourceSync(
       existingUnchanged: jobsUnchanged,
       rejected: rejectedNoDate + rejectedTooOld + rejectedNoSkill,
       duplicatesRemoved: duplicatesRemovedCount,
+      ...(careersCompanyMetrics
+        ? {
+            companyAttempted: careersCompanyMetrics.attempted ?? 0,
+            companySuccess: careersCompanyMetrics.success ?? 0,
+            companyEmpty: careersCompanyMetrics.empty ?? 0,
+            companyFailed: careersCompanyMetrics.failed ?? 0,
+            companyBackoffSkipped: careersCompanyMetrics.backoffSkipped ?? 0,
+            companyReconciled: Object.values(companyRunInfo).filter((c) => c.reconciled).length,
+            companyReconcileSkipped,
+            jobsClosed: closedJobs,
+            companyRunInfo,
+          }
+        : {}),
     };
 
-    console.log(`\n[Pipeline Acquisition Metrics Summary for ${source}]`, metrics);
+    const loggableMetrics: Record<string, any> = { ...(metrics as any) };
+    delete loggableMetrics.companyRunInfo;
+    console.log(`\n[Pipeline Acquisition Metrics Summary for ${source}]`, loggableMetrics);
 
     return { 
       success: true, 

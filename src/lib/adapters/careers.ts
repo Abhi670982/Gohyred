@@ -3,6 +3,12 @@ import { extractNormalizedSkills } from "../skills-extractor";
 import { SourceAdapter, FetchQuery, UnifiedJob } from "./types";
 import { companies, CompanySource } from "../jobs/companySearchUrls";
 import { classifyEmploymentType } from "../utils/classifyEmploymentType";
+import { isTransientError, classifyCompanyError } from "../company-crawler/errors";
+import { getCompanyFetchRetryLimit, getCompanyFetchConcurrency } from "../company-crawler/constants";
+import {
+  updateCompanyCrawlerLiveRunProgress,
+  type CompanyCrawlerCompanyOutcome,
+} from "../company-crawler/live-status";
 import {
   RawATSJob,
   fetchGreenhouseJobs,
@@ -24,6 +30,8 @@ import {
 const apiCache = new Map<string, { data: RawATSJob[]; timestamp: number }>();
 const CACHE_TTL_MS = 15 * 60 * 1000; // 15 minutes cache
 
+const BACKOFF_BASE_MS = 1000;
+
 async function getCachedApiJobs(
   companyName: string,
   fetcher: () => Promise<RawATSJob[]>
@@ -35,16 +43,79 @@ async function getCachedApiJobs(
     return cached.data;
   }
 
-  try {
-    const data = await fetcher();
-    apiCache.set(companyName, { data, timestamp: now });
-    return data;
-  } catch (err) {
-    if (cached) {
-      return cached.data;
-    }
-    throw err;
+  // NOTE: fetch errors are NEVER masked by a stale cache — a failed board must
+  // be recorded as FAILED (not SUCCESS-with-stale) so the error is actionable.
+  const data = await fetcher();
+  apiCache.set(companyName, { data, timestamp: now });
+  return data;
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * Bounded transient-only retry. Never retries permanent failures (HTTP
+ * 400/401/403/404, malformed) — only timeout/network, 429, and temporary 5xx.
+ */
+async function fetchWithTransientRetry(
+  companyName: string,
+  fetcher: () => Promise<RawATSJob[]>
+): Promise<RawATSJob[]> {
+  const maxAttempts = getCompanyFetchRetryLimit();
+  if (maxAttempts <= 1) {
+    return fetcher();
   }
+
+  let attempt = 0;
+  for (;;) {
+    try {
+      return await fetcher();
+    } catch (err: any) {
+      attempt++;
+      if (attempt >= maxAttempts || !isTransientError(err)) {
+        throw err;
+      }
+      const delay = BACKOFF_BASE_MS * Math.pow(2, attempt - 1);
+      console.log(
+        `[Careers Adapter] Transient error for ${companyName} (${err?.message || err}). Retry ${attempt}/${maxAttempts - 1} in ${delay}ms.`
+      );
+      await sleep(delay);
+    }
+  }
+}
+
+/**
+ * Parses SerpAPI's human-relative "posted_at" text (e.g. "1 week ago",
+ * "today", "a month ago") into a real Date, or undefined when unknown — NEVER
+ * a `new Date()` crawl-time fallback (that would fake a posting date).
+ */
+export function parseSerpDate(postedAtText: unknown): string | undefined {
+  if (typeof postedAtText !== "string" || !postedAtText.trim()) return undefined;
+  const t = postedAtText.trim().toLowerCase();
+  const now = new Date();
+
+  if (t === "today" || t === "just now" || t === "now") return now.toISOString();
+  if (t === "yesterday") {
+    return new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString();
+  }
+
+  const match = t.match(/(\d+)\s*(minute|hour|day|week|month)s?\s*ago/);
+  if (match) {
+    const amount = parseInt(match[1], 10);
+    const unit = match[2];
+    let ms = 0;
+    if (unit === "minute") ms = amount * 60 * 1000;
+    else if (unit === "hour") ms = amount * 60 * 60 * 1000;
+    else if (unit === "day") ms = amount * 24 * 60 * 60 * 1000;
+    else if (unit === "week") ms = amount * 7 * 24 * 60 * 60 * 1000;
+    else if (unit === "month") ms = amount * 30 * 24 * 60 * 60 * 1000;
+    return new Date(now.getTime() - ms).toISOString();
+  }
+
+  // Absolute ISO-ish dates parse cleanly, otherwise leave undefined (dateless).
+  const parsed = new Date(t);
+  return isNaN(parsed.getTime()) ? undefined : parsed.toISOString();
 }
 
 /**
@@ -77,11 +148,45 @@ function matchesSkill(title: string, skill: string): boolean {
 export class CareersAdapter implements SourceAdapter {
   source = "careers" as const;
 
+  /**
+   * Per-company crawl metrics for the CURRENT run, surfaced by pipeline.ts so
+   * run-level telemetry (successful/failed sources) can be persisted on the
+   * reusable CrawlerRun row. Read-only externally via getCompanyMetrics().
+   */
+  companyMetrics: {
+    attempted: number;
+    success: number;
+    empty: number;
+    failed: number;
+    backoffSkipped: number;
+  } = { attempted: 0, success: 0, empty: 0, failed: 0, backoffSkipped: 0 };
+
+  /**
+   * Per-company OUTCOME for the current run (success/empty/failed/backoff_skipped).
+   * This is the trust signal the pipeline uses for PER-COMPANY reconciliation:
+   * only reachable boards (or SerpAPI companies with ≥1 matched job) are safe
+   * to reconcile. Read-only externally via getCompanyOutcomes().
+   */
+  companyOutcomes: Record<string, { outcome: CompanyCrawlerCompanyOutcome; error?: string | null }> = {};
+
+  getCompanyMetrics() {
+    return { ...this.companyMetrics };
+  }
+
+  getCompanyOutcomes() {
+    return { ...this.companyOutcomes };
+  }
+
   async fetchJobs(query: FetchQuery): Promise<any[]> {
     const startTime = Date.now();
     const skill = query.keywords[0] || "software engineer";
     const allJobs: any[] = [];
     const seenHashes = new Set<string>();
+    // Companies matched via the SerpAPI "unknown" pass (≥1 job attributed).
+    const matchedUnknownCompanies = new Set<string>();
+
+    this.companyMetrics = { attempted: 0, success: 0, empty: 0, failed: 0, backoffSkipped: 0 };
+    this.companyOutcomes = {};
 
     const unknownCompanies = companies.filter(
       (c: CompanySource) => c.enabled !== false && c.atsType === "unknown"
@@ -140,13 +245,17 @@ export class CareersAdapter implements SourceAdapter {
               );
 
               if (matchCompany) {
+                matchedUnknownCompanies.add(matchCompany.company);
+                this.companyOutcomes[matchCompany.company] = { outcome: "success", error: null };
                 const rawObj = {
                   title: rj.title || "Software Engineer",
                   company: matchCompany.company,
                   location: rj.location || "India",
                   description: rj.description || "",
                   url: rj.apply_options?.[0]?.link || rj.related_links?.[0]?.link || rj.share_link || matchCompany.careersUrl,
-                  first_published_at: rj.detected_extensions?.posted_at || new Date(),
+                  // Parse human-relative "posted_at" text; NEVER fallback to
+                  // crawl-time `new Date()`. Unknown → dateless (kept, age unknown).
+                  first_published_at: parseSerpDate(rj.detected_extensions?.posted_at),
                   jobType: rj.detected_extensions?.schedule_type || "full-time",
                   sourceJobId: rj.job_id || null,
                   _isCareersCrawled: true,
@@ -176,6 +285,14 @@ export class CareersAdapter implements SourceAdapter {
       }
     }
 
+    // Publish live progress after the SerpAPI pass (before the ATS fan-out) so
+    // the admin poller shows movement without querying Postgres.
+    await updateCompanyCrawlerLiveRunProgress({
+      processedCompanies: matchedUnknownCompanies.size,
+      failedCompanies: this.companyMetrics.failed,
+      jobsFetched: rawPostingsFetched,
+    }).catch(() => {});
+
     // Step 2: Fetch 0-cost jobs from active ATS known companies
     const activeAtsCompanies = companies.filter(
       (c: CompanySource) => c.enabled !== false && c.atsType !== "unknown"
@@ -191,7 +308,7 @@ export class CareersAdapter implements SourceAdapter {
 
     const providerMetrics: Record<string, { total: number; success: number; failed: number }> = {};
 
-    const BATCH_SIZE = 10; // Bounded concurrency limit of 10 requests per batch
+    const BATCH_SIZE = getCompanyFetchConcurrency(); // bounded, env-configurable concurrency
     for (let i = 0; i < activeAtsCompanies.length; i += BATCH_SIZE) {
       const batch = activeAtsCompanies.slice(i, i + BATCH_SIZE);
       await Promise.allSettled(
@@ -204,9 +321,12 @@ export class CareersAdapter implements SourceAdapter {
 
           const inBackoff = await isCompanyInBackoff(company.company);
           if (inBackoff) {
+            this.companyMetrics.backoffSkipped++;
+            this.companyOutcomes[company.company] = { outcome: "backoff_skipped", error: null };
             return;
           }
 
+          this.companyMetrics.attempted++;
           attemptedCompanies++;
           try {
             let rawJobs: RawATSJob[] = [];
@@ -214,22 +334,31 @@ export class CareersAdapter implements SourceAdapter {
             const companyName = company.company;
 
             if (company.atsType === "greenhouse") {
-              rawJobs = await getCachedApiJobs(companyName, () => fetchGreenhouseJobs(slug));
+              rawJobs = await fetchWithTransientRetry(companyName, () => getCachedApiJobs(companyName, () => fetchGreenhouseJobs(slug)));
             } else if (company.atsType === "lever") {
-              rawJobs = await getCachedApiJobs(companyName, () => fetchLeverJobs(slug));
+              rawJobs = await fetchWithTransientRetry(companyName, () => getCachedApiJobs(companyName, () => fetchLeverJobs(slug)));
             } else if (company.atsType === "ashby") {
-              rawJobs = await getCachedApiJobs(companyName, () => fetchAshbyJobs(slug));
+              rawJobs = await fetchWithTransientRetry(companyName, () => getCachedApiJobs(companyName, () => fetchAshbyJobs(slug)));
             } else if (company.atsType === "smartrecruiters") {
-              rawJobs = await getCachedApiJobs(companyName, () => fetchSmartRecruitersJobs(slug));
+              rawJobs = await fetchWithTransientRetry(companyName, () => getCachedApiJobs(companyName, () => fetchSmartRecruitersJobs(slug)));
             } else if (company.atsType === "recruitee") {
-              rawJobs = await getCachedApiJobs(companyName, () => fetchRecruiteeJobs(slug));
+              rawJobs = await fetchWithTransientRetry(companyName, () => getCachedApiJobs(companyName, () => fetchRecruiteeJobs(slug)));
             } else if (company.atsType === "workable") {
-              rawJobs = await getCachedApiJobs(companyName, () => fetchWorkableJobs(slug));
+              rawJobs = await fetchWithTransientRetry(companyName, () => getCachedApiJobs(companyName, () => fetchWorkableJobs(slug)));
             } else if (company.atsType === "breezy") {
-              rawJobs = await getCachedApiJobs(companyName, () => fetchBreezyJobs(slug));
+              rawJobs = await fetchWithTransientRetry(companyName, () => getCachedApiJobs(companyName, () => fetchBreezyJobs(slug)));
             }
 
             rawPostingsFetched += rawJobs.length;
+            // Distinguish SUCCESS-with-jobs from SUCCESS-with-0-jobs: a reachable
+            // but empty board is a valid outcome, an errored fetch is a FAILED.
+            if (rawJobs.length > 0) {
+              this.companyMetrics.success++;
+              this.companyOutcomes[companyName] = { outcome: "success", error: null };
+            } else {
+              this.companyMetrics.empty++;
+              this.companyOutcomes[companyName] = { outcome: "empty", error: null };
+            }
             await recordCompanyCrawlSuccess(companyName, rawJobs.length, company.careersUrl);
             successfulCompanies++;
             providerMetrics[provider].success++;
@@ -252,13 +381,25 @@ export class CareersAdapter implements SourceAdapter {
               }
             }
           } catch (err: any) {
+            this.companyMetrics.failed++;
             failedCompanies++;
             providerMetrics[provider].failed++;
-            await recordCompanyCrawlFailure(company.company, err.message || "Fetch failed", company.careersUrl);
-            console.error(`[Careers Adapter] Failed to fetch for ${company.company}: ${err.message}`);
+            const errorMessage = err?.message || "Fetch failed";
+            this.companyOutcomes[company.company] = { outcome: "failed", error: errorMessage };
+            await recordCompanyCrawlFailure(company.company, errorMessage, company.careersUrl);
+            console.error(`[Careers Adapter] Failed to fetch for ${company.company} [${classifyCompanyError(err)}]: ${errorMessage}`);
           }
         })
       );
+
+      // Publish bounded live progress after each batch (cheap Redis SET; no-op
+      // when no crawl is active in this process).
+      await updateCompanyCrawlerLiveRunProgress({
+        processedCompanies:
+          attemptedCompanies + this.companyMetrics.backoffSkipped + matchedUnknownCompanies.size,
+        failedCompanies: this.companyMetrics.failed,
+        jobsFetched: rawPostingsFetched,
+      }).catch(() => {});
     }
 
     const durationSec = ((Date.now() - startTime) / 1000).toFixed(1);
@@ -271,6 +412,8 @@ export class CareersAdapter implements SourceAdapter {
     console.log(`   Companies Attempted:   ${attemptedCompanies}`);
     console.log(`   Companies Successful:  ${successfulCompanies}`);
     console.log(`   Companies Failed:      ${failedCompanies}`);
+    console.log(`   Companies Backoff-Skip: ${this.companyMetrics.backoffSkipped}`);
+    console.log(`   Companies Empty(0-jobs): ${this.companyMetrics.empty}`);
     console.log(`   Raw Jobs Fetched:      ${rawPostingsFetched}`);
     console.log(`   Unique Matched Jobs:   ${allJobs.length}`);
     console.log(`   Duration:              ${durationSec}s`);

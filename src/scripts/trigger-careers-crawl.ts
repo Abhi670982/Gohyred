@@ -1,5 +1,6 @@
 import { triggerManualScheduledCrawl } from "../lib/scheduler";
-import { runSourceSync } from "../lib/pipeline";
+import { runCompanyCareersCrawler } from "../lib/company-crawler/service";
+import { COMPANY_CAREER_TRIGGER_GH_ACTIONS } from "../lib/company-crawler/constants";
 import { prisma } from "../lib/prisma";
 
 async function main() {
@@ -24,10 +25,24 @@ async function main() {
     const res = await triggerManualScheduledCrawl();
     console.log(`[Trigger] Enqueued background crawl into BullMQ:`, res);
   } else {
-    console.log("[Trigger] Running controlled Company Careers acquisition directly via pipeline...");
-    const res = await runSourceSync("careers", ["software engineer"]);
-    console.log("[Trigger] Acquisition execution complete. Summary metrics:", res.metrics);
-    if ((res.metrics.jobsInserted || 0) > 0) {
+    console.log("[Trigger] Running controlled Company Careers acquisition via shared crawler service...");
+    // Unifies GH Actions cron with the 8h scheduler & admin button: same
+    // service → same distributed lock → same CrawlerRun telemetry.
+    const res = await runCompanyCareersCrawler({
+      keyword: "software engineer",
+      triggeredBy: COMPANY_CAREER_TRIGGER_GH_ACTIONS,
+    });
+    console.log("[Trigger] Acquisition execution complete. Run:", {
+      runId: res.runId,
+      status: res.status,
+      jobsFetched: res.jobsFetched,
+      newJobs: res.newJobs,
+      updatedJobs: res.updatedJobs,
+      companySuccess: res.companySuccess,
+      companyEmpty: res.companyEmpty,
+      companyFailed: res.companyFailed,
+    });
+    if (res.newJobs > 0) {
       try {
         console.log("[Trigger] New jobs inserted — syncing Startup Radar...");
         const { ingestStartupsFromJobs, refreshAllActiveJobCounts } = await import("../lib/startup-radar/startup-ingestion");

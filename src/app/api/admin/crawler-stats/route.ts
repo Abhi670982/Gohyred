@@ -4,6 +4,13 @@ import { safeErrorResponse } from "@/lib/security";
 import { prisma } from "@/lib/prisma";
 import { getActiveJobWhereClause } from "@/lib/job-freshness";
 import { crawlPortalJobs, getTodayDateBounds } from "@/lib/portal-fetcher/crawler";
+import { COMPANY_CAREER_TRIGGERS } from "@/lib/company-crawler/constants";
+
+// Portal monitoring queries must EXCLUDE Company Careers crawler runs: careers
+// runs reuse crawler_runs with distinct triggeredBy markers, and mixing them
+// into portal stats would inflate counters, hijack the "last crawl summary",
+// and let a long careers run block the portal trigger.
+const PORTAL_RUN_FILTER = { triggeredBy: { notIn: [...COMPANY_CAREER_TRIGGERS] } };
 
 export const dynamic = "force-dynamic";
 
@@ -66,7 +73,8 @@ export async function GET() {
       const runningStaleRuns = await prisma.crawlerRun.findMany({
         where: {
           status: "RUNNING",
-          startedAt: { lt: staleCutoff }
+          startedAt: { lt: staleCutoff },
+          ...PORTAL_RUN_FILTER,
         },
         select: { id: true }
       });
@@ -104,9 +112,9 @@ export async function GET() {
     let nextScheduledCrawl: string | null = null;
 
     try {
-      // Find the last attempted non-skipped run
+      // Find the last attempted non-skipped run (portal only — excludes careers)
       latestRun = await prisma.crawlerRun.findFirst({
-        where: { status: { not: "SKIPPED" } },
+        where: { status: { not: "SKIPPED" }, ...PORTAL_RUN_FILTER },
         orderBy: { startedAt: "desc" },
         include: { sourceRuns: true },
       });
@@ -198,6 +206,7 @@ export async function GET() {
       recentRuns = await prisma.crawlerRun.findMany({
         take: 10,
         orderBy: { startedAt: "desc" },
+        where: PORTAL_RUN_FILTER,
         select: {
           id: true, startedAt: true, finishedAt: true, durationMs: true,
           status: true, triggeredBy: true, jobsFetched: true, newJobs: true,
@@ -524,7 +533,8 @@ export async function POST(req: NextRequest) {
       const runningStaleRuns = await prisma.crawlerRun.findMany({
         where: {
           status: "RUNNING",
-          startedAt: { lt: staleCutoff }
+          startedAt: { lt: staleCutoff },
+          ...PORTAL_RUN_FILTER,
         },
         select: { id: true }
       });
@@ -555,9 +565,9 @@ export async function POST(req: NextRequest) {
       console.warn("[Stale Lock Recovery POST Warning] Failed to recover stale locks:", err.message);
     }
 
-    // Full Crawl Trigger Mode
+    // Full Crawl Trigger Mode (portal only — a careers run must never block it)
     const runningRun = await prisma.crawlerRun.findFirst({
-      where: { status: "RUNNING" }
+      where: { status: "RUNNING", ...PORTAL_RUN_FILTER }
     });
 
     if (runningRun) {
