@@ -1,12 +1,13 @@
 'use client';
 
 import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname } from 'next/navigation';
 import { useState, useEffect } from 'react';
+import { useUser } from '@clerk/nextjs';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   LayoutDashboard, Briefcase, FileText, Settings,
-  ChevronLeft, ChevronRight, Bookmark, HelpCircle, Zap, CreditCard, Map
+  ChevronLeft, ChevronRight, Bookmark, HelpCircle, Map, Crown, CircleUserRound, UserPlus
 } from 'lucide-react';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
@@ -31,7 +32,7 @@ const navItems: NavItem[] = [
   { href: '/startup-radar',     label: 'Startup Radar',    icon: Map },
   { href: '/jobs/saved',        label: 'Saved Jobs',        icon: Bookmark },
   { href: '/resume',            label: 'Resume',            icon: FileText },
-  { href: '/pricing',           label: 'Subscriptions',     icon: CreditCard },
+  { href: '/pricing',           label: 'Upgrade to Pro',     icon: Crown },
 ];
 
 const bottomItems: NavItem[] = [
@@ -109,6 +110,7 @@ function NavLink({ item, collapsed, pathname, onClick }: {
 
 export default function Sidebar() {
   const pathname = usePathname();
+  const { isSignedIn, isLoaded } = useUser();
   const [collapsed, setCollapsed] = useState(false);
   const isStartupRadar = pathname === '/startup-radar' || pathname.startsWith('/startup-radar/');
   const [user, setUser] = useState<DbUser | null>(null);
@@ -124,6 +126,19 @@ export default function Sidebar() {
     } else {
       setCollapsed(localStorage.getItem('sidebar_collapsed') === 'true');
     }
+
+    // Wait for Clerk to report auth state before touching any APIs.
+    if (!isLoaded) return;
+
+    // Signed-out visitors: NEVER call the profile/plan/saved APIs. The footer
+    // renders a compact account icon + Sign In slot instead of fake user data.
+    if (!isSignedIn) {
+      setUser(null);
+      setSavedCount(0);
+      setIsPro(false);
+      return;
+    }
+
     const cachedUser = sessionStorage.getItem('gohyred_user');
     if (cachedUser) setUser(JSON.parse(cachedUser));
     const cachedCount = sessionStorage.getItem('gohyred_saved_count');
@@ -151,7 +166,7 @@ export default function Sidebar() {
 
     window.addEventListener('profile_updated', loadUserAndPlan);
     return () => window.removeEventListener('profile_updated', loadUserAndPlan);
-  }, []);
+  }, [isLoaded, isSignedIn]);
 
   useEffect(() => {
     if (!user) return;
@@ -167,8 +182,6 @@ export default function Sidebar() {
     window.addEventListener('saved_jobs_updated', updateCount);
     return () => window.removeEventListener('saved_jobs_updated', updateCount);
   }, [user]);
-
-  const router = useRouter();
 
   const getInitials = () => {
     if (!user) return 'U';
@@ -200,55 +213,42 @@ export default function Sidebar() {
         ))}
       </div>
 
-      {/* Upgrade Pro Card - Only show to FREE users */}
-      {!isPro && (
-        <div className="px-2.5 py-2 flex-shrink-0">
-          {!collapsed ? (
-            <div className="p-3.5 rounded-2xl bg-gradient-to-br from-primary/15 via-purple-500/10 to-indigo-500/15 border border-primary/20 shadow-sm relative overflow-hidden group">
-              <div className="flex items-start gap-2.5 relative z-10">
-                <div className="w-8 h-8 rounded-xl gradient-brand flex items-center justify-center text-white flex-shrink-0 shadow-sm">
-                  <Zap className="w-4 h-4" />
-                </div>
-                <div className="flex-1 min-w-0">
-                  <h4 className="text-xs font-bold font-sans tracking-tight text-foreground flex items-center gap-1">
-                    Upgrade to Pro
-                  </h4>
-                  <p className="text-[10px] text-muted-foreground leading-tight mt-0.5">
-                    • 200+ job accesses per day<br/>
-                    • Unlimited job searches & Match My Skills<br/>
-                    • More resume uploads every day<br/>
-                    • Resume Analysis & ATS Score
-                  </p>
-                </div>
-              </div>
-              <Button
-                size="sm"
-                onClick={() => router.push('/pricing')}
-                className="w-full h-8 rounded-xl gradient-brand text-white border-0 font-semibold text-xs hover:opacity-90 shadow-sm transition-all mt-3 relative z-10"
-              >
-                Upgrade to Pro
-              </Button>
+{/* Upgrade Pro is surfaced compactly in the sidebar nav (Upgrade to Pro) */}
+
+
+      {/* ── ANONYMOUS ACCOUNT CTA ─────────────────────────────────────────── */}
+      {/* Small, premium, content-sized card for signed-out visitors only. It
+          must never resemble the old large Upgrade-to-Pro promotional card. */}
+      {isLoaded && !isSignedIn && !collapsed && (
+        <div className="mx-2.5 mb-2 px-2.5 py-2.5 rounded-xl border border-sky-200/90 dark:border-sky-500/25 bg-gradient-to-b from-sky-100/80 via-sky-50/60 to-sky-100/40 dark:from-sky-950/60 dark:via-sky-900/30 dark:to-sky-950/40 shadow-[0_8px_20px_-12px_rgba(56,152,236,0.35)] dark:shadow-black/40 flex-shrink-0">
+          <div className="flex items-center gap-1.5 mb-2">
+            <div className="w-5 h-5 rounded-md bg-primary/10 border border-primary/20 text-primary flex items-center justify-center flex-shrink-0">
+              <UserPlus className="w-3 h-3" />
             </div>
-          ) : (
-            <Tooltip delayDuration={0}>
-              <TooltipTrigger asChild>
-                <button
-                  type="button"
-                  onClick={() => router.push('/pricing')}
-                  className="w-10 h-10 mx-auto rounded-xl gradient-brand flex items-center justify-center text-white shadow-sm hover:opacity-90 transition-all block cursor-pointer"
-                >
-                  <Zap className="w-4 h-4" />
-                </button>
-              </TooltipTrigger>
-              <TooltipContent side="right" className="rounded-lg text-xs font-medium z-[9999]">
-                Upgrade to Pro
-              </TooltipContent>
-            </Tooltip>
-          )}
+            <p className="text-xs font-bold leading-tight text-foreground">
+              Create your account
+            </p>
+          </div>
+          <p className="text-[11px] text-muted-foreground leading-snug mb-2">
+            Get daily job updates &amp; personalized opportunities.
+          </p>
+          <div className="flex items-center gap-1.5">
+            <Button
+              asChild
+              variant="outline"
+              className="flex-1 h-7 rounded-lg px-1.5 text-[11px] font-semibold border-border/80 bg-card/60 hover:bg-accent whitespace-nowrap"
+            >
+              <Link href={`/sign-in?redirect_url=${encodeURIComponent(pathname)}`}>Sign In</Link>
+            </Button>
+            <Button
+              asChild
+              className="flex-[1.25] h-7 rounded-lg px-1.5 text-[11px] font-semibold gradient-brand text-white border-0 shadow-sm hover:opacity-95 whitespace-nowrap"
+            >
+              <Link href={`/sign-up?redirect_url=${encodeURIComponent(pathname)}`}>Create Account</Link>
+            </Button>
+          </div>
         </div>
       )}
-
-
 
       {/* User Profile */}
       <div className={cn(
@@ -283,6 +283,28 @@ export default function Sidebar() {
             </TooltipTrigger>
             {collapsed && <TooltipContent side="right" className="rounded-lg text-xs z-[9999]">{user.fullName}</TooltipContent>}
           </Tooltip>
+        ) : isLoaded && !isSignedIn ? (
+          <Link
+            href={`/sign-in?redirect_url=${encodeURIComponent(pathname)}`}
+            className="flex items-center gap-3 flex-1 min-w-0 rounded-xl p-1.5 hover:bg-accent/50 transition-colors touch-auto"
+          >
+            <Avatar className="w-8 h-8 flex-shrink-0 ring-2 ring-primary/20">
+              <AvatarFallback className="text-primary bg-primary/10 font-semibold">
+                <CircleUserRound className="w-5 h-5" />
+              </AvatarFallback>
+            </Avatar>
+            <AnimatePresence>
+              {!collapsed && (
+                <motion.div
+                  initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+                  className="flex-1 min-w-0"
+                >
+                  <p className="text-xs font-bold truncate leading-tight">Sign In</p>
+                  <p className="text-[9px] text-muted-foreground truncate">Dashboard, Resume & Saved Jobs</p>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </Link>
         ) : (
           <div className="flex items-center gap-3 flex-1">
             <Skeleton className="w-8 h-8 rounded-full flex-shrink-0" />
@@ -334,7 +356,6 @@ export default function Sidebar() {
             'Find Jobs': 'Jobs',
             'Saved Jobs': 'Saved',
             'Resume': 'Resume',
-            'Subscriptions': 'Subscriptions'
           };
 
           return (

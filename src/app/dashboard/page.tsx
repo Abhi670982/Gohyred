@@ -21,10 +21,12 @@ import {
 } from 'recharts';
 import { cn } from '@/lib/utils';
 import { useRouter } from 'next/navigation';
+import { useAuth } from '@clerk/nextjs';
 import {
   fetchDashboardData,
   DbUser, DbProfile
 } from '@/lib/api-helper';
+import { AuthRequiredView } from '@/components/auth-required-view';
 
 function StatCard({ icon: Icon, label, value, change, color, href }: {
   icon: React.ElementType; label: string; value: string | number;
@@ -95,6 +97,199 @@ function ActivitySkeleton() {
   );
 }
 
+function DashboardLoadingSkeleton() {
+  return (
+    <div className="flex-1 p-3 sm:p-4 lg:p-6 max-w-[1440px] w-full mx-auto space-y-5 animate-pulse">
+      {/* Welcome Header Skeleton */}
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+        <div className="space-y-2">
+          <Skeleton className="h-7 w-48 rounded-lg bg-muted/70 skeleton-shimmer" />
+          <Skeleton className="h-4 w-32 rounded bg-muted/70 skeleton-shimmer" />
+        </div>
+        <div className="flex gap-2">
+          <Skeleton className="h-9 w-28 rounded-xl bg-muted/70 skeleton-shimmer" />
+          <Skeleton className="h-9 w-32 rounded-xl bg-muted/70 skeleton-shimmer" />
+        </div>
+      </div>
+
+      {/* Banner Skeleton */}
+      <Skeleton className="h-32 w-full rounded-2xl bg-muted/70 skeleton-shimmer" />
+
+      {/* Stats Grid Skeleton */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <StatCardSkeleton />
+        <StatCardSkeleton />
+        <StatCardSkeleton />
+        <StatCardSkeleton />
+      </div>
+
+      {/* Chart + Intel Skeleton */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <div className="lg:col-span-2 card-premium p-5 h-64 flex flex-col justify-between">
+          <div className="flex justify-between mb-5">
+            <div className="space-y-1.5">
+              <Skeleton className="h-4 w-28 rounded bg-muted/70 skeleton-shimmer" />
+              <Skeleton className="h-3 w-40 rounded bg-muted/70 skeleton-shimmer" />
+            </div>
+            <Skeleton className="h-5 w-20 rounded bg-muted/70 skeleton-shimmer" />
+          </div>
+          <Skeleton className="w-full h-40 rounded-xl bg-muted/70 skeleton-shimmer" />
+        </div>
+        <div className="card-premium p-5 h-64 flex flex-col justify-between">
+          <div className="flex justify-between mb-4">
+            <Skeleton className="h-4 w-32 rounded bg-muted/70 skeleton-shimmer" />
+            <Skeleton className="h-3 w-12 rounded bg-muted/70 skeleton-shimmer" />
+          </div>
+          <div className="space-y-3 flex-1">
+            <Skeleton className="h-10 w-full rounded-xl bg-muted/70 skeleton-shimmer" />
+            <div className="grid grid-cols-2 gap-2">
+              <Skeleton className="h-12 w-full rounded-xl bg-muted/70 skeleton-shimmer" />
+              <Skeleton className="h-12 w-full rounded-xl bg-muted/70 skeleton-shimmer" />
+            </div>
+            <Skeleton className="h-8 w-full rounded-xl bg-muted/70 skeleton-shimmer" />
+          </div>
+        </div>
+      </div>
+
+      {/* Activity + Quick Links Skeleton */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div className="card-premium p-5 space-y-4">
+          <div className="flex justify-between mb-4">
+            <Skeleton className="h-4 w-28 rounded bg-muted/70 skeleton-shimmer" />
+            <Skeleton className="h-3.5 w-16 rounded bg-muted/70 skeleton-shimmer" />
+          </div>
+          {Array.from({ length: 4 }).map((_, i) => (
+            <ActivitySkeleton key={i} />
+          ))}
+        </div>
+        <div className="card-premium p-5 space-y-3">
+          <Skeleton className="h-4 w-24 rounded bg-muted/70 skeleton-shimmer mb-4" />
+          {Array.from({ length: 4 }).map((_, i) => (
+            <div key={i} className="flex items-center gap-3 p-2">
+              <Skeleton className="w-9 h-9 rounded-xl bg-muted/70 skeleton-shimmer flex-shrink-0" />
+              <div className="flex-1 space-y-1.5">
+                <Skeleton className="w-1/3 h-4 rounded bg-muted/70 skeleton-shimmer" />
+                <Skeleton className="w-1/2 h-3 rounded bg-muted/70 skeleton-shimmer" />
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// Safe, non-sensitive blurred shell shown behind the login gate for guests.
+// Mirrors the real Gohyred Dashboard composition with generic sample content
+// only — never real user data. Blur is a UX effect, not a security boundary.
+function DashboardBlurShell() {
+  const statTiles = [
+    { icon: Briefcase, label: 'Applications', value: '128', change: '+12%', color: '#6366f1' },
+    { icon: Calendar, label: 'Interviews', value: '16', change: '+4', color: '#10b981' },
+    { icon: Bookmark, label: 'Saved Jobs', value: '42', change: '+8', color: '#8b5cf6' },
+    { icon: Eye, label: 'Profile Views', value: '1.2k', change: '+36%', color: '#f59e0b' },
+  ];
+
+  const recentActivity = [
+    { title: 'Applied', sub: 'Frontend Developer · Acme Corp', color: '#6366f1' },
+    { title: 'Interview', sub: 'Product Designer · Nimbus Inc', color: '#10b981' },
+    { title: 'Saved', sub: 'Data Analyst · Vertex Labs', color: '#8b5cf6' },
+    { title: 'Offer', sub: 'React Engineer · Brightpath', color: '#f59e0b' },
+  ];
+
+  const recommendations = ['Software Engineer', 'Product Manager', 'UX Designer'];
+
+  return (
+    <div className="space-y-5">
+      {/* Greeting header */}
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+        <div className="space-y-2">
+          <div className="h-7 w-60 rounded-lg bg-muted/70 skeleton-shimmer" />
+          <div className="h-3.5 w-52 rounded bg-muted/50 skeleton-shimmer" />
+        </div>
+        <div className="flex gap-2">
+          <div className="h-9 w-32 rounded-xl bg-primary/15 border border-primary/20 skeleton-shimmer" />
+          <div className="h-9 w-28 rounded-xl bg-muted/70 skeleton-shimmer" />
+        </div>
+      </div>
+
+      {/* Stat cards — mirror the real StatCard layout with sample values */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        {statTiles.map((t) => (
+          <div key={t.label} className="card-premium p-5 space-y-3">
+            <div className="flex items-start justify-between">
+              <div className="w-10 h-10 rounded-xl flex items-center justify-center" style={{ backgroundColor: `${t.color}18` }}>
+                <t.icon className="w-5 h-5" style={{ color: t.color }} />
+              </div>
+              <span className="text-[11px] font-semibold text-emerald-500 bg-emerald-500/10 px-2 py-0.5 rounded-full">
+                {t.change}
+              </span>
+            </div>
+            <div>
+              <div className="text-xl font-extrabold tabular-nums">{t.value}</div>
+              <div className="text-xs text-muted-foreground font-medium">{t.label}</div>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Weekly activity + recent activity */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div className="card-premium p-5 space-y-4">
+          <div className="flex items-center justify-between">
+            <div className="h-4 w-32 rounded bg-muted/70" />
+            <div className="h-4 w-20 rounded bg-muted/40" />
+          </div>
+          <div className="flex items-end gap-1.5 h-28">
+            {[40, 65, 50, 80, 60, 95, 45, 72, 58, 88, 66, 90].map((h, i) => (
+              <div key={i} className="flex-1 rounded-t bg-primary/25" style={{ height: `${h}%` }} />
+            ))}
+          </div>
+        </div>
+
+        <div className="card-premium p-5 space-y-4">
+          <div className="h-4 w-36 rounded bg-muted/70" />
+          {recentActivity.map((a, i) => (
+            <div key={i} className="flex items-center gap-3">
+              <div
+                className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0"
+                style={{ backgroundColor: `${a.color}18` }}
+              >
+                <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: a.color }} />
+              </div>
+              <div className="flex-1 space-y-1">
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] font-semibold" style={{ color: a.color }}>{a.title}</span>
+                  <span className="w-24 h-2.5 rounded bg-muted/60" />
+                </div>
+                <div className="text-[10px] text-muted-foreground">{a.sub}</div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Recommended jobs */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        {recommendations.map((r) => (
+          <div key={r} className="card-premium p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="w-9 h-9 rounded-lg bg-muted/60" />
+              <div className="h-4 w-14 rounded-full bg-primary/15" />
+            </div>
+            <div className="h-3.5 w-2/3 rounded bg-muted/70" />
+            <div className="flex gap-1.5">
+              <div className="h-5 w-14 rounded-full bg-muted/40" />
+              <div className="h-5 w-16 rounded-full bg-muted/40" />
+            </div>
+            <div className="h-7 w-full rounded-lg bg-muted/50" />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 const activityConfig = {
   applied:         { icon: Briefcase,    color: '#6366f1', label: 'Applied' },
   interview:       { icon: Calendar,     color: '#10b981', label: 'Interview' },
@@ -123,6 +318,7 @@ function formatTime(dateStr?: string) {
 
 export default function DashboardPage() {
   const router = useRouter();
+  const { isSignedIn, isLoaded } = useAuth();
   const [loading, setLoading] = useState(true);
   const [user, setUser] = useState<DbUser | null>(null);
   const [profile, setProfile] = useState<DbProfile | null>(null);
@@ -134,6 +330,8 @@ export default function DashboardPage() {
   const [usage, setUsage] = useState<any>(null);
 
   useEffect(() => {
+    if (!isLoaded || !isSignedIn) return;
+
     let hasCache = false;
     try {
       const raw = sessionStorage.getItem('gohyred_dashboard_data');
@@ -195,7 +393,7 @@ export default function DashboardPage() {
     const handleFocus = () => { loadData(); };
     window.addEventListener('focus', handleFocus);
     return () => { window.removeEventListener('focus', handleFocus); };
-  }, [router]);
+  }, [router, isLoaded, isSignedIn]);
 
   const firstName = user?.fullName?.split(' ')[0] || 'User';
 
@@ -208,86 +406,28 @@ export default function DashboardPage() {
   if (!profile?.linkedinUrl) incompleteTasks.push("Add LinkedIn Profile");
   if (!profile?.portfolioUrl) incompleteTasks.push("Add Portfolio Link");
 
-  if (loading) {
+  // ── Auth gate: Dashboard is a login-only experience ─────────────────────
+  // Anonymous (and not-yet-loaded) visitors see the safe blurred shell +
+  // centered login card. No private API calls run for them.
+  if (!isLoaded) {
+    return <DashboardLoadingSkeleton />;
+  }
+
+  if (!isSignedIn) {
     return (
-      <div className="flex-1 p-3 sm:p-4 lg:p-6 max-w-[1440px] w-full mx-auto space-y-5 animate-pulse">
-        {/* Welcome Header Skeleton */}
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-          <div className="space-y-2">
-            <Skeleton className="h-7 w-48 rounded-lg bg-muted/70 skeleton-shimmer" />
-            <Skeleton className="h-4 w-32 rounded bg-muted/70 skeleton-shimmer" />
-          </div>
-          <div className="flex gap-2">
-            <Skeleton className="h-9 w-28 rounded-xl bg-muted/70 skeleton-shimmer" />
-            <Skeleton className="h-9 w-32 rounded-xl bg-muted/70 skeleton-shimmer" />
-          </div>
+      <AuthRequiredView
+        title="Welcome to your personal dashboard"
+        description="Sign in to see your saved jobs, application activity, daily usage, and tailored recommendations."
+      >
+        <div className="flex-1 p-3 sm:p-4 lg:p-6 max-w-[1440px] w-full mx-auto space-y-5">
+          <DashboardBlurShell />
         </div>
-
-        {/* Banner Skeleton */}
-        <Skeleton className="h-32 w-full rounded-2xl bg-muted/70 skeleton-shimmer" />
-
-        {/* Stats Grid Skeleton */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-          <StatCardSkeleton />
-          <StatCardSkeleton />
-          <StatCardSkeleton />
-          <StatCardSkeleton />
-        </div>
-
-        {/* Chart + Intel Skeleton */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-          <div className="lg:col-span-2 card-premium p-5 h-64 flex flex-col justify-between">
-            <div className="flex justify-between mb-5">
-              <div className="space-y-1.5">
-                <Skeleton className="h-4 w-28 rounded bg-muted/70 skeleton-shimmer" />
-                <Skeleton className="h-3 w-40 rounded bg-muted/70 skeleton-shimmer" />
-              </div>
-              <Skeleton className="h-5 w-20 rounded bg-muted/70 skeleton-shimmer" />
-            </div>
-            <Skeleton className="w-full h-40 rounded-xl bg-muted/70 skeleton-shimmer" />
-          </div>
-          <div className="card-premium p-5 h-64 flex flex-col justify-between">
-            <div className="flex justify-between mb-4">
-              <Skeleton className="h-4 w-32 rounded bg-muted/70 skeleton-shimmer" />
-              <Skeleton className="h-3 w-12 rounded bg-muted/70 skeleton-shimmer" />
-            </div>
-            <div className="space-y-3 flex-1">
-              <Skeleton className="h-10 w-full rounded-xl bg-muted/70 skeleton-shimmer" />
-              <div className="grid grid-cols-2 gap-2">
-                <Skeleton className="h-12 w-full rounded-xl bg-muted/70 skeleton-shimmer" />
-                <Skeleton className="h-12 w-full rounded-xl bg-muted/70 skeleton-shimmer" />
-              </div>
-              <Skeleton className="h-8 w-full rounded-xl bg-muted/70 skeleton-shimmer" />
-            </div>
-          </div>
-        </div>
-
-        {/* Activity + Quick Links Skeleton */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <div className="card-premium p-5 space-y-4">
-            <div className="flex justify-between mb-4">
-              <Skeleton className="h-4 w-28 rounded bg-muted/70 skeleton-shimmer" />
-              <Skeleton className="h-3.5 w-16 rounded bg-muted/70 skeleton-shimmer" />
-            </div>
-            {Array.from({ length: 4 }).map((_, i) => (
-              <ActivitySkeleton key={i} />
-            ))}
-          </div>
-          <div className="card-premium p-5 space-y-3">
-            <Skeleton className="h-4 w-24 rounded bg-muted/70 skeleton-shimmer mb-4" />
-            {Array.from({ length: 4 }).map((_, i) => (
-              <div key={i} className="flex items-center gap-3 p-2">
-                <Skeleton className="w-9 h-9 rounded-xl bg-muted/70 skeleton-shimmer flex-shrink-0" />
-                <div className="flex-1 space-y-1.5">
-                  <Skeleton className="w-1/3 h-4 rounded bg-muted/70 skeleton-shimmer" />
-                  <Skeleton className="w-1/2 h-3 rounded bg-muted/70 skeleton-shimmer" />
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
+      </AuthRequiredView>
     );
+  }
+
+  if (loading) {
+    return <DashboardLoadingSkeleton />;
   }
 
   return (

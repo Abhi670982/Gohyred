@@ -222,7 +222,7 @@ export default function StartupRadarFeaturePage() {
           {STATS.map((stat, i) => (
             <div
               key={i}
-              className="bg-card border border-border/60 rounded-2xl p-6 text-center hover:border-primary/40 transition-colors shadow-xs"
+              className="bg-card border border-border/60 rounded-2xl p-6 text-center shadow-xs"
             >
               <div
                 className="text-3xl sm:text-4xl font-extrabold text-foreground mb-1 tracking-tight"
@@ -267,10 +267,10 @@ export default function StartupRadarFeaturePage() {
                   initial={{ opacity: 0, y: 20 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.4, delay: i * 0.08 }}
-                  className="bg-card border border-border/50 rounded-3xl p-7 hover:border-primary/30 transition-all duration-300 flex flex-col shadow-sm group hover:shadow-md"
+                  className="bg-card border border-border/50 rounded-3xl p-7 flex flex-col shadow-sm"
                 >
                   <div className="flex items-center justify-between mb-6">
-                    <div className="w-12 h-12 bg-primary/10 rounded-2xl flex items-center justify-center text-primary group-hover:scale-105 transition-transform duration-300">
+                    <div className="w-12 h-12 bg-primary/10 rounded-2xl flex items-center justify-center text-primary">
                       <Icon className="w-6 h-6" />
                     </div>
                     <span className="text-[11px] font-semibold text-primary px-2.5 py-1 rounded-full bg-primary/5 border border-primary/20">
@@ -278,7 +278,7 @@ export default function StartupRadarFeaturePage() {
                     </span>
                   </div>
                   <h3
-                    className="text-lg font-bold mb-2 text-foreground group-hover:text-primary transition-colors"
+                    className="text-lg font-bold mb-2 text-foreground"
                     style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}
                   >
                     {cap.title}
@@ -317,11 +317,11 @@ export default function StartupRadarFeaturePage() {
               return (
                 <div
                   key={adv.title}
-                  className="bg-card border border-border/60 rounded-3xl p-7 sm:p-8 flex flex-col justify-between hover:border-primary/40 transition-all duration-300 shadow-sm group hover:shadow-md"
+                  className="bg-card border border-border/60 rounded-3xl p-7 sm:p-8 flex flex-col justify-between shadow-sm"
                 >
                   <div>
                     <div className="flex items-center justify-between mb-5">
-                      <div className="w-12 h-12 rounded-2xl bg-primary/10 text-primary flex items-center justify-center group-hover:scale-105 transition-transform duration-300">
+                      <div className="w-12 h-12 rounded-2xl bg-primary/10 text-primary flex items-center justify-center">
                         <Icon className="w-6 h-6" />
                       </div>
                       <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
@@ -329,7 +329,7 @@ export default function StartupRadarFeaturePage() {
                       </span>
                     </div>
                     <h3
-                      className="text-xl font-bold text-foreground mb-3 group-hover:text-primary transition-colors"
+                      className="text-xl font-bold text-foreground mb-3"
                       style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}
                     >
                       {adv.title}

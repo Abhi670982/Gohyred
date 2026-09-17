@@ -452,8 +452,7 @@ export default function AboutContent() {
               <div
                 key={index}
                 className="bg-card dark:bg-card/20 border border-border/60 dark:border-border/40
-                           rounded-2xl p-7 hover:border-primary/30 dark:hover:border-primary/20
-                           transition-all duration-300 group flex flex-col"
+                           rounded-2xl p-7 group flex flex-col"
               >
                 <div className="w-11 h-11 bg-primary/10 dark:bg-primary/15 rounded-xl flex items-center
                                 justify-center mb-6 text-primary">
@@ -474,7 +473,7 @@ export default function AboutContent() {
                       Learn more →
                     </Link>
                   ) : (
-                    <span className="text-primary text-sm font-medium group-hover:underline cursor-pointer">
+                    <span className="text-muted-foreground/60 text-sm font-medium inline-flex items-center gap-1">
                       Learn more →
                     </span>
                   )}
@@ -507,8 +506,7 @@ export default function AboutContent() {
               <div
                 key={index}
                 className="bg-card dark:bg-card/20 border border-border/60 dark:border-border/40
-                           rounded-2xl p-6 hover:border-primary/30 dark:hover:border-primary/20
-                           transition-all duration-300 flex flex-col"
+                           rounded-2xl p-6 flex flex-col"
               >
                 <div className="w-11 h-11 bg-primary/10 dark:bg-primary/15 rounded-xl flex items-center
                                 justify-center mb-5 text-primary">
@@ -540,8 +538,7 @@ export default function AboutContent() {
 
             {/* Unified Job Search */}
             <div className="bg-card dark:bg-card/30 backdrop-blur-sm border border-border/80
-                            dark:border-border/50 rounded-3xl p-8 hover:border-primary/30
-                            dark:hover:border-primary/30 transition-all duration-300 shadow-sm flex flex-col justify-between">
+                            dark:border-border/50 rounded-3xl p-8 shadow-sm flex flex-col justify-between">
               <div>
                 <div className="w-12 h-12 bg-primary/10 rounded-xl flex items-center justify-center mb-6 text-primary">
                   <Layers className="w-6 h-6" />
@@ -566,8 +563,7 @@ export default function AboutContent() {
 
             {/* AI Resume Matching */}
             <div className="bg-card dark:bg-card/30 backdrop-blur-sm border border-border/80
-                            dark:border-border/50 rounded-3xl p-8 hover:border-primary/30
-                            dark:hover:border-primary/30 transition-all duration-300 shadow-sm flex flex-col justify-between">
+                            dark:border-border/50 rounded-3xl p-8 shadow-sm flex flex-col justify-between">
               <div>
                 <div className="w-12 h-12 bg-primary/10 rounded-xl flex items-center justify-center mb-6 text-primary">
                   <Lightbulb className="w-6 h-6" />
@@ -592,8 +588,7 @@ export default function AboutContent() {
 
             {/* Interactive Startup Radar */}
             <div className="bg-card dark:bg-card/30 backdrop-blur-sm border border-border/80
-                            dark:border-border/50 rounded-3xl p-8 hover:border-primary/30
-                            dark:hover:border-primary/30 transition-all duration-300 shadow-sm flex flex-col justify-between">
+                            dark:border-border/50 rounded-3xl p-8 shadow-sm flex flex-col justify-between">
               <div>
                 <div className="w-12 h-12 bg-primary/10 rounded-xl flex items-center justify-center mb-6 text-primary">
                   <Radar className="w-6 h-6" />
@@ -621,8 +616,7 @@ export default function AboutContent() {
         {/* ── Mission & Vision ── */}
         <motion.div variants={itemVariants} className="grid grid-cols-1 md:grid-cols-2 gap-8 mb-20">
           <div className="bg-card dark:bg-card/30 backdrop-blur-sm border border-border/80
-                          dark:border-border/50 rounded-3xl p-10 hover:border-primary/30
-                          dark:hover:border-primary/30 transition-all duration-300 shadow-sm">
+                          dark:border-border/50 rounded-3xl p-10 shadow-sm">
             <h2
               className="text-3xl font-bold mb-4 gradient-brand-text inline-block"
               style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}
@@ -635,8 +629,7 @@ export default function AboutContent() {
             </p>
           </div>
           <div className="bg-card dark:bg-card/30 backdrop-blur-sm border border-border/80
-                          dark:border-border/50 rounded-3xl p-10 hover:border-primary/30
-                          dark:hover:border-primary/30 transition-all duration-300 shadow-sm">
+                          dark:border-border/50 rounded-3xl p-10 shadow-sm">
             <h2
               className="text-3xl font-bold mb-4 gradient-brand-text inline-block"
               style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}

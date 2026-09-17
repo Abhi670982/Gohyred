@@ -29,6 +29,7 @@ import {
   Check,
   Building2
 } from "lucide-react";
+import { JobCleanupPanel } from "@/components/admin/job-cleanup-panel";
 
 interface KPI {
   value: number;
@@ -311,6 +312,9 @@ export default function AdminDashboard() {
           </h3>
           <div className="rounded-2xl border border-[#27272a] bg-[#18181b]/20 p-6">
             <JobAlertTrigger />
+          </div>
+          <div className="mt-4">
+            <JobCleanupPanel />
           </div>
         </div>
 

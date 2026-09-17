@@ -628,7 +628,7 @@ export default function OnboardingPage() {
                         skills.map((s) => (
                           <div 
                             key={s.name} 
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-muted/60 border border-border/80 text-xs font-medium text-foreground hover:bg-muted transition-colors w-max"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-muted/60 border border-border/80 text-xs font-medium text-foreground w-max"
                           >
                             <span>{s.name}</span>
                             <button 

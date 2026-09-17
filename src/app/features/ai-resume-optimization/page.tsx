@@ -36,7 +36,7 @@ export default function AIResumeOptimizationPage() {
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.5, delay: i * 0.1 }}
-              className="bg-card border border-border/50 rounded-3xl p-8 hover:border-primary/30 transition-all duration-300 text-center shadow-sm"
+              className="bg-card border border-border/50 rounded-3xl p-8 text-center shadow-sm"
             >
               <div className="w-14 h-14 bg-primary/10 rounded-2xl flex items-center justify-center mx-auto mb-6 text-primary">
                 <feature.icon className="w-7 h-7" />

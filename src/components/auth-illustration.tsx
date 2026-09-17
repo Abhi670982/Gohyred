@@ -343,15 +343,18 @@ export function AuthIllustration() {
       </div>
 
       {/* Carousel Indicators - Line style */}
-      <div className="flex items-center justify-center gap-2 mt-4 pb-4 z-20">
+      <div className="flex items-center justify-center gap-2 mt-4 pb-4 z-20" role="tablist" aria-label="Slides">
         {slides.map((_, i) => (
-          <div
+          <button
+            type="button"
             key={i}
             onClick={() => setCurrentSlide(i)}
-            className={`transition-all duration-300 rounded-full cursor-pointer ${
+            aria-label={`Go to slide ${i + 1}`}
+            aria-selected={currentSlide === i}
+            role="tab"
+            className={`transition-all duration-300 rounded-full ${
               currentSlide === i ? 'w-8 h-1.5 bg-white' : 'w-3 h-1.5 bg-white/40 hover:bg-white/60'
             }`}
-            aria-label={`Go to slide ${i + 1}`}
           />
         ))}
       </div>

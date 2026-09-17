@@ -345,14 +345,14 @@ export function buildStructuredSearchSql(p: StructuredSearchParams): { pageSql: 
     const types = p.jobType.split(",").map((t) => t.trim().toLowerCase()).filter(Boolean);
     const mapped = types.map((t) => (t === "full-time" ? "full_time" : t === "part-time" ? "part_time" : t));
     const all = Array.from(new Set([...types, ...mapped]));
-    where.push(Prisma.sql`(LOWER("type") ${inList(all)} OR LOWER(COALESCE("jobType", '')) ${inList(types)})`);
+    where.push(Prisma.sql`(LOWER("type"::text) ${inList(all)} OR LOWER(COALESCE("jobType", '')) ${inList(types)})`);
   }
 
   // Experience
   if (p.experienceLevel) {
     const levels = p.experienceLevel.split(",").map((l) => l.trim().toLowerCase()).filter(Boolean);
     if (levels.length > 0) {
-      where.push(Prisma.sql`LOWER(COALESCE("experienceLevel", '')) ${inList(levels)}`);
+      where.push(Prisma.sql`LOWER(COALESCE("experienceLevel"::text, '')) ${inList(levels)}`);
     }
   }
 

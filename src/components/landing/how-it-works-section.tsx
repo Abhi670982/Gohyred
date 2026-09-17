@@ -37,10 +37,10 @@ export default function HowItWorksSection() {
                 whileInView={{ opacity: 1, y: 0 }}
                 viewport={{ once: true, margin: '-50px' }}
                 transition={{ delay: i * 0.15 }}
-                className="text-center group"
+                className="text-center"
               >
                 <div className="relative inline-flex mb-6">
-                  <div className={`w-28 h-28 rounded-3xl bg-gradient-to-br ${step.color} flex items-center justify-center shadow-xl group-hover:scale-105 transition-transform duration-300`}>
+                  <div className={`w-28 h-28 rounded-3xl bg-gradient-to-br ${step.color} flex items-center justify-center shadow-xl`}>
                     <Icon className="w-11 h-11 text-white" />
                   </div>
                   <span className="absolute -top-2.5 -right-2.5 w-8 h-8 rounded-full bg-background border-2 border-primary text-[11px] font-extrabold text-primary flex items-center justify-center shadow-sm">

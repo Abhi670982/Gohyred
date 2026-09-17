@@ -63,6 +63,7 @@
    LIGHT MODE
    ============================================================ */
 :root {
+  color-scheme: light;
   --background: oklch(0.985 0.003 240);
   --foreground: oklch(0.11 0.012 245);
   --card: oklch(1 0 0);
@@ -121,6 +122,7 @@
    DARK MODE — Layered, Linear-inspired
    ============================================================ */
 .dark {
+  color-scheme: dark;
   --background: oklch(0.09 0.009 242);
   --foreground: oklch(0.94 0.006 245);
 

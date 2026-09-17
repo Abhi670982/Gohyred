@@ -65,7 +65,6 @@ const isPublicRoute = createRouteMatcher([
 ]);
 
 const isProtectedRoute = createRouteMatcher([
-  "/dashboard(.*)",
   "/applications(.*)",
   "/profile(.*)",
   "/settings(.*)",
@@ -74,7 +73,7 @@ const isProtectedRoute = createRouteMatcher([
   "/admin(.*)",
   "/test-upload(.*)",
   "/jobs/saved(.*)",
-  "/resume(.*)",
+  "/resume/analyzer(.*)",
 ]);
 
 const allowedOrigins = [
