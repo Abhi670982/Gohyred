@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { UserButton } from '@clerk/nextjs';
 import { useTheme } from 'next-themes';
 import {
-  Search, Map, LayoutGrid, ArrowLeft, X, Loader2, ChevronUp, ChevronLeft, Building2, Moon, Sun, Plus, MapPin, Rocket, ChevronDown
+  Search, Map, LayoutGrid, ArrowLeft, X, Loader2, ChevronUp, ChevronLeft, Building2, Moon, Sun, Plus, MapPin, Rocket, ChevronDown, SlidersHorizontal
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -14,6 +14,7 @@ import { cn } from '@/lib/utils';
 
 import StartupCard from '@/components/startup-radar/startup-card';
 import StartupFilters from '@/components/startup-radar/startup-filters';
+import StartupFiltersDrawer from '@/components/startup-radar/startup-filters-drawer';
 import StartupSidebar from '@/components/startup-radar/startup-sidebar';
 import StartupDetailPanel from '@/components/startup-radar/startup-detail-panel';
 import { MapLoadingOverlay, GridSkeleton } from '@/components/startup-radar/startup-loading';
@@ -136,6 +137,7 @@ export default function StartupRadarClient({ initialStartups }: StartupRadarClie
 
   const [showMobileList, setShowMobileList] = useState(false);
   const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(false);
+  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
 
   const [isSubmitModalOpen, setIsSubmitModalOpen] = useState(false);
   const [isCityModalOpen, setIsCityModalOpen] = useState(false);
@@ -465,9 +467,9 @@ export default function StartupRadarClient({ initialStartups }: StartupRadarClie
               </div>
             </div>
 
-            {/* Row 2: Search + Area Dropdown + Hiring Chip + View Mode */}
+            {/* Row 2: Search + Area + Filters + View Mode */}
             <div className="flex items-center gap-2 w-full min-w-0">
-              <div className="relative flex-1 min-w-[110px]">
+              <div className="relative flex-1 min-w-0">
                 <Search className="absolute left-2 top-1/2 -translate-y-1/2 w-3 h-3 text-muted-foreground pointer-events-none" />
                 <Input
                   value={searchInput}
@@ -497,6 +499,7 @@ export default function StartupRadarClient({ initialStartups }: StartupRadarClie
               </div>
 
               <StartupFilters
+                variant="compact"
                 selectedArea={selectedArea}
                 selectedHiring={selectedHiring}
                 hasActiveFilters={hasActiveFilters}
@@ -504,6 +507,25 @@ export default function StartupRadarClient({ initialStartups }: StartupRadarClie
                 onHiringChange={(v) => handleFilterChange(setSelectedHiring, v)}
                 onClearAll={clearFilters}
               />
+
+              {/* Filters Button (opens mobile filter drawer) */}
+              <Button
+                type="button"
+                onClick={() => setIsFiltersOpen(true)}
+                size="sm"
+                variant="outline"
+                aria-haspopup="dialog"
+                aria-expanded={isFiltersOpen}
+                aria-label={hasActiveFilters ? 'Filters (active)' : 'Filters'}
+                className="h-7 px-2 rounded-lg text-[11px] font-medium gap-1 border-border/70 text-muted-foreground hover:text-foreground shrink-0 touch-auto relative"
+                title="Filter startups by area and type"
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5 text-primary" />
+                <span>Filters</span>
+                {hasActiveFilters && (
+                  <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-primary ring-2 ring-background" aria-hidden="true" />
+                )}
+              </Button>
 
               {/* Mobile View Mode Toggle */}
               <div className="flex items-center bg-muted/50 rounded-lg p-0.5 border border-border/60 shrink-0">
@@ -795,6 +817,18 @@ export default function StartupRadarClient({ initialStartups }: StartupRadarClie
             </div>
           </div>
         )}
+
+        {/* Mobile Filters Bottom Sheet */}
+        <StartupFiltersDrawer
+          open={isFiltersOpen}
+          onClose={() => setIsFiltersOpen(false)}
+          selectedArea={selectedArea}
+          selectedHiring={selectedHiring}
+          hasActiveFilters={hasActiveFilters}
+          onAreaChange={(v) => handleFilterChange(setSelectedArea, v)}
+          onHiringChange={(v) => handleFilterChange(setSelectedHiring, v)}
+          onClearAll={clearFilters}
+        />
       </div>
 
       {/* Submit Startup Modal */}

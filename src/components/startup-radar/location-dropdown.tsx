@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom';
 import { ChevronDown, MapPin, Check } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
-const AREAS = [
+export const AREAS = [
   { label: 'All Areas', value: 'All Areas' },
   { label: 'Delhi', value: 'Delhi' },
   { label: 'Gurugram', value: 'Gurugram' },
@@ -170,6 +170,7 @@ export default function LocationDropdown({ selectedArea, onAreaChange }: Locatio
         aria-expanded={isOpen}
         className={cn(
           'flex items-center gap-1.5 px-2.5 h-7 rounded-md text-[11px] font-medium border transition-all',
+          'max-sm:px-2 max-sm:gap-1',
           'lg:h-8.5 lg:px-3 lg:text-xs lg:rounded-lg',
           'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-1',
           isFiltered
@@ -178,7 +179,7 @@ export default function LocationDropdown({ selectedArea, onAreaChange }: Locatio
         )}
       >
         <MapPin className="w-3 h-3 lg:w-3.5 lg:h-3.5 flex-shrink-0" />
-        <span className="truncate max-w-[80px] lg:max-w-[100px]">{selectedLabel}</span>
+        <span className="truncate max-w-[80px] max-sm:max-w-[64px] lg:max-w-[100px]">{selectedLabel}</span>
         <ChevronDown className={cn(
           'w-3 h-3 lg:w-3.5 lg:h-3.5 flex-shrink-0 transition-transform duration-150',
           isOpen && 'rotate-180'

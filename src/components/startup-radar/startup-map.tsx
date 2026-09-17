@@ -581,16 +581,16 @@ export default function StartupMap({
       <div ref={mapRef} className="w-full h-full" />
       <div className="absolute inset-0 z-[400] pointer-events-none shadow-[inset_0_0_24px_rgba(0,0,0,0.06)] dark:shadow-[inset_0_0_32px_rgba(0,0,0,0.4)]" />
 
-      <div className={cn('absolute left-2 sm:left-3 z-[1000] flex items-center gap-1.5 sm:gap-2 transition-all duration-200 pointer-events-auto', showFilters ? 'top-[145px] md:top-[115px]' : 'top-2.5 sm:top-3')}>
-        <div className="backdrop-blur-md bg-background/90 px-2 sm:px-2.5 py-1 sm:py-1.5 text-[10px] sm:text-xs font-medium border border-border/80 rounded-lg sm:rounded-xl shadow-xs flex items-center shrink-0">
-          <span className="text-foreground font-semibold">{startups.length}</span>
+      <div className={cn('absolute left-2 sm:left-3 z-[1000] flex items-center gap-1.5 sm:gap-2 pr-0.5 transition-all duration-200 pointer-events-auto max-w-[calc(100%-16px)] sm:max-w-none overflow-x-auto overscroll-x-contain scrollbar-thin', showFilters ? 'top-[145px] md:top-[115px]' : 'top-2.5 sm:top-3')}>
+        <div className="backdrop-blur-md bg-background/90 px-2 sm:px-2.5 py-1 sm:py-1.5 text-[10px] sm:text-xs font-medium border border-border/80 rounded-lg sm:rounded-xl shadow-xs flex items-center shrink-0 whitespace-nowrap">
+          <span className="text-foreground font-semibold tabular-nums">{startups.length}</span>
           <span className="hidden sm:inline text-muted-foreground ml-1">startups on map</span>
           <span className="sm:hidden text-muted-foreground ml-1">on map</span>
         </div>
         {totalJobsCount !== undefined && (
-          <div className="backdrop-blur-md bg-background/90 px-2 sm:px-2.5 py-1 sm:py-1.5 text-[10px] sm:text-xs font-medium border border-border/80 rounded-lg sm:rounded-xl shadow-xs flex items-center shrink-0">
+          <div className="backdrop-blur-md bg-background/90 px-2 sm:px-2.5 py-1 sm:py-1.5 text-[10px] sm:text-xs font-medium border border-border/80 rounded-lg sm:rounded-xl shadow-xs flex items-center shrink-0 whitespace-nowrap">
             <Briefcase className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-primary mr-1 shrink-0" />
-            <span className="text-foreground font-semibold">{totalJobsCount.toLocaleString()}</span>
+            <span className="text-foreground font-semibold tabular-nums">{totalJobsCount.toLocaleString()}</span>
             <span className="text-muted-foreground ml-1">jobs</span>
           </div>
         )}
@@ -608,7 +608,7 @@ export default function StartupMap({
             title="View all startups in directory"
           >
             <Building2 className="w-3.5 h-3.5" />
-            <span>{totalStartupsCount.toLocaleString()} Startups</span>
+            <span className="tabular-nums">{totalStartupsCount.toLocaleString()} Startups</span>
             <ChevronDown className="w-3 h-3 opacity-80" />
           </button>
         )}
