@@ -16,7 +16,8 @@ import {
   Zap,
   ShieldCheck,
   Activity,
-  Terminal
+  Terminal,
+  Building2
 } from "lucide-react";
 
 interface OverviewMetrics {
@@ -137,6 +138,61 @@ interface IdentityMetrics {
   activePostedInLast7Days: number;
 }
 
+interface CompanyCrawlerRun {
+  id: string;
+  status: string;
+  triggeredBy: string;
+  startedAt: string;
+  finishedAt: string | null;
+  durationMs: number;
+  totalSources: number;
+  successfulSources: number;
+  failedSources: number;
+  jobsFetched: number;
+  newJobs: number;
+  updatedJobs: number;
+  duplicateJobs: number;
+  rejectedJobs: number;
+  skippedKnownJobs: number;
+  errorCount: number;
+}
+
+interface CompanyCrawlRow {
+  company: string;
+  atsType: string;
+  priority: string;
+  enabled: boolean;
+  careerUrl: string;
+  scope?: string;
+  crawlStatus: string;
+  lastSync: string | null;
+  jobsFound: number;
+  lastError: string | null;
+  errorCategory: string | null;
+  syncedThisRun?: boolean;
+  runOutcome?: string | null;
+  reconciledThisRun?: boolean | null;
+  closedThisRun?: number;
+}
+
+interface CompanyCrawlerReport {
+  isRunning: boolean;
+  lockOwner: string | null;
+  run: CompanyCrawlerRun | null;
+  history: CompanyCrawlerRun[];
+  companies: CompanyCrawlRow[];
+  summary: {
+    registryTotal: number;
+    enabled: number;
+    never_run: number;
+    idle: number;
+    success: number;
+    failed: number;
+    crawling: number;
+    lastRunAt: string | null;
+  };
+}
+
 export default function AdminCrawlerMonitoringPage() {
   const [crawlerStatus, setCrawlerStatus] = useState<string>("IDLE");
   const [schedule, setSchedule] = useState<ScheduleInfo | null>(null);
@@ -153,6 +209,11 @@ export default function AdminCrawlerMonitoringPage() {
   const [triggering, setTriggering] = useState(false);
   const [testingSource, setTestingSource] = useState<string | null>(null);
   const [manualMessage, setManualMessage] = useState<string | null>(null);
+
+  const [companyCrawler, setCompanyCrawler] = useState<CompanyCrawlerReport | null>(null);
+  const [companyTriggering, setCompanyTriggering] = useState(false);
+  const [companyMessage, setCompanyMessage] = useState<string | null>(null);
+  const [expandedCompany, setExpandedCompany] = useState<string | null>(null);
 
   const safeParseJson = async (res: Response) => {
     const text = await res.text();
@@ -208,6 +269,70 @@ export default function AdminCrawlerMonitoringPage() {
     fetchStats();
     return () => { abortRef.current?.abort(); };
   }, [fetchStats]);
+
+  // ── Company Sites Crawler ──────────────────────────────────────────────
+  const companyAbortRef = useRef<AbortController | null>(null);
+  const companyInFlightRef = useRef(false);
+
+  const fetchCompanyCrawler = useCallback(async () => {
+    if (companyInFlightRef.current) return;
+    companyInFlightRef.current = true;
+    companyAbortRef.current?.abort();
+    const controller = new AbortController();
+    companyAbortRef.current = controller;
+    try {
+      const res = await fetch("/api/admin/company-crawler", { signal: controller.signal });
+      const json = await safeParseJson(res);
+      if (json.success && json.data) {
+        setCompanyCrawler(json.data);
+      }
+    } catch (err: any) {
+      if (err?.name === "AbortError") return;
+      console.error("Failed to fetch company crawler report:", err);
+    } finally {
+      companyInFlightRef.current = false;
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchCompanyCrawler();
+    return () => { companyAbortRef.current?.abort(); };
+  }, [fetchCompanyCrawler]);
+
+  // Poll rapidly only while the companies crawl is running; idle polling is
+  // wasteful and resurrected reports are fetched on button click.
+  useEffect(() => {
+    if (companyCrawler?.isRunning) {
+      const timer = setInterval(() => {
+        fetchCompanyCrawler();
+      }, 5000);
+      return () => clearInterval(timer);
+    }
+  }, [companyCrawler?.isRunning, fetchCompanyCrawler]);
+
+  const handleRunCompanyCrawl = async () => {
+    setCompanyTriggering(true);
+    setCompanyMessage("Initiating Company Sites Crawler across all registered ATS career boards...");
+    try {
+      const res = await fetch("/api/admin/company-crawler", { method: "POST" });
+      const json = await safeParseJson(res);
+
+      if (json.success) {
+        setCompanyMessage(json.message || "Company Sites Crawler started successfully.");
+        await fetchCompanyCrawler();
+      } else {
+        if (res.status === 409 || json.status === "ALREADY_RUNNING") {
+          setCompanyMessage(json.message || "A Company Sites Crawler run is already in progress.");
+        } else {
+          setCompanyMessage(json.error || "Company Sites Crawler request failed. Please check server logs.");
+        }
+      }
+    } catch (err: any) {
+      setCompanyMessage(err.message || "Execution error: Failed to trigger company sites crawl.");
+    } finally {
+      setCompanyTriggering(false);
+    }
+  };
 
   useEffect(() => {
     if (crawlerStatus === "RUNNING") {
@@ -404,6 +529,116 @@ export default function AdminCrawlerMonitoringPage() {
           <span>{manualMessage}</span>
         </div>
       )}
+
+      {/* Company Sites Crawler */}
+      <div className="rounded-2xl border border-purple-500/20 bg-purple-500/5 p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-purple-500/10 pb-4">
+          <div>
+            <div className="flex items-center gap-3">
+              <h3 className="text-sm font-bold text-[#f4f4f5] flex items-center gap-2" style={{ fontFamily: "var(--font-jakarta)" }}>
+                <Building2 className="w-4 h-4 text-purple-400" /> Company Sites Crawler
+              </h3>
+              {companyCrawler?.run ? getStatusBadge(companyCrawler.run.status) : getStatusBadge("IDLE")}
+            </div>
+            <p className="text-[11px] text-[#a1a1aa] mt-1">
+              Fetches live openings from {companyCrawler?.summary?.registryTotal ?? 0} registered ATS career boards. Shares the 8-hour scheduler & lock — never runs two crawls at once.
+            </p>
+          </div>
+          <button
+            onClick={handleRunCompanyCrawl}
+            disabled={companyTriggering || Boolean(companyCrawler?.isRunning)}
+            className="flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold bg-purple-600 hover:bg-purple-500 border border-purple-500/30 text-white shadow-md transition-all disabled:opacity-50"
+          >
+            <Play className={`w-3.5 h-3.5 ${companyTriggering ? "animate-spin" : ""}`} />
+            {companyTriggering ? "Starting..." : companyCrawler?.isRunning ? "Crawl In Progress..." : "Run Company Sites Crawler"}
+          </button>
+        </div>
+
+        {companyMessage && (
+          <div className="p-3.5 rounded-xl border border-purple-500/20 bg-purple-500/10 text-xs text-purple-200 font-medium">
+            {companyMessage}
+          </div>
+        )}
+
+        {companyCrawler && (
+          <>
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+              <div className="rounded-xl border border-[#27272a] bg-[#18181b]/40 p-3">
+                <p className="text-[9px] font-bold text-[#71717a] uppercase tracking-wider">Companies Configured</p>
+                <p className="text-lg font-bold text-[#f4f4f5] tabular-nums mt-0.5">{companyCrawler.summary.enabled} <span className="text-[10px] text-[#71717a] font-normal">/ {companyCrawler.summary.registryTotal}</span></p>
+              </div>
+              <div className="rounded-xl border border-[#27272a] bg-[#18181b]/40 p-3">
+                <p className="text-[9px] font-bold text-[#71717a] uppercase tracking-wider">Boards OK</p>
+                <p className="text-lg font-bold text-emerald-400 tabular-nums mt-0.5">{companyCrawler.summary.success} <span className="text-[10px] text-[#71717a] font-normal">+ {companyCrawler.summary.idle} idle</span></p>
+              </div>
+              <div className="rounded-xl border border-[#27272a] bg-[#18181b]/40 p-3">
+                <p className="text-[9px] font-bold text-[#71717a] uppercase tracking-wider">Empty (0 jobs)</p>
+                <p className="text-lg font-bold text-amber-400 tabular-nums mt-0.5">{companyCrawler.summary.never_run + companyCrawler.summary.crawling}</p>
+              </div>
+              <div className="rounded-xl border border-[#27272a] bg-[#18181b]/40 p-3">
+                <p className="text-[9px] font-bold text-[#71717a] uppercase tracking-wider">Failed Boards</p>
+                <p className="text-lg font-bold text-rose-400 tabular-nums mt-0.5">{companyCrawler.summary.failed}</p>
+              </div>
+              <div className="rounded-xl border border-[#27272a] bg-[#18181b]/40 p-3">
+                <p className="text-[9px] font-bold text-[#71717a] uppercase tracking-wider">Latest Fetched</p>
+                <p className="text-lg font-bold text-[#f4f4f5] tabular-nums mt-0.5">{companyCrawler.run?.jobsFetched ?? 0}</p>
+              </div>
+              <div className="rounded-xl border border-[#27272a] bg-[#18181b]/40 p-3">
+                <p className="text-[9px] font-bold text-[#71717a] uppercase tracking-wider">Latest New Jobs</p>
+                <p className="text-lg font-bold text-blue-400 tabular-nums mt-0.5">+{companyCrawler.run?.newJobs ?? 0}</p>
+              </div>
+            </div>
+
+            {companyCrawler.run && (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-[11px] text-[#a1a1aa] bg-[#18181b]/40 rounded-xl border border-[#27272a] p-3">
+                <div>
+                  <p className="text-[9px] font-bold text-[#71717a] uppercase tracking-wider">Started</p>
+                  <p className="text-[#e4e4e7] font-semibold mt-0.5">{new Date(companyCrawler.run.startedAt).toLocaleString()}</p>
+                </div>
+                <div>
+                  <p className="text-[9px] font-bold text-[#71717a] uppercase tracking-wider">Finished</p>
+                  <p className="text-[#e4e4e7] font-semibold mt-0.5">{companyCrawler.run.finishedAt ? new Date(companyCrawler.run.finishedAt).toLocaleString() : "—"}</p>
+                </div>
+                <div>
+                  <p className="text-[9px] font-bold text-[#71717a] uppercase tracking-wider">Duration / Trigger</p>
+                  <p className="text-[#e4e4e7] font-semibold mt-0.5">{(companyCrawler.run.durationMs / 1000).toFixed(1)}s • {companyCrawler.run.triggeredBy.replace("COMPANY_CAREER_", "")}</p>
+                </div>
+                <div>
+                  <p className="text-[9px] font-bold text-[#71717a] uppercase tracking-wider">Sources Passed</p>
+                  <p className="text-emerald-400 font-semibold mt-0.5">{companyCrawler.run.successfulSources} / {companyCrawler.run.totalSources} <span className="text-rose-400">({companyCrawler.run.failedSources} failed)</span></p>
+                </div>
+              </div>
+            )}
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-[#27272a] text-[#71717a] text-[10px] uppercase font-bold tracking-wider">
+                    <th className="py-2 px-3">Company</th>
+                    <th className="py-2 px-3">ATS</th>
+                    <th className="py-2 px-3">Priority</th>
+                    <th className="py-2 px-3">Status</th>
+                    <th className="py-2 px-3">Last Sync</th>
+                    <th className="py-2 px-3 text-right">Jobs</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#27272a]/50 text-[#e4e4e7]">
+                  {companyCrawler.companies.map((c) => (
+                    <CompanyRow
+                      key={c.company}
+                      row={c}
+                      expanded={expandedCompany === c.company}
+                      runStartedAt={companyCrawler.run?.startedAt ?? null}
+                      onToggle={() => setExpandedCompany(expandedCompany === c.company ? null : c.company)}
+                    />
+                  ))}
+                </tbody>
+              </table>
+              <p className="text-[10px] text-[#71717a] mt-2">Click a row to view failure details &amp; error category. Rows synced during the latest run are marked with a dot.</p>
+            </div>
+          </>
+        )}
+      </div>
 
       {/* Provider Usage Statistics */}
       {providerStats && (
@@ -725,5 +960,104 @@ function KPIBox({ title, value, icon: Icon, color }: { title: string; value: num
       </div>
       <p className="text-xl font-bold text-[#f4f4f5] tabular-nums">{value.toLocaleString()}</p>
     </div>
+  );
+}
+
+function CompanyRow({
+  row,
+  expanded,
+  runStartedAt,
+  onToggle,
+}: {
+  row: CompanyCrawlRow;
+  expanded: boolean;
+  runStartedAt: string | null;
+  onToggle: () => void;
+}) {
+  const touched =
+    row.syncedThisRun ??
+    Boolean(runStartedAt && row.lastSync && new Date(row.lastSync).getTime() >= new Date(runStartedAt).getTime());
+
+  const statusBadge = () => {
+    const base = "flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[9px] font-bold uppercase";
+    switch (row.crawlStatus) {
+      case "success":
+        return <span className={`${base} bg-emerald-500/10 border border-emerald-500/20 text-emerald-400`}><CheckCircle2 className="w-3 h-3" /> Success</span>;
+      case "failed":
+        return <span className={`${base} bg-rose-500/10 border border-rose-500/20 text-rose-400`}><XCircle className="w-3 h-3" /> Failed</span>;
+      case "idle":
+        return <span className={`${base} bg-[#27272a] border border-[#3f3f46] text-[#a1a1aa]`}><CheckCircle2 className="w-3 h-3" /> Idle</span>;
+      case "crawling":
+        return <span className={`${base} bg-blue-500/10 border border-blue-500/20 text-blue-400`}><span className="w-1.5 h-1.5 rounded-full bg-blue-400 animate-ping" /> Crawling</span>;
+      default:
+        return <span className={`${base} bg-[#27272a] border border-[#3f3f46] text-[#a1a1aa]`}><Clock className="w-3 h-3" /> Never Run</span>;
+    }
+  };
+
+  return (
+    <>
+      <tr onClick={onToggle} className="hover:bg-[#18181b]/60 transition-colors cursor-pointer">
+        <td className="py-2.5 px-3">
+          <div className="flex items-center gap-2">
+            {touched && <span className="w-1.5 h-1.5 rounded-full bg-purple-400" title="Synced in latest run" />}
+            <span className="font-bold text-[#f4f4f5]">{row.company}</span>
+          </div>
+        </td>
+        <td className="py-2.5 px-3 text-[#a1a1aa] capitalize">{row.atsType}</td>
+        <td className="py-2.5 px-3 text-[#a1a1aa]">{row.priority}</td>
+        <td className="py-2.5 px-3">{statusBadge()}</td>
+        <td className="py-2.5 px-3 text-[#a1a1aa]">
+          {row.lastSync ? new Date(row.lastSync).toLocaleString() : "Never"}
+        </td>
+        <td className="py-2.5 px-3 text-right font-bold tabular-nums">{row.jobsFound}</td>
+      </tr>
+      {expanded && (
+        <tr className="bg-[#18181b]/40">
+          <td colSpan={6} className="py-2.5 px-3">
+            <div className="text-[11px] text-[#a1a1aa] space-y-1">
+              <p>
+                <span className="font-semibold text-[#71717a]">Board: </span>
+                <span className="break-all">{row.careerUrl}</span>
+              </p>
+              {row.lastError ? (
+                <p className="text-rose-400/90">
+                  <span className="font-semibold text-rose-400">Error [{row.errorCategory || "UNKNOWN"}]: </span>
+                  <span className="break-all">{row.lastError}</span>
+                </p>
+              ) : (
+                <p className="text-emerald-400/80">No recorded errors. Board reachable (last sync {row.lastSync ? new Date(row.lastSync).toLocaleString() : "never"}).</p>
+              )}
+              <p>
+                <span className="font-semibold text-[#71717a]">This run: </span>
+                <span className="text-[#d4d4d8]">
+                  {row.runOutcome === "success"
+                    ? `board fetched${row.jobsFound ? ` (${row.jobsFound} jobs stored)` : ""}`
+                    : row.runOutcome === "empty"
+                    ? "board reachable, 0 jobs"
+                    : row.runOutcome === "failed"
+                    ? "fetch failed"
+                    : row.runOutcome === "backoff_skipped"
+                    ? "skipped (in backoff)"
+                    : "no run-scoped data for the displayed run"}
+                </span>
+                {" · "}
+                <span className="font-semibold text-[#71717a]">Reconcile: </span>
+                <span className="text-[#d4d4d8]">
+                  {row.reconciledThisRun === true
+                    ? `reconciled${row.closedThisRun ? ` (${row.closedThisRun} closed)` : ""}`
+                    : row.reconciledThisRun === false
+                    ? "skipped (board not verified this run — jobs never deactivated)"
+                    : "not applicable"}
+                </span>
+              </p>
+              <p className="text-[10px] text-[#52525b]">
+                Current state (last sync, jobs, status, error) is stored per company; the
+                run-scoped outcome above reflects the live/most recent run only.
+              </p>
+            </div>
+          </td>
+        </tr>
+      )}
+    </>
   );
 }

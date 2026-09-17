@@ -99,12 +99,32 @@ function isRemote(locLower: string): boolean {
   return locLower.includes("remote") || locLower.includes("anywhere") || locLower.includes("work from home");
 }
 
+/**
+ * Surfaces failure that BaseAdapter/AbstractAdapter otherwise swallows.
+ *
+ * AbstractAdapter.fetchJobs catches fetch errors and returns [] while recording
+ * the message on healthMetrics.lastErrorMessage. Historically the careers
+ * adapter then recorded such companies as SUCCESS-with-0-jobs, hiding real
+ * 404/403/timeout outages. We throw here so the careers adapter's per-company
+ * catch block records a correct FAILED telemetry row. A genuinely empty board
+ * has no lastErrorMessage and still returns [] as SUCCESS-with-0.
+ */
+function assertAdapterHealthy(healthAdapter: { getHealthMetrics: () => { lastErrorMessage?: string | null } }, sourceName: string): void {
+  const health = healthAdapter.getHealthMetrics();
+  if (health?.lastErrorMessage) {
+    const err = new Error(`[${sourceName} Adapter] ${health.lastErrorMessage}`);
+    (err as any).isAdapterFailure = true;
+    throw err;
+  }
+}
+
 // Legacy wrapper functions delegating to modern BaseAdapter architecture via AdapterRegistry
 
 export async function fetchGreenhouseJobs(slug: string): Promise<RawATSJob[]> {
   const adapter = AdapterRegistry.getAdapter<GreenhouseAdapter>("greenhouse");
   if (!adapter) throw new Error("Greenhouse adapter is not registered");
   const normalized = await adapter.fetchJobs({ slug, companyName: slug });
+  assertAdapterHealthy(adapter, "Greenhouse");
   return normalized.map(job => ({
     sourceJobId: job.metadata?.sourceJobId || job.id,
     title: job.title,
@@ -120,6 +140,7 @@ export async function fetchLeverJobs(slug: string): Promise<RawATSJob[]> {
   const adapter = AdapterRegistry.getAdapter<LeverAdapter>("lever");
   if (!adapter) throw new Error("Lever adapter is not registered");
   const normalized = await adapter.fetchJobs({ slug, companyName: slug });
+  assertAdapterHealthy(adapter, "Lever");
   return normalized.map(job => ({
     sourceJobId: job.metadata?.sourceJobId || job.id,
     title: job.title,
@@ -135,6 +156,7 @@ export async function fetchAshbyJobs(slug: string): Promise<RawATSJob[]> {
   const adapter = AdapterRegistry.getAdapter<AshbyAdapter>("ashby");
   if (!adapter) throw new Error("Ashby adapter is not registered");
   const normalized = await adapter.fetchJobs({ slug, companyName: slug });
+  assertAdapterHealthy(adapter, "Ashby");
   return normalized.map(job => ({
     sourceJobId: job.metadata?.sourceJobId || job.id,
     title: job.title,
@@ -151,6 +173,7 @@ export async function fetchSmartRecruitersJobs(slug: string): Promise<RawATSJob[
   const adapter = AdapterRegistry.getAdapter<SmartRecruitersAdapter>("smartrecruiters");
   if (!adapter) throw new Error("SmartRecruiters adapter is not registered");
   const normalized = await adapter.fetchJobs({ slug, companyName: slug });
+  assertAdapterHealthy(adapter, "SmartRecruiters");
   return normalized.map(job => ({
     sourceJobId: job.metadata?.sourceJobId || job.id,
     title: job.title,
@@ -167,6 +190,7 @@ export async function fetchRecruiteeJobs(slug: string): Promise<RawATSJob[]> {
   const adapter = AdapterRegistry.getAdapter<RecruiteeAdapter>("recruitee");
   if (!adapter) throw new Error("Recruitee adapter is not registered");
   const normalized = await adapter.fetchJobs({ slug, companyName: slug });
+  assertAdapterHealthy(adapter, "Recruitee");
   return normalized.map(job => ({
     sourceJobId: job.metadata?.sourceJobId || job.id,
     title: job.title,
@@ -183,6 +207,7 @@ export async function fetchWorkableJobs(slug: string): Promise<RawATSJob[]> {
   const adapter = AdapterRegistry.getAdapter<WorkableAdapter>("workable");
   if (!adapter) throw new Error("Workable adapter is not registered");
   const normalized = await adapter.fetchJobs({ slug, companyName: slug });
+  assertAdapterHealthy(adapter, "Workable");
   return normalized.map(job => ({
     sourceJobId: job.metadata?.sourceJobId || job.id,
     title: job.title,
@@ -199,6 +224,7 @@ export async function fetchBreezyJobs(slug: string): Promise<RawATSJob[]> {
   const adapter = AdapterRegistry.getAdapter<BreezyAdapter>("breezy");
   if (!adapter) throw new Error("Breezy adapter is not registered");
   const normalized = await adapter.fetchJobs({ slug, companyName: slug });
+  assertAdapterHealthy(adapter, "Breezy");
   return normalized.map(job => ({
     sourceJobId: job.metadata?.sourceJobId || job.id,
     title: job.title,

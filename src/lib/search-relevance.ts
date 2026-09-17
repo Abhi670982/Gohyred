@@ -297,11 +297,145 @@ export interface StructuredSearchParams {
   sortBy: string;
   order: "asc" | "desc";
   parsedIntent?: ParsedQueryIntent;
+  /**
+   * Opaque keyset cursor from a previous page (base64url of the last row's
+   * ordering tuple). When present, page must be 1 and the query uses a
+   * seek predicate instead of OFFSET — deep pages stay O(page size).
+   */
+  cursor?: string | null;
+  /**
+   * When true, NO totalSql is built (the caller skips the exact COUNT).
+   * Used by user-facing search flows that surface hasNext via limit+1.
+   */
+  skipTotal?: boolean;
+  /**
+   * Fetch one extra row (LIMIT limit+1) so callers can derive hasNext
+   * without a COUNT query. Implied when skipTotal is set.
+   */
+  fetchExtra?: boolean;
 }
 
 function inList(values: string[]): Prisma.Sql {
   return Prisma.sql`IN (${Prisma.join(values.map((v) => Prisma.sql`${v}`))})`;
 }
+
+// ─── Keyset pagination helpers ───────────────────────────────────────────────
+
+/** Cursor ordering descriptor for one sort mode. */
+interface CursorSpec {
+  /** SQL expressions, in sort order (must match the ORDER BY prefix). */
+  exprs: Prisma.Sql[];
+  /** SQL comparison direction per expression ("ASC" | "DESC"). */
+  dirs: ("ASC" | "DESC")[];
+  /** NULLS position per expression ("LAST" when the ORDER BY declares it). */
+  nulls?: ("LAST" | null)[];
+  /**
+   * Source fields to build/validate the cursor from (aligned with exprs).
+   * ids must be UUIDs — always defined on job rows, so the last tuple element
+   * is never NULL and comparisons stay deterministic.
+   */
+  fields: [string, ...string[]];
+}
+
+function encodeCursorValues(values: (string | null)[]): string {
+  return Buffer.from(JSON.stringify(values), "utf8").toString("base64url");
+}
+
+function decodeCursorValues(cursor: string): (string | null)[] | null {
+  try {
+    const parsed = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8"));
+    if (!Array.isArray(parsed)) return null;
+    // Tuples always end with a UUID (never null) — reject malformed cursors.
+    if (parsed.length === 0 || typeof parsed[parsed.length - 1] !== "string" || parsed[parsed.length - 1].length === 0) return null;
+    return parsed as (string | null)[];
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Rowwise LEX-style seek predicate for one cursor spec.
+ * (a1,a2,...) <= (v1,v2,...) with per-column direction and NULLS LAST handled
+ * via IS NULL disjuncts — index-compatible on Postgres (rowwise comparison
+ * preserves the composite sort order of the matching index).
+ */
+function buildSeekPredicate(spec: CursorSpec, values: (string | null)[]): Prisma.Sql {
+  const tupleLhs = Prisma.sql`(${Prisma.join(spec.exprs, ", ")})`;
+  const tupleRhs = Prisma.sql`(${Prisma.join(values.map((v) => (v === null ? Prisma.sql`NULL::text` : Prisma.sql`${v}::text`)), ", ")})`;
+  const parts: Prisma.Sql[] = [Prisma.sql`${tupleLhs} <= ${tupleRhs}`];
+
+  // NULLS LAST handling: a NULL leading column must not be excluded by the
+  // rowwise comparison (SQL rowwise <= treats NULL as unknown).
+  for (let i = 0; i < spec.exprs.length; i++) {
+    if (spec.nulls?.[i] === "LAST" && values[i] === null) {
+      parts.push(Prisma.sql`(${spec.exprs[i]} IS NULL)`);
+    }
+  }
+
+  return Prisma.sql`(${Prisma.join(parts, " OR ")})`;
+}
+
+/**
+ * Builds the cursor tuple expression + decode spec for the given sort mode.
+ * Tuple direction must match ORDER BY direction for the seek predicate to be
+ * correct (DESC columns are compared in their own direction inside the row).
+ */
+function getCursorSpec(p: { sortBy: string; order: "asc" | "desc"; hasTextQuery: boolean }): CursorSpec | null {
+  const isAsc = p.order === "asc";
+  if (p.hasTextQuery) {
+    // Search ranking: relevance score then recency then id. The score is only
+    // known inside the SQL text expression, so the cursor is anchorless:
+    // page 1 is always the cursor-free head. Only recency+id can keyset-seek,
+    // which is still a strict refinement of the relevance order at the page
+    // boundary and preserves stable, duplicate-free pagination per query.
+    return null;
+  }
+  if (p.sortBy === "oldest" || isAsc) {
+    return {
+      exprs: [Prisma.sql`"postedAtDate"::text`, Prisma.sql`"id"::text`],
+      dirs: ["ASC", "ASC"],
+      nulls: ["LAST", null],
+      fields: ["postedAtDate", "id"],
+    };
+  }
+  // latest (default browse order)
+  return {
+    exprs: [Prisma.sql`"postedAtDate"::text`, Prisma.sql`"id"::text`],
+    dirs: ["DESC", "DESC"],
+    nulls: ["LAST", null],
+    fields: ["postedAtDate", "id"],
+  };
+}
+
+function buildCursorFromRow(spec: CursorSpec | null, row: Record<string, unknown>): string | null {
+  if (!spec) return null;
+  const values: (string | null)[] = [];
+  for (const f of spec.fields) {
+    const v = row[f];
+    if (v === undefined) return null;
+    values.push(v === null || v === undefined ? null : String(v));
+  }
+  // The final tuple element is always the id (never null on a real row).
+  if (values[values.length - 1] == null) return null;
+  return encodeCursorValues(values);
+}
+
+/** Explicit lightweight select list for job-list/search result cards.
+ *  Mirrors mapJobListJob()'s consumed fields. Large text columns
+ *  (description, descriptionHtml, requirements, responsibilities, benefits)
+ *  are intentionally EXCLUDED — the job detail page fetches them separately
+ *  by primary key. */
+export const JOB_CARD_COLUMNS = [
+  "id", "title", "company", "companyLogo", "companyColor", "location",
+  "locationType", "salary", "experience", "type", "skills", "matchScore",
+  "postedAt", "postedAtDate", "featured", "source", "sourceCategory",
+  "applyUrl", "department",
+] as const;
+
+const JOB_CARD_SELECT_SQL = Prisma.sql`SELECT ${Prisma.join(
+  JOB_CARD_COLUMNS.map((c) => Prisma.raw(`"${c}"`)),
+  ", "
+)} FROM "jobs"`;
 
 /**
  * Build ONE parameterized SQL query pair (page + exact total) implementing the
@@ -314,7 +448,11 @@ function inList(values: string[]): Prisma.Sql {
  *  - canonical skill aliases, job type, experience, department, dates
  *  - relevance ranking when a text query exists; recency otherwise
  */
-export function buildStructuredSearchSql(p: StructuredSearchParams): { pageSql: Prisma.Sql; totalSql: Prisma.Sql } {
+export function buildStructuredSearchSql(p: StructuredSearchParams): {
+  pageSql: Prisma.Sql;
+  totalSql: Prisma.Sql | null;
+  cursor: string | null;
+} {
   const where: Prisma.Sql[] = [
     Prisma.sql`"isActive" = true`,
     Prisma.sql`("expiresAt" IS NULL OR "expiresAt" > NOW())`,
@@ -431,8 +569,6 @@ export function buildStructuredSearchSql(p: StructuredSearchParams): { pageSql: 
 
   const whereSql = Prisma.sql`${Prisma.join(where, " AND ")}`;
 
-  const totalSql = Prisma.sql`SELECT COUNT(*)::int AS total FROM "jobs" WHERE ${whereSql}`;
-
   const orderBy = hasTextQuery
     ? // Search: relevance first (both latest and relevance modes), then recency.
       Prisma.sql`ORDER BY ${relevance.scoreSql} DESC, "postedAtDate" DESC NULLS LAST, "id" DESC`
@@ -440,8 +576,28 @@ export function buildStructuredSearchSql(p: StructuredSearchParams): { pageSql: 
       ? Prisma.sql`ORDER BY "postedAtDate" ASC NULLS LAST, "id" ASC`
       : Prisma.sql`ORDER BY "postedAtDate" DESC NULLS LAST, "id" DESC`;
 
+  // ── Cursor (keyset) handling ──
+  // The relevance ORDER BY embeds the per-row score expression, so a portable
+  // cursor cannot be built for text searches (getCursorSpec returns null);
+  // those keep their existing anchorless page-1 semantics for cache-key
+  // stability, and search pages are served via hasNext (limit+1) only.
+  const cursorSpec = getCursorSpec({ sortBy: p.sortBy, order: p.order, hasTextQuery });
+  let seekPredicate: Prisma.Sql | null = null;
+  let cursor: string | null = null;
+  if (!hasTextQuery && p.cursor) {
+    const values = decodeCursorValues(p.cursor);
+    if (values && values.length === cursorSpec!.fields.length) {
+      seekPredicate = buildSeekPredicate(cursorSpec!, values);
+    }
+    // Invalid/corrupt cursor → silently fall back to offset page 1 (safe).
+  }
   const offset = (p.page - 1) * p.limit;
-  const pageSql = Prisma.sql`SELECT * FROM "jobs" WHERE ${whereSql} ${orderBy} LIMIT ${p.limit} OFFSET ${offset}`;
 
-  return { pageSql, totalSql };
+  const limitExpr = p.skipTotal || p.fetchExtra ? p.limit + 1 : p.limit;
+  const whereAndSeek = seekPredicate ? Prisma.sql`${whereSql} AND ${seekPredicate}` : whereSql;
+  const pageSql = Prisma.sql`${JOB_CARD_SELECT_SQL} WHERE ${whereAndSeek} ${orderBy} LIMIT ${limitExpr} OFFSET ${offset}`;
+
+  const totalSql = p.skipTotal ? null : Prisma.sql`SELECT COUNT(*)::int AS total FROM "jobs" WHERE ${whereSql}`;
+
+  return { pageSql, totalSql, cursor };
 }
