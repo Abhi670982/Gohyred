@@ -14,6 +14,8 @@ export interface Ad {
   adDescription: string;
   ctaText?: string | null;
   destinationUrl: string;
+  placement?: string | null;
+  slot?: 'TOP_SLOT_1' | 'TOP_SLOT_2' | 'BOTTOM_SLOT_1' | 'BOTTOM_SLOT_2' | 'BOTTOM_SLOT_3' | string | null;
   industry?: string | null;
   location?: string | null;
 }
@@ -44,12 +46,12 @@ export default function RotatingAdCard({
 }: RotatingAdCardProps) {
   const [formOpen, setFormOpen] = useState(false);
 
-  // Slot 1 (TOP LEFT) -> ads[0] (Lenklyst)
-  const slot1Ad = ads.length > 0 ? ads[0] : null;
-  // Slot 2 (TOP RIGHT) -> empty (or ads[2] if active in future)
-  const slot2Ad = ads.length > 2 ? ads[2] : null;
-  // Slot 3 (BOTTOM LEFT) -> ads[1] (The Elites)
-  const slot3Ad = ads.length > 1 ? ads[1] : null;
+  // Explicit Slot Mapping
+  const slot1Ad = ads.find((a) => a.slot === 'TOP_SLOT_1') || null;
+  const slot2Ad = ads.find((a) => a.slot === 'TOP_SLOT_2') || null;
+  const slot3Ad = ads.find((a) => a.slot === 'BOTTOM_SLOT_1') || null;
+  const slot4Ad = ads.find((a) => a.slot === 'BOTTOM_SLOT_2') || null;
+  const slot5Ad = ads.find((a) => a.slot === 'BOTTOM_SLOT_3') || null;
 
   return (
     <>
@@ -239,33 +241,75 @@ export default function RotatingAdCard({
             </button>
           )}
 
-          {/* SLOT 4 (BOTTOM CENTER): Simple text-only Free slot for promotion */}
-          <button
-            type="button"
-            onClick={() => setFormOpen(true)}
-            className={cn(
-              'rounded-lg bg-muted/20 dark:bg-[#121522] hover:bg-muted/40 dark:hover:bg-[#1a1e2e]',
-              'border border-dashed border-border/40 dark:border-white/[0.06] hover:border-primary/40',
-              'text-[9px] sm:text-[10px] font-medium text-muted-foreground dark:text-[#D7DCE5]/70 hover:text-foreground dark:hover:text-[#F5F7FA]',
-              'py-1.5 px-1 text-center transition-colors min-h-[30px] flex items-center justify-center leading-tight cursor-pointer'
-            )}
-          >
-            Free slot for promotion
-          </button>
+          {/* SLOT 4 (BOTTOM CENTER): Dynamic slot4Ad or Free slot */}
+          {slot4Ad ? (
+            <a
+              href={slot4Ad.destinationUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={cn(
+                'rounded-lg bg-muted/40 dark:bg-[#181c2b] hover:bg-muted/60 dark:hover:bg-[#1f2436]',
+                'border border-border/60 dark:border-white/[0.08] hover:border-primary/40 dark:hover:border-white/20',
+                'text-[10px] sm:text-[11px] font-bold text-foreground dark:text-[#F5F7FA]',
+                'py-1.5 px-1 sm:px-1.5 flex items-center justify-center gap-1 transition-colors min-h-[30px] group/slot4 text-center'
+              )}
+            >
+              <span className="truncate group-hover/slot4:text-primary dark:group-hover/slot4:text-[#38bdf8]">
+                {slot4Ad.companyName}
+              </span>
+              <span className="text-[7px] sm:text-[7.5px] font-semibold uppercase px-0.8 py-0.2 rounded bg-primary/15 dark:bg-white/10 text-primary dark:text-[#38bdf8] border border-primary/25 dark:border-white/10 shrink-0 leading-none">
+                Ad
+              </span>
+            </a>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setFormOpen(true)}
+              className={cn(
+                'rounded-lg bg-muted/20 dark:bg-[#121522] hover:bg-muted/40 dark:hover:bg-[#1a1e2e]',
+                'border border-dashed border-border/40 dark:border-white/[0.06] hover:border-primary/40',
+                'text-[9px] sm:text-[10px] font-medium text-muted-foreground dark:text-[#D7DCE5]/70 hover:text-foreground dark:hover:text-[#F5F7FA]',
+                'py-1.5 px-1 text-center transition-colors min-h-[30px] flex items-center justify-center leading-tight cursor-pointer'
+              )}
+            >
+              Free slot for promotion
+            </button>
+          )}
 
-          {/* SLOT 5 (BOTTOM RIGHT): Simple text-only Free slot for promotion */}
-          <button
-            type="button"
-            onClick={() => setFormOpen(true)}
-            className={cn(
-              'rounded-lg bg-muted/20 dark:bg-[#121522] hover:bg-muted/40 dark:hover:bg-[#1a1e2e]',
-              'border border-dashed border-border/40 dark:border-white/[0.06] hover:border-primary/40',
-              'text-[9px] sm:text-[10px] font-medium text-muted-foreground dark:text-[#D7DCE5]/70 hover:text-foreground dark:hover:text-[#F5F7FA]',
-              'py-1.5 px-1 text-center transition-colors min-h-[30px] flex items-center justify-center leading-tight cursor-pointer'
-            )}
-          >
-            Free slot for promotion
-          </button>
+          {/* SLOT 5 (BOTTOM RIGHT): Dynamic slot5Ad or Free slot */}
+          {slot5Ad ? (
+            <a
+              href={slot5Ad.destinationUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={cn(
+                'rounded-lg bg-muted/40 dark:bg-[#181c2b] hover:bg-muted/60 dark:hover:bg-[#1f2436]',
+                'border border-border/60 dark:border-white/[0.08] hover:border-primary/40 dark:hover:border-white/20',
+                'text-[10px] sm:text-[11px] font-bold text-foreground dark:text-[#F5F7FA]',
+                'py-1.5 px-1 sm:px-1.5 flex items-center justify-center gap-1 transition-colors min-h-[30px] group/slot5 text-center'
+              )}
+            >
+              <span className="truncate group-hover/slot5:text-primary dark:group-hover/slot5:text-[#38bdf8]">
+                {slot5Ad.companyName}
+              </span>
+              <span className="text-[7px] sm:text-[7.5px] font-semibold uppercase px-0.8 py-0.2 rounded bg-primary/15 dark:bg-white/10 text-primary dark:text-[#38bdf8] border border-primary/25 dark:border-white/10 shrink-0 leading-none">
+                Ad
+              </span>
+            </a>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setFormOpen(true)}
+              className={cn(
+                'rounded-lg bg-muted/20 dark:bg-[#121522] hover:bg-muted/40 dark:hover:bg-[#1a1e2e]',
+                'border border-dashed border-border/40 dark:border-white/[0.06] hover:border-primary/40',
+                'text-[9px] sm:text-[10px] font-medium text-muted-foreground dark:text-[#D7DCE5]/70 hover:text-foreground dark:hover:text-[#F5F7FA]',
+                'py-1.5 px-1 text-center transition-colors min-h-[30px] flex items-center justify-center leading-tight cursor-pointer'
+              )}
+            >
+              Free slot for promotion
+            </button>
+          )}
         </div>
       </div>
 

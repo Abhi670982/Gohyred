@@ -1,0 +1,2 @@
+-- AlterEnum
+ALTER TYPE "PromotionSlot" ADD VALUE IF NOT EXISTS 'FIND_JOBS';
