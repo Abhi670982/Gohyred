@@ -138,7 +138,7 @@ export function PricingComparisonTable({ currentPlanId, className }: PricingComp
         <div className="flex items-center justify-center">
           <div
             className={cn(
-              'w-4 h-4 sm:w-6 sm:h-6 rounded-full flex items-center justify-center transition-transform hover:scale-105 shadow-2xs',
+              'w-4 h-4 sm:w-6 sm:h-6 rounded-full flex items-center justify-center shadow-2xs',
               isProYearly
                 ? 'bg-emerald-600 dark:bg-emerald-500 text-white shadow-emerald-500/20'
                 : 'bg-emerald-500/15 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30'

@@ -19,6 +19,7 @@ import {
 import { cn } from '@/lib/utils';
 import { trackGAEvent } from '@/lib/analytics';
 import PortalJobCard from '@/components/portal-job-card';
+import { SourceLogo } from '@/components/source-logo';
 import { PortalUnifiedJob as PortalJobDTOV1 } from '@/lib/portal-fetcher/adapters/base-adapter';
 import { parsePostedDate } from '@/lib/parse-posted-date';
 import Link from 'next/link';
@@ -95,94 +96,74 @@ function matchesSidebarFilters(
 interface PortalTab {
   id: string;
   label: string;
-  dotColor: string;
   activeBg: string;
   activeBorder: string;
   activeText: string;
-  gradient: string;
 }
 
 const PORTAL_TABS: PortalTab[] = [
   {
     id: 'all',
     label: 'All Portals',
-    dotColor: 'bg-gradient-to-r from-indigo-500 to-purple-500',
     activeBg: 'bg-indigo-500/10',
     activeBorder: 'border-indigo-500/40',
     activeText: 'text-indigo-600 dark:text-indigo-400',
-    gradient: 'from-indigo-500 to-purple-500',
   },
   {
     id: 'linkedin',
     label: 'LinkedIn',
-    dotColor: 'bg-blue-500',
     activeBg: 'bg-blue-500/10',
     activeBorder: 'border-blue-500/40',
     activeText: 'text-blue-600 dark:text-blue-400',
-    gradient: 'from-blue-500 to-blue-600',
   },
   {
     id: 'indeed',
     label: 'Indeed',
-    dotColor: 'bg-violet-500',
     activeBg: 'bg-violet-500/10',
     activeBorder: 'border-violet-500/40',
     activeText: 'text-violet-600 dark:text-violet-400',
-    gradient: 'from-violet-500 to-violet-600',
   },
   {
     id: 'internshala',
     label: 'Internshala',
-    dotColor: 'bg-orange-500',
     activeBg: 'bg-orange-500/10',
     activeBorder: 'border-orange-500/40',
     activeText: 'text-orange-600 dark:text-orange-400',
-    gradient: 'from-orange-500 to-amber-500',
   },
   {
     id: 'wellfound',
     label: 'Wellfound',
-    dotColor: 'bg-teal-500',
     activeBg: 'bg-teal-500/10',
     activeBorder: 'border-teal-500/40',
     activeText: 'text-teal-600 dark:text-teal-400',
-    gradient: 'from-teal-500 to-emerald-500',
   },
   {
     id: 'naukri',
     label: 'Naukri',
-    dotColor: 'bg-emerald-500',
     activeBg: 'bg-emerald-500/10',
     activeBorder: 'border-emerald-500/40',
     activeText: 'text-emerald-600 dark:text-emerald-400',
-    gradient: 'from-emerald-500 to-green-600',
   },
   {
     id: 'foundit',
     label: 'Foundit',
-    dotColor: 'bg-rose-500',
     activeBg: 'bg-rose-500/10',
     activeBorder: 'border-rose-500/40',
     activeText: 'text-rose-600 dark:text-rose-400',
-    gradient: 'from-rose-500 to-pink-600',
   },
   {
     id: 'glassdoor',
     label: 'Glassdoor',
-    dotColor: 'bg-green-600',
     activeBg: 'bg-green-600/10',
     activeBorder: 'border-green-600/40',
     activeText: 'text-green-600 dark:text-green-400',
-    gradient: 'from-green-600 to-emerald-700',
   },
   {
     id: 'other',
     label: 'Other',
-    dotColor: 'bg-slate-500',
     activeBg: 'bg-slate-500/10',
     activeBorder: 'border-slate-500/40',
     activeText: 'text-slate-600 dark:text-slate-400',
-    gradient: 'from-slate-500 to-zinc-600',
   },
 ];
 
@@ -989,10 +970,8 @@ export default function JobPortalsSection({
         </div>
 
         {/* Portal selection tabs */}
-        <>
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex overflow-x-auto gap-2 pb-2 flex-1 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
-              {PORTAL_TABS.map((tab) => {
+        <div className="flex overflow-x-auto gap-2 pb-2 flex-1 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
+          {PORTAL_TABS.map((tab) => {
                 const isActive = tab.id === activePortal;
                 let rawCount: number | undefined;
                 if (skillMatchActive && matchedPortalJobs !== undefined) {
@@ -1023,13 +1002,8 @@ export default function JobPortalsSection({
                         : 'border-border/60 bg-card/50 text-muted-foreground hover:border-border hover:bg-card hover:text-foreground'
                     )}
                   >
-                    <span className={cn(
-                      'flex-shrink-0',
-                      tab.id === 'all'
-                        ? `w-2 h-2 rounded-full bg-gradient-to-r ${tab.gradient} ${isActive ? '' : 'opacity-50'}`
-                        : `w-2 h-2 rounded-full ${tab.dotColor} ${isActive ? 'animate-pulse' : 'opacity-40'}`
-                    )} />
-                    {tab.label}
+                    <SourceLogo source={tab.id} label={tab.label} size={16} decorative />
+                    <span>{tab.label}</span>
                     {!isAnyLoading && tabCount !== undefined && tabCount > 0 && (
                       <span className={cn(
                         'px-1.5 py-0 rounded-full text-[10px] font-bold ml-1',
@@ -1041,29 +1015,10 @@ export default function JobPortalsSection({
                   </button>
                 );
               })}
-            </div>
-
-            <Button
-              variant="ghost" size="sm"
-              onClick={doRefresh}
-              disabled={isAnyLoading}
-              className="h-8 px-2.5 mb-2 rounded-xl text-xs gap-1.5 text-muted-foreground hover:text-foreground flex-shrink-0"
-            >
-              <RefreshCw className={cn('w-3.5 h-3.5', isAnyLoading && 'animate-spin')} />
-            </Button>
-          </div>
-        </>
+        </div>
 
         {/* Main listing container */}
-        <div className="rounded-2xl border border-border/70 bg-card/30 p-4 min-h-[320px]">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-end gap-3 mb-4">
-            {!isAnyLoading && displayJobs.length > 0 && totalPagesCount > 1 && !skillMatchActive && (
-              <span className="text-[10px] text-muted-foreground font-semibold">
-                Page {currentPage} of {totalPagesCount}
-              </span>
-            )}
-          </div>
-
+        <div className="min-h-[320px]">
           <AnimatePresence>
             {portalErrorMessage && (
               <motion.div

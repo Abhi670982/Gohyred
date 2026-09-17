@@ -37,7 +37,7 @@ export default function DashboardAnalyticsPage() {
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.5, delay: i * 0.1 }}
-              className="bg-card border border-border/50 rounded-3xl p-8 hover:border-primary/30 transition-all duration-300 flex items-start gap-6 shadow-sm"
+              className="bg-card border border-border/50 rounded-3xl p-8 flex items-start gap-6 shadow-sm"
             >
               <div className="w-14 h-14 bg-primary/10 rounded-2xl flex items-center justify-center shrink-0 text-primary">
                 <feature.icon className="w-7 h-7" />

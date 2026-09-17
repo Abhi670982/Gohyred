@@ -81,11 +81,11 @@ export default function LayoutWrapper({ children }: { children: React.ReactNode 
   }
 
   // ── PREVENT CLERK AUTH LAYOUT FLICKER / CLS ──────────────────────────────
-  // If authentication state is still loading (!isLoaded) OR user is NOT signed in,
-  // OR if this is a public content route, render the stable public standalone shell.
-  // This eliminates layout flipping where an unauthenticated visitor temporarily
-  // flashes the dashboard sidebar before Clerk initializes.
-  if (!isLoaded || !isSignedIn || isPublicContentRoute) {
+  // If authentication state is still loading (!isLoaded) OR this is a public
+  // content route, render the stable public standalone shell. This eliminates
+  // layout flipping where an unauthenticated visitor temporarily flashes the
+  // dashboard sidebar before Clerk initializes.
+  if (!isLoaded || isPublicContentRoute) {
     return (
       <div className="flex flex-col min-h-screen bg-background">
         <Navbar />
@@ -93,6 +93,26 @@ export default function LayoutWrapper({ children }: { children: React.ReactNode 
           {children}
         </main>
         <Footer />
+      </div>
+    );
+  }
+
+  // ── ANONYMOUS APP SHELL ──────────────────────────────────────────────────
+  // Signed-out visitors on app routes (jobs, dashboard, resume, saved, etc.)
+  // still get the polished app shell — the Sidebar renders a compact account
+  // icon + Sign In slot, and protected destinations stay gated by the existing
+  // Clerk flow.
+  if (!isSignedIn) {
+    return (
+      <div className="flex h-screen w-full overflow-hidden bg-background">
+        <Sidebar />
+        <div className="flex-1 flex flex-col min-w-0 h-screen relative">
+          <Navbar hideLogoOnDesktop={true} />
+          <main className="flex-1 flex flex-col min-h-0 pb-16 lg:pb-0 overflow-y-auto">
+            {children}
+          </main>
+          <MobileBottomNav />
+        </div>
       </div>
     );
   }

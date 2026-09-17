@@ -2,15 +2,17 @@
 
 import { useState } from 'react';
 import { motion } from 'framer-motion';
-import { MapPin, Clock, Building2, Wifi, Zap } from 'lucide-react';
+import { MapPin, Clock, Building2, Wifi } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { PortalUnifiedJob as PortalJobDTOV1 } from '@/lib/portal-fetcher/adapters/base-adapter';
+import { SourceLogo } from '@/components/source-logo';
+import { getSourceConfig } from '@/lib/source-config';
+import { CompanyLogo } from '@/components/company-logo';
 import { openJob, resolvePortalUrl } from '@/lib/open-job';
 import { trackMonetizationEvent, trackGAEvent } from '@/lib/analytics';
-import { useAuthGuard } from '@/hooks/use-auth-guard';
-import { AuthRequiredModal } from '@/components/auth-required-modal';
+import { useAuth } from '@clerk/nextjs';
 import SaveJobButton from '@/components/job-card-actions/SaveJobButton';
 import ShareJobButton from '@/components/job-card-actions/ShareJobButton';
 import { ApplyResumeWarningModal } from '@/components/apply-resume-warning-modal';
@@ -24,18 +26,6 @@ interface PortalJobCardProps {
   onLimitReached?: (code?: string, message?: string) => void;
   onSavedToggle?: (jobId: string, nowSaved: boolean) => void;
 }
-
-const portalSourceConfig: Record<string, { label: string; bg: string; text: string; border: string; dot: string }> = {
-  linkedin:       { label: 'LinkedIn',    bg: 'bg-blue-500/10',   text: 'text-blue-600 dark:text-blue-400',   border: 'border-blue-500/20',   dot: 'bg-blue-500' },
-  indeed:         { label: 'Indeed',      bg: 'bg-violet-500/10', text: 'text-violet-600 dark:text-violet-400', border: 'border-violet-500/20', dot: 'bg-violet-500' },
-  internshala:    { label: 'Internshala', bg: 'bg-orange-500/10', text: 'text-orange-600 dark:text-orange-400', border: 'border-orange-500/20', dot: 'bg-orange-500' },
-  wellfound:      { label: 'Wellfound',   bg: 'bg-teal-500/10',   text: 'text-teal-600 dark:text-teal-400',   border: 'border-teal-500/20',   dot: 'bg-teal-500' },
-  naukri:         { label: 'Naukri',      bg: 'bg-emerald-500/10', text: 'text-emerald-600 dark:text-emerald-400', border: 'border-emerald-500/20', dot: 'bg-emerald-500' },
-  foundit:        { label: 'Foundit',     bg: 'bg-rose-500/10',   text: 'text-rose-600 dark:text-rose-400',   border: 'border-rose-500/20',   dot: 'bg-rose-500' },
-  careers:        { label: 'Careers',     bg: 'bg-gray-500/10',   text: 'text-gray-600 dark:text-gray-400',   border: 'border-gray-500/20',   dot: 'bg-gray-500' },
-  company_career: { label: 'Careers',     bg: 'bg-gray-500/10',   text: 'text-gray-600 dark:text-gray-400',   border: 'border-gray-500/20',   dot: 'bg-gray-500' },
-  aggregator:     { label: 'Aggregator',  bg: 'bg-slate-500/10',  text: 'text-slate-600 dark:text-slate-400', border: 'border-slate-500/20', dot: 'bg-slate-500' },
-};
 
 function formatRelativeTime(dateISO: string | null | undefined): string | null {
   if (!dateISO) return null;
@@ -64,19 +54,12 @@ export default function PortalJobCard({
   onLimitReached,
   onSavedToggle 
 }: PortalJobCardProps) {
-  const { isSignedIn, isLoaded } = useAuthGuard();
-  const [showAuthModal, setShowAuthModal] = useState(false);
+  const { isSignedIn: clerkSignedIn, isLoaded } = useAuth();
+  const isGuest = isLoaded && !clerkSignedIn;
   const [showResumeWarningModal, setShowResumeWarningModal] = useState(false);
-  const isUserAuthenticated = isLoaded ? isSignedIn : !!userId;
 
   const portalKey = (job.source || job.sourcePortal || 'linkedin').toLowerCase();
-  const srcConfig = portalSourceConfig[portalKey] ?? {
-    label: job.sourcePortal || job.source || 'LinkedIn',
-    bg: 'bg-muted',
-    text: 'text-muted-foreground',
-    border: 'border-border',
-    dot: 'bg-muted-foreground',
-  };
+  const srcConfig = getSourceConfig(portalKey);
 
   const postedStr = formatRelativeTime(job.postedAtISO || job.postedDate);
   const displaySkills = job.matchedSkills?.slice(0, 4) ?? [];
@@ -109,6 +92,26 @@ export default function PortalJobCard({
         application_source: portalKey
       });
       openJob(job.applyUrl, portalKey);
+      return;
+    }
+
+    // Anonymous users skip the subscription entitlement gate and apply directly
+    // (entitlements only apply to signed-in account holders).
+    if (isGuest) {
+      console.log("[Portal Apply Debug] Guest user - direct redirect");
+      try {
+        trackMonetizationEvent('Portal Click Attempt', { portal: portalKey, allowed: true, direct: true });
+      } catch (analyticsError) {
+        console.warn('[Analytics Error]:', analyticsError);
+      }
+      trackGAEvent('apply_job', {
+        job_id: jobIdentifier,
+        job_title: job.title,
+        company: job.company || 'Unknown Company',
+        location: job.location || 'Unknown Location',
+        application_source: portalKey
+      });
+      openJob(job.applyUrl || job.sourceUrl, portalKey);
       return;
     }
 
@@ -215,6 +218,12 @@ export default function PortalJobCard({
 
       console.log("[Portal Apply Debug] Response:", { status: res.status, data });
 
+      // Signed-out visitor bounced by apply-gate's auth guard — apply directly.
+      if (res.status === 401 || data?.code === 'AUTHENTICATION_REQUIRED') {
+        openJob(data?.applyUrl || job.applyUrl || job.sourceUrl, portalKey);
+        return;
+      }
+
       if (!res.ok || !data.allowed) {
         if (newTab) newTab.close();
         try {
@@ -278,11 +287,6 @@ export default function PortalJobCard({
       e.stopPropagation();
     }
 
-    if (!isUserAuthenticated) {
-      setShowAuthModal(true);
-      return;
-    }
-
     executeApplyFlow();
   };
 
@@ -306,27 +310,20 @@ export default function PortalJobCard({
         <div className="flex items-start justify-between gap-3 mb-4">
           <div className="flex items-center gap-3 min-w-0">
             {/* Company Logo */}
-            <div
-              className="w-11 h-11 rounded-xl flex items-center justify-center text-white font-bold text-base shadow-md flex-shrink-0 overflow-hidden transition-transform group-hover:scale-105 duration-300 bg-white"
-            >
-              {job.companyLogo && (job.companyLogo.startsWith('http') || job.companyLogo.includes('/')) ? (
-                <img
-                  src={`/api/proxy-image?url=${encodeURIComponent(job.companyLogo)}&company=${encodeURIComponent(job.company || 'Company')}&color=${encodeURIComponent('#6366f1')}`}
-                  alt={job.company}
-                  className="w-full h-full object-cover"
-                  onError={(e) => {
-                    (e.target as HTMLElement).style.display = 'none';
-                  }}
-                />
-              ) : (
+            <CompanyLogo
+              company={job.company}
+              companyLogo={job.companyLogo}
+              containerClassName="bg-white"
+              fallback={
                 <div className={cn(
                   'w-full h-full flex items-center justify-center font-bold text-base',
-                  srcConfig.bg, srcConfig.text
+                  srcConfig.tintBg ?? 'bg-muted',
+                  srcConfig.tintText ?? 'text-muted-foreground'
                 )}>
                   {job.company?.charAt(0)?.toUpperCase() || <Building2 className="w-5 h-5" />}
                 </div>
-              )}
-            </div>
+              }
+            />
 
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 flex-wrap">
@@ -334,14 +331,6 @@ export default function PortalJobCard({
                   {job.title}
                 </h3>
 
-                {/* Portal Badge */}
-                <span className={cn(
-                  'inline-flex items-center gap-1 text-[9px] h-4 font-bold uppercase tracking-wide px-1.5 rounded-full border flex-shrink-0',
-                  srcConfig.bg, srcConfig.text, srcConfig.border
-                )}>
-                  <span className={cn('w-1.5 h-1.5 rounded-full', srcConfig.dot)} />
-                  {srcConfig.label}
-                </span>
                 {/* Match Score Badge */}
                 {(job as any).matchScore != null && (job as any).matchScore > 0 && (
                   <span className={cn(
@@ -353,6 +342,9 @@ export default function PortalJobCard({
                     {(job as any).matchScore}% Match
                   </span>
                 )}
+              </div>
+              <div className="flex items-center gap-1.5 mt-1.5">
+                <SourceLogo source={portalKey} size={20} />
               </div>
               <div className="flex items-center gap-1 mt-0.5">
                 <Building2 className="w-3 h-3 text-muted-foreground" />
@@ -446,18 +438,11 @@ export default function PortalJobCard({
               size="sm"
               className="h-7 px-3 text-xs rounded-full gradient-brand text-white border-0 hover:opacity-90 transition-opacity z-10 shadow-sm"
             >
-              <Zap className="w-3 h-3 mr-1" />
               Apply
             </Button>
           </div>
         </div>
       </div>
-
-      <AuthRequiredModal
-        open={showAuthModal}
-        onOpenChange={setShowAuthModal}
-        redirectUrl={job.applyUrl || undefined}
-      />
 
       <ApplyResumeWarningModal
         open={showResumeWarningModal}

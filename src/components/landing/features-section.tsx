@@ -42,10 +42,10 @@ export default function FeaturesSection() {
                 transition={{ delay: i * 0.08, duration: 0.5 }}
               >
                 <div
-                  className={`card-premium card-hover p-6 group h-full flex flex-col relative transition-all duration-300 ${isRadar ? 'border-primary/30 dark:border-primary/30 shadow-md shadow-primary/5' : ''}`}
+                  className={`card-premium p-6 h-full flex flex-col relative ${isRadar ? 'border-primary/30 dark:border-primary/30 shadow-md shadow-primary/5' : ''}`}
                 >
                   <div className="flex items-start justify-between mb-5">
-                    <div className="w-11 h-11 rounded-xl gradient-subtle flex items-center justify-center text-primary group-hover:scale-110 transition-transform duration-300">
+                    <div className="w-11 h-11 rounded-xl gradient-subtle flex items-center justify-center text-primary">
                       <IconComponent className="w-5 h-5" />
                     </div>
                     {isRadar && (
@@ -54,7 +54,7 @@ export default function FeaturesSection() {
                       </span>
                     )}
                   </div>
-                  <h3 className="font-semibold text-sm mb-2 group-hover:text-primary transition-colors">
+                  <h3 className="font-semibold text-sm mb-2">
                     {feature.title}
                   </h3>
                   <p className="text-sm text-muted-foreground leading-relaxed mb-4 flex-1">{feature.description}</p>

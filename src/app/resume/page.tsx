@@ -24,6 +24,8 @@ import {
   DbProfile,
 } from '@/lib/api-helper';
 import { cn } from '@/lib/utils';
+import { useAuth } from '@clerk/nextjs';
+import { AuthRequiredView } from '@/components/auth-required-view';
 import { UpgradeModal } from '@/components/pricing/UpgradeModal';
 import { ProLimitReachedCard } from '@/components/plans/ProLimitReachedCard';
 import Link from 'next/link';
@@ -33,8 +35,123 @@ interface AnalyzerStatusBrief {
   existingAnalysis: { overallScore: number; atsScore: number; updatedAt: string } | null;
 }
 
+// Safe, non-sensitive preview — used for the pre-auth loading state AND as
+// the blurred placeholder shell behind the login gate for guests. Mirrors the
+// real Resume manager layout with generic sample content only (no user data).
+function ResumePageSkeleton() {
+  const skills = ['React', 'TypeScript', 'Node.js', 'SQL', 'AWS', 'Python'];
+  const improvements = ['Add a stronger summary', 'Highlight measurable outcomes', 'Tailor skills per role'];
+  const bars = [
+    { label: 'ATS Match', value: 82 },
+    { label: 'Skills', value: 91 },
+    { label: 'Formatting', value: 76 },
+  ];
+
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-start animate-pulse">
+      {/* Left Column */}
+      <div className="lg:col-span-2 space-y-4">
+        {/* AI Resume Analyzer Banner */}
+        <div className="card-premium p-4 border-primary/20 bg-primary/5 space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-primary/20 flex items-center justify-center text-primary">
+                <Brain className="w-5 h-5" />
+              </div>
+              <div className="space-y-1.5">
+                <div className="text-sm font-bold">AI Resume Analyzer</div>
+                <div className="h-2.5 w-48 rounded bg-muted/50" />
+              </div>
+            </div>
+            <div className="h-9 w-32 rounded-xl bg-primary/25" />
+          </div>
+        </div>
+
+        {/* Upload Dropzone */}
+        <div className="card-premium border-2 border-dashed border-border/80 rounded-2xl p-6 text-center flex flex-col items-center justify-center min-h-[180px] space-y-2.5">
+          <div className="w-11 h-11 rounded-2xl bg-primary/10 text-primary flex items-center justify-center">
+            <Upload className="w-5 h-5" />
+          </div>
+          <div className="text-sm font-semibold text-muted-foreground">Upload your resume</div>
+          <div className="text-xs text-muted-foreground/70">PDF, DOCX or TXT — up to 5MB</div>
+          <div className="h-8 w-32 rounded-xl bg-primary/15" />
+        </div>
+
+        {/* Skills Card */}
+        <div className="card-premium p-5 space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="text-sm font-bold">Skills</div>
+            <div className="h-7 w-16 rounded-lg bg-muted/60" />
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {skills.map((s) => (
+              <span key={s} className="px-2.5 py-1 rounded-full bg-muted/50 text-xs text-muted-foreground">{s}</span>
+            ))}
+          </div>
+        </div>
+
+        {/* Experience Rows */}
+        <div className="card-premium p-5 space-y-3.5">
+          <div className="text-sm font-bold">Experience</div>
+          {['Senior Engineer · Acme Corp', 'Engineer · Nimbus Inc', 'Intern · Vertex Labs'].map((x) => (
+            <div key={x} className="flex items-center gap-3">
+              <div className="w-9 h-9 rounded-lg bg-muted/50" />
+              <div className="flex-1 space-y-1">
+                <div className="text-[13px] font-medium text-muted-foreground">{x}</div>
+                <div className="h-2 w-1/3 rounded bg-muted/40" />
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Right Column */}
+      <div className="space-y-4">
+        {/* Score Card */}
+        <div className="card-premium p-5 space-y-3">
+          <div className="flex items-center gap-2 text-sm font-bold">
+            <Target className="w-4 h-4 text-primary" /> Resume Score
+          </div>
+          <div className="flex items-center gap-3">
+            <div className="w-16 h-16 rounded-full bg-primary/10 border-4 border-primary/25 flex items-center justify-center flex-shrink-0">
+              <span className="text-lg font-extrabold text-primary/70">87</span>
+            </div>
+            <div className="space-y-1.5 flex-1">
+              {bars.map((b) => (
+                <div key={b.label}>
+                  <div className="flex justify-between text-[10px] text-muted-foreground mb-0.5">
+                    <span>{b.label}</span>
+                    <span>{b.value}</span>
+                  </div>
+                  <div className="h-1.5 rounded-full bg-muted/40">
+                    <div className="h-full rounded-full bg-primary/50" style={{ width: `${b.value}%` }} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {/* Improvements */}
+        <div className="card-premium p-5 space-y-3">
+          <div className="flex items-center gap-2 text-sm font-bold">
+            <Lightbulb className="w-4 h-4 text-primary" /> Improvements
+          </div>
+          {improvements.map((imp) => (
+            <div key={imp} className="flex items-center gap-2.5">
+              <CheckCircle2 className="w-4 h-4 text-emerald-500/60 flex-shrink-0" />
+              <span className="text-xs text-muted-foreground">{imp}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 
 export default function ResumePage() {
+  const { isSignedIn, isLoaded } = useAuth();
   const [user, setUser]                   = useState<DbUser | null>(null);
   const [profile, setProfile]             = useState<DbProfile | null>(null);
   const [planId, setPlanId]               = useState<string>('free');
@@ -62,6 +179,8 @@ export default function ResumePage() {
 
 
   useEffect(() => {
+    if (!isLoaded || !isSignedIn) return;
+
     try {
       const u = sessionStorage.getItem('gohyred_user');
       if (u) setUser(JSON.parse(u));
@@ -118,7 +237,7 @@ export default function ResumePage() {
       }
     }
     loadData();
-  }, []);
+  }, [isLoaded, isSignedIn]);
 
   const [confirmReplaceModalOpen, setConfirmReplaceModalOpen] = useState(false);
   const [pendingFile, setPendingFile] = useState<File | null>(null);
@@ -325,6 +444,28 @@ export default function ResumePage() {
     d ? new Date(d).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'Never';
 
   const insights = profile?.resumeInsights;
+
+  // ── Auth gate: Resume manager is a login-only experience ──────────────
+  if (!isLoaded) {
+    return (
+      <div className="flex-1 p-3 sm:p-4 lg:p-6 max-w-6xl mx-auto w-full space-y-6">
+        <ResumePageSkeleton />
+      </div>
+    );
+  }
+
+  if (!isSignedIn) {
+    return (
+      <AuthRequiredView
+        title="Sign in to manage your resume"
+        description="Upload your resume, extract skills, and get AI-powered career insights — all saved safely to your account."
+      >
+        <div className="flex-1 p-3 sm:p-4 lg:p-6 max-w-6xl mx-auto w-full space-y-6">
+          <ResumePageSkeleton />
+        </div>
+      </AuthRequiredView>
+    );
+  }
 
   return (
     <motion.main

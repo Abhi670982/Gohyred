@@ -121,13 +121,13 @@ export default function StartupRadarShowcase() {
                   whileInView={{ opacity: 1, x: 0 }}
                   viewport={{ once: true }}
                   transition={{ delay: idx * 0.08, duration: 0.4 }}
-                  className="flex-1 card-premium p-4 sm:p-5 flex items-center gap-4 group hover:border-primary/40 hover:shadow-md transition-all duration-300"
+                  className="flex-1 card-premium p-4 sm:p-5 flex items-center gap-4"
                 >
-                  <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-primary/10 dark:bg-primary/15 text-primary flex items-center justify-center shrink-0 group-hover:scale-110 transition-transform duration-300">
+                  <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-primary/10 dark:bg-primary/15 text-primary flex items-center justify-center shrink-0">
                     <Icon className="w-5 h-5" />
                   </div>
                   <div className="flex-1 min-w-0">
-                    <h3 className="font-semibold text-sm sm:text-base text-foreground mb-1 group-hover:text-primary transition-colors">
+                    <h3 className="font-semibold text-sm sm:text-base text-foreground mb-1">
                       {item.title}
                     </h3>
                     <p className="text-xs sm:text-[13px] text-muted-foreground leading-relaxed">

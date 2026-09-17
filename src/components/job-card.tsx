@@ -3,9 +3,8 @@
 import { useState } from 'react';
 import { motion } from 'framer-motion';
 import { useRouter } from 'next/navigation';
-import Image from 'next/image';
 import {
-  MapPin, Clock, Zap, Building2,
+  MapPin, Clock, Building2,
   Wifi, Home, Users
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
@@ -16,11 +15,13 @@ import { trackVisitedJob } from '@/lib/visited-jobs';
 import { openJob } from '@/lib/open-job';
 
 import { trackMonetizationEvent, trackGAEvent } from '@/lib/analytics';
-import { useAuthGuard } from '@/hooks/use-auth-guard';
-import { AuthRequiredModal } from '@/components/auth-required-modal';
+import { useAuth } from '@clerk/nextjs';
 import SaveJobButton from '@/components/job-card-actions/SaveJobButton';
 import ShareJobButton from '@/components/job-card-actions/ShareJobButton';
 import { ApplyResumeWarningModal } from '@/components/apply-resume-warning-modal';
+import { SourceLogo } from '@/components/source-logo';
+import { hasSourceLogo } from '@/lib/source-config';
+import { CompanyLogo } from '@/components/company-logo';
 
 interface JobCardProps {
   job: DbJob;
@@ -45,11 +46,10 @@ export default function JobCard({
   initialIsSaved = false, initialIsApplied = false, hasUploadedResume, onSavedToggle, onLimitReached
 }: JobCardProps) {
   const router = useRouter();
-  const { isSignedIn, isLoaded } = useAuthGuard();
-  const [showAuthModal, setShowAuthModal] = useState(false);
+  const { isSignedIn: clerkSignedIn, isLoaded } = useAuth();
+  const isGuest = isLoaded && !clerkSignedIn;
   const [showResumeWarningModal, setShowResumeWarningModal] = useState(false);
   const [pendingApplyEvent, setPendingApplyEvent] = useState<React.MouseEvent | null>(null);
-  const isUserAuthenticated = isLoaded ? isSignedIn : !!userId;
 
 
 
@@ -164,6 +164,29 @@ export default function JobCard({
       const payload = { jobId: job._id, source: job.source, sourceCategory: job.sourceCategory };
       console.log("[Job Apply Debug] Request payload:", payload);
 
+      if (isGuest) {
+        // Anonymous users apply directly — skip the subscription entitlement
+        // gate (entitlements only apply to signed-in account holders).
+        trackGAEvent('apply_job', {
+          job_id: job._id,
+          job_title: job.title,
+          company: job.company,
+          location: job.location,
+          application_source: job.source || 'careers'
+        });
+        if (job.applyUrl) {
+          if (newTab) {
+            newTab.location.href = job.applyUrl || '';
+          } else {
+            openJob(job.applyUrl);
+          }
+        } else {
+          if (newTab) newTab.close();
+          router.push(`/jobs/${job._id}`);
+        }
+        return;
+      }
+
       const res = await fetch('/api/jobs/apply-gate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -172,6 +195,27 @@ export default function JobCard({
       const data = await res.json();
 
       console.log("[Job Apply Debug] Response:", { status: res.status, data });
+
+      // Signed-out visitor bounced by apply-gate's auth guard — redirect
+      // straight to the source instead of denying.
+      if (res.status === 401 || data?.code === 'AUTHENTICATION_REQUIRED') {
+        const guestFallbackUrl = data?.applyUrl || job.applyUrl;
+        trackGAEvent('apply_job', {
+          job_id: job._id,
+          job_title: job.title,
+          company: job.company,
+          location: job.location,
+          application_source: job.source || 'careers'
+        });
+        if (guestFallbackUrl) {
+          if (newTab) newTab.location.href = guestFallbackUrl || '';
+          else openJob(guestFallbackUrl);
+        } else {
+          if (newTab) newTab.close();
+          router.push(`/jobs/${job._id}`);
+        }
+        return;
+      }
 
       if (!res.ok || !data.allowed) {
         if (newTab) newTab.close(); // Close immediately on denial
@@ -243,22 +287,12 @@ export default function JobCard({
   const handleCardClick = (e: React.MouseEvent) => {
     const target = e.target as HTMLElement;
     if (target.closest('button') || target.closest('a') || target.closest('input')) return;
-    if (!isUserAuthenticated) {
-      e.preventDefault();
-      e.stopPropagation();
-      setShowAuthModal(true);
-      return;
-    }
     processJobApply(e);
   };
 
   const handleApplyClick = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    if (!isUserAuthenticated) {
-      setShowAuthModal(true);
-      return;
-    }
     processJobApply(e);
   };
 
@@ -308,28 +342,21 @@ export default function JobCard({
         <div className="flex items-start justify-between gap-3 mb-4">
           <div className="flex items-center gap-3">
             {/* Company Logo */}
-            <div
-              className="w-11 h-11 rounded-xl flex items-center justify-center text-white font-bold text-base shadow-md flex-shrink-0 overflow-hidden transition-transform group-hover:scale-105 duration-300"
-              style={{ backgroundColor: job.companyColor || '#6366f1' }}
-            >
-              {job.companyLogo && (job.companyLogo.startsWith('http') || job.companyLogo.includes('/')) ? (
-                <Image
-                  src={`/api/proxy-image?url=${encodeURIComponent(job.companyLogo)}&company=${encodeURIComponent(job.company)}&color=${encodeURIComponent(job.companyColor || '#6366f1')}`}
-                  alt={job.company}
-                  width={44}
-                  height={44}
-                  className="w-full h-full object-cover"
-                  onError={(e) => { e.currentTarget.style.display = 'none'; }}
-                />
-              ) : (
-                job.companyLogo || job.company.charAt(0)
-              )}
-            </div>
+            <CompanyLogo
+              company={job.company}
+              companyLogo={job.companyLogo}
+              companyColor={job.companyColor}
+              fallback={
+                <span className="text-white font-bold text-base">
+                  {job.companyLogo || job.company.charAt(0)}
+                </span>
+              }
+            />
 
 
             <div>
               <div className="flex items-center gap-1.5 flex-wrap">
-                <h3 className="font-semibold text-sm leading-tight group-hover:text-primary transition-colors line-clamp-1">
+                <h3 className="font-semibold text-sm leading-tight group-hover:text-primary transition-colors line-clamp-1" title={job.title}>
                   {job.title}
                 </h3>
                 {job.featured && (
@@ -340,6 +367,11 @@ export default function JobCard({
                   <Badge className="text-[10px] h-4 px-1.5 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20 flex-shrink-0 rounded-full">Visited</Badge>
                 )}
               </div>
+              {hasSourceLogo(job.source) && (
+                <div className="flex items-center gap-1.5 mt-1.5">
+                  <SourceLogo source={job.source} size={20} />
+                </div>
+              )}
               <div className="flex items-center gap-1 mt-0.5">
                 <Building2 className="w-3 h-3 text-muted-foreground" />
                 <span className="text-xs text-muted-foreground">{job.company}</span>
@@ -434,18 +466,11 @@ export default function JobCard({
               size="sm"
               className="h-7 px-3 text-xs rounded-full gradient-brand text-white border-0 hover:opacity-90 transition-opacity z-10 shadow-sm"
             >
-              <Zap className="w-3 h-3 mr-1" />
               Apply
             </Button>
           </div>
         </div>
       </div>
-
-      <AuthRequiredModal
-        open={showAuthModal}
-        onOpenChange={setShowAuthModal}
-        redirectUrl={job.applyUrl || `/jobs/${job._id}`}
-      />
 
       <ApplyResumeWarningModal
         open={showResumeWarningModal}

@@ -29,10 +29,10 @@ type NavLink = {
 };
 
 const navLinks: NavLink[] = [
+  { href: '/', label: 'Home' },
   { href: '/jobs', label: 'Browse Jobs' },
   { href: '/startup-radar', label: 'Startup Radar' },
   { href: '/about', label: 'About' },
-  { href: '/#features', label: 'Features' },
   { href: '/pricing', label: 'Pricing' },
   { href: '/blog', label: 'Blog' },
 ];
@@ -382,18 +382,18 @@ export default function Navbar({ hideLogoOnDesktop = false }: { hideLogoOnDeskto
               className="md:hidden bg-background fixed inset-x-0 top-16 bottom-0 z-[9999] overflow-y-auto pointer-events-auto"
             >
               <div className="px-4 py-4 space-y-1 flex flex-col min-h-full">
-                {/* 1. About Link */}
+                {/* 1. Home Link */}
                 <Link
-                  href="/about"
+                  href="/"
                   onClick={() => setMobileMenuOpen(false)}
                   className={cn(
                     'px-4 py-3 rounded-xl text-base font-medium transition-all duration-200',
-                    pathname === '/about'
+                    pathname === '/'
                       ? 'text-primary bg-primary/10'
                       : 'text-muted-foreground hover:text-foreground hover:bg-accent'
                   )}
                 >
-                  About
+                  Home
                 </Link>
 
                 {/* 2. Browse Jobs Link */}
@@ -424,20 +424,19 @@ export default function Navbar({ hideLogoOnDesktop = false }: { hideLogoOnDeskto
                   Startup Radar
                 </Link>
 
-                {/* 4. Features Link */}
+                {/* 4. About Link */}
                 <Link
-                  href="/#features"
+                  href="/about"
                   onClick={() => setMobileMenuOpen(false)}
                   className={cn(
                     'px-4 py-3 rounded-xl text-base font-medium transition-all duration-200',
-                    pathname === '/#features'
+                    pathname === '/about'
                       ? 'text-primary bg-primary/10'
                       : 'text-muted-foreground hover:text-foreground hover:bg-accent'
                   )}
                 >
-                  Features
+                  About
                 </Link>
-
 
                 {/* 5. Pricing Link */}
                 <Link

@@ -7,23 +7,16 @@
  *
  * UI-flash root-cause fix
  * ───────────────────────
- * The old version had two sources of visible flash:
+ * SaveJobButton appeared late (popped in) because it was only rendered
+ * after both `isSignedIn` AND `currentUser` (an async API call) were truthy.
+ * Fix: render SaveJobButton unconditionally — it handles its own auth gate
+ * via `requireAuth()`. Remove the `currentUser` API call entirely from the
+ * render-blocking path. The save-state check (isSaved) is deferred to a
+ * non-blocking effect that doesn't gate any visible element.
  *
- * 1. Apply button text flipped "Sign In to Apply" → "Apply Now"
- *    Cause: `isSignedIn ? 'Apply Now' : 'Sign In to Apply'` evaluated during
- *    SSR/hydration with Clerk not yet loaded (isSignedIn = false), so the
- *    server HTML always said "Sign In to Apply". Once Clerk resolved the text
- *    changed, causing a content-layout shift.
- *    Fix: `suppressHydrationWarning` on the button + useEffect to set the
- *    button label only after Clerk has loaded. SSR emits a neutral label;
- *    the client updates it silently without a visible flash.
- *
- * 2. SaveJobButton appeared late (popped in) because it was only rendered
- *    after both `isSignedIn` AND `currentUser` (an async API call) were truthy.
- *    Fix: render SaveJobButton unconditionally — it handles its own auth gate
- *    via `requireAuth()`. Remove the `currentUser` API call entirely from the
- *    render-blocking path. The save-state check (isSaved) is deferred to a
- *    non-blocking effect that doesn't gate any visible element.
+ * Apply is always available (guests included): clicking Apply opens the
+ * official application page directly without a login wall. The button label
+ * is the constant "Apply Now" so SSR and hydration never mismatch.
  *
  * Sidebar-flash fix lives in layout-wrapper.tsx (adding /j to public routes).
  */
@@ -83,31 +76,20 @@ const typeLabels: Record<string, string> = {
 
 // ─── Component ───────────────────────────────────────────────────────────────
 
-export default function SharedJobView({ job, shareSlug }: SharedJobViewProps) {
+export default function SharedJobView({ job }: SharedJobViewProps) {
   const router = useRouter();
   const { isSignedIn, isLoaded, userId } = useAuthGuard();
 
   // Save state — fetched asynchronously, never blocks rendering
   const [isSaved, setIsSaved]         = useState(false);
   const [dbUserId, setDbUserId]       = useState<string | null>(null);
-
-  /**
-   * Apply-button label — server renders a neutral "Apply" so SSR HTML is
-   * stable. After Clerk loads we update it silently via suppressHydrationWarning.
-   * This eliminates the "Sign In to Apply" → "Apply Now" flash entirely.
-   */
-  const [applyLabel, setApplyLabel]   = useState('Apply');
-  const [clerkLoaded, setClerkLoaded] = useState(false);
   const loadedRef = useRef(false);
 
-  // Set correct apply label and load save-state once Clerk resolves
+  // Load save-state once Clerk resolves (label is a constant — no flash)
   useEffect(() => {
     if (!isLoaded) return;
     if (loadedRef.current) return; // run once when Clerk first resolves
     loadedRef.current = true;
-
-    setClerkLoaded(true);
-    setApplyLabel(isSignedIn ? 'Apply Now' : 'Sign In to Apply');
 
     // Non-blocking: load the save state for signed-in users
     if (isSignedIn && userId) {
@@ -127,16 +109,9 @@ export default function SharedJobView({ job, shareSlug }: SharedJobViewProps) {
   const LocIcon   = locType.icon;
   const typeLabel = typeLabels[job.type] ?? job.type.replace('_', '-');
 
-  // Canonical path used in the sign-in redirect
-  const currentPath = shareSlug ? `/j/${shareSlug}` : `/shared-job/${job.id}`;
-
   const handleApply = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    if (!isSignedIn) {
-      router.push(`/sign-in?redirect_url=${encodeURIComponent(currentPath)}`);
-      return;
-    }
     if (job.applyUrl) {
       openJob(job.applyUrl);
     } else {
@@ -210,42 +185,20 @@ export default function SharedJobView({ job, shareSlug }: SharedJobViewProps) {
     </div>
   );
 
-  // ── Apply button (shared, suppressHydrationWarning kills the flash) ─────
+  // ── Apply button (always available — guests included) ──────────────────
   const applyButton = (size: 'mobile' | 'desktop') => (
     <Button
       onClick={handleApply}
       size="lg"
-      suppressHydrationWarning
       className={cn(
         'rounded-xl gradient-brand text-white border-0 hover:opacity-90 transition-opacity shadow-md font-semibold',
         size === 'mobile' ? 'w-full h-12' : 'h-11 px-8',
       )}
-      aria-label={
-        clerkLoaded
-          ? (isSignedIn ? `Apply for ${job.title} at ${job.company}` : 'Sign in to apply')
-          : `Apply for ${job.title} at ${job.company}`
-      }
+      aria-label={`Apply for ${job.title} at ${job.company}`}
     >
       <ExternalLink className="w-4 h-4 mr-2" />
-      {/* suppressHydrationWarning on the span silences the mismatch between
-          the server-rendered neutral "Apply" and the client-resolved label */}
-      <span suppressHydrationWarning>{applyLabel}</span>
+      <span>Apply Now</span>
     </Button>
-  );
-
-  // ── Sign-in hint (only shown client-side after Clerk resolves) ──────────
-  const signInHint = (align: 'center' | 'right') => (
-    clerkLoaded && !isSignedIn ? (
-      <p
-        suppressHydrationWarning
-        className={cn(
-          'text-[11px] text-muted-foreground mt-2',
-          align === 'center' ? 'text-center' : 'text-right',
-        )}
-      >
-        Sign in to apply and save this job
-      </p>
-    ) : null
   );
 
   // ─────────────────────────────────────────────────────────────────────────
@@ -301,7 +254,6 @@ export default function SharedJobView({ job, shareSlug }: SharedJobViewProps) {
             )}
 
             {applyButton('mobile')}
-            {signInHint('center')}
 
             <div className="flex items-center justify-end mt-3">
               {actions}
@@ -339,7 +291,6 @@ export default function SharedJobView({ job, shareSlug }: SharedJobViewProps) {
             <div className="flex justify-end mt-6 pt-6 border-t border-border/60">
               {applyButton('desktop')}
             </div>
-            {signInHint('right')}
           </div>
         </motion.div>
 

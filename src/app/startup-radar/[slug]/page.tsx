@@ -199,13 +199,10 @@ export default function StartupDetailPage() {
   };
 
   /* ─── Apply for Job ──────────────────────────────────────────────────── */
+  // Guests can apply directly — no login wall for application links.
   const handleApply = useCallback((url: string | null, source?: string | null) => {
-    if (!isSignedIn) {
-      requireAuth(() => {}, 'Sign in or create an account to apply for jobs.');
-      return;
-    }
     openJob(url, source || undefined);
-  }, [isSignedIn, requireAuth]);
+  }, []);
 
   /* ─── Loading state ──────────────────────────────────────────────────── */
   if (loading) {

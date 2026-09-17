@@ -289,18 +289,24 @@ export function JobDetailClient({ initialJob, jobId }: JobDetailClientProps) {
   };
 
   const handleApply = () => {
-    if (!user || !job || actionLoading) return;
+    if (!job || actionLoading) return;
 
     const applyUrl = job.applyUrl || getPortalSearchUrl(job.source || 'Google Jobs', job.title, job.company);
 
     setActionLoading(true);
-    // Record application in database in the background without blocking the redirect gesture
-    applyToJob(user._id, job._id)
-      .then((app) => {
-        if (app) setApplied(true);
-      })
-      .catch((err) => console.error("Failed to record application in background:", err))
-      .finally(() => setActionLoading(false));
+    // Record application in the database in the background without blocking
+    // the redirect gesture (signed-in users only).
+    if (user) {
+      applyToJob(user._id, job._id)
+        .then((app) => {
+          if (app) setApplied(true);
+        })
+        .catch((err) => console.error("Failed to record application in background:", err))
+        .finally(() => setActionLoading(false));
+    } else {
+      // Anonymous users apply directly — no DB record, no entitlement gate.
+      setActionLoading(false);
+    }
 
     trackGAEvent('apply_job', {
       job_id: job._id,
@@ -502,7 +508,7 @@ export function JobDetailClient({ initialJob, jobId }: JobDetailClientProps) {
               <div className="flex flex-col gap-2 w-full">
                 <Button
                   onClick={handleApply}
-                  disabled={actionLoading || !user}
+                  disabled={actionLoading}
                   className="w-full h-11 rounded-xl gradient-brand text-white border-0 font-semibold hover:opacity-90 shadow-lg text-sm flex items-center justify-center gap-2"
                 >
                   <ExternalLink className="w-4 h-4" />

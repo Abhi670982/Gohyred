@@ -2,7 +2,6 @@
 
 import Link from 'next/link';
 import { Globe, Heart } from 'lucide-react';
-import { useAuth } from '@clerk/nextjs';
 
 import { GohyredLogo } from '@/components/ui/gohyred-logo';
 
@@ -73,7 +72,6 @@ const footerLinks = {
 };
 
 export default function Footer() {
-  const { isSignedIn } = useAuth();
   return (
     <footer className="relative z-10 bg-card/30 mt-24">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 py-16">
@@ -131,7 +129,7 @@ export default function Footer() {
                 {links.map((link) => (
                   <li key={link.label}>
                     <Link
-                      href={(link.href === '/jobs' || link.href === '/resume') ? (isSignedIn ? link.href : '/sign-in') : link.href}
+                      href={link.href}
                       className="text-sm text-muted-foreground hover:text-foreground transition-colors"
                     >
                       {link.label}
