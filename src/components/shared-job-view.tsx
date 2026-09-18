@@ -14,15 +14,18 @@
  * render-blocking path. The save-state check (isSaved) is deferred to a
  * non-blocking effect that doesn't gate any visible element.
  *
- * Apply is always available (guests included): clicking Apply opens the
- * official application page directly without a login wall. The button label
- * is the constant "Apply Now" so SSR and hydration never mismatch.
+ * Apply is always available (guests included). Guests who click Apply first
+ * see a compact sign-in prompt, but can always continue straight to the
+ * official application page via "Go to Job Link" without logging in.
+ * Signed-in users apply directly. The button label is the constant
+ * "Apply Now" so SSR and hydration never mismatch.
  *
  * Sidebar-flash fix lives in layout-wrapper.tsx (adding /j to public routes).
  */
 
 import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
+import { useAuth } from '@clerk/nextjs';
 import { motion } from 'framer-motion';
 import {
   MapPin, Building2, Wifi, Home, Users,
@@ -35,6 +38,7 @@ import { useAuthGuard } from '@/hooks/use-auth-guard';
 import SaveJobButton from '@/components/job-card-actions/SaveJobButton';
 import ShareJobButton from '@/components/job-card-actions/ShareJobButton';
 import { openJob } from '@/lib/open-job';
+import { ApplyPromptDialog } from '@/components/apply-prompt-dialog';
 import { fetchCurrentUser, fetchSavedJobs } from '@/lib/api-helper';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -79,6 +83,14 @@ const typeLabels: Record<string, string> = {
 export default function SharedJobView({ job }: SharedJobViewProps) {
   const router = useRouter();
   const { isSignedIn, isLoaded, userId } = useAuthGuard();
+  // Raw Clerk session state — used to decide whether this visitor is a guest.
+  // (useAuthGuard folds email verification into its isSignedIn boolean, which
+  // is stricter than we need here: an unverified signed-in user still applies
+  // directly, exactly like before.)
+  const { isSignedIn: hasClerkSession } = useAuth();
+
+  // Guest sign-in prompt (only shown to unauthenticated Apply-Now clicks)
+  const [showApplyPrompt, setShowApplyPrompt] = useState(false);
 
   // Save state — fetched asynchronously, never blocks rendering
   const [isSaved, setIsSaved]         = useState(false);
@@ -109,14 +121,44 @@ export default function SharedJobView({ job }: SharedJobViewProps) {
   const LocIcon   = locType.icon;
   const typeLabel = typeLabels[job.type] ?? job.type.replace('_', '-');
 
-  const handleApply = (e: React.MouseEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
+  // Opens the existing external application URL (or falls back to the job
+  // detail page when none exists). Reuses the exact previous behavior.
+  const openApplyLink = () => {
     if (job.applyUrl) {
       openJob(job.applyUrl);
     } else {
       router.push(`/jobs/${job.id}`);
     }
+  };
+
+  const handleApply = (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    // While Clerk is still resolving, keep the old one-click behavior so we
+    // never mislabel a signed-in user as a guest during hydration.
+    if (!isLoaded) {
+      openApplyLink();
+      return;
+    }
+    if (!hasClerkSession) {
+      setShowApplyPrompt(true);
+      return;
+    }
+    openApplyLink();
+  };
+
+  // Prompt actions — reuse the existing Gohyred auth flow + job-link opening.
+  const handlePromptLoginSignUp = () => {
+    setShowApplyPrompt(false);
+    const currentPath = typeof window !== 'undefined'
+      ? window.location.pathname + window.location.search
+      : '';
+    router.push(`/sign-in?redirect_url=${encodeURIComponent(currentPath)}`);
+  };
+
+  const handlePromptGoToJobLink = () => {
+    setShowApplyPrompt(false);
+    openApplyLink();
   };
 
   // ── Company logo rendering ──────────────────────────────────────────────
@@ -336,6 +378,14 @@ export default function SharedJobView({ job }: SharedJobViewProps) {
         </motion.div>
 
       </div>
+
+      {/* Guest Apply-Now prompt — authenticated users never reach it */}
+      <ApplyPromptDialog
+        open={showApplyPrompt}
+        onOpenChange={setShowApplyPrompt}
+        onLoginSignUp={handlePromptLoginSignUp}
+        onGoToJobLink={handlePromptGoToJobLink}
+      />
     </div>
   );
 }
