@@ -37,9 +37,7 @@ export function CompanyCareersPagination({
 }: CompanyCareersPaginationProps) {
   const useKeysetMode = typeof hasNext === 'boolean';
 
-  if (useKeysetMode) {
-    if (!hasNext && currentPage <= 1) return null;
-  } else if (!totalJobs || !totalPages || totalPages <= 0) {
+  if (!useKeysetMode && (!totalJobs || !totalPages || totalPages <= 0)) {
     return null;
   }
 
