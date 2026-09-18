@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -9,6 +9,7 @@ import {
   Search, SlidersHorizontal, X, MapPin,
   Target,
   AlertTriangle, Check,
+  Building2, Globe,
   ArrowRight, ArrowLeft, Upload, FileText, Loader2, RefreshCw, SearchX
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -22,6 +23,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import JobCard from '@/components/job-card';
 import { CompanyCareersPagination } from '@/components/company-careers-pagination';
+import JobPortalsSection from '@/components/job-portals-section';
 import { JobsErrorBoundary } from '@/components/error-boundary';
 import { UpgradeModal } from '@/components/pricing/UpgradeModal';
 import { ProLimitReachedCard } from '@/components/plans/ProLimitReachedCard';
@@ -250,6 +252,7 @@ export default function JobsPage() {
   const [matchedAllJobs, setMatchedAllJobs] = useState<any[]>([]); // ALL matched jobs from server-side /api/jobs/match
 
   const [filtersCollapsed, setFiltersCollapsed] = useState(false);
+  const [activeTab, setActiveTab] = useState<'careers' | 'portals'>('careers');
   const [mounted, setMounted] = useState(false);
   useEffect(() => { setMounted(true); }, []);
 
@@ -1122,6 +1125,46 @@ export default function JobsPage() {
     return isRestricted ? Math.min(count, 40) : count;
   }, [isLoggedOut, displayedJobs.length, skillMatchActive, totalJobsCount, isRestricted]);
 
+  // Authoritative resume + skill derivations shared by the careers and portals tabs
+  const profileSkills = profile?.skills?.map((s: any) => (typeof s === 'string' ? s : s.name)) || [];
+  const hasResume = Boolean(profile?.resumeUrl || profile?.resumeText || profileSkills.length > 0);
+
+  // Stable query string for the currently selected Company Careers filters —
+  // used to restore the in-memory cache when switching back from Job Portals.
+  const buildCurrentCareersQuery = useCallback(() => {
+    const params = new URLSearchParams();
+    if (activeQuery) params.set('q', activeQuery);
+    if (activeLocation) params.set('location', activeLocation);
+    if (remoteOnly) params.set('remote', 'true');
+    params.set('sortBy', 'latest');
+    params.set('order', 'desc');
+    const effectiveSources = selectedSources.length > 0 ? selectedSources : ['careers'];
+    params.set('source', effectiveSources.join(','));
+    params.set('sourceCategory', 'COMPANY_CAREER');
+    if (selectedJobTypes.length > 0) params.set('jobType', selectedJobTypes.join(','));
+    if (selectedExpLevels.length > 0) params.set('experienceLevel', selectedExpLevels.join(','));
+    if (selectedSkills.length > 0) params.set('skills', selectedSkills.join(','));
+    if (datePosted) {
+      const date = new Date();
+      if (datePosted === '24h') date.setHours(date.getHours() - 24);
+      else if (datePosted === '3d') date.setDate(date.getDate() - 3);
+      else if (datePosted === '7d') date.setDate(date.getDate() - 7);
+      params.set('postedAfter', date.toISOString());
+      params.set('datePosted', datePosted);
+    }
+    params.set('page', String(currentPage));
+    params.set('limit', isLoggedOut ? '40' : '20');
+    return params.toString();
+  }, [activeQuery, activeLocation, remoteOnly, selectedSources, selectedJobTypes, selectedExpLevels, selectedSkills, datePosted, currentPage, isLoggedOut]);
+
+  // Memoize matched portal jobs so the portals tab never re-filters each render
+  const matchedPortalJobs = useMemo(() => {
+    if (!skillMatchActive || matchedAllJobs.length === 0) return undefined;
+    return matchedAllJobs.filter((j: any) =>
+      j.source !== 'careers' && j.sourceCategory !== 'COMPANY_CAREER'
+    );
+  }, [skillMatchActive, matchedAllJobs]);
+
   const renderCareersFilterFields = () => (
     <>
       {/* Job Type Checklist */}
@@ -1366,10 +1409,106 @@ export default function JobsPage() {
 
 
 
-        {/* Decorative divider line */}
-        <div className="hidden sm:block relative h-px bg-gradient-to-r from-transparent via-border/60 to-transparent" />
+        {/* ─── Tab Switcher ─────────────────────────────────────────────────── */}
+        <div className="relative flex items-center justify-center">
+          {/* Background pill track */}
+          <div className="relative flex items-center gap-1 p-1 rounded-2xl bg-card/60 border border-border/70 backdrop-blur-md shadow-sm">
 
-        {/* ─── Company Careers Content ───────────────────────────────────────── */}
+            {/* Careers Tab */}
+            <button
+              id="tab-company-careers"
+              onClick={() => {
+                // Restore careers data from cache before switching tabs.
+                // This prevents the skeleton flash when returning to careers.
+                const q = buildCurrentCareersQuery();
+                const cacheKey = JOBS_CACHE_PREFIX + normalizeJobsQueryString(q);
+                const cached = jobsMemoryCache.get(cacheKey);
+                const cacheIsValid = cached && (Date.now() - cached.timestamp) < JOBS_CACHE_TTL;
+                if (cacheIsValid) {
+                  // Fresh cache → restore immediately, no skeleton, no fetch
+                  setJobs(cached!.jobs || []);
+                  setTotalJobsCount(cached!.total || 0);
+                  setTotalPages(cached!.totalPages || 1);
+                  setCurrentPage(parseInt(new URLSearchParams(q).get('page') || '1', 10));
+                  setLoading(false);
+                  setFilterLoading(false);
+                  setStaleRefresh(false);
+                } else if (cached) {
+                  // Stale cache → show stale data + refresh indicator
+                  setJobs(cached.jobs || []);
+                  setTotalJobsCount(cached.total || 0);
+                  setTotalPages(cached.totalPages || 1);
+                  setCurrentPage(parseInt(new URLSearchParams(q).get('page') || '1', 10));
+                  setLoading(false);
+                  setFilterLoading(false);
+                  setStaleRefresh(true);
+                  // Trigger background refresh without touching UI state
+                  fetchFilteredJobs(q, false, true);
+                } else {
+                  // No cache → fetch fresh data
+                  setFilterLoading(true);
+                  fetchFilteredJobs(q, false);
+                }
+                setActiveTab('careers');
+              }}
+              className={cn(
+                'relative flex items-center gap-2.5 px-5 py-2.5 rounded-xl text-sm font-semibold transition-all duration-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50',
+                activeTab === 'careers'
+                  ? 'text-white shadow-lg'
+                  : 'text-muted-foreground hover:text-foreground hover:bg-muted/60'
+              )}
+            >
+              {/* Active background */}
+              {activeTab === 'careers' && (
+                <motion.div
+                  layoutId="tab-active-bg"
+                  className="absolute inset-0 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 shadow-[0_4px_14px_rgba(16,185,129,0.35)]"
+                  initial={false}
+                  transition={{ type: 'spring', stiffness: 400, damping: 35 }}
+                />
+              )}
+              <span className="relative z-10 flex items-center gap-2">
+                <Building2 className="w-4 h-4" />
+                Company Careers
+              </span>
+            </button>
+
+            {/* Portals Tab */}
+            <button
+              id="tab-job-portals"
+              onClick={() => {
+                setActiveTab('portals');
+                setFilterLoading(false);
+                setStaleRefresh(false);
+              }}
+              className={cn(
+                'relative flex items-center gap-2.5 px-5 py-2.5 rounded-xl text-sm font-semibold transition-all duration-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50',
+                activeTab === 'portals'
+                  ? 'text-white shadow-lg'
+                  : 'text-muted-foreground hover:text-foreground hover:bg-muted/60'
+              )}
+            >
+              {activeTab === 'portals' && (
+                <motion.div
+                  layoutId="tab-active-bg"
+                  className="absolute inset-0 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 shadow-[0_4px_14px_rgba(99,102,241,0.35)]"
+                  initial={false}
+                  transition={{ type: 'spring', stiffness: 400, damping: 35 }}
+                />
+              )}
+              <span className="relative z-10 flex items-center gap-2">
+                <Globe className="w-4 h-4" />
+                Job Portals
+              </span>
+            </button>
+          </div>
+
+          {/* Decorative divider lines */}
+          <div className="hidden sm:block absolute left-0 right-0 top-1/2 -z-10 h-px bg-gradient-to-r from-transparent via-border/60 to-transparent" />
+        </div>
+
+        {/* ─── Company Careers Tab Content ──────────────────────────────────── */}
+        {activeTab === 'careers' && (
         <AnimatePresence mode="wait">
             <motion.div
               key="careers-tab"
@@ -1680,6 +1819,39 @@ export default function JobsPage() {
               </div>
             </motion.div>
           </AnimatePresence>
+        )} {/* end careers tab */}
+
+        {/* ─── Job Portals Tab Content ─────────────────────────────────────── */}
+        {activeTab === 'portals' && (
+          <AnimatePresence mode="wait">
+            <motion.div
+              key="portals-tab"
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -12 }}
+              transition={{ duration: 0.25, ease: 'easeOut' }}
+            >
+              <JobPortalsSection
+                keyword={queryInput}
+                locationInput={locationInput}
+                profileSkills={profile?.skills?.map((s: any) => (typeof s === 'string' ? s : s.name)) || []}
+                hasResume={hasResume}
+                isLoggedOut={isLoggedOut}
+                mobileFilters={mobileFilters}
+                setMobileFilters={setMobileFilters}
+                filtersCollapsed={filtersCollapsed}
+                setFiltersCollapsed={setFiltersCollapsed}
+                initialUser={user}
+                initialSavedJobIds={savedJobIds}
+                skillMatchActive={skillMatchActive}
+                userSkills={profile?.skills?.map((s: any) => (typeof s === 'string' ? s : s.name).toLowerCase()) || []}
+                matchedPortalJobs={matchedPortalJobs}
+                onClearSkillMatch={() => setSkillMatchActive(false)}
+                onLimitReached={handleLimitReached}
+              />
+            </motion.div>
+          </AnimatePresence>
+        )}
       </motion.main>
 
       {/* Feature Temporarily Unavailable Toast */}
