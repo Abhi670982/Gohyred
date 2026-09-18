@@ -1157,6 +1157,30 @@ export default function JobsPage() {
     return params.toString();
   }, [activeQuery, activeLocation, remoteOnly, selectedSources, selectedJobTypes, selectedExpLevels, selectedSkills, datePosted, currentPage, isLoggedOut]);
 
+  // Self-heal: if the careers list rendered (jobs present) but hasCareersNext is
+  // false while the current query's cache entry knows there IS a next page (or
+  // the entry lacks a keyset truth), the pagination bar is stuck at
+  // "Page N — end of results" with a disabled Next. Re-fetch that exact page to
+  // reconcile the hasNext flag with server truth. No-ops in healthy flows: the
+  // check only triggers on a genuine cached-vs-rendered disagreement and leaves
+  // the loop as soon as the refetch stores a consistent entry.
+  useEffect(() => {
+    if (activeTab !== 'careers') return;
+    if (!initialDataLoaded.current) return;
+    if (loading || isSearching || isManualSearching || filterLoading) return;
+    if (hasCareersNext) return;
+    const q = buildCurrentCareersQuery();
+    const key = JOBS_CACHE_PREFIX + normalizeJobsQueryString(q);
+    const entry = jobsMemoryCache.get(key);
+    if (!entry) return;
+    const cacheKnowsMore = entry.hasNext !== false;
+    if (!cacheKnowsMore) return;
+    if (jobsInFlight.has(key)) return;
+    __ccLog('HEAL → careers hasNext desync, refetching page', currentPage);
+    fetchFilteredJobs(q, false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab, hasCareersNext, currentPage, loading, isSearching, isManualSearching, filterLoading, buildCurrentCareersQuery]);
+
   // Memoize matched portal jobs so the portals tab never re-filters each render
   const matchedPortalJobs = useMemo(() => {
     if (!skillMatchActive || matchedAllJobs.length === 0) return undefined;
@@ -1425,19 +1449,25 @@ export default function JobsPage() {
                 const cached = jobsMemoryCache.get(cacheKey);
                 const cacheIsValid = cached && (Date.now() - cached.timestamp) < JOBS_CACHE_TTL;
                 if (cacheIsValid) {
-                  // Fresh cache → restore immediately, no skeleton, no fetch
+                  // Fresh cache → restore immediately, no skeleton, no fetch.
+                  // Restore the keyset walk (cursorStack) and the hasNext flag
+                  // so the pagination bar matches the JSON data being shown.
+                  if (cached!.cursorStack) careersCursorStackRef.current = [...cached!.cursorStack];
                   setJobs(cached!.jobs || []);
                   setTotalJobsCount(cached!.total || 0);
                   setTotalPages(cached!.totalPages || 1);
+                  setHasCareersNext(cached.hasNext ?? false);
                   setCurrentPage(parseInt(new URLSearchParams(q).get('page') || '1', 10));
                   setLoading(false);
                   setFilterLoading(false);
                   setStaleRefresh(false);
                 } else if (cached) {
                   // Stale cache → show stale data + refresh indicator
+                  if (cached.cursorStack) careersCursorStackRef.current = [...cached.cursorStack];
                   setJobs(cached.jobs || []);
                   setTotalJobsCount(cached.total || 0);
                   setTotalPages(cached.totalPages || 1);
+                  setHasCareersNext(cached.hasNext ?? false);
                   setCurrentPage(parseInt(new URLSearchParams(q).get('page') || '1', 10));
                   setLoading(false);
                   setFilterLoading(false);

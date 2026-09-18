@@ -76,7 +76,7 @@ export function CompanyCareersPagination({
             {useKeysetMode ? (
               <span>
                 Page <strong className="font-bold text-foreground">{currentPage}</strong>
-                {!hasNext && <span className="text-muted-foreground font-normal"> — end of results</span>}
+                {!hasNext && !isLoading && <span className="text-muted-foreground font-normal"> — end of results</span>}
               </span>
             ) : (
               <span>
