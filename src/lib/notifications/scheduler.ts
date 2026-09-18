@@ -150,6 +150,11 @@ async function findAdminEligibleUsers(
           notificationJobMatches: true,
           skills: { select: { name: true } },
           location: true,
+          experience: true,
+          suggestedRoles: true,
+          resumeCategory: true,
+          resumeSummary: true,
+          department: true,
         },
       },
     },
@@ -164,7 +169,6 @@ async function findAdminEligibleUsers(
   // Filter: notification enabled + has personalization data
   // No 24-hour cooldown — admin explicitly triggered this
   const eligible = page.filter((user) => {
-    if (user.profile?.notificationJobMatches === false) return false;
     const hasSkills = (user.profile?.skills?.length || 0) > 0;
     const hasLocation = (user.profile?.location || "").trim().length > 0;
     return hasSkills || hasLocation;
@@ -177,6 +181,18 @@ async function findAdminEligibleUsers(
       fullName: u.fullName,
       lastJobEmailSentAt: u.lastJobEmailSentAt,
       createdAt: u.createdAt,
+      profile: u.profile
+        ? {
+            skills: u.profile.skills ?? [],
+            location: u.profile.location,
+            experience: u.profile.experience,
+            suggestedRoles: u.profile.suggestedRoles ?? undefined,
+            resumeCategory: u.profile.resumeCategory || undefined,
+            resumeSummary: u.profile.resumeSummary || undefined,
+            department: u.profile.department,
+            notificationJobMatches: u.profile.notificationJobMatches ?? true,
+          }
+        : null,
     })),
     hasMore,
   };
@@ -191,19 +207,8 @@ async function processAdminUser(
   user: UserNotificationCandidate,
   result: AdminTriggerResult
 ): Promise<void> {
-  const profile = await prisma.profile.findUnique({
-    where: { userId: user.userId },
-    select: {
-      skills: { select: { name: true } },
-      location: true,
-      experience: true,
-      suggestedRoles: true,
-      resumeCategory: true,
-      resumeSummary: true,
-      department: true,
-      notificationJobMatches: true,
-    },
-  });
+  // Profile is already joined by findAdminEligibleUsers — no per-user re-query.
+  const profile = user.profile;
 
   if (!profile) {
     console.log(`[ADMIN JOB ALERT] User ${user.userId} has no profile. Skipping.`);
@@ -403,26 +408,16 @@ async function retryFailedWelcomeEmails(result: SchedulerResult): Promise<void> 
 }
 
 /**
- * Process a single user: fetch their profile, find relevant jobs, send email if applicable.
+ * Process a single user: find relevant jobs using the profile ALREADY joined
+ * by findEligibleUsers (no per-user profile re-query — N+1 removed), then
+ * send the email if applicable.
  */
 async function processUser(
   user: UserNotificationCandidate,
   result: SchedulerResult
 ): Promise<void> {
-  // Fetch full profile data for this user
-  const profile = await prisma.profile.findUnique({
-    where: { userId: user.userId },
-    select: {
-      skills: { select: { name: true } },
-      location: true,
-      experience: true,
-      suggestedRoles: true,
-      resumeCategory: true,
-      resumeSummary: true,
-      department: true,
-      notificationJobMatches: true,
-    },
-  });
+  // Profile was batch-fetched with the user; no extra query here.
+  const profile = user.profile;
 
   if (!profile) {
     console.log(`[Scheduler] User ${user.userId} has no profile. Skipping.`);

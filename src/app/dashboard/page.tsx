@@ -26,6 +26,7 @@ import {
   fetchDashboardData,
   DbUser, DbProfile
 } from '@/lib/api-helper';
+import { JOB_COVERAGE_LABEL } from '@/lib/ui-constants';
 import { AuthRequiredView } from '@/components/auth-required-view';
 
 function StatCard({ icon: Icon, label, value, change, color, href }: {
@@ -325,7 +326,6 @@ export default function DashboardPage() {
   const [stats, setStats] = useState<any>({ visitedCount: 0, skillsCount: 0, savedCount: 0, appliedCount: 0, todayJobVisits: 0 });
   const [activities, setActivities] = useState<any[]>([]);
   const [chartData, setChartData] = useState<any[]>([]);
-  const [matchesCount, setMatchesCount] = useState<number>(0);
   const [subscription, setSubscription] = useState<any>(null);
   const [usage, setUsage] = useState<any>(null);
 
@@ -342,7 +342,6 @@ export default function DashboardPage() {
           setUser(cached.user);
           if (cached.profile) setProfile(cached.profile);
           if (cached.usage) setUsage(cached.usage);
-          if (cached.totalCount) setMatchesCount(cached.totalCount);
           if (cached.subscription) setSubscription(cached.subscription);
           if (cached.stats) setStats(cached.stats);
           if (cached.recentActivities) setActivities(cached.recentActivities);
@@ -361,7 +360,8 @@ export default function DashboardPage() {
           if (dash.profile?.isOnboarded === false) { router.push('/onboarding'); return; }
           setProfile(dash.profile);
           setUsage(dash.usage || null);
-          setMatchesCount(dash.totalCount || 0);
+          // PERFORMANCE (audit rule 11): the global jobs figure is the STATIC
+          // JOB_COVERAGE_LABEL — no live count is displayed or tracked here.
           setSubscription(dash.subscription || null);
           if (dash.stats) setStats(dash.stats);
           if (dash.recentActivities) setActivities(dash.recentActivities);
@@ -453,7 +453,7 @@ export default function DashboardPage() {
           </h1>
           <p className="text-muted-foreground text-sm mt-0.5">
             {loading ? '...' : (
-              <span className="font-semibold text-foreground">{matchesCount > 0 ? `${matchesCount.toLocaleString()} jobs available` : 'No jobs available yet'}</span>
+              <span className="font-semibold text-foreground">{JOB_COVERAGE_LABEL}</span>
             )}
           </p>
         </div>
@@ -656,7 +656,7 @@ export default function DashboardPage() {
           Array.from({ length: 4 }).map((_, i) => <StatCardSkeleton key={i} />)
         ) : (
           <>
-            <StatCard icon={Zap} label="Jobs Available" value={matchesCount.toLocaleString()} color="#f59e0b" href="/jobs" />
+            <StatCard icon={Zap} label="Jobs Available" value={JOB_COVERAGE_LABEL} color="#f59e0b" href="/jobs" />
             <StatCard icon={Bookmark} label="Saved Jobs" value={stats.savedCount} color="#8b5cf6" href="/jobs/saved" />
             <StatCard icon={Eye} label="Visited Openings" value={stats.visitedCount} color="#6366f1" />
             <StatCard icon={Code2} label="Skills in Profile" value={stats.skillsCount} color="#10b981" href="/resume" />

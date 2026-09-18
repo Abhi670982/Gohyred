@@ -13,6 +13,7 @@ import {
   getPlanDisplayName
 } from "@/lib/subscription";
 import { getPlanUsageSnapshot } from "@/lib/entitlements";
+import { getGlobalJobCounts } from "@/lib/global-job-counts";
 import { Prisma } from "@prisma/client";
 
 export const dynamic = "force-dynamic";
@@ -40,7 +41,7 @@ export async function GET() {
     const userIdStr = user.id;
 
     const cacheKey = `gohyred:dashboard:${userIdStr}`;
-    const { getCache, setCache, getOrSetCache } = await import("@/lib/server-cache");
+    const { getCache, setCache } = await import("@/lib/server-cache");
     const cached = await getCache<any>(cacheKey);
     if (cached) {
       const response = NextResponse.json(cached);
@@ -114,24 +115,9 @@ export async function GET() {
       prisma.userJobVisitLog.count({
         where: { userId: userIdStr, usageDate }
       }),
-      // 15 & 16. Memoized Job counts — cached for 30 minutes to prevent full table scans on every hit
-      getOrSetCache("gohyred:counts:dashboard", 1800, async () => {
-        const [cCount, pCount] = await Promise.all([
-          prisma.job.count({
-            where: {
-              isActive: true,
-              OR: [
-                { source: "careers" },
-                { sourceCategory: "COMPANY_CAREER" }
-              ]
-            }
-          }),
-          prisma.job.count({
-            where: { isActive: true, sourceCategory: "JOB_PORTAL" }
-          })
-        ]);
-        return { careersCount: cCount, portalCount: pCount };
-      })
+      // 15. Shared global job counts — single cached computation shared with
+      // /api/dashboard/stats (30-min TTL, single-flight; see global-job-counts.ts)
+      getGlobalJobCounts()
     ]);
 
     const careersCount = jobCountsResult?.careersCount || 0;
