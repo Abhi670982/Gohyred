@@ -1,9 +1,10 @@
 'use client';
 
-import { Search, ArrowRight, Check, Layers, Lightbulb, Radar } from 'lucide-react';
+import { Search, ArrowRight, Check, Layers, Lightbulb, Radar, MapPin, TrendingUp, Zap } from 'lucide-react';
 import { motion, type Variants } from 'framer-motion';
 import Link from 'next/link';
 import { useAuth } from '@clerk/nextjs';
+import { SourceLogo } from '@/components/source-logo';
 import {
   ABOUT_STATS,
   BEYOND_SEARCH,
@@ -11,6 +12,7 @@ import {
   WHY_CHOOSE_US,
   DIAGRAM_STATS,
   DIAGRAM_SEARCH,
+  JOB_SOURCES,
 } from './about-data';
 
 const DiagramContent = ({ compact = false }: { compact?: boolean }) => (
@@ -279,7 +281,12 @@ const DiagramContent = ({ compact = false }: { compact?: boolean }) => (
   </>
 );
 
-export default function AboutContent() {
+interface AboutContentProps {
+  /** Server-rendered team section (admin-managed data, fetched on the server). */
+  teamSection?: React.ReactNode;
+}
+
+export default function AboutContent({ teamSection }: AboutContentProps) {
   const { isSignedIn } = useAuth();
 
   const containerVariants: Variants = {
@@ -295,11 +302,10 @@ export default function AboutContent() {
     visible: {
       y: 0,
       opacity: 1,
-      transition: { duration: 0.4, ease: 'easeOut' as any },
+      transition: { duration: 0.4, ease: 'easeOut' as const },
     },
   };
 
-  const stats = ABOUT_STATS;
   const beyondSearch = BEYOND_SEARCH;
   const whoItsFor = WHO_ITS_FOR;
   const whyChooseUs = WHY_CHOOSE_US;
@@ -313,55 +319,55 @@ export default function AboutContent() {
     >
       <div className="max-w-6xl mx-auto px-4 sm:px-6">
 
-        {/* ── Hero ── */}
-        <motion.div variants={itemVariants} className="mb-16 mt-0">
-          <div className="flex flex-col lg:flex-row items-center gap-12">
+        {/* ── Hero (compact premium intro — animation preserved) ── */}
+        <motion.div variants={itemVariants} className="mb-12 mt-2">
+          <div className="flex flex-col lg:flex-row items-center gap-10 lg:gap-12">
 
             {/* Left */}
             <div className="flex-1 min-w-0">
               {/* Eyebrow */}
-              <div className="flex items-center gap-2 mb-4">
+              <div className="flex items-center gap-2 mb-3.5">
                 <span className="w-5 h-px bg-primary" />
-                <span className="text-xs font-bold tracking-[0.18em] uppercase text-primary">
+                <span className="text-[11px] font-bold tracking-[0.18em] uppercase text-primary">
                   About Gohyred
                 </span>
               </div>
 
-              <h1
-                className="text-4xl lg:text-6xl md:text-5xl font-extrabold leading-tight tracking-tight mb-4 text-foreground"
-                style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}
-              >
-                Your Career Journey<br />
-                Starts With{' '}
-                <span className="text-primary">One<br />Search</span>
+              <h1 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold leading-tight tracking-tight mb-4 text-foreground font-display">
+                One Platform.<br />
+                <span className="text-primary">Every Opportunity.</span>
               </h1>
 
-              <p className="text-muted-foreground text-base lg:text-lg leading-relaxed mb-6 max-w-xl">
-                Gohyred brings jobs, skills, resume insights, and career tools together in one
-                intelligent platform — so you can spend less time searching and more time getting
-                hired.
+              <p className="text-muted-foreground text-sm lg:text-[15px] leading-relaxed mb-5 max-w-xl">
+                Gohyred brings opportunities from multiple job portals, company career pages,
+                and startup ecosystems together with AI-powered discovery tools — all in one
+                place. One search surfaces every relevant role, from the latest openings at
+                global companies to emerging startups hiring right now.
               </p>
 
-              {/* Feature pills */}
-              <div className="flex flex-wrap gap-3 mb-6">
-                {['AI-Powered Insights', 'Unified Job Search', 'Built for Every Career Stage'].map((pill) => (
-                  <span
-                    key={pill}
-                    className="flex items-center gap-1.5 px-4 py-1.5 rounded-full text-sm
-                               font-medium bg-muted/60 dark:bg-muted/30 text-foreground
-                               border border-border/60 dark:border-border/40"
-                  >
-                    {pill}
-                  </span>
+              {/* Compact feature bullets */}
+              <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2.5 mb-6 max-w-xl">
+                {[
+                  'Aggregated from 10+ job portals',
+                  'Direct company career pages',
+                  'Curated startup opportunities',
+                  'AI-powered job discovery & resume tools',
+                  'Startup Radar — explore hiring startups',
+                  'Fresh opportunities, updated daily',
+                ].map((point) => (
+                  <li key={point} className="flex items-start gap-2 text-[13px] text-foreground/90">
+                    <Check className="w-3.5 h-3.5 text-primary mt-0.5 shrink-0" />
+                    {point}
+                  </li>
                 ))}
-              </div>
+              </ul>
 
               {/* Mobile Diagram */}
-              <div className="lg:hidden w-full flex justify-center mb-10 overflow-hidden">
+              <div className="lg:hidden w-full flex justify-center mb-8 overflow-hidden">
                 {/* Wrapper sized appropriately for the scaled content */}
                 <div className="relative w-[308px] h-[278px] sm:w-[448px] sm:h-[404px] flex-shrink-0">
                   {/* Fixed container, centered and scaled */}
-                  <div 
+                  <div
                     className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 scale-[0.616] sm:scale-[0.896]"
                     style={{ width: '500px', height: '440px' }}
                   >
@@ -371,27 +377,27 @@ export default function AboutContent() {
               </div>
 
               {/* CTAs */}
-              <div className="flex flex-wrap gap-4">
+              <div className="flex flex-wrap gap-3">
                 <Link
                   href="/jobs"
-                  className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-primary
-                             text-white font-semibold text-sm hover:opacity-90 transition-opacity"
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-primary
+                             text-white font-semibold text-[13px] hover:opacity-90 transition-opacity"
                 >
                   Explore Jobs <ArrowRight className="w-4 h-4" />
                 </Link>
                 <Link
-                  href="/#how-it-works"
-                  className="inline-flex items-center gap-2 px-6 py-3 rounded-full border
-                             border-border text-foreground font-semibold text-sm
+                  href="/startup-radar"
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full border
+                             border-border text-foreground font-semibold text-[13px]
                              hover:bg-muted/40 dark:hover:bg-muted/20 transition-colors"
                 >
-                  See How It Works <ArrowRight className="w-4 h-4" />
+                  Explore Startup Radar <ArrowRight className="w-4 h-4" />
                 </Link>
               </div>
 
             </div>
 
-            {/* Right: interactive search diagram */}
+            {/* Right: interactive search diagram (existing animation, unchanged) */}
             <div className="flex-1 min-w-0 hidden lg:flex items-center justify-end xl:pr-4">
               <div className="relative w-[500px] h-[440px] flex-shrink-0 flex items-center justify-center">
                 <div className="relative" style={{ width: '625px', height: '550px', transform: 'scale(0.8)', transformOrigin: 'center', flexShrink: 0 }}>
@@ -402,79 +408,67 @@ export default function AboutContent() {
 
           </div>
 
-          {/* Full-width Horizontal Stats Card (Matches User Image) */}
+          {/* ── Stats strip (compact & refined) ── */}
           <motion.div
-            initial={{ opacity: 0, y: 20 }}
+            initial={{ opacity: 0, y: 16 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5, delay: 0.3 }}
-            className="mt-8 w-full mx-auto bg-card dark:bg-card/30 rounded-3xl border border-border/60 shadow-sm"
+            transition={{ duration: 0.5, delay: 0.25 }}
+            className="mt-10 w-full mx-auto bg-card dark:bg-card/30 rounded-2xl border border-border/60 shadow-sm"
           >
-            <div className="flex flex-col md:flex-row items-center justify-between p-8 md:p-10 divide-y md:divide-y-0 md:divide-x divide-border/40">
-              <div className="flex-1 flex flex-col items-center justify-center py-4 md:py-0 text-center w-full">
-                <span className="text-4xl md:text-5xl font-bold text-foreground mb-2 tracking-tight">8K+</span>
-                <span className="text-sm md:text-base text-muted-foreground font-medium">Companies</span>
-              </div>
-              <div className="flex-1 flex flex-col items-center justify-center py-4 md:py-0 text-center w-full">
-                <span className="text-4xl md:text-5xl font-bold text-foreground mb-2 tracking-tight">20K+</span>
-                <span className="text-sm md:text-base text-muted-foreground font-medium">Jobs</span>
-              </div>
-              <div className="flex-1 flex flex-col items-center justify-center py-4 md:py-0 text-center w-full">
-                <span className="text-4xl md:text-5xl font-bold text-foreground mb-2 tracking-tight">10+</span>
-                <span className="text-sm md:text-base text-muted-foreground font-medium">Job Sources</span>
-              </div>
-              <div className="flex-1 flex flex-col items-center justify-center py-4 md:py-0 text-center w-full">
-                <span className="text-4xl md:text-5xl font-bold text-foreground mb-2 tracking-tight">500+</span>
-                <span className="text-sm md:text-base text-muted-foreground font-medium">Startups</span>
-              </div>
+            <div className="flex flex-col md:flex-row items-center justify-between px-8 py-7 md:px-10 divide-y md:divide-y-0 md:divide-x divide-border/40">
+              {ABOUT_STATS.map((stat) => (
+                <div key={stat.label} className="flex-1 flex flex-col items-center justify-center py-3.5 md:py-0 text-center w-full">
+                  <span className="text-2xl md:text-[28px] font-bold text-foreground mb-1 tracking-tight font-display">
+                    {stat.value}
+                  </span>
+                  <span className="text-xs text-muted-foreground font-medium">{stat.label}</span>
+                </div>
+              ))}
             </div>
           </motion.div>
         </motion.div>
 
-
-
-        {/* ── Beyond Search ── */}
-        <motion.div variants={itemVariants} className="mb-20">
-          <div className="flex items-center gap-2 mb-4">
+        {/* ── Beyond Search (compact) ── */}
+        <motion.div variants={itemVariants} className="mb-16">
+          <div className="flex items-center gap-2 mb-3">
             <span className="w-2 h-2 rounded-full bg-primary" />
-            <span className="text-xs font-bold tracking-[0.18em] uppercase text-primary">
+            <span className="text-[11px] font-bold tracking-[0.18em] uppercase text-primary">
               Beyond Search
             </span>
           </div>
-          <h2
-            className="text-4xl md:text-5xl font-extrabold mb-12 tracking-tight text-foreground"
-            style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}
-          >
-            Everything you need to manage a<br />smarter job hunt
+          <h2 className="text-xl sm:text-2xl font-bold mb-2 tracking-tight text-foreground font-display">
+            Everything you need to manage a smarter job hunt
           </h2>
+          <p className="text-muted-foreground text-sm mb-8 max-w-2xl">
+            Purposeful tools that work together — so every part of your search, from discovery
+            to application, stays in one place.
+          </p>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             {beyondSearch.map((item, index) => (
               <div
                 key={index}
                 className="bg-card dark:bg-card/20 border border-border/60 dark:border-border/40
-                           rounded-2xl p-7 group flex flex-col"
+                           rounded-2xl p-5 group flex flex-col hover:shadow-md transition-shadow"
               >
-                <div className="w-11 h-11 bg-primary/10 dark:bg-primary/15 rounded-xl flex items-center
-                                justify-center mb-6 text-primary">
-                  <item.icon className="w-5 h-5" />
+                <div className="w-9 h-9 bg-primary/10 dark:bg-primary/15 rounded-lg flex items-center
+                                justify-center mb-4 text-primary">
+                  <item.icon className="w-[18px] h-[18px]" />
                 </div>
-                <h3
-                  className="text-lg font-bold mb-3 text-foreground"
-                  style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}
-                >
+                <h3 className="text-sm font-bold mb-1.5 text-foreground font-display">
                   {item.title}
                 </h3>
-                <p className="text-muted-foreground text-sm leading-relaxed flex-1">
+                <p className="text-muted-foreground text-[13px] leading-relaxed flex-1">
                   {item.description}
                 </p>
-                <div className="mt-5">
+                <div className="mt-4">
                   {item.href ? (
-                    <Link href={item.href} className="text-primary text-sm font-medium hover:underline inline-flex items-center gap-1">
-                      Learn more →
+                    <Link href={item.href} className="text-primary text-[13px] font-medium hover:underline inline-flex items-center gap-1">
+                      Learn more <ArrowRight className="w-3.5 h-3.5" />
                     </Link>
                   ) : (
-                    <span className="text-muted-foreground/60 text-sm font-medium inline-flex items-center gap-1">
-                      Learn more →
+                    <span className="text-muted-foreground/60 text-[13px] font-medium inline-flex items-center gap-1">
+                      Learn more <ArrowRight className="w-3.5 h-3.5" />
                     </span>
                   )}
                 </div>
@@ -483,42 +477,36 @@ export default function AboutContent() {
           </div>
         </motion.div>
 
-        {/* ── Who It's For ── */}
-        <motion.div variants={itemVariants} className="mb-20">
-          <div className="flex items-center gap-2 mb-4">
+        {/* ── Who It's For (compact) ── */}
+        <motion.div variants={itemVariants} className="mb-16">
+          <div className="flex items-center gap-2 mb-3">
             <span className="w-2 h-2 rounded-full bg-primary" />
-            <span className="text-xs font-bold tracking-[0.18em] uppercase text-primary">
+            <span className="text-[11px] font-bold tracking-[0.18em] uppercase text-primary">
               Who It's For
             </span>
           </div>
-          <h2
-            className="text-4xl md:text-5xl font-extrabold mb-4 tracking-tight text-foreground"
-            style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}
-          >
+          <h2 className="text-xl sm:text-2xl font-bold mb-2 tracking-tight text-foreground font-display">
             Built for every career stage
           </h2>
-          <p className="text-muted-foreground text-lg mb-10">
+          <p className="text-muted-foreground text-sm mb-8">
             Whether you're starting out or taking your next big step, Gohyred is built around you.
           </p>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             {whoItsFor.map((item, index) => (
               <div
                 key={index}
                 className="bg-card dark:bg-card/20 border border-border/60 dark:border-border/40
-                           rounded-2xl p-6 flex flex-col"
+                           rounded-2xl p-5 flex flex-col hover:shadow-md transition-shadow"
               >
-                <div className="w-11 h-11 bg-primary/10 dark:bg-primary/15 rounded-xl flex items-center
-                                justify-center mb-5 text-primary">
-                  <item.icon className="w-5 h-5" />
+                <div className="w-9 h-9 bg-primary/10 dark:bg-primary/15 rounded-lg flex items-center
+                                justify-center mb-4 text-primary">
+                  <item.icon className="w-[18px] h-[18px]" />
                 </div>
-                <h3
-                  className="text-base font-bold mb-2 text-foreground"
-                  style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}
-                >
+                <h3 className="text-sm font-bold mb-1.5 text-foreground font-display">
                   {item.title}
                 </h3>
-                <p className="text-muted-foreground text-sm leading-relaxed">
+                <p className="text-muted-foreground text-[13px] leading-relaxed">
                   {item.description}
                 </p>
               </div>
@@ -526,35 +514,153 @@ export default function AboutContent() {
           </div>
         </motion.div>
 
-        {/* ── What We Do ── */}
-        <motion.div variants={itemVariants} className="mb-20">
-          <h2
-            className="text-3xl font-bold mb-10 text-center text-foreground"
-            style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}
-          >
+        {/* ── Jobs from everywhere, in one place (original source logos) ── */}
+        <motion.div variants={itemVariants} className="mb-16">
+          <div className="flex items-center gap-2 mb-3">
+            <span className="w-2 h-2 rounded-full bg-primary" />
+            <span className="text-[11px] font-bold tracking-[0.18em] uppercase text-primary">
+              Sources
+            </span>
+          </div>
+          <h2 className="text-xl sm:text-2xl font-bold mb-2 tracking-tight text-foreground font-display">
+            Jobs from everywhere, in one place
+          </h2>
+          <p className="text-muted-foreground text-sm mb-8 max-w-2xl">
+            Gohyred brings opportunities together from the platforms you already trust —
+            so you search once instead of ten times.
+          </p>
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-7 gap-3">
+            {JOB_SOURCES.map((source) => (
+              <div
+                key={source.key}
+                className="flex flex-col items-center gap-2.5 bg-card dark:bg-card/20
+                           border border-border/60 dark:border-border/40 rounded-xl px-3 py-4
+                           hover:border-primary/30 hover:shadow-sm transition-all"
+              >
+                <SourceLogo source={source.key} size={28} decorative />
+                <span className="text-xs font-medium text-foreground text-center leading-tight">
+                  {source.label}
+                </span>
+              </div>
+            ))}
+          </div>
+        </motion.div>
+
+        {/* ── Startup Radar feature block ── */}
+        <motion.div variants={itemVariants} className="mb-16">
+          <div className="relative overflow-hidden bg-card dark:bg-card/30 border border-border/60
+                          dark:border-border/40 rounded-3xl shadow-sm">
+            {/* Very light tint + glow line */}
+            <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-primary/40 to-transparent" />
+            <div className="absolute inset-0 bg-gradient-to-br from-primary/[0.04] to-transparent pointer-events-none" />
+
+            <div className="relative z-10 flex flex-col lg:flex-row items-center gap-8 p-7 sm:p-10">
+              {/* Copy */}
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center gap-2 mb-3">
+                  <span className="w-2 h-2 rounded-full bg-primary" />
+                  <span className="text-[11px] font-bold tracking-[0.18em] uppercase text-primary">
+                    Startup Radar
+                  </span>
+                </div>
+                <h2 className="text-xl sm:text-2xl font-bold mb-3 tracking-tight text-foreground font-display">
+                  Discover fast-growing startups before anyone else
+                </h2>
+                <p className="text-muted-foreground text-sm leading-relaxed mb-6 max-w-lg">
+                  An interactive map of emerging companies and tech corridors — explore startup
+                  opportunities, see who's actively hiring, and reach official career pages
+                  directly.
+                </p>
+
+                <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2.5 mb-7">
+                  {[
+                    'Interactive startup map & directory',
+                    'Filter by funding stage and hiring status',
+                    'Emerging companies across tech hubs',
+                    'Direct links to official career pages',
+                  ].map((point) => (
+                    <li key={point} className="flex items-start gap-2 text-[13px] text-foreground/90">
+                      <Check className="w-3.5 h-3.5 text-primary mt-0.5 shrink-0" />
+                      {point}
+                    </li>
+                  ))}
+                </ul>
+
+                <Link
+                  href="/startup-radar"
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-primary
+                             text-white font-semibold text-[13px] hover:opacity-90 transition-opacity"
+                >
+                  Open Startup Radar <ArrowRight className="w-4 h-4" />
+                </Link>
+              </div>
+
+              {/* Visual mini-panel (static, mirrors the live map's language) */}
+              <div className="flex-1 w-full max-w-sm">
+                <div className="bg-card border border-border/60 rounded-2xl p-5 shadow-lg relative overflow-hidden">
+                  <div className="absolute inset-0 bg-gradient-to-br from-primary/[0.05] via-transparent to-emerald-500/[0.04] pointer-events-none" />
+                  <div className="relative z-10">
+                    <div className="flex items-center justify-between mb-4">
+                      <div className="flex items-center gap-2">
+                        <Radar className="w-4 h-4 text-primary" />
+                        <span className="text-xs font-bold text-foreground">Startup Radar</span>
+                      </div>
+                      <span className="text-[10px] text-muted-foreground">Delhi NCR · Live</span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2.5 mb-4">
+                      {[
+                        { icon: MapPin, label: 'Tech corridors', value: '5' },
+                        { icon: TrendingUp, label: 'Startups mapped', value: '350+' },
+                        { icon: Zap, label: 'Actively hiring', value: 'Live' },
+                        { icon: Check, label: 'Direct career links', value: '100%' },
+                      ].map((cell) => (
+                        <div key={cell.label} className="rounded-xl border border-border/50 bg-muted/20 px-3 py-2.5">
+                          <cell.icon className="w-3.5 h-3.5 text-primary mb-1.5" />
+                          <p className="text-sm font-bold text-foreground leading-none">{cell.value}</p>
+                          <p className="text-[10px] text-muted-foreground mt-1">{cell.label}</p>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="flex items-center gap-2 rounded-xl border border-border/50 bg-background/60 px-3 py-2">
+                      <Search className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+                      <span className="text-[11px] text-muted-foreground">Search startups, sectors, corridors…</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </motion.div>
+
+        {/* ── What We Do (compact) ── */}
+        <motion.div variants={itemVariants} className="mb-16">
+          <h2 className="text-xl sm:text-2xl font-bold mb-8 text-center text-foreground font-display">
             What We Do
           </h2>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
 
             {/* Unified Job Search */}
-            <div className="bg-card dark:bg-card/30 backdrop-blur-sm border border-border/80
-                            dark:border-border/50 rounded-3xl p-8 shadow-sm flex flex-col justify-between">
+            <div className="bg-card dark:bg-card/30 border border-border/60
+                            dark:border-border/40 rounded-2xl p-6 shadow-sm flex flex-col justify-between">
               <div>
-                <div className="w-12 h-12 bg-primary/10 rounded-xl flex items-center justify-center mb-6 text-primary">
-                  <Layers className="w-6 h-6" />
+                <div className="w-9 h-9 bg-primary/10 rounded-lg flex items-center justify-center mb-4 text-primary">
+                  <Layers className="w-[18px] h-[18px]" />
                 </div>
-                <h3 className="text-xl font-bold mb-3 text-foreground" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
+                <h3 className="text-base font-bold mb-2 text-foreground font-display">
                   Unified Job Search
                 </h3>
-                <p className="text-muted-foreground leading-relaxed mb-6">
+                <p className="text-muted-foreground text-[13px] leading-relaxed mb-4">
                   Explore opportunities from multiple trusted job portals and company career pages,
                   all from one place.
                 </p>
               </div>
-              <ul className="space-y-2">
+              <ul className="space-y-1.5">
                 {['Jobs from multiple trusted sources', 'Real-time opportunity discovery', 'Smart filtering and search'].map((it) => (
-                  <li key={it} className="flex items-center gap-2 text-sm text-muted-foreground">
-                    <Check className="w-4 h-4 text-primary flex-shrink-0" />
+                  <li key={it} className="flex items-center gap-2 text-[13px] text-muted-foreground">
+                    <Check className="w-3.5 h-3.5 text-primary flex-shrink-0" />
                     {it}
                   </li>
                 ))}
@@ -562,24 +668,24 @@ export default function AboutContent() {
             </div>
 
             {/* AI Resume Matching */}
-            <div className="bg-card dark:bg-card/30 backdrop-blur-sm border border-border/80
-                            dark:border-border/50 rounded-3xl p-8 shadow-sm flex flex-col justify-between">
+            <div className="bg-card dark:bg-card/30 border border-border/60
+                            dark:border-border/40 rounded-2xl p-6 shadow-sm flex flex-col justify-between">
               <div>
-                <div className="w-12 h-12 bg-primary/10 rounded-xl flex items-center justify-center mb-6 text-primary">
-                  <Lightbulb className="w-6 h-6" />
+                <div className="w-9 h-9 bg-primary/10 rounded-lg flex items-center justify-center mb-4 text-primary">
+                  <Lightbulb className="w-[18px] h-[18px]" />
                 </div>
-                <h3 className="text-xl font-bold mb-3 text-foreground" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
+                <h3 className="text-base font-bold mb-2 text-foreground font-display">
                   AI Resume Matching
                 </h3>
-                <p className="text-muted-foreground leading-relaxed mb-6">
+                <p className="text-muted-foreground text-[13px] leading-relaxed mb-4">
                   Our AI analyzes your resume, understands your skills, and surfaces roles that
                   genuinely match your profile.
                 </p>
               </div>
-              <ul className="space-y-2">
+              <ul className="space-y-1.5">
                 {['Intelligent skill matching', 'Personalized recommendations', 'Better job relevance'].map((it) => (
-                  <li key={it} className="flex items-center gap-2 text-sm text-muted-foreground">
-                    <Check className="w-4 h-4 text-primary flex-shrink-0" />
+                  <li key={it} className="flex items-center gap-2 text-[13px] text-muted-foreground">
+                    <Check className="w-3.5 h-3.5 text-primary flex-shrink-0" />
                     {it}
                   </li>
                 ))}
@@ -587,23 +693,23 @@ export default function AboutContent() {
             </div>
 
             {/* Interactive Startup Radar */}
-            <div className="bg-card dark:bg-card/30 backdrop-blur-sm border border-border/80
-                            dark:border-border/50 rounded-3xl p-8 shadow-sm flex flex-col justify-between">
+            <div className="bg-card dark:bg-card/30 border border-border/60
+                            dark:border-border/40 rounded-2xl p-6 shadow-sm flex flex-col justify-between">
               <div>
-                <div className="w-12 h-12 bg-primary/10 rounded-xl flex items-center justify-center mb-6 text-primary">
-                  <Radar className="w-6 h-6" />
+                <div className="w-9 h-9 bg-primary/10 rounded-lg flex items-center justify-center mb-4 text-primary">
+                  <Radar className="w-[18px] h-[18px]" />
                 </div>
-                <h3 className="text-xl font-bold mb-3 text-foreground" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
+                <h3 className="text-base font-bold mb-2 text-foreground font-display">
                   Startup Radar Map
                 </h3>
-                <p className="text-muted-foreground leading-relaxed mb-6">
+                <p className="text-muted-foreground text-[13px] leading-relaxed mb-4">
                   Discover fast-growing startups across tech hubs. Filter by funding stage, office locations, and live hiring openings.
                 </p>
               </div>
-              <ul className="space-y-2">
+              <ul className="space-y-1.5">
                 {['Interactive geo-cluster mapping', 'Funding stage & hiring filters', 'Direct official career links'].map((it) => (
-                  <li key={it} className="flex items-center gap-2 text-sm text-muted-foreground">
-                    <Check className="w-4 h-4 text-primary flex-shrink-0" />
+                  <li key={it} className="flex items-center gap-2 text-[13px] text-muted-foreground">
+                    <Check className="w-3.5 h-3.5 text-primary flex-shrink-0" />
                     {it}
                   </li>
                 ))}
@@ -613,48 +719,39 @@ export default function AboutContent() {
           </div>
         </motion.div>
 
-        {/* ── Mission & Vision ── */}
-        <motion.div variants={itemVariants} className="grid grid-cols-1 md:grid-cols-2 gap-8 mb-20">
-          <div className="bg-card dark:bg-card/30 backdrop-blur-sm border border-border/80
-                          dark:border-border/50 rounded-3xl p-10 shadow-sm">
-            <h2
-              className="text-3xl font-bold mb-4 gradient-brand-text inline-block"
-              style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}
-            >
+        {/* ── Mission & Vision (compact) ── */}
+        <motion.div variants={itemVariants} className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-16">
+          <div className="bg-card dark:bg-card/30 border border-border/60
+                          dark:border-border/40 rounded-2xl p-7 shadow-sm">
+            <h2 className="text-base font-bold mb-2.5 gradient-brand-text inline-block font-display">
               Our Mission
             </h2>
-            <p className="text-muted-foreground text-lg leading-relaxed">
-              To simplify the job search process by bringing trusted opportunities, smart tools,
-              and AI-powered insights into one reliable platform.
+            <p className="text-muted-foreground text-sm leading-relaxed">
+              To simplify the job search by bringing trusted opportunities, smart tools, and
+              AI-powered insights together in one reliable platform.
             </p>
           </div>
-          <div className="bg-card dark:bg-card/30 backdrop-blur-sm border border-border/80
-                          dark:border-border/50 rounded-3xl p-10 shadow-sm">
-            <h2
-              className="text-3xl font-bold mb-4 gradient-brand-text inline-block"
-              style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}
-            >
+          <div className="bg-card dark:bg-card/30 border border-border/60
+                          dark:border-border/40 rounded-2xl p-7 shadow-sm">
+            <h2 className="text-base font-bold mb-2.5 gradient-brand-text inline-block font-display">
               Our Vision
             </h2>
-            <p className="text-muted-foreground text-lg leading-relaxed">
-              To become the most trusted destination for job discovery worldwide — helping people
-              find meaningful work and build better careers.
+            <p className="text-muted-foreground text-sm leading-relaxed">
+              To become the most trusted destination for job discovery — helping people find
+              meaningful work and build better careers.
             </p>
           </div>
         </motion.div>
 
-        {/* ── Why Choose Gohyred ── */}
-        <motion.div variants={itemVariants} className="mb-20">
-          <div className="flex items-center gap-2 mb-4">
+        {/* ── Why Choose Gohyred (compact) ── */}
+        <motion.div variants={itemVariants} className="mb-16">
+          <div className="flex items-center gap-2 mb-3">
             <span className="w-2 h-2 rounded-full bg-primary" />
-            <span className="text-xs font-bold tracking-[0.18em] uppercase text-primary">
+            <span className="text-[11px] font-bold tracking-[0.18em] uppercase text-primary">
               Why Choose Gohyred
             </span>
           </div>
-          <h2
-            className="text-4xl md:text-5xl font-extrabold mb-10 tracking-tight text-foreground"
-            style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}
-          >
+          <h2 className="text-xl sm:text-2xl font-bold mb-8 tracking-tight text-foreground font-display">
             Why choose Gohyred?
           </h2>
 
@@ -666,22 +763,19 @@ export default function AboutContent() {
                 return (
                   <div
                     key={index}
-                    className={`p-7 flex flex-col
+                    className={`p-5 flex flex-col
                       ${!isLastRow ? 'border-b border-border/50 dark:border-border/30' : ''}
                       ${!isLastCol ? 'lg:border-r border-border/50 dark:border-border/30' : ''}
                       hover:bg-muted/30 dark:hover:bg-muted/10 transition-colors`}
                   >
-                    <div className="w-11 h-11 bg-primary/10 dark:bg-primary/15 rounded-xl flex
-                                    items-center justify-center mb-5 text-primary">
-                      <item.icon className="w-5 h-5" />
+                    <div className="w-9 h-9 bg-primary/10 dark:bg-primary/15 rounded-lg flex
+                                    items-center justify-center mb-3.5 text-primary">
+                      <item.icon className="w-[18px] h-[18px]" />
                     </div>
-                    <h3
-                      className="text-base font-bold mb-2 text-foreground"
-                      style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}
-                    >
+                    <h3 className="text-sm font-bold mb-1.5 text-foreground font-display">
                       {item.title}
                     </h3>
-                    <p className="text-muted-foreground text-sm leading-relaxed">
+                    <p className="text-muted-foreground text-[13px] leading-relaxed">
                       {item.description}
                     </p>
                   </div>
@@ -691,38 +785,42 @@ export default function AboutContent() {
           </div>
         </motion.div>
 
-        {/* ── CTA Banner ── */}
-        <motion.div variants={itemVariants} className="mb-8">
+        {/* ── Meet the Team (admin-managed, server-rendered) ── */}
+        {teamSection && (
+          <motion.div variants={itemVariants} className="mb-16">
+            {teamSection}
+          </motion.div>
+        )}
+
+        {/* ── CTA Banner (compact) ── */}
+        <motion.div variants={itemVariants} className="mt-16 mb-8">
           <div className="relative overflow-hidden bg-card dark:bg-card/30 border border-border/70
-                          dark:border-border/50 rounded-3xl px-8 py-14 text-center shadow-sm">
+                          dark:border-border/50 rounded-3xl px-8 py-12 text-center shadow-sm">
             {/* Glow line */}
             <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-primary/50 to-transparent" />
             <div className="absolute inset-0 bg-gradient-to-b from-primary/5 to-transparent pointer-events-none" />
 
             <div className="relative z-10">
-              <h2
-                className="text-4xl md:text-5xl font-extrabold mb-4 tracking-tight text-foreground"
-                style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}
-              >
+              <h2 className="text-xl sm:text-2xl font-bold mb-3 tracking-tight text-foreground font-display">
                 Ready to find your dream job?
               </h2>
-              <p className="text-muted-foreground text-lg max-w-xl mx-auto mb-8 leading-relaxed">
+              <p className="text-muted-foreground text-sm max-w-xl mx-auto mb-7 leading-relaxed">
                 Discover relevant opportunities, build a stronger profile, and take control of your
                 career journey with Gohyred.
               </p>
-              <div className="flex flex-wrap justify-center gap-4">
+              <div className="flex flex-wrap justify-center gap-3">
                 <Link
                   href="/jobs"
-                  className="inline-flex items-center gap-2 px-7 py-3 rounded-full bg-primary
-                             text-white font-semibold text-sm hover:opacity-90 transition-opacity"
+                  className="inline-flex items-center gap-2 px-6 py-2.5 rounded-full bg-primary
+                             text-white font-semibold text-[13px] hover:opacity-90 transition-opacity"
                 >
                   Explore Jobs <ArrowRight className="w-4 h-4" />
                 </Link>
                 {!isSignedIn && (
                   <Link
                     href="/sign-up"
-                    className="inline-flex items-center gap-2 px-7 py-3 rounded-full border
-                               border-border/80 text-foreground font-semibold text-sm
+                    className="inline-flex items-center gap-2 px-6 py-2.5 rounded-full border
+                               border-border/80 text-foreground font-semibold text-[13px]
                                hover:bg-muted/40 dark:hover:bg-muted/20 transition-colors"
                   >
                     Create Free Account

@@ -30,9 +30,9 @@ type NavLink = {
 
 const navLinks: NavLink[] = [
   { href: '/', label: 'Home' },
+  { href: '/about', label: 'About' },
   { href: '/jobs', label: 'Browse Jobs' },
   { href: '/startup-radar', label: 'Startup Radar' },
-  { href: '/about', label: 'About' },
   { href: '/pricing', label: 'Pricing' },
   { href: '/blog', label: 'Blog' },
 ];
@@ -405,7 +405,21 @@ export default function Navbar({ hideLogoOnDesktop = false }: { hideLogoOnDeskto
                   Home
                 </Link>
 
-                {/* 2. Browse Jobs Link */}
+                {/* 2. About Link */}
+                <Link
+                  href="/about"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className={cn(
+                    'px-4 py-3 rounded-xl text-base font-medium transition-all duration-200',
+                    pathname === '/about'
+                      ? 'text-primary bg-primary/10'
+                      : 'text-muted-foreground hover:text-foreground hover:bg-accent'
+                  )}
+                >
+                  About
+                </Link>
+
+                {/* 3. Browse Jobs Link */}
                 <Link
                   href="/jobs"
                   onClick={() => setMobileMenuOpen(false)}
@@ -419,7 +433,7 @@ export default function Navbar({ hideLogoOnDesktop = false }: { hideLogoOnDeskto
                   Browse Jobs
                 </Link>
 
-                {/* 3. Startup Radar Link */}
+                {/* 4. Startup Radar Link */}
                 <Link
                   href="/startup-radar"
                   onClick={() => setMobileMenuOpen(false)}
@@ -431,20 +445,6 @@ export default function Navbar({ hideLogoOnDesktop = false }: { hideLogoOnDeskto
                   )}
                 >
                   Startup Radar
-                </Link>
-
-                {/* 4. About Link */}
-                <Link
-                  href="/about"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className={cn(
-                    'px-4 py-3 rounded-xl text-base font-medium transition-all duration-200',
-                    pathname === '/about'
-                      ? 'text-primary bg-primary/10'
-                      : 'text-muted-foreground hover:text-foreground hover:bg-accent'
-                  )}
-                >
-                  About
                 </Link>
 
                 {/* 5. Pricing Link */}
