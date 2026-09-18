@@ -581,7 +581,7 @@ export default function StartupMap({
       <div ref={mapRef} className="w-full h-full" />
       <div className="absolute inset-0 z-[400] pointer-events-none shadow-[inset_0_0_24px_rgba(0,0,0,0.06)] dark:shadow-[inset_0_0_32px_rgba(0,0,0,0.4)]" />
 
-      <div className={cn('absolute left-2 sm:left-3 z-[1000] flex items-center gap-1 sm:gap-2 pr-0.5 transition-all duration-200 pointer-events-auto max-w-[calc(100%-16px)] sm:max-w-none overflow-x-auto overscroll-x-contain scrollbar-none', showFilters ? 'top-[145px] md:top-[115px]' : 'top-2 sm:top-3')}>
+      <div className={cn('absolute left-2 sm:left-3 z-[1000] flex items-center gap-1 sm:gap-2 px-1 py-0.5 -my-0.5 transition-all duration-200 pointer-events-auto max-w-[calc(100%-16px)] sm:max-w-none overflow-x-auto overscroll-x-contain scrollbar-none', showFilters ? 'top-[145px] md:top-[115px]' : 'top-2 sm:top-3')}>
         <div className="backdrop-blur-md bg-background/90 dark:bg-[#0B0F17]/90 px-2 sm:px-2.5 py-0.5 sm:py-1.5 text-[10px] sm:text-xs font-medium border border-border/80 dark:border-white/10 rounded-lg sm:rounded-xl shadow-xs flex items-center shrink-0 whitespace-nowrap h-6 sm:h-7">
           <span className="text-foreground dark:text-[#F5F7FA] font-semibold tabular-nums">{startups.length}</span>
           <span className="hidden sm:inline text-muted-foreground dark:text-[#D7DCE5] ml-1">startups on map</span>

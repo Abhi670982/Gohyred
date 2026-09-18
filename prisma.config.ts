@@ -7,7 +7,7 @@ export default defineConfig({
     path: "prisma/migrations",
   },
   datasource: {
-    // DIRECT_URL bypasses PgBouncer for Prisma Migrate (required for DDL)
-    url: process.env["DIRECT_URL"]!,
+    // Prefer DIRECT_URL (direct port 5432) for Prisma Migrate / DDL operations
+    url: process.env["DIRECT_URL"] || process.env["DATABASE_URL"]!,
   },
 });

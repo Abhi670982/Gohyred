@@ -29,6 +29,7 @@ import {
   CreditCard,
   Clock,
   MapPin,
+  Megaphone,
 } from "lucide-react";
 import { GohyredLogo } from "@/components/ui/gohyred-logo";
 
@@ -75,6 +76,7 @@ export default function AdminLayoutClient({ children, adminUser }: AdminLayoutCl
   // Sidebar links
   const links = [
     { name: "Dashboard", href: "/admin/dashboard", icon: LayoutDashboard },
+    { name: "Promotions & Ads", href: "/admin/advertising", icon: Megaphone },
     { name: "Users", href: "/admin/users", icon: Users },
     { name: "Pro Waitlist", href: "/admin/waitlist", icon: Clock },
     { name: "Admins", href: "/admin/admins", icon: Shield },

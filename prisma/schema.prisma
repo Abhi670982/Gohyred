@@ -1153,6 +1153,7 @@ model AdvertisingRequest {
 
   // Campaign
   placement       String             @default("both") // "startup-radar" | "jobs" | "both"
+  slot            PromotionSlot?
   startDate       DateTime
   endDate         DateTime
 
@@ -1171,10 +1172,23 @@ model AdvertisingRequest {
   @@index([status])
   @@index([createdAt])
   @@index([status, startDate, endDate])
+  @@index([slot, status])
   @@map("advertising_requests")
 }
 
+enum PromotionSlot {
+  TOP_SLOT_1
+  TOP_SLOT_2
+  BOTTOM_SLOT_1
+  BOTTOM_SLOT_2
+  BOTTOM_SLOT_3
+  FIND_JOBS
+  FIND_JOBS_1
+  FIND_JOBS_2
+}
+
 enum AdStatus {
+  DRAFT
   PENDING
   APPROVED
   REJECTED

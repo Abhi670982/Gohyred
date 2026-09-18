@@ -44,8 +44,9 @@ import {
 } from '@/lib/api-helper';
 import { ResumePromptModal } from '@/components/resume-prompt-modal';
 import QuickQuestionsCard from '@/components/quick-questions-card';
-import RotatingAdCard from '@/components/advertising/rotating-ad-card';
-
+import FindJobsPromotionCard, { FindJobsPromotion } from '@/components/advertising/find-jobs-promotion-card';
+import FindJobsPromotionPlaceholder from '@/components/advertising/find-jobs-promotion-placeholder';
+import AdRequestForm from '@/components/advertising/ad-request-form';
 
 const EXPERIENCE_LEVELS = [
   { label: 'Entry Level', value: 'entry' },
@@ -204,8 +205,8 @@ export default function JobsPage() {
   const [totalPortalJobsCount, setTotalPortalJobsCount] = useState(0);
   const [savedJobIds, setSavedJobIds] = useState<Set<string>>(new Set());
   const [appliedJobIds, setAppliedJobIds] = useState<Set<string>>(new Set());
-  const [activeAds, setActiveAds] = useState<any[]>([]);
-
+  const [findJobsAds, setFindJobsAds] = useState<(FindJobsPromotion | null)[]>([]);
+  const [adRequestFormOpen, setAdRequestFormOpen] = useState(false);
   // Pagination states
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
@@ -815,15 +816,29 @@ export default function JobsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Fetch active advertisements (non-blocking, independent of auth)
+  // Fetch active Find Jobs brand promotions (Position 1 -> FIND_JOBS_1, Position 2 -> FIND_JOBS_2)
   useEffect(() => {
-    fetch('/api/advertising/active')
+    fetch('/api/advertising/active?placement=jobs')
       .then((r) => r.json())
-      .then((d) => { if (d.success && Array.isArray(d.data)) setActiveAds(d.data); })
+      .then((d) => {
+        if (d.success && Array.isArray(d.data)) {
+          const promo1: FindJobsPromotion | null = d.data[0] || null;
+          let promo2: FindJobsPromotion | null = d.data[1] || null;
+
+          // Strictly deduplicate by company/brand name to ensure different brands
+          if (promo1 && promo2) {
+            const brand1 = (promo1.companyName || '').trim().toLowerCase();
+            const brand2 = (promo2.companyName || '').trim().toLowerCase();
+            if (brand1 && brand1 === brand2) {
+              promo2 = null; // Position 2 reverts to Free Slot placeholder
+            }
+          }
+
+          setFindJobsAds([promo1, promo2]);
+        }
+      })
       .catch(() => {});
   }, []);
-
-
   // 3. Build search params, update browser URL, and trigger fetch
   function handleFilterChange(page = currentPage, qOverride?: string, locOverride?: string, isManual = false) {
     if (isRestricted && page > 2) return;
@@ -1761,15 +1776,30 @@ export default function JobsPage() {
                                 onSavedToggle={handleSavedToggle}
                                 onLimitReached={handleLimitReached}
                               />
-                              {i === 4 && displayedJobsSlice.length > 5 && (
-                                <div className="w-full">
-                                  <RotatingAdCard ads={activeAds} placement="jobs" />
-                                </div>
+                              {/* Position 1: FIND_JOBS_1 (Promo A or Free Slot) — inserted after Job 4 / current position */}
+                              {((displayedJobsSlice.length > 4 && i === 3) ||
+                                (displayedJobsSlice.length <= 4 && i === displayedJobsSlice.length - 1)) && (
+                                findJobsAds[0] ? (
+                                  <FindJobsPromotionCard promotion={findJobsAds[0]} index={i + 1} />
+                                ) : (
+                                  <FindJobsPromotionPlaceholder
+                                    onOpenRequestForm={() => setAdRequestFormOpen(true)}
+                                    index={i + 1}
+                                  />
+                                )
                               )}
-                              {i === 10 && displayedJobsSlice.length > 15 && (
-                                <div className="w-full">
-                                  <RotatingAdCard ads={activeAds} placement="jobs" />
-                                </div>
+
+                              {/* Position 2: FIND_JOBS_2 (Promo B or Free Slot) — inserted after 15th job (i === 14) */}
+                              {((displayedJobsSlice.length > 15 && i === 14) ||
+                                (displayedJobsSlice.length <= 15 && i === displayedJobsSlice.length - 1)) && (
+                                findJobsAds[1] ? (
+                                  <FindJobsPromotionCard promotion={findJobsAds[1]} index={i + 2} />
+                                ) : (
+                                  <FindJobsPromotionPlaceholder
+                                    onOpenRequestForm={() => setAdRequestFormOpen(true)}
+                                    index={i + 2}
+                                  />
+                                )
                               )}
                             </React.Fragment>
                           ))}
@@ -1952,8 +1982,8 @@ export default function JobsPage() {
       {/* Quick Questions Feedback */}
       <QuickQuestionsCard page="jobs" />
 
-
-
+      {/* Ad Request Form Modal */}
+      <AdRequestForm open={adRequestFormOpen} onClose={() => setAdRequestFormOpen(false)} />
     </>
   );
 }
