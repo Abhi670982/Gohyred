@@ -1,42 +1,51 @@
 'use client';
 
 import { useEffect } from 'react';
-import { X, Check, MapPin, Building2, SlidersHorizontal } from 'lucide-react';
+import { X, MapPin, Building2, Rocket, SlidersHorizontal } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { cn } from '@/lib/utils';
 import { AREAS } from './location-dropdown';
-import { HIRING_FILTERS } from './startup-filters';
+import FilterDropdown from './filter-dropdown';
 
 interface StartupFiltersDrawerProps {
   open: boolean;
   onClose: () => void;
   selectedArea: string;
-  selectedHiring: string;
-  hasActiveFilters: boolean;
+  selectedSector: string;
+  selectedStage: string;
+  sectors: { label: string; value: string }[];
+  stages: { label: string; value: string }[];
   onAreaChange: (value: string) => void;
-  onHiringChange: (value: string) => void;
+  onSectorChange: (value: string) => void;
+  onStageChange: (value: string) => void;
   onClearAll: () => void;
 }
 
 /**
- * Mobile-only bottom sheet that exposes the SAME Startup Radar filters that
- * already exist on the page (Area + Startup Type). Opening it is a UI-only
- * operation — applied changes flow through the existing client-side filter
- * pipeline; no additional requests or state are created.
+ * Mobile-only bottom sheet for the Startup Radar secondary filters
+ * (Area / Sector / Stage). Applied changes flow through the existing
+ * client-side filter pipeline — no duplicate state or requests.
  */
 export default function StartupFiltersDrawer({
   open,
   onClose,
   selectedArea,
-  selectedHiring,
+  selectedSector,
+  selectedStage,
+  sectors,
+  stages,
   onAreaChange,
-  onHiringChange,
+  onSectorChange,
+  onStageChange,
   onClearAll,
 }: StartupFiltersDrawerProps) {
   useEffect(() => {
     if (!open) return;
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key !== 'Escape') return;
+      // Defer to an open nested dropdown so the first Esc closes just it.
+      const nestedOpen = document.querySelector('[data-radar-nested="true"]');
+      if (nestedOpen) return;
+      onClose();
     };
     document.addEventListener('keydown', handleKey);
     const prevOverflow = document.body.style.overflow;
@@ -51,7 +60,8 @@ export default function StartupFiltersDrawer({
 
   const activeCount =
     (selectedArea !== 'All Areas' ? 1 : 0) +
-    (selectedHiring === 'Hiring Now' ? 1 : 0);
+    (selectedSector !== 'All Sectors' ? 1 : 0) +
+    (selectedStage !== 'All Stages' ? 1 : 0);
 
   return (
     <>
@@ -103,70 +113,52 @@ export default function StartupFiltersDrawer({
               <MapPin className="w-3 h-3 text-primary" />
               Area
             </p>
-            <div role="radiogroup" aria-label="Area" className="grid grid-cols-1 gap-1">
-              {AREAS.map(area => {
-                const isSelected = selectedArea === area.value;
-                return (
-                  <button
-                    key={area.value}
-                    type="button"
-                    role="radio"
-                    aria-checked={isSelected}
-                    onClick={() => onAreaChange(area.value)}
-                    className={cn(
-                      'w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-[13px] font-medium text-left border transition-all cursor-pointer',
-                      'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
-                      isSelected
-                        ? 'bg-primary/10 text-primary dark:text-[#38bdf8] border-primary/30 shadow-xs font-semibold'
-                        : 'border-border/60 dark:border-white/10 bg-card/50 dark:bg-zinc-900/60 text-muted-foreground dark:text-[#F5F7FA] hover:border-border hover:text-foreground dark:hover:bg-white/5'
-                    )}
-                  >
-                    <span
-                      className={cn(
-                        'w-4 h-4 rounded-full border flex items-center justify-center flex-shrink-0 transition-colors',
-                        isSelected
-                          ? 'bg-primary border-primary text-primary-foreground'
-                          : 'border-border/60 dark:border-white/20'
-                      )}
-                    >
-                      {isSelected && <Check className="w-2.5 h-2.5" />}
-                    </span>
-                    <span className={isSelected ? 'font-semibold' : ''}>{area.label}</span>
-                  </button>
-                );
-              })}
-            </div>
+            <FilterDropdown
+              label="Area"
+              icon={MapPin}
+              options={AREAS}
+              selectedValue={selectedArea}
+              onChange={onAreaChange}
+              defaultLabel="All Areas"
+              defaultValue="All Areas"
+              className="h-8.5 rounded-lg text-xs"
+            />
           </section>
 
-          {/* Startup Type */}
+          {/* Sector */}
           <section>
             <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground dark:text-[#D7DCE5] mb-2 flex items-center gap-1.5">
               <Building2 className="w-3 h-3 text-primary" />
-              Startup Type
+              Sector
             </p>
-            <div role="radiogroup" aria-label="Startup type" className="grid grid-cols-2 gap-2">
-              {HIRING_FILTERS.map(opt => {
-                const isSelected = selectedHiring === opt;
-                return (
-                  <button
-                    key={opt}
-                    type="button"
-                    role="radio"
-                    aria-checked={isSelected}
-                    onClick={() => onHiringChange(opt)}
-                    className={cn(
-                      'px-3 py-2.5 rounded-xl text-[13px] font-medium border text-center transition-all cursor-pointer',
-                      'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
-                      isSelected
-                        ? 'bg-primary/10 text-primary dark:text-[#38bdf8] border-primary/30 shadow-xs font-semibold'
-                        : 'border-border/60 dark:border-white/10 bg-card/50 dark:bg-zinc-900/60 text-muted-foreground dark:text-[#F5F7FA] hover:border-border hover:text-foreground dark:hover:bg-white/5'
-                    )}
-                  >
-                    {opt}
-                  </button>
-                );
-              })}
-            </div>
+            <FilterDropdown
+              label="Sector"
+              icon={Building2}
+              options={sectors}
+              selectedValue={selectedSector}
+              onChange={onSectorChange}
+              defaultLabel="All Sectors"
+              defaultValue="All Sectors"
+              className="h-8.5 rounded-lg text-xs"
+            />
+          </section>
+
+          {/* Stage */}
+          <section>
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground dark:text-[#D7DCE5] mb-2 flex items-center gap-1.5">
+              <Rocket className="w-3 h-3 text-primary" />
+              Stage
+            </p>
+            <FilterDropdown
+              label="Stage"
+              icon={Rocket}
+              options={stages}
+              selectedValue={selectedStage}
+              onChange={onStageChange}
+              defaultLabel="All Stages"
+              defaultValue="All Stages"
+              className="h-8.5 rounded-lg text-xs"
+            />
           </section>
         </div>
 
@@ -182,7 +174,7 @@ export default function StartupFiltersDrawer({
             }}
             className="h-9 rounded-xl text-xs font-medium flex-1 border-border/70 dark:border-white/10 text-foreground dark:text-[#F5F7FA] dark:hover:bg-white/5 touch-auto"
           >
-            Clear all
+            Clear Filters
           </Button>
           <Button
             type="button"
@@ -190,7 +182,7 @@ export default function StartupFiltersDrawer({
             onClick={onClose}
             className="h-9 rounded-xl text-xs font-semibold flex-[1.6] gradient-brand text-white border-0 shadow-xs touch-auto"
           >
-            Apply filters
+            Apply
           </Button>
         </div>
       </div>
