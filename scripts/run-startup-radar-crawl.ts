@@ -48,6 +48,12 @@ const isDryRun = !args.includes("--write") && !args.includes("--no-dry-run");
 // company-level location enrichment (scripts/backfill-startup-locations.ts).
 const sources = getArgValue("--sources", "jobspy") as string; // "jobspy" | "playwright" | "both"
 const configFile = getArgValue("--config", "scripts/jobspy_startup_config.json");
+// Set when the JobSpy config phase persists real job mutations via
+// persistPortalJobs — triggers ONE centralized jobs-cache invalidation.
+let jobspyConfigPersisted = false;
+// Set when the Playwright phase persists real job mutations (metrics-level),
+// contributing to the SAME single end-of-run invalidation.
+let playwrightJobsMutated = false;
 
 function getArgValue(argName: string, defaultValue: string): string {
   const index = args.findIndex((a) => a.startsWith(argName));
@@ -212,6 +218,13 @@ async function runJobSpyCrawl(): Promise<CrawlStats> {
           const metrics = await persistPortalJobs(mappedJobs);
           stats.newRecords += metrics.jobsInserted;
           stats.duplicates += metrics.duplicatesSkipped + metrics.jobsSkippedKnown;
+          if (
+            metrics.jobsInserted > 0 ||
+            metrics.jobsUpdated > 0 ||
+            metrics.expiredJobsDeactivated > 0
+          ) {
+            jobspyConfigPersisted = true;
+          }
         } catch (persistErr: any) {
           console.warn(`[Crawl Warning] Persistence error: ${persistErr.message}`);
         }
@@ -268,9 +281,19 @@ async function runPlaywrightCrawl(): Promise<CrawlStats> {
 
       if (!isDryRun && result.deduplicatedJobs.length > 0) {
         console.log(`[Playwright] Persisting ${result.deduplicatedJobs.length} jobs...`);
-        const metrics = await persistPlaywrightJobs(result.deduplicatedJobs);
+        // invalidateCache=false: this script defers cache invalidation to ONE
+        // aggregate call at the end of the run (see main), so multiple phases
+        // cannot multiply the jobs-version bumps.
+        const metrics = await persistPlaywrightJobs(result.deduplicatedJobs, [], undefined, false);
         stats.newRecords += metrics.jobsInserted;
         stats.duplicates += metrics.duplicatesSkipped + metrics.jobsSkippedKnown;
+        if (
+          metrics.jobsInserted > 0 ||
+          metrics.jobsUpdated > 0 ||
+          metrics.expiredJobsDeactivated > 0
+        ) {
+          playwrightJobsMutated = true;
+        }
       }
 
       // Rate limit between queries
@@ -641,6 +664,20 @@ async function main() {
   // Phase 6: Invalidate cache
   if (!isDryRun) {
     await invalidateCache();
+  }
+
+  // The JobSpy config phase persists through persistPortalJobs (bypassing the
+  // portal crawler) and the Playwright phase defers its own invalidation to this
+  // aggregate, so the ENTIRE script run issues exactly ONE jobs-version bump no
+  // matter how many phases persisted jobs.
+  if (!isDryRun && (jobspyConfigPersisted || playwrightJobsMutated)) {
+    try {
+      const { invalidateJobsCacheAfterMutation } = await import("../src/lib/jobs-cache");
+      await invalidateJobsCacheAfterMutation({ portals: true });
+      console.log("[Cache] Jobs cache invalidated (Startup Radar crawl phases persisted jobs)");
+    } catch (invErr: any) {
+      console.warn(`[Cache] Jobs cache invalidation failed:`, invErr?.message);
+    }
   }
 
   // ── Final Report ──────────────────────────────────────────────────────

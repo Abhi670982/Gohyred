@@ -234,12 +234,11 @@ export async function runCleanup(): Promise<CleanupRunResult> {
  * mechanism the crawler uses (jobs-cache.ts). No Redis flush.
  */
 export async function invalidateJobsCacheAfterCleanup(): Promise<void> {
-  const { bumpJobsVersion, bumpSourceVersion } = await import("./jobs-cache");
+  const { invalidateJobsCacheAfterMutation } = await import("./jobs-cache");
   const { getRedisClient } = await import("./redis");
 
-  await bumpJobsVersion();
-  await bumpSourceVersion("careers");
-  await bumpSourceVersion("portals");
+  // Cleanup deactivates jobs across both datasets → centrally bump both, once.
+  await invalidateJobsCacheAfterMutation({ careers: true, portals: true });
 
   const redis = getRedisClient();
   if (redis) {
