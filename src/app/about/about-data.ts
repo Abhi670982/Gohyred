@@ -6,7 +6,7 @@
 
 import {
   Search, Clock, MonitorSmartphone, GraduationCap, ShieldCheck,
-  History, BarChart3, FileCheck, Radar, Users, RefreshCw, Briefcase,
+  BarChart3, FileCheck, Radar, RefreshCw, Briefcase,
   UserCircle, Home,
 } from 'lucide-react';
 import type { ElementType } from 'react';
@@ -15,10 +15,30 @@ export interface StatItem { value: string; label: string; }
 export interface CardItem { icon: ElementType; title: string; description: string; href?: string; }
 
 export const ABOUT_STATS: StatItem[] = [
-  { value: '50K+', label: 'Active Job Seekers' },
-  { value: '10K+', label: 'Jobs Listed Daily' },
-  { value: '500+', label: 'Curated Startups Mapped' },
-  { value: '98%',  label: 'User Satisfaction' },
+  { value: '8K+',  label: 'Companies' },
+  { value: '20K+', label: 'Jobs' },
+  { value: '10+',  label: 'Job Sources' },
+  { value: '1K+',  label: 'Startups' },
+];
+
+/**
+ * Job sources shown in "Jobs from everywhere, in one place".
+ * Keys map to SOURCE_CONFIG (src/lib/source-config.ts) so the ORIGINAL
+ * project logos from /public/logos are reused — no fake logos.
+ */
+export const JOB_SOURCES: { key: string; label: string }[] = [
+  { key: 'careers',    label: 'Company Careers' },
+  { key: 'linkedin',   label: 'LinkedIn' },
+  { key: 'naukri',     label: 'Naukri' },
+  { key: 'indeed',     label: 'Indeed' },
+  { key: 'foundit',    label: 'Foundit' },
+  { key: 'internshala', label: 'Internshala' },
+  { key: 'wellfound',  label: 'Wellfound' },
+  { key: 'glassdoor',  label: 'Glassdoor' },
+  { key: 'himalayas',  label: 'Himalayas' },
+  { key: 'adzuna',     label: 'Adzuna' },
+  { key: 'jooble',     label: 'Jooble' },
+  { key: 'aggregator', label: 'And more' },
 ];
 
 export const BEYOND_SEARCH: CardItem[] = [
