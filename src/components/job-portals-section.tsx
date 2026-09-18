@@ -27,7 +27,6 @@ import { JobsErrorBoundary } from '@/components/error-boundary';
 import { UpgradeModal } from '@/components/pricing/UpgradeModal';
 import { AuthRequiredModal } from '@/components/auth-required-modal';
 import { fetchCurrentUser, fetchSavedJobs, fetchUserPlanStatus } from '@/lib/api-helper';
-import { JOB_COVERAGE_LABEL } from '@/lib/ui-constants';
 
 // ─── Types & Config ───────────────────────────────────────────────────────────
 
@@ -475,8 +474,8 @@ export default function JobPortalsSection({
   }, [isLoggedOut, displayJobs, currentPage]);
 
   // NOTE (audit rule 12/13): the old effectiveTotalCount (live per-portal
-  // total) was removed — the header shows the static JOB_COVERAGE_LABEL and
-  // pagination is hasNext-driven, so no exact total is displayed anymore.
+  // total) was removed — pagination is hasNext-driven, so no exact total is
+  // displayed anymore.
 
   const clearAllFilters = () => {
     trackGAEvent('job_filter', { filter_type: 'clear_all_portals', filter_value: 'true' });
@@ -992,10 +991,7 @@ export default function JobPortalsSection({
           </Button>
 
           <p className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 text-xs text-muted-foreground font-semibold whitespace-nowrap pointer-events-none">
-            {/* PERFORMANCE: static label — no live count fetch behind this text. */}
-            {canShowPortalJobs ? (
-              <>{JOB_COVERAGE_LABEL}</>
-            ) : (
+            {!canShowPortalJobs && (
               <span>Upload your resume to see matched jobs</span>
             )}
           </p>
