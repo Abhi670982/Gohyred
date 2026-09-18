@@ -535,7 +535,9 @@ export async function runSourceSync(
     let successCount = 0;
     let jobsAdded = 0;
     let jobsUpdated = 0;
+    let jobsReactivated = 0;
     let jobsUnchanged = 0;
+    let retentionDeactivated = 0;
     const rejectedNoDate = 0;
     let rejectedTooOld = 0;
     let rejectedNoSkill = 0;
@@ -754,7 +756,7 @@ export async function runSourceSync(
                 if (hasChanges) {
                   jobsUpdated++;
                 } else {
-                  jobsUnchanged++;
+                  jobsReactivated++;
                 }
 
                 console.log(
@@ -1107,6 +1109,7 @@ export async function runSourceSync(
         },
         data: { isActive: false },
       });
+      retentionDeactivated = expired.count;
       console.log(
         `[Pipeline] Soft-deactivated ${expired.count} jobs older than 60-day DB retention cutoff for ${source}`
       );
@@ -1201,18 +1204,28 @@ export async function runSourceSync(
       console.error("Error logging success in PG:", pgErr);
     }
 
-    // ── CACHE INVALIDATION: bump versions so stale cache entries are bypassed ──
-    try {
-      const { bumpJobsVersion, bumpSourceVersion } = await import("./jobs-cache");
-      await bumpJobsVersion();
-      if (source === "careers") {
-        await bumpSourceVersion("careers");
-      } else {
-        await bumpSourceVersion("portals");
+    // ── CACHE INVALIDATION (single logical bump, ONLY on real mutations) ────
+    // Bump exactly once per run when DB mutations were actually committed:
+    // inserts, updates, reactivations, closed jobs or 60-day soft-deactivations.
+    // A no-op crawl (nothing added/updated/closed) performs NO invalidation at
+    // all — stale-but-correct entries keep serving HITs instead of repopulating.
+    const mutatedAnything =
+      jobsAdded > 0 ||
+      jobsUpdated > 0 ||
+      jobsReactivated > 0 ||
+      closedJobs > 0 ||
+      retentionDeactivated > 0;
+    if (mutatedAnything) {
+      try {
+        const { invalidateJobsCacheAfterMutation } = await import("./jobs-cache");
+        await invalidateJobsCacheAfterMutation({
+          careers: source === "careers",
+          portals: source !== "careers",
+        });
+        console.log(`[Pipeline] Bumped cache versions after ${source} crawl (${jobsAdded} new, ${jobsUpdated} updated, ${jobsReactivated} reactivated, ${closedJobs} closed, ${retentionDeactivated} retention)`);
+      } catch (vErr: any) {
+        console.warn(`[Pipeline] Failed bumping cache versions for ${source}:`, vErr.message);
       }
-      console.log(`[Pipeline] Bumped cache versions after ${source} crawl (${jobsAdded} new, ${jobsUpdated} updated)`);
-    } catch (vErr: any) {
-      console.warn(`[Pipeline] Failed bumping cache versions for ${source}:`, vErr.message);
     }
 
     // ── STARTUP RADAR ENRICHMENT (post-persistence, non-blocking) ────

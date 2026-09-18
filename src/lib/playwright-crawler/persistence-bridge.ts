@@ -84,12 +84,17 @@ function toPersistFormat(job: NormalizedJob): any {
  * @param jobs - Normalized jobs from Playwright providers
  * @param userSkills - Optional user skills for match scoring
  * @param crawlerRunId - Optional CrawlerRun ID for monitoring
+ * @param invalidateCache - When false, the bridge defers cache invalidation to
+ *   the calling orchestrator (used by multi-phase runs that issue ONE aggregate
+ *   bump per run, e.g. scripts/run-startup-radar-crawl.ts). Default true keeps
+ *   standalone Playwright crawls self-invalidating.
  * @returns PersistMetrics with insertion statistics
  */
 export async function persistPlaywrightJobs(
   jobs: NormalizedJob[],
   userSkills: string[] = [],
-  crawlerRunId?: string
+  crawlerRunId?: string,
+  invalidateCache: boolean = true
 ): Promise<PersistMetrics> {
   if (jobs.length === 0) {
     return {
@@ -110,6 +115,33 @@ export async function persistPlaywrightJobs(
   const persistJobs = jobs.map(toPersistFormat);
 
   const metrics = await persistPortalJobs(persistJobs, undefined, userSkills, crawlerRunId);
+
+  // Single centralized cache invalidation at the persistence boundary — only
+  // when real DB mutations were committed. No per-job version bumps, no Redis
+  // deletes: old cache entries simply become unreachable via the new version.
+  if (
+    invalidateCache &&
+    (metrics.jobsInserted > 0 || metrics.jobsUpdated > 0 || metrics.expiredJobsDeactivated > 0)
+  ) {
+    const persistedSources = new Set<string>();
+    for (const job of jobs) {
+      const s = (job.source || "").trim();
+      if (s) persistedSources.add(s);
+    }
+    try {
+      const { invalidateJobsCacheAfterMutation } = await import("../jobs-cache");
+      await invalidateJobsCacheAfterMutation({
+        portals: true,
+        portalSources: Array.from(persistedSources),
+      });
+      console.log(
+        `[PlaywrightBridge] Invalidated jobs cache after persistence ` +
+          `(${metrics.jobsInserted} inserted, ${metrics.jobsUpdated} updated)`
+      );
+    } catch (invErr: any) {
+      console.warn(`[PlaywrightBridge] Cache invalidation failed:`, invErr?.message);
+    }
+  }
 
   console.log(
     `[PlaywrightBridge] Persistence complete: ` +
