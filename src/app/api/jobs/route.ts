@@ -252,8 +252,17 @@ export async function GET(req: NextRequest) {
         page, limit, cursor: cursorParam,
       });
 
-      const cached = await tracker.time("cache_lookup", () => getCachedJobs(cacheKey));
+      let cached = await tracker.time("cache_lookup", () => getCachedJobs(cacheKey));
       tracker.incCacheOp(1);
+      // Keyset integrity: any fresh/stale entry WITHOUT a definitive hasNext
+      // flag (old-format or partial/pre-warm entry) would make clients render
+      // this page as "end of results" even when more rows exist. Drop it and
+      // fall through to the bounded keyset query (single-flight protected),
+      // which recomputes and overwrites it with full hasNext/nextCursor.
+      if (cached && typeof cached.hasNext !== "boolean") {
+        if (tracker.enabled) console.log(`[jobs-cache] key=${cacheKey.slice(0, 60)}.. drop=missing-hasNext tier=${cacheTierSuffix}`);
+        cached = null;
+      }
       if (cached) {
         const ageSec = (Date.now() - cached.createdAt) / 1000;
         // Negative cache guard: empty results expire after 60s instead of 6 hours

@@ -532,15 +532,22 @@ export default function JobsPage() {
               serverVersion: respVersion,
               sourceVersion: respSourceVersion,
             });
-            // Persist the Careers cache key so a remount can restore instantly
-            // without waiting for the fetch pipeline to build the key.
+            // Persist the Careers cache key + keyset metadata so a remount can
+            // restore instantly — even across a FULL PAGE RELOAD (module-scope
+            // map is empty then) — without re-fetching an unchanged page.
+            // hasNext/nextCursor/cursorStack must survive so the pagination bar
+            // and the keyset walk stay correct when restoring from session.
             if (normalizedQuery.includes('sourceCategory=COMPANY_CAREER')) {
               try {
                 sessionStorage.setItem(CAREERS_CACHE_KEY_SESSION, cacheKey);
                 sessionStorage.setItem('gohyred_initial_careers_jobs', JSON.stringify(data.data.slice(0, 20)));
                 sessionStorage.setItem('gohyred_careers_total', String(data.total || 0));
+                sessionStorage.setItem('gohyred_careers_hasNext', String(Boolean(data.hasNext)));
+                sessionStorage.setItem('gohyred_careers_nextCursor', data.nextCursor ?? '');
+                sessionStorage.setItem('gohyred_careers_cursorStack', JSON.stringify(careersCursorStackRef.current));
+                sessionStorage.setItem('gohyred_careers_timestamp', String(Date.now()));
               } catch {}
-              __ccLog('STORE key:', cacheKey, '| jobs:', data.data?.length, '| total:', data.total, '| ts:', Date.now());
+              __ccLog('STORE key:', cacheKey, '| jobs:', data.data?.length, '| total:', data.total, '| hasNext:', Boolean(data.hasNext), '| ts:', Date.now());
             }
           } else {
             jobsMemoryCache.delete(cacheKey);
@@ -698,8 +705,34 @@ export default function JobsPage() {
         let careersCacheRestoredFresh = false;
         let careersCacheRestoredStale = false;
         const storedCareersKey = (() => { try { return sessionStorage.getItem(CAREERS_CACHE_KEY_SESSION); } catch { return null; } })();
-        const cached = jobsMemoryCache.get(canonicalCareersCacheKey);
+        let cached = jobsMemoryCache.get(canonicalCareersCacheKey);
         __ccLog('REMOUNT canonicalKey:', canonicalCareersCacheKey, '| mapHit:', !!cached, '| mapSize:', jobsMemoryCache.size);
+        // Full-reload remount: the module-scope map is empty (fresh JS context),
+        // so an unchanged page-1 would be fetched again needlessly even though
+        // we just persisted the identical query + keyset metadata to session.
+        // Restore from the session snapshot when it matches the canonical query.
+        if (!cached && storedCareersKey === canonicalCareersCacheKey) {
+          try {
+            const snapJobsRaw = sessionStorage.getItem('gohyred_initial_careers_jobs');
+            if (snapJobsRaw) {
+              const snapJobs = JSON.parse(snapJobsRaw);
+              if (Array.isArray(snapJobs) && snapJobs.length > 0) {
+                const hasNextRaw = sessionStorage.getItem('gohyred_careers_hasNext');
+                const curStackRaw = sessionStorage.getItem('gohyred_careers_cursorStack');
+                cached = {
+                  jobs: snapJobs,
+                  total: Number(sessionStorage.getItem('gohyred_careers_total') || 0),
+                  totalPages: 1,
+                  hasNext: hasNextRaw === null ? undefined : hasNextRaw === 'true',
+                  nextCursor: sessionStorage.getItem('gohyred_careers_nextCursor') || null,
+                  cursorStack: curStackRaw ? JSON.parse(curStackRaw) : [null],
+                  timestamp: Number(sessionStorage.getItem('gohyred_careers_timestamp') || 0) || Date.now(),
+                };
+                __ccLog('REMOUNT → session-restored matching cache entry (module map empty)');
+              }
+            }
+          } catch {}
+        }
         if (cached) {
           const age = Date.now() - cached.timestamp;
           __ccLog('REMOUNT cache age:', age, 'ms | ttl:', JOBS_CACHE_TTL, '| fresh:', age < JOBS_CACHE_TTL, '| jobs:', cached.jobs?.length);
