@@ -163,6 +163,55 @@ export async function bumpSourceVersion(source: string): Promise<string> {
   }
 }
 
+/**
+ * Centralized cache-version invalidation.
+ *
+ * Call ONCE after a crawl/persistence operation has committed actual DB
+ * mutations (inserts, updates, reactivations, deactivations, deletions).
+ *
+ * Guarantees:
+ *  - Exactly ONE global `jobs:version` INCR per call — never per job/page/provider.
+ *  - Old Redis `jobs:*` entries are left untouched (no DELETE, no KEYS scan);
+ *    the next /api/jobs read builds a key with the new version and simply
+ *    misses the old entries.
+ *  - Source-versions are bumped only for the datasets actually mutated,
+ *    preserving the existing careers/portals/source semantics.
+ *  - No-op when no mutation flags are provided.
+ */
+export async function invalidateJobsCacheAfterMutation(
+  params: {
+    /** Careers dataset mutated → bump jobs:source-version:careers */
+    careers?: boolean;
+    /** Portal datasets mutated → bump jobs:source-version:portals */
+    portals?: boolean;
+    /** Specific portal sources mutated → bump their per-source versions */
+    portalSources?: string[];
+  } = {}
+): Promise<void> {
+  const { careers = false, portals = false, portalSources = [] } = params;
+  const sourceSet = new Set<string>();
+  for (const portal of portalSources) {
+    if (portal && portal.trim()) sourceSet.add(portal.trim());
+  }
+  if (!careers && !portals && sourceSet.size === 0) return;
+
+  try {
+    await bumpJobsVersion();
+    if (careers) {
+      await bumpSourceVersion("careers");
+    }
+    if (portals) {
+      await bumpSourceVersion("portals");
+    }
+    for (const portal of sourceSet) {
+      await bumpSourceVersion(portal);
+    }
+  } catch (err: any) {
+    incMetric("redisError");
+    console.warn(`[JobsCache] Cache version invalidation failed:`, err?.message);
+  }
+}
+
 // ─── Cache Key Normalization ─────────────────────────────────────────────────
 
 const NORM_RE = /[^a-z0-9_\-]/g;

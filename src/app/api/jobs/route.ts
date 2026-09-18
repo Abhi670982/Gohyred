@@ -116,6 +116,20 @@ function mapJob(job: Partial<Job> | null) {
 import { verifyAdmin } from "@/lib/admin-auth";
 import { safeErrorResponse } from "@/lib/security";
 
+// Single centralized cache invalidation for admin/manual job mutations.
+// Non-fatal: a failed bump must never abort an already-committed DB write.
+async function invalidateJobsCacheForSource(source: string | null | undefined): Promise<void> {
+  try {
+    const { invalidateJobsCacheAfterMutation } = await import("@/lib/jobs-cache");
+    await invalidateJobsCacheAfterMutation({
+      careers: source === "careers",
+      portals: source !== "careers",
+    });
+  } catch (invErr: any) {
+    console.warn(`[jobs-api] Cache invalidation failed:`, invErr?.message);
+  }
+}
+
 // ─── POST - Create a Job (Admin Only) ──────────────────────────────────────
 export async function POST(req: NextRequest) {
   try {
@@ -143,6 +157,7 @@ export async function POST(req: NextRequest) {
         department: classifyJobDepartment(String(title), [], null),
       }
     });
+    await invalidateJobsCacheForSource(source ? String(source).slice(0, 50) : null);
     return NextResponse.json({ success: true, data: mapJob(job) }, { status: 201 });
   } catch (error: unknown) {
     return safeErrorResponse(error, "Failed to create job");
@@ -570,6 +585,7 @@ export async function PUT(req: NextRequest) {
     else if (type === "part-time") dataToUpdate.type = "part_time";
     else if (type) dataToUpdate.type = type;
     const updatedJob = await prisma.job.update({ where: { id }, data: dataToUpdate });
+    await invalidateJobsCacheForSource(updatedJob.source);
     return NextResponse.json({ success: true, data: { _id: updatedJob.id, title: updatedJob.title, company: updatedJob.company, location: updatedJob.location, salary: updatedJob.salary, description: updatedJob.description, source: updatedJob.source, applyUrl: updatedJob.applyUrl, postedAt: updatedJob.postedAt, postedAtDate: updatedJob.postedAtDate, createdAt: updatedJob.createdAt, updatedAt: updatedJob.updatedAt } });
   } catch (error: unknown) {
     return safeErrorResponse(error, "Failed to update job");
@@ -584,6 +600,7 @@ export async function DELETE(req: NextRequest) {
     const id = searchParams.get("id");
     if (!id || typeof id !== "string") return NextResponse.json({ success: false, error: "Job id is required" }, { status: 400 });
     const deletedJob = await prisma.job.delete({ where: { id } });
+    await invalidateJobsCacheForSource(deletedJob.source);
     return NextResponse.json({ success: true, data: { _id: deletedJob.id, title: deletedJob.title, company: deletedJob.company, location: deletedJob.location, salary: deletedJob.salary, description: deletedJob.description, source: deletedJob.source, applyUrl: deletedJob.applyUrl, postedAt: deletedJob.postedAt, postedAtDate: deletedJob.postedAtDate, createdAt: deletedJob.createdAt, updatedAt: deletedJob.updatedAt }, message: "Job deleted successfully" });
   } catch (error: unknown) {
     return safeErrorResponse(error, "Failed to delete job");

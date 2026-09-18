@@ -676,19 +676,6 @@ export async function crawlPortalJobs(options: CrawlOptions = {}) {
         allUnifiedJobs.push(...unifiedPortalJobs);
         totalProviderRequests += sourceProviderRequests;
 
-        // ── CACHE INVALIDATION: bump versions so stale portal cache is bypassed ──
-        if (persist.jobsInserted > 0 || persist.jobsUpdated > 0 || closedJobs > 0) {
-          try {
-            const { bumpJobsVersion, bumpSourceVersion } = await import("../jobs-cache");
-            await bumpJobsVersion();
-            await bumpSourceVersion("portals");
-            await bumpSourceVersion(portal);
-            console.log(`[Crawler] Bumped cache versions for ${portal} (${persist.jobsInserted} new, ${persist.jobsUpdated} updated, ${closedJobs} closed)`);
-          } catch (vErr: any) {
-            console.warn(`[Crawler] Failed bumping cache versions for ${portal}:`, vErr.message);
-          }
-        }
-
         const result: PerSourceCrawlResult = {
           portal,
           status: "success",
@@ -783,6 +770,34 @@ export async function crawlPortalJobs(options: CrawlOptions = {}) {
       } catch (err: any) {
         partial = true;
         console.error(`[Crawler Single Portal Error] ${portal} execution failed:`, err.message || err);
+      }
+    }
+
+    // ── CACHE INVALIDATION (single logical bump for the WHOLE run) ─────────
+    // Portal jobs are persisted per-source inside the loop above, but the
+    // version bump is deferred to here so the entire multi-source run produces
+    // exactly ONE global jobs:version increment — never one per provider/source.
+    // No-op when nothing was actually written/closed this run.
+    let runMutatedJobs = false;
+    const mutatedPortals = new Set<string>();
+    for (const r of perSourceResults) {
+      const mutated =
+        (r.persist?.jobsInserted || 0) > 0 ||
+        (r.persist?.jobsUpdated || 0) > 0 ||
+        (r.persist?.expiredJobsDeactivated || 0) > 0 ||
+        (r.closedJobs || 0) > 0;
+      if (mutated) {
+        runMutatedJobs = true;
+        mutatedPortals.add(r.portal);
+      }
+    }
+    if (runMutatedJobs) {
+      try {
+        const { invalidateJobsCacheAfterMutation } = await import("../jobs-cache");
+        await invalidateJobsCacheAfterMutation({ portals: true, portalSources: Array.from(mutatedPortals) });
+        console.log(`[Crawler] Bumped cache versions after ${portalsToCrawl.length} source(s) with mutations: ${Array.from(mutatedPortals).join(", ")}`);
+      } catch (vErr: any) {
+        console.warn(`[Crawler] Failed bumping cache versions for portal run:`, vErr.message);
       }
     }
 

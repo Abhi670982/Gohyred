@@ -155,6 +155,8 @@ async function main() {
   let invalidDateCount = 0;
   let duplicateDBCount = 0;
   let newRecordsCount = 0;
+  let persistedCount = 0;
+  const persistedSources = new Set<string>();
   let jobsCount = 0;
   let internshipsCount = 0;
 
@@ -373,6 +375,8 @@ async function main() {
             dedupeHash: contentHash
           }
         });
+        persistedCount++;
+        persistedSources.add(mappedSource);
       } catch (insertErr: any) {
         if (insertErr.code === "P2002") {
           duplicateDBCount++;
@@ -397,6 +401,18 @@ async function main() {
       }
     } catch (enrichErr: any) {
       console.warn(`[JobSpy Enrichment] Startup Radar enrichment failed (jobs are safe):`, enrichErr.message);
+    }
+  }
+
+  // Centralized cache invalidation: ONE logical bump for the entire batch and
+  // ONLY if jobs were actually persisted (skips dry-runs and failed ingests).
+  if (persistedCount > 0) {
+    try {
+      const { invalidateJobsCacheAfterMutation } = await import("../src/lib/jobs-cache");
+      await invalidateJobsCacheAfterMutation({ portals: true, portalSources: Array.from(persistedSources) });
+      console.log(`[JobSpy] Invalidated jobs cache after persisting ${persistedCount} new jobs`);
+    } catch (invErr: any) {
+      console.warn(`[JobSpy] Cache invalidation failed:`, invErr?.message);
     }
   }
 
