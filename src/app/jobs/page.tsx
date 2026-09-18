@@ -46,7 +46,7 @@ import QuickQuestionsCard from '@/components/quick-questions-card';
 import FindJobsPromotionCard, { FindJobsPromotion } from '@/components/advertising/find-jobs-promotion-card';
 import FindJobsPromotionPlaceholder from '@/components/advertising/find-jobs-promotion-placeholder';
 import AdRequestForm from '@/components/advertising/ad-request-form';
-import { JOB_COVERAGE_LABEL, SEARCH_RESULTS_LABEL } from '@/lib/ui-constants';
+import { FIND_JOBS_SUBHEADING } from '@/lib/ui-constants';
 
 const EXPERIENCE_LEVELS = [
   { label: 'Entry Level', value: 'entry' },
@@ -1283,16 +1283,11 @@ export default function JobsPage() {
             <h1 className="text-xl sm:text-2xl font-bold mb-1" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
               Find Your Next Role
             </h1>
-            {hasActiveFilters && (
-              <p className="text-muted-foreground text-sm" suppressHydrationWarning>
-                {/* Search/filter result status — appears ONLY after an actual
-                    search or filter. Static label, no DB COUNT behind it. */}
-                {profileLoading || loading
-                  ? 'Searching opportunities...'
-                  : JOB_COVERAGE_LABEL
-                }
-              </p>
-            )}
+            {/* PERFORMANCE: permanent static subheading — no DB COUNT behind it.
+                Must always be visible regardless of search/filter state. */}
+            <p className="text-muted-foreground text-sm" suppressHydrationWarning>
+              {FIND_JOBS_SUBHEADING}
+            </p>
           </div>
 
           <div className="flex flex-col items-end gap-1.5">
@@ -1490,15 +1485,6 @@ export default function JobsPage() {
                       {filtersCollapsed ? 'Show Filters' : 'Hide Filters'}
                     </Button>
 
-                    {hasActiveFilters && (
-                      <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 pointer-events-none">
-                        <p className="text-[11px] sm:text-xs text-muted-foreground font-semibold text-center whitespace-nowrap">
-                          {/* Search result status — ONLY after an actual search/filter.
-                              Static label: no exact count, no DB request behind it. */}
-                          {profileLoading || loading ? 'Searching opportunities...' : SEARCH_RESULTS_LABEL}
-                        </p>
-                      </div>
-                    )}
 
                     <div className="flex items-center gap-2 sm:gap-3.5">
                       {hasActiveFilters ? (
