@@ -26,7 +26,7 @@
  */
 
 import { useReducedMotion } from 'framer-motion';
-import { X, Sparkles, ExternalLink, UserPlus } from 'lucide-react';
+import { X, ExternalLink, UserPlus } from 'lucide-react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { Button } from '@/components/ui/button';
 import {
@@ -94,11 +94,6 @@ export function ApplyPromptDialog({
           />
 
           <div className="relative flex w-full flex-col items-center">
-            {/* Small Gohyred-style icon mark */}
-            <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl border border-primary/20 bg-primary/10 shadow-inner">
-              <Sparkles className="h-5 w-5 text-primary" />
-            </div>
-
             <DialogTitle className="text-base font-bold tracking-tight sm:text-lg">
               Get more opportunities with Gohyred
             </DialogTitle>
