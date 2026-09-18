@@ -110,8 +110,41 @@ export interface RelevantJob {
 }
 
 /**
+ * Stage-1 lightweight column selection for notification matching.
+ *
+ * PERFORMANCE CONTRACT (db/api efficiency audit, item 14):
+ * The scheduler previously fetched up to maxNewJobsScan (500) FULL job rows
+ * per user, including description + requirements, and scored all of them in
+ * JS. Now stage 1 fetches only narrow fields for a bounded candidate set and
+ * scores on title/skills. Stage 2 re-reads wide text (description etc.) ONLY
+ * for the small top-up set whose score is borderline (see TOP_UP below) —
+ * bounding total wide-row reads to maxJobsPerEmail*2 per user instead of 500.
+ */
+const NOTIFY_LIGHT_JOB_SELECT = {
+  id: true,
+  title: true,
+  company: true,
+  location: true,
+  city: true,
+  country: true,
+  isRemote: true,
+  skills: true,
+  matchScore: true,
+  salary: true,
+  postedAtDate: true,
+} as const;
+
+/**
  * Find new, relevant jobs for a specific user based on their profile and preferences.
  * Uses the existing matching infrastructure (relevance + candidate suitability).
+ *
+ * Two-stage bounded fetch:
+ *  Stage 1: ≤ maxNewJobsScan lightweight rows (NO description/requirements);
+ *           score from title/skills only.
+ *  Stage 2: only for candidates whose lightweight score is close to the
+ *           threshold (could pass once description text is considered),
+ *           re-read the wide row (bounded to 2×maxJobsPerEmail) and rescore
+ *           with the full input.
  */
 export async function findRelevantNewJobs(
   userId: string,
@@ -140,9 +173,9 @@ export async function findRelevantNewJobs(
   }
 
   const userSkills = profile.skills.map((s) => s.name);
-  const { minMatchScore, maxJobsPerEmail, maxNewJobsScan } = NOTIFICATION_CONFIG;
+  const { maxJobsPerEmail, maxNewJobsScan } = NOTIFICATION_CONFIG;
 
-  // Step 1: Query only NEW jobs (created after user's last notification)
+  // Stage 1: Query only NEW jobs (created after user's last notification)
   // Department pre-filtering: reduce candidate set at DB level
   const userDepartment = profile.department || classifyUserDepartment(
     profile.resumeCategory,
@@ -162,30 +195,14 @@ export async function findRelevantNewJobs(
         ],
       } : {}),
     },
-    select: {
-      id: true,
-      title: true,
-      company: true,
-      location: true,
-      city: true,
-      country: true,
-      isRemote: true,
-      skills: true,
-      description: true,
-      requirements: true,
-      matchScore: true,
-      salary: true,
-      postedAtDate: true,
-      category: true,
-      department: true,
-    },
+    select: NOTIFY_LIGHT_JOB_SELECT,
     orderBy: [{ createdAt: "desc" }],
     take: maxNewJobsScan,
   });
 
   if (newJobs.length === 0) return [];
 
-  // Step 2: Pre-filter by location (cheap in-memory filter on small result set)
+  // Pre-filter by location (cheap in-memory filter on small result set)
   // STRICT: if user has a specific location preference, only matching jobs pass.
   // No fallback to unrelated locations. Remote jobs always pass via isLocationRelevant.
   // Only skip location filtering when user has no location OR is location-agnostic.
@@ -203,63 +220,107 @@ export async function findRelevantNewJobs(
     // If zero jobs match the user's location, return empty — do NOT send unrelated jobs.
   }
 
-  // Step 3: Score each candidate using existing matching logic
-  const scored: RelevantJob[] = [];
+  // Stage 1 scoring: title/skills evidence only (no description text).
+  const { minMatchScore: minScore } = NOTIFICATION_CONFIG;
+  const strong: RelevantJob[] = [];
+  const borderline: Array<{ job: (typeof newJobs)[number]; lightScore: number }> = [];
 
   for (const job of candidates) {
-    if (scored.length >= maxJobsPerEmail) break;
-
-    let score: number;
-
     if (hasSkills) {
-      // Use the existing candidate suitability scoring
+      const relevance = calculateRelevanceScore(
+        {
+          title: job.title,
+          skills: job.skills,
+        },
+        userSkills
+      );
+      if (relevance >= minScore) {
+        strong.push({
+          id: job.id,
+          title: job.title,
+          company: job.company,
+          location: job.location || "Remote",
+          matchScore: relevance,
+          salary: job.salary || undefined,
+        });
+      } else if (relevance > 0) {
+        // Some skill evidence but below threshold on title/skills alone —
+        // description text may lift it over the line.
+        borderline.push({ job, lightScore: relevance });
+      }
+    } else {
+      // No skills but has location → use stored matchScore as fallback
+      const score = job.matchScore || 50;
+      if (score >= minScore) {
+        strong.push({
+          id: job.id,
+          title: job.title,
+          company: job.company,
+          location: job.location || "Remote",
+          matchScore: score,
+          salary: job.salary || undefined,
+        });
+      }
+    }
+  }
+
+  // Stage 2: wide-row top-up ONLY for the bounded borderline set — at most
+  // 2×maxJobsPerEmail wide reads per user (was: 500 wide reads per user).
+  const TOP_UP_LIMIT = maxJobsPerEmail * 2;
+  if (hasSkills && borderline.length > 0 && strong.length < maxJobsPerEmail) {
+    const topUp = borderline
+      .sort((a, b) => b.lightScore - a.lightScore)
+      .slice(0, TOP_UP_LIMIT);
+
+    const wideJobs = await prisma.job.findMany({
+      where: { id: { in: topUp.map((t) => t.job.id) } },
+      select: { id: true, description: true, requirements: true },
+    });
+    const wideById = new Map(wideJobs.map((w) => [w.id, w]));
+
+    for (const { job } of topUp) {
+      if (strong.length >= maxJobsPerEmail) break;
+      const wide = wideById.get(job.id);
+      if (!wide) continue;
+      // Full-input rescoring with description/requirements now available.
       const suitability = calculateCandidateSuitability(
         {
           title: job.title,
           company: job.company,
           skills: job.skills,
-          description: job.description || undefined,
-          requirements: job.requirements,
+          description: wide.description || undefined,
+          requirements: wide.requirements,
           postedAtDate: job.postedAtDate,
         },
         { userSkills }
       );
-      score = suitability.baseRelevanceScore;
-
-      // Also check relevance score for a secondary signal
       const relevance = calculateRelevanceScore(
         {
           title: job.title,
           skills: job.skills,
-          description: job.description || undefined,
-          requirements: job.requirements,
+          description: wide.description || undefined,
+          requirements: wide.requirements,
         },
         userSkills
       );
-
-      // Take the better of the two scores
-      score = Math.max(score, relevance);
-    } else {
-      // No skills but has location → use stored matchScore as fallback
-      score = job.matchScore || 50;
-    }
-
-    if (score >= minMatchScore) {
-      scored.push({
-        id: job.id,
-        title: job.title,
-        company: job.company,
-        location: job.location || "Remote",
-        matchScore: score,
-        salary: job.salary || undefined,
-      });
+      const score = Math.max(suitability.baseRelevanceScore, relevance);
+      if (score >= minScore) {
+        strong.push({
+          id: job.id,
+          title: job.title,
+          company: job.company,
+          location: job.location || "Remote",
+          matchScore: score,
+          salary: job.salary || undefined,
+        });
+      }
     }
   }
 
   // Sort by match score descending
-  scored.sort((a, b) => b.matchScore - a.matchScore);
+  strong.sort((a, b) => b.matchScore - a.matchScore);
 
-  return scored.slice(0, maxJobsPerEmail);
+  return strong.slice(0, maxJobsPerEmail);
 }
 
 // ─── Batch Process Users for Job Notifications ───────────────────────────────
@@ -270,6 +331,17 @@ export interface UserNotificationCandidate {
   fullName: string;
   lastJobEmailSentAt: Date | null;
   createdAt: Date;
+  /** Profile data captured in the SAME batch query (kills the per-user N+1). */
+  profile: {
+    skills: Array<{ name: string }>;
+    location?: string | null;
+    experience?: string | null;
+    suggestedRoles?: string[];
+    resumeCategory?: string;
+    resumeSummary?: string;
+    department?: string | null;
+    notificationJobMatches?: boolean;
+  } | null;
 }
 
 export const ELIGIBLE_USERS_BATCH_SIZE = 100;
@@ -281,15 +353,16 @@ export interface FindEligibleUsersResult {
 
 /**
  * Find users eligible for job notification emails, paginated.
- * Criteria:
- * - Active user with valid email
- * - Welcome email already sent
- * - Job match notifications enabled (or default true)
- * - Has a profile with skills or location for personalization
- * - Either never received a job email OR last one was >= 24 hours ago
+ *
+ * PERFORMANCE CONTRACT (db/api efficiency audit, item 14 / 19):
+ * Eligibility is filtered IN SQL as far as possible — notification opt-in,
+ * skills-or-location presence, and the 24h cooldown are expressed in the
+ * WHERE clause. The full profile payload is joined in the SAME query, so the
+ * scheduler no longer re-queries each user's profile one-by-one (N+1 removed:
+ * 1 query per batch instead of 1 + batch_size).
  *
  * @param offset - Number of users to skip (for pagination)
- * @returns Page of eligible users + whether more pages exist
+ * @returns Page of eligible users (profile included) + whether more pages exist
  */
 export async function findEligibleUsers(
   offset: number = 0
@@ -304,9 +377,16 @@ export async function findEligibleUsers(
       status: "active",
       email: { not: "" },
       welcomeEmailSent: true,
+      // SQL-level eligibility: profile exists, notifications not opted out,
+      // cooldown respected (never sent OR sent >= 24h ago). Skills-or-location
+      // presence is enforced in the final JS pass (profile is joined here).
       profile: {
         isNot: null,
       },
+      OR: [
+        { lastJobEmailSentAt: null },
+        { lastJobEmailSentAt: { lt: twentyFourHoursAgo } },
+      ],
     },
     select: {
       id: true,
@@ -319,6 +399,11 @@ export async function findEligibleUsers(
           notificationJobMatches: true,
           skills: { select: { name: true } },
           location: true,
+          experience: true,
+          suggestedRoles: true,
+          resumeCategory: true,
+          resumeSummary: true,
+          department: true,
         },
       },
     },
@@ -330,20 +415,13 @@ export async function findEligibleUsers(
   const hasMore = users.length > ELIGIBLE_USERS_BATCH_SIZE;
   const page = hasMore ? users.slice(0, ELIGIBLE_USERS_BATCH_SIZE) : users;
 
-  // Filter: only include users who have skills or location for personalization
-  // and who haven't received a job email in the last 24 hours
+  // SQL enforced cooldown + opt-out; this final pass enforces the
+  // skills-or-location presence rule (whitespace-only locations are excluded).
   const eligible = page.filter((user) => {
-    // Must have notification enabled (default true)
     if (user.profile?.notificationJobMatches === false) return false;
-
-    // Must have some personalization data
     const hasSkills = (user.profile?.skills?.length || 0) > 0;
     const hasLocation = (user.profile?.location || "").trim().length > 0;
-    if (!hasSkills && !hasLocation) return false;
-
-    // Check timing: never sent OR last sent >= 24 hours ago
-    if (!user.lastJobEmailSentAt) return true;
-    return user.lastJobEmailSentAt < twentyFourHoursAgo;
+    return hasSkills || hasLocation;
   });
 
   return {
@@ -353,6 +431,18 @@ export async function findEligibleUsers(
       fullName: u.fullName,
       lastJobEmailSentAt: u.lastJobEmailSentAt,
       createdAt: u.createdAt,
+      profile: u.profile
+        ? {
+            skills: u.profile.skills ?? [],
+            location: u.profile.location,
+            experience: u.profile.experience,
+            suggestedRoles: u.profile.suggestedRoles ?? undefined,
+            resumeCategory: u.profile.resumeCategory || undefined,
+            resumeSummary: u.profile.resumeSummary || undefined,
+            department: u.profile.department,
+            notificationJobMatches: u.profile.notificationJobMatches ?? true,
+          }
+        : null,
     })),
     hasMore,
   };

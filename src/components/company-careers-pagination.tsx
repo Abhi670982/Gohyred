@@ -7,29 +7,46 @@ import { cn } from '@/lib/utils';
 
 interface CompanyCareersPaginationProps {
   currentPage: number;
-  totalPages: number;
-  totalJobs: number;
+  /** Total pages — only used in total-based (legacy) mode. Optional. */
+  totalPages?: number;
+  /** Total jobs — only used in total-based (legacy) mode. Optional. */
+  totalJobs?: number;
+  /** Has-next-page flag from keyset pagination (cursor mode). Preferred. */
+  hasNext?: boolean;
   limit?: number;
   isLoading?: boolean;
   onPageChange: (page: number) => void;
   className?: string;
 }
 
+/**
+ * Pagination control supporting BOTH modes:
+ *  - Legacy total mode (totalPages/totalJobs provided) — unchanged behavior.
+ *  - Keyset mode (hasNext provided): "Page N" with no total. The next button
+ *    is driven purely by the API's hasNext flag, so no COUNT query is needed.
+ */
 export function CompanyCareersPagination({
   currentPage,
   totalPages,
   totalJobs,
+  hasNext,
   limit = 20,
   isLoading = false,
   onPageChange,
   className,
 }: CompanyCareersPaginationProps) {
-  if (totalJobs === 0 || totalPages <= 0) {
+  const useKeysetMode = typeof hasNext === 'boolean';
+
+  if (useKeysetMode) {
+    if (!hasNext && currentPage <= 1) return null;
+  } else if (!totalJobs || !totalPages || totalPages <= 0) {
     return null;
   }
 
   const isPrevDisabled = currentPage <= 1 || isLoading;
-  const isNextDisabled = currentPage >= totalPages || isLoading;
+  const isNextDisabled = useKeysetMode
+    ? (!hasNext || isLoading)
+    : (currentPage >= (totalPages ?? 1) || isLoading);
 
   return (
     <div
@@ -58,10 +75,17 @@ export function CompanyCareersPagination({
         <div className="flex items-center justify-center text-center">
           <p className="text-xs sm:text-sm font-semibold text-foreground tracking-tight select-none flex items-center gap-2">
             {isLoading && <Loader2 className="w-3.5 h-3.5 animate-spin text-primary shrink-0" />}
-            <span>
-              Page <strong className="font-bold text-foreground">{currentPage}</strong> of{' '}
-              <strong className="font-bold text-foreground">{totalPages}</strong>
-            </span>
+            {useKeysetMode ? (
+              <span>
+                Page <strong className="font-bold text-foreground">{currentPage}</strong>
+                {!hasNext && <span className="text-muted-foreground font-normal"> — end of results</span>}
+              </span>
+            ) : (
+              <span>
+                Page <strong className="font-bold text-foreground">{currentPage}</strong> of{' '}
+                <strong className="font-bold text-foreground">{totalPages}</strong>
+              </span>
+            )}
           </p>
         </div>
 

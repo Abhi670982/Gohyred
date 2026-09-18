@@ -10,7 +10,7 @@
  */
 import 'dotenv/config';
 import { prisma } from '../lib/prisma';
-import { buildStructuredSearchSql, searchTokensFrom, expandStructuredLocation } from '../lib/search-relevance';
+import { buildStructuredSearchPageSql, searchTokensFrom, expandStructuredLocation } from '../lib/search-relevance';
 import { parseQueryIntent } from '../lib/taxonomy/query-parser';
 
 let passed = 0;
@@ -34,20 +34,33 @@ async function search(opts: {
 }) {
   const q = opts.q ?? '';
   const intent = q ? parseQueryIntent(q) : undefined;
-  const { pageSql, totalSql } = buildStructuredSearchSql({
-    q, location: opts.location ?? '', skills: opts.skills ?? '', remote: opts.remote ?? '',
-    jobType: '', experienceLevel: '', datePosted: '', postedAfter: '',
-    category: '', department: '', source: '', allowedSources: null,
-    page: opts.page ?? 1, limit: opts.limit ?? 8,
-    sortBy: q ? 'relevance' : 'latest',
-    order: 'desc',
-    parsedIntent: intent,
-  });
-  const [countRows, rows] = await Promise.all([
-    prisma.$queryRaw`${totalSql}` as unknown as { total: number }[],
-    prisma.$queryRaw`${pageSql}` as unknown as Record<string, unknown>[],
-  ]);
-  return { total: countRows[0]?.total ?? 0, rows };
+  // Keyset walk: follow nextCursor page by page until the requested page is
+  // collected. Bounded: the SQL fetches limit+1 rows per step, never OFFSET.
+  const limit = opts.limit ?? 8;
+  const targetPage = opts.page ?? 1;
+  let cursor: string | undefined;
+  const allRows: Record<string, unknown>[] = [];
+  for (let pageIdx = 1; pageIdx <= targetPage; pageIdx++) {
+    const { pageSql, makeCursor } = buildStructuredSearchPageSql({
+      q, location: opts.location ?? '', skills: opts.skills ?? '', remote: opts.remote ?? '',
+      jobType: '', experienceLevel: '', datePosted: '', postedAfter: '',
+      category: '', department: '', source: '', allowedSources: null,
+      page: pageIdx, limit,
+      sortBy: q ? 'relevance' : 'latest',
+      order: 'desc',
+      parsedIntent: intent,
+      cursor,
+    });
+    const rows = await prisma.$queryRaw`${pageSql}` as unknown as Record<string, unknown>[];
+    const hasNext = rows.length > limit;
+    allRows.push(...rows.slice(0, limit));
+    if (!hasNext) break;
+    const last = rows[limit - 1];
+    cursor = makeCursor(last);
+  }
+  // `total` is emulated as the bounded number of rows actually walked — the
+  // production path no longer computes an exact COUNT (see audit).
+  return { total: allRows.length, rows: allRows.slice((targetPage - 1) * limit, targetPage * limit) };
 }
 
 const titleOf = (r: Record<string, unknown>) => String(r.title ?? '');

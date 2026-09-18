@@ -12,12 +12,15 @@ import { Prisma, Job, JobType, ExperienceLevel, JobSourceCategory } from "@prism
 import { JobsDiagnosticsTracker } from "@/lib/jobs-diagnostics";
 import {
   buildJobsCacheKey, getCachedJobs, setCachedJobs,
-  buildJobsCountCacheKey, getCachedCount, setCachedCount,
   getJobsVersion, getSourceVersion,
   trySingleFlightLock, releaseSingleFlightLock, waitForSingleFlight,
   incMetric,
   DEFAULT_JOBS_CACHE_TTL_SECONDS, HARD_EXPIRY_SECONDS,
 } from "@/lib/jobs-cache";
+
+// COUNT caching helpers are intentionally NOT imported here (db/api efficiency
+// audit): the listing path no longer runs an exact COUNT query. The helpers
+// stay exported from jobs-cache for legacy consumers only.
 import {
   parseQueryIntent,
   ParsedQueryIntent,
@@ -26,7 +29,7 @@ import {
   SEARCH_INTENT_STOP_WORDS,
 } from "@/lib/taxonomy";
 import { expandLocationTerms } from "@/lib/location-aliases";
-import { buildStructuredSearchSql, type StructuredSearchParams } from "@/lib/search-relevance";
+import { buildStructuredSearchPageSql, type StructuredSearchParams } from "@/lib/search-relevance";
 
 export const dynamic = "force-dynamic";
 
@@ -148,6 +151,14 @@ export async function POST(req: NextRequest) {
 
 // ─── Shared helper: build query conditions from search params ───────────────
 // ─── GET - Read Jobs ───────────────────────────────────────────────────────
+// PERFORMANCE CONTRACT (db/api efficiency audit):
+//  - The listing path NEVER runs an exact COUNT query. Pagination is
+//    cursor/keyset-based: the page query fetches limit+1 rows and the extra
+//    row only signals hasNext. UI shows "Showing relevant opportunities".
+//  - Rows are fetched with an explicit narrow column list (never SELECT *):
+//    description/requirements/responsibilities/benefits are excluded from
+//    list responses; the job detail screen fetches them via /api/jobs?id=.
+//  - Deep pages are index seeks (no OFFSET), so page 50 costs ≈ page 1.
 export async function GET(req: NextRequest) {
   const tracker = new JobsDiagnosticsTracker("/api/jobs", req);
   try {
@@ -231,13 +242,14 @@ export async function GET(req: NextRequest) {
 
       const isSortOldest = (sortBy as string) === 'oldest' || searchParams.get('order') === 'asc';
 
+      const cursorParam = searchParams.get("cursor") || undefined;
       const cacheKey = buildJobsCacheKey({
         version: globalVersion, sourceVersion: sourceCat,
         source: tierKey, category: rawCategoryParam || "all",
         query: q, location, skills, remote, jobType,
         experience: experienceLevel, datePosted, department,
         sortBy: sortBy as string, order: isSortOldest ? "asc" : "desc",
-        page, limit,
+        page, limit, cursor: cursorParam,
       });
 
       const cached = await tracker.time("cache_lookup", () => getCachedJobs(cacheKey));
@@ -251,8 +263,7 @@ export async function GET(req: NextRequest) {
         if (isFresh) {
           incMetric("hit");
           if (tracker.enabled) console.log(`[jobs-cache] key=${cacheKey.slice(0, 60)}.. hit=fresh tier=${cacheTierSuffix} src=${source || 'all'} page=${page}`);
-          const effectiveCachedTotal = Math.max(cached.total, (cached.data || []).length);
-          const resp = NextResponse.json({ success: true, data: cached.data, total: effectiveCachedTotal, page: cached.page, totalPages: Math.ceil(effectiveCachedTotal / limit) || cached.totalPages });
+          const resp = NextResponse.json({ success: true, data: cached.data, hasNext: cached.hasNext, nextCursor: cached.nextCursor, page: cached.page, pageSize: limit });
           resp.headers.set("Cache-Control", "private, no-store");
           resp.headers.set("X-Jobs-Version", globalVersion);
           resp.headers.set("X-Jobs-Source-Version", sourceCat);
@@ -264,8 +275,9 @@ export async function GET(req: NextRequest) {
           fireBackgroundRefresh(cacheKey, async () => {
             // Background refresh re-runs the SAME tier-keyed search (same
             // permissions as the cache key) — results can never leak across
-            // permission tiers.
-            const { pageSql: bgPageSql, totalSql: bgTotalSql } = buildStructuredSearchSql({
+            // permission tiers. Same bounded keyset query as the miss path:
+            // no COUNT, limit+1 rows, narrow columns.
+            const { pageSql: bgPageSql, makeCursor: bgMakeCursor } = buildStructuredSearchPageSql({
               q, location, skills, remote, jobType, experienceLevel,
               datePosted, postedAfter, category, department,
               source, allowedSources,
@@ -273,17 +285,21 @@ export async function GET(req: NextRequest) {
               sortBy: isSortOldest ? "oldest" : "latest",
               order: isSortOldest ? "asc" : "desc",
               parsedIntent,
+              cursor: cursorParam,
             });
-            const [bgCountRows, bgRows] = await Promise.all([
-              prisma.$queryRaw`${bgTotalSql}` as unknown as { total: number }[],
-              prisma.$queryRaw`${bgPageSql}` as unknown as Record<string, unknown>[],
-            ]);
-            const total = bgCountRows[0]?.total ?? 0;
-            const dbJobs = bgRows as unknown as Parameters<typeof mapJobListJob>[0][];
-            return { data: dbJobs.map(mapJobListJob), total, page, totalPages: Math.ceil(total / limit) || 1 };
+            const bgRows = await prisma.$queryRaw`${bgPageSql}` as unknown as Record<string, unknown>[];
+            const hasNext = bgRows.length > limit;
+            const pageRows = bgRows.slice(0, limit);
+            const lastRaw = pageRows[pageRows.length - 1];
+            const dbJobs = pageRows as unknown as Parameters<typeof mapJobListJob>[0][];
+            return {
+              data: dbJobs.map(mapJobListJob),
+              hasNext,
+              nextCursor: hasNext && lastRaw ? bgMakeCursor(lastRaw) : null,
+              page,
+            };
           });
-          const effectiveCachedTotal = Math.max(cached.total, (cached.data || []).length);
-          const resp = NextResponse.json({ success: true, data: cached.data, total: effectiveCachedTotal, page: cached.page, totalPages: Math.ceil(effectiveCachedTotal / limit) || cached.totalPages });
+          const resp = NextResponse.json({ success: true, data: cached.data, hasNext: cached.hasNext, nextCursor: cached.nextCursor, page: cached.page, pageSize: limit });
           resp.headers.set("Cache-Control", "private, no-store");
           resp.headers.set("X-Jobs-Version", globalVersion);
           resp.headers.set("X-Jobs-Source-Version", sourceCat);
@@ -300,7 +316,7 @@ export async function GET(req: NextRequest) {
         const waited = await tracker.time("single_flight_wait", () => waitForSingleFlight(cacheKey, lockResult.lockKey));
         if (waited) {
           incMetric("hit");
-          const resp = NextResponse.json({ success: true, data: waited.data, total: waited.total, page: waited.page, totalPages: waited.totalPages });
+          const resp = NextResponse.json({ success: true, data: waited.data, hasNext: waited.hasNext, nextCursor: waited.nextCursor, page: waited.page, pageSize: limit });
           resp.headers.set("Cache-Control", "private, no-store");
           resp.headers.set("X-Jobs-Version", globalVersion);
           resp.headers.set("X-Jobs-Source-Version", sourceCat);
@@ -314,10 +330,11 @@ export async function GET(req: NextRequest) {
         const qIntent = parsedIntent;
         const effectiveSortBy = isRelevanceMode ? "relevance" : isSortOldest ? "oldest" : "latest";
 
-        // Structured search: ONE parameterized SQL pair (page + exact total)
+        // Structured search: ONE bounded keyset query (no COUNT, no OFFSET)
         // with permission clamping, structured location/remote, canonical skill
-        // aliases and weighted relevance ranking.
-        const searchParamsSql: StructuredSearchParams = {
+        // aliases and weighted relevance ranking. LIMIT limit+1; the extra row
+        // only detects hasNext and is stripped below.
+        const searchParamsSql: StructuredSearchParams & { cursor?: string } = {
           q, location, skills, remote, jobType, experienceLevel,
           datePosted, postedAfter, category, department,
           source, allowedSources,
@@ -325,45 +342,25 @@ export async function GET(req: NextRequest) {
           sortBy: effectiveSortBy,
           order: isSortOldest ? "asc" : "desc",
           parsedIntent: qIntent,
+          cursor: cursorParam,
         };
-        const { pageSql, totalSql } = buildStructuredSearchSql(searchParamsSql);
+        const { pageSql, makeCursor } = buildStructuredSearchPageSql(searchParamsSql);
 
-        // Count cache: filter-dependent, not page/sort-dependent — include the
-        // permission tier so counts can never leak across tiers.
-        const countCacheKey = buildJobsCountCacheKey({
-          version: globalVersion, sourceVersion: sourceCat,
-          source: tierKey, category: rawCategoryParam || "all",
-          query: q, location, skills, remote: remote || "",
-          jobType, experience: experienceLevel, datePosted, department,
-          postedAfter,
-        });
-        const cachedCount = await tracker.time("count_cache_lookup", () => getCachedCount(countCacheKey));
-        tracker.incCacheOp(1);
-
-        const countPromise: Promise<number> = cachedCount !== null
-          ? Promise.resolve(cachedCount)
-          : tracker.time("count_query", async () => {
-              const rows = await prisma.$queryRaw`${totalSql}` as unknown as { total: number }[];
-              return rows[0]?.total ?? 0;
-            }, true);
-
-        const findManyPromise = tracker.time("jobs_findMany", async () => {
+        const dbRows = await tracker.time("jobs_keyset_query", async () => {
           const rows = await prisma.$queryRaw`${pageSql}` as unknown as Record<string, unknown>[];
-          return rows as unknown as Parameters<typeof mapJobListJob>[0][];
+          return rows;
         }, true);
 
-        const [total, dbJobs] = await tracker.time("parallel_jobs_data_wall", () => Promise.all([countPromise, findManyPromise]));
+        const hasNext = dbRows.length > limit;
+        const pageRows = dbRows.slice(0, limit);
+        const lastRaw = pageRows[pageRows.length - 1];
+        const nextCursor = hasNext && lastRaw ? makeCursor(lastRaw) : null;
 
-        if (cachedCount === null) {
-          await tracker.time("count_cache_write", () => setCachedCount(countCacheKey, total));
-          tracker.incCacheOp(1);
-        }
-        const totalPages = Math.ceil(total / limit) || 1;
-        const jobs = tracker.timeSync("response_processing", () => dbJobs.map(mapJobListJob));
-        await tracker.time("cache_write", () => setCachedJobs(cacheKey, { data: jobs, total, page, totalPages, createdAt: Date.now() }));
+        const jobs = tracker.timeSync("response_processing", () => (pageRows as unknown as Parameters<typeof mapJobListJob>[0][]).map(mapJobListJob));
+        await tracker.time("cache_write", () => setCachedJobs(cacheKey, { data: jobs, hasNext, nextCursor, page, createdAt: Date.now() }));
         tracker.incCacheOp(1);
 
-        const resp = NextResponse.json({ success: true, data: jobs, total, page, totalPages });
+        const resp = NextResponse.json({ success: true, data: jobs, hasNext, nextCursor, page, pageSize: limit });
         resp.headers.set("Cache-Control", "private, no-store");
         resp.headers.set("X-Jobs-Version", globalVersion);
         resp.headers.set("X-Jobs-Source-Version", sourceCat);
@@ -442,7 +439,10 @@ export async function GET(req: NextRequest) {
     }
 
     // ── Relevance mode (search: relevance-ranked, DB-side) ────────────
-    const { pageSql: relPageSql, totalSql: relTotalSql } = buildStructuredSearchSql({
+    // Same bounded keyset contract: no COUNT, LIMIT limit+1, narrow columns.
+    // Page slicing happens in JS only over the ≤limit+1 fetched rows (never a
+    // full result set — see audit rule 28).
+    const { pageSql: relPageSql, makeCursor: relMakeCursor } = buildStructuredSearchPageSql({
       q, location, skills, remote, jobType, experienceLevel,
       datePosted, postedAfter, category, department,
       source, allowedSources,
@@ -450,14 +450,18 @@ export async function GET(req: NextRequest) {
       sortBy: "relevance",
       order: "desc",
       parsedIntent,
+      // Relevance mode is cursor-paginated too: page 2+ MUST continue after
+      // page 1's last row (the route no longer supports OFFSET, so without
+      // the cursor every page would repeat page 1's rows).
+      cursor: searchParams.get("cursor") || undefined,
     });
-    const [relCountRows, relRows] = await Promise.all([
-      tracker.time("relevance_count_query", async () => (prisma.$queryRaw`${relTotalSql}` as unknown as { total: number }[]), true),
-      tracker.time("relevance_page_query", async () => (prisma.$queryRaw`${relPageSql}` as unknown as Record<string, unknown>[]), true),
-    ]);
-    const relTotal = relCountRows[0]?.total ?? 0;
+    const relRows = await tracker.time("relevance_page_query", async () => (prisma.$queryRaw`${relPageSql}` as unknown as Record<string, unknown>[]), true);
+    const relHasNext = relRows.length > limit;
+    const relPageRows = relRows.slice(0, limit);
+    const relLastRaw = relPageRows[relPageRows.length - 1];
+    const relNextCursor = relHasNext && relLastRaw ? relMakeCursor(relLastRaw) : null;
     const deduped = tracker.timeSync("relevance_dedupe", () => {
-      const { unique } = dedupeDbJobs(relRows as unknown as Parameters<typeof dedupeDbJobs>[0]);
+      const { unique } = dedupeDbJobs(relPageRows as unknown as Parameters<typeof dedupeDbJobs>[0]);
       return unique;
     });
 
@@ -495,10 +499,9 @@ export async function GET(req: NextRequest) {
       });
     });
 
-    const totalPages = Math.ceil(relTotal / limit);
-    const data = tracker.timeSync("response_processing", () => scoredJobs.slice((page - 1) * limit, page * limit).map(mapJobListJob));
+    const data = tracker.timeSync("response_processing", () => scoredJobs.map(mapJobListJob));
 
-    return tracker.applyHeaders(NextResponse.json({ success: true, data, total: relTotal, page, totalPages }));
+    return tracker.applyHeaders(NextResponse.json({ success: true, data, hasNext: relHasNext, nextCursor: relNextCursor, page, pageSize: limit }));
 
   } catch (error: unknown) {
     const errorMessage = error instanceof Error ? error.message : "Something went wrong";
@@ -509,7 +512,7 @@ export async function GET(req: NextRequest) {
 // ─── Background refresh helper (fire-and-forget, single-flight protected) ──
 function fireBackgroundRefresh(
   cacheKey: string,
-  fetchFn: () => Promise<{ data: any[]; total: number; page: number; totalPages: number }>
+  fetchFn: () => Promise<{ data: any[]; hasNext: boolean; nextCursor: string | null; page: number }>
 ): void {
   (async () => {
     incMetric("refreshStarted");
@@ -526,7 +529,7 @@ function fireBackgroundRefresh(
         console.warn(`[jobs-cache] Background refresh returned 0 jobs for key=${cacheKey.slice(0, 60)}.. — preserving existing cache with ${oldCache.data.length} jobs`);
         return;
       }
-      await setCachedJobs(cacheKey, { data: result.data, total: result.total, page: result.page, totalPages: result.totalPages, createdAt: Date.now() });
+      await setCachedJobs(cacheKey, { data: result.data, hasNext: result.hasNext, nextCursor: result.nextCursor, page: result.page, createdAt: Date.now() });
       incMetric("refreshCompleted");
     } catch {
       incMetric("refreshFailed");

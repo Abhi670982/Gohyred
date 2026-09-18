@@ -189,14 +189,20 @@ export function buildJobsCacheKey(params: {
   order: string;
   page: number;
   limit: number;
+  /** Opaque keyset cursor — differentiates continuation pages in the cache. */
+  cursor?: string;
 }): string {
   // Lightweight normalization — regex is pre-compiled outside the function
   const norm = (s: string) => {
     if (!s) return "_";
     return s.toLowerCase().trim().replace(WS_RE, "_").replace(NORM_RE, "") || "_";
   };
+  // Cursor is hashed to a short stable suffix (it can be long base64url).
+  const cursorSuffix = params.cursor
+    ? `:c${require("crypto").createHash("sha1").update(params.cursor).digest("hex").slice(0, 12)}`
+    : "";
 
-  return `${PREFIX}t1:v${params.version}:sv${params.sourceVersion}:${norm(params.source)}:${norm(params.category)}:${norm(params.query)}:${norm(params.location)}:${norm(params.skills)}:${params.remote === "true" ? "r" : "_"}:${norm(params.jobType)}:${norm(params.experience)}:${norm(params.datePosted)}:${norm(params.department)}:${norm(params.sortBy)}:${norm(params.order)}:p${params.page}:l${params.limit}`;
+  return `${PREFIX}t1:v${params.version}:sv${params.sourceVersion}:${norm(params.source)}:${norm(params.category)}:${norm(params.query)}:${norm(params.location)}:${norm(params.skills)}:${params.remote === "true" ? "r" : "_"}:${norm(params.jobType)}:${norm(params.experience)}:${norm(params.datePosted)}:${norm(params.department)}:${norm(params.sortBy)}:${norm(params.order)}:p${params.page}:l${params.limit}${cursorSuffix}`;
 }
 
 /**
@@ -263,9 +269,15 @@ export async function setCachedCount(key: string, count: number, ttlSeconds: num
 
 export interface JobsCacheEntry {
   data: any[];
-  total: number;
+  /** Keyset continuation: true when the fetch saw limit+1 rows. */
+  hasNext?: boolean;
+  /** Opaque cursor for the next page (null when no next page). */
+  nextCursor?: string | null;
   page: number;
-  totalPages: number;
+  /** @deprecated exact totals removed from the search path — kept optional for rolling deploys */
+  total?: number;
+  /** @deprecated use hasNext — kept optional for rolling deploys */
+  totalPages?: number;
   createdAt: number;
 }
 

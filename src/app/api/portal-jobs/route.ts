@@ -2,14 +2,13 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { Prisma, JobType, ExperienceLevel, JobSourceCategory } from "@prisma/client";
 import { dedupeDbJobs } from "@/lib/job-identity";
-import { LIGHT_JOB_LIST_SELECT as PORTAL_JOB_LIST_SELECT } from "@/lib/pipeline";
+import { LIGHT_JOB_LIST_SELECT } from "@/lib/pipeline";
 import {
-  buildJobsCacheKey, getCachedJobs, setCachedJobs,
+  getCachedJobs, setCachedJobs,
   getJobsVersion, getSourceVersion,
   trySingleFlightLock, releaseSingleFlightLock, waitForSingleFlight,
   incMetric,
   DEFAULT_JOBS_CACHE_TTL_SECONDS, HARD_EXPIRY_SECONDS,
-  type JobsCacheEntry,
 } from "@/lib/jobs-cache";
 import {
   parseQueryIntent,
@@ -19,6 +18,40 @@ import {
 import { expandLocationTerms } from "@/lib/location-aliases";
 
 export const dynamic = "force-dynamic";
+
+/**
+ * Exact column projection for portal list rows — derived from the DTO mapping
+ * in fetchPortalJobsFromDB. Excludes description/requirements (the portal DTO
+ * never reads them) and other fields the DTO drops, unlike the shared
+ * LIGHT_JOB_LIST_SELECT which retains them for careers scoring.
+ */
+const PORTAL_JOB_DTO_SELECT = {
+  ...LIGHT_JOB_LIST_SELECT,
+  description: false,
+  requirements: false,
+  // DTO-discarded fields (mapped DTO uses only id, sourceId, source,
+  // sourceUrl, applyUrl, title, company, companyLogo, location, isRemote,
+  // type, experienceLevel, salary*, postedAtDate, skills):
+  companyColor: false,
+  experience: false,
+  matchScore: false,
+  matchedSkill: false,
+  postedAt: false,
+  applicants: false,
+  featured: false,
+  category: false,
+  city: false,
+  country: false,
+  jobType: false,
+  salaryCurrency: false,
+  salaryPeriod: false,
+  expiresAt: false,
+  fetchedAt: false,
+  dedupeHash: false,
+  isActive: false,
+  createdAt: false,
+  updatedAt: false,
+} as const;
 
 /** Portal counts cache — separate cache for tab badge counts */
 const PORTAL_COUNTS_KEY = "jobs:portal-counts";
@@ -84,6 +117,8 @@ function buildPortalCacheKey(params: {
   skills: string;
   page: number;
   limit: number;
+  /** Opaque keyset cursor — differentiates continuation pages in the cache. */
+  cursor?: string;
 }): string {
   const NORM_RE = /[^a-z0-9_\-]/g;
   const WS_RE = /\s+/g;
@@ -91,7 +126,11 @@ function buildPortalCacheKey(params: {
     if (!s) return "_";
     return s.toLowerCase().trim().replace(WS_RE, "_").replace(NORM_RE, "") || "_";
   };
-  return `portal:t1:v${params.version}:sv${params.sourceVersion}:${norm(params.portal)}:${norm(params.keyword)}:${norm(params.location)}:${norm(params.jobType)}:${norm(params.experience)}:${params.remote === "true" ? "r" : "_"}:${norm(params.datePosted)}:${norm(params.skills)}:p${params.page}:l${params.limit}`;
+  // Cursor is hashed to a short stable suffix (it can be long base64url).
+  const cursorSuffix = params.cursor
+    ? `:c${require("crypto").createHash("sha1").update(params.cursor).digest("hex").slice(0, 12)}`
+    : "";
+  return `portal:t1:v${params.version}:sv${params.sourceVersion}:${norm(params.portal)}:${norm(params.keyword)}:${norm(params.location)}:${norm(params.jobType)}:${norm(params.experience)}:${params.remote === "true" ? "r" : "_"}:${norm(params.datePosted)}:${norm(params.skills)}:p${params.page}:l${params.limit}${cursorSuffix}`;
 }
 
 import { JobsDiagnosticsTracker } from "@/lib/jobs-diagnostics";
@@ -129,11 +168,13 @@ export async function GET(req: NextRequest) {
     ]));
     tracker.incCacheOp(2);
 
+    const portalCursorParam = searchParams.get("cursor") || "";
+
     const cacheKey = buildPortalCacheKey({
       version: globalVersion, sourceVersion: portalsVersion,
       portal, keyword, location, jobType: jobTypeParam, experience: expParam,
       remote: remoteParam, datePosted: datePostedParam, skills: skillsParam,
-      page, limit,
+      page, limit, cursor: portalCursorParam || undefined,
     });
 
     const cached = await tracker.time("redis_cache_lookup", () => getCachedJobs(cacheKey));
@@ -154,7 +195,7 @@ export async function GET(req: NextRequest) {
         const tResp0 = performance.now();
         const resp = NextResponse.json({
           success: true, portal, keyword, location, page, limit,
-          totalJobs: cached.total, totalPages: cached.totalPages,
+          hasNext: cached.hasNext ?? false, nextCursor: cached.nextCursor ?? null,
           portalCounts,
           data: cached.data, jobs: cached.data,
         });
@@ -169,7 +210,7 @@ export async function GET(req: NextRequest) {
 
         // Return stale + background refresh
         firePortalBackgroundRefresh(cacheKey, async () => {
-          return fetchPortalJobsFromDB({ portal, keyword, location, jobTypeParam, expParam, remoteParam, datePostedParam, skillsParam, page, limit, parsedIntent });
+          return fetchPortalJobsFromDB({ portal, keyword, location, jobTypeParam, expParam, remoteParam, datePostedParam, skillsParam, page, limit, cursor: portalCursorParam || null, parsedIntent });
         });
 
         const tCounts0 = performance.now();
@@ -180,7 +221,7 @@ export async function GET(req: NextRequest) {
         const tResp0 = performance.now();
         const resp = NextResponse.json({
           success: true, portal, keyword, location, page, limit,
-          totalJobs: cached.total, totalPages: cached.totalPages,
+          hasNext: cached.hasNext ?? false, nextCursor: cached.nextCursor ?? null,
           portalCounts,
           data: cached.data, jobs: cached.data,
         });
@@ -207,7 +248,7 @@ export async function GET(req: NextRequest) {
         const tResp0 = performance.now();
         const resp = NextResponse.json({
           success: true, portal, keyword, location, page, limit,
-          totalJobs: waited.total, totalPages: waited.totalPages,
+          hasNext: waited.hasNext ?? false, nextCursor: waited.nextCursor ?? null,
           portalCounts,
           data: waited.data, jobs: waited.data,
         });
@@ -238,6 +279,7 @@ export async function GET(req: NextRequest) {
       const result = await fetchPortalJobsFromDB({
         portal, keyword, location, jobTypeParam, expParam, remoteParam,
         datePostedParam, skillsParam, page, limit,
+        cursor: portalCursorParam || null,
         allowedSources,
         tracker,
         parsedIntent,
@@ -246,9 +288,9 @@ export async function GET(req: NextRequest) {
       // Cache the result
       await tracker.time("cache_write", () => setCachedJobs(cacheKey, {
         data: result.data,
-        total: result.totalJobs,
+        hasNext: result.hasNext,
+        nextCursor: result.nextCursor,
         page,
-        totalPages: result.totalPages,
         createdAt: Date.now(),
       }));
       tracker.incCacheOp(1);
@@ -265,7 +307,7 @@ export async function GET(req: NextRequest) {
       const tResp0 = performance.now();
       const resp = NextResponse.json({
         success: true, portal, keyword, location, page, limit,
-        totalJobs: result.totalJobs, totalPages: result.totalPages,
+        hasNext: result.hasNext, nextCursor: result.nextCursor,
         portalCounts: result.portalCounts || buildDefaultPortalCounts(),
         data: result.data, jobs: result.data,
       });
@@ -284,7 +326,7 @@ export async function GET(req: NextRequest) {
 // ─── Background refresh helper for portal cache ──────────────────────────────
 function firePortalBackgroundRefresh(
   cacheKey: string,
-  fetchFn: () => Promise<{ data: any[]; totalJobs: number; totalPages: number; portalCounts?: Record<string, number> }>
+  fetchFn: () => Promise<{ data: any[]; hasNext: boolean; nextCursor: string | null; portalCounts?: Record<string, number> }>
 ): void {
   (async () => {
     incMetric("refreshStarted");
@@ -294,9 +336,9 @@ function firePortalBackgroundRefresh(
       const result = await fetchFn();
       await setCachedJobs(cacheKey, {
         data: result.data,
-        total: result.totalJobs,
+        hasNext: result.hasNext,
+        nextCursor: result.nextCursor,
         page: 0, // will be set by caller context if needed
-        totalPages: result.totalPages,
         createdAt: Date.now(),
       });
       if (result.portalCounts) {
@@ -327,16 +369,20 @@ async function fetchPortalJobsFromDB(params: {
   skillsParam: string;
   page: number;
   limit: number;
+  /** Opaque keyset cursor from a previous page (base64url of {t,i}). */
+  cursor?: string | null;
   allowedSources?: string[] | null;
   tracker?: JobsDiagnosticsTracker;
   parsedIntent?: ParsedQueryIntent;
 }): Promise<{
   data: any[];
+  hasNext: boolean;
+  nextCursor: string | null;
   totalJobs: number;
   totalPages: number;
   portalCounts?: Record<string, number>;
 }> {
-  const { portal, keyword, location, jobTypeParam, expParam, remoteParam, datePostedParam, skillsParam, page, limit, allowedSources, tracker, parsedIntent } = params;
+  const { portal, keyword, location, jobTypeParam, expParam, remoteParam, datePostedParam, skillsParam, page, limit, cursor: portalCursorParam, allowedSources, tracker, parsedIntent } = params;
 
   const DEDICATED_PORTALS = ["linkedin", "indeed", "internshala", "wellfound", "naukri", "foundit", "glassdoor"];
   const PORTAL_SOURCES = [...DEDICATED_PORTALS, "jooble", "adzuna", "himalayas", "ziprecruiter"];
@@ -562,29 +608,58 @@ async function fetchPortalJobsFromDB(params: {
 
   const finalWhereClause: Prisma.JobWhereInput = { AND: andConditions };
 
-  let countDurationMs = 0;
   let fetchDurationMs = 0;
   let portalCountsDurationMs = 0;
   let portalCountsFromCache = false;
 
-  const countPromise = (async () => {
-    const t0 = performance.now();
-    const count = await prisma.job.count({ where: finalWhereClause });
-    countDurationMs = performance.now() - t0;
-    return count;
-  })();
-
+  // PERFORMANCE CONTRACT (db/api efficiency audit):
+  //  - NO exact COUNT query for portal listings. The page fetch takes limit+1
+  //    rows; the extra row only signals hasNext.
+  //  - Cursor keyset continuation when the client passes ?cursor= (opaque,
+  //    base64url of [postedAtMs, id]). Without a cursor we fall back to skip
+  //    for the FIRST page only (skip=0 is free); deep pages via cursor avoid
+  //    OFFSET work entirely.
+  //  - Narrow select: exclude description/requirements — the portal DTO below
+  //    never used them; they were pure egress waste.
   const fetchPromise = (async () => {
     const t0 = performance.now();
+    // Decode keyset cursor when present.
+    let cursorTs: number | null = null;
+    let cursorId: string | null = null;
+    const rawCursor = portalCursorParam;
+    if (rawCursor) {
+      try {
+        const parsed = JSON.parse(Buffer.from(rawCursor, "base64url").toString("utf8"));
+        if (parsed && typeof parsed.t === "number" && typeof parsed.i === "string") {
+          cursorTs = parsed.t;
+          cursorId = parsed.i;
+        }
+      } catch { /* invalid cursor → treated as first page */ }
+    }
+
+    const keysetWhere: Prisma.JobWhereInput =
+      cursorTs !== null && cursorId
+        ? {
+            OR: [
+              { postedAtDate: { lt: new Date(cursorTs) } },
+              { postedAtDate: new Date(cursorTs), id: { lt: cursorId } },
+            ],
+          }
+        : {};
+
     const jobs = await prisma.job.findMany({
-      where: finalWhereClause,
-      select: PORTAL_JOB_LIST_SELECT,
+      where: cursorTs !== null && cursorId
+        ? { AND: [finalWhereClause, keysetWhere] }
+        : finalWhereClause,
+      select: PORTAL_JOB_DTO_SELECT,
       orderBy: [
         { postedAtDate: { sort: "desc", nulls: "last" } },
         { id: "desc" },
       ],
-      skip: (page - 1) * limit,
-      take: limit,
+      // First page without cursor: skip=0 (no OFFSET cost). Continuation uses
+      // the keyset WHERE above — never skip>0.
+      skip: cursorTs !== null && cursorId ? 0 : Math.max(0, (page - 1) * limit),
+      take: limit + 1,
     });
     fetchDurationMs = performance.now() - t0;
     return jobs;
@@ -622,15 +697,13 @@ async function fetchPortalJobsFromDB(params: {
   })();
 
   const tWall0 = performance.now();
-  const [totalCount, dbJobs, portalCounts] = await Promise.all([
-    countPromise,
+  const [dbJobs, portalCounts] = await Promise.all([
     fetchPromise,
     portalCountsPromise,
   ]);
   const parallelDbWall = performance.now() - tWall0;
 
   if (tracker) {
-    tracker.record("db_count_query", countDurationMs, true);
     tracker.record("db_fetch_query", fetchDurationMs, true);
     if (portalCountsFromCache) {
       tracker.record("portal_counts_cache", portalCountsDurationMs);
@@ -641,7 +714,11 @@ async function fetchPortalJobsFromDB(params: {
   }
 
   const tDedup0 = performance.now();
-  const { unique: dedupedJobs } = dedupeDbJobs(dbJobs);
+  // Keyset hasNext detection happens BEFORE dedupe so the extra row is only
+  // used for the flag; the response exposes ≤limit jobs.
+  const hasNext = dbJobs.length > limit;
+  const pageJobs = hasNext ? dbJobs.slice(0, limit) : dbJobs;
+  const { unique: dedupedJobs } = dedupeDbJobs(pageJobs);
   if (tracker) tracker.record("js_deduplication", performance.now() - tDedup0);
 
   const tDto0 = performance.now();
@@ -667,10 +744,18 @@ async function fetchPortalJobsFromDB(params: {
   }));
   if (tracker) tracker.record("dto_transformation", performance.now() - tDto0);
 
+  // Continuation cursor from the last job on this page (null when no next).
+  const lastJob = dedupedJobs[dedupedJobs.length - 1];
+  const nextCursor = hasNext && lastJob?.postedAtDate
+    ? Buffer.from(JSON.stringify({ t: lastJob.postedAtDate.getTime(), i: lastJob.id }), "utf8").toString("base64url")
+    : null;
+
   return {
     data: formattedJobs,
-    totalJobs: totalCount,
-    totalPages: Math.ceil(totalCount / limit) || 1,
+    hasNext,
+    nextCursor,
+    totalJobs: hasNext ? (page - 1) * limit + formattedJobs.length + 1 : (page - 1) * limit + formattedJobs.length,
+    totalPages: hasNext ? page + 1 : page,
     portalCounts,
   };
 }

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getRedisClient } from "@/lib/queue";
 import { requireAuthUser, safeErrorResponse } from "@/lib/security";
+import { getGlobalJobCounts } from "@/lib/global-job-counts";
 
 export const dynamic = "force-dynamic";
 
@@ -34,6 +35,10 @@ export async function GET() {
     const oneWeekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
     const oneMonthAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
 
+    // Shared global job counts (30-min cached, single-flight) replace the
+    // three per-request global COUNTs this route used to run (audit item 15).
+    const globalCountsPromise = getGlobalJobCounts();
+
     const [
       appliedCount,
       appliedThisWeek,
@@ -41,9 +46,7 @@ export async function GET() {
       interviewCount,
       offerCount,
       savedCount,
-      totalJobsCount,
-      portalJobsCount,
-      companyCareersCount,
+      globalCounts,
     ] = await Promise.all([
       prisma.application.count({ where: { userId: userIdStr } }),
       prisma.application.count({ where: { userId: userIdStr, appliedAt: { gte: oneWeekAgo } } }),
@@ -51,10 +54,12 @@ export async function GET() {
       prisma.application.count({ where: { userId: userIdStr, status: "Interview" } }),
       prisma.application.count({ where: { userId: userIdStr, status: "Offer" } }),
       prisma.savedJob.count({ where: { userId: userIdStr } }),
-      prisma.job.count({ where: { isActive: true } }),
-      prisma.job.count({ where: { isActive: true, sourceCategory: "JOB_PORTAL" } }),
-      prisma.job.count({ where: { isActive: true, sourceCategory: "COMPANY_CAREER" } }),
+      globalCountsPromise,
     ]);
+
+    const totalJobsCount = globalCounts.careersCount + globalCounts.portalCount;
+    const portalJobsCount = globalCounts.portalCount;
+    const companyCareersCount = globalCounts.careersCount;
 
     const { hasProAccess } = await import("@/lib/subscription");
     const { getPlanLimits } = await import("@/lib/plan-limits");
