@@ -26,7 +26,7 @@ export interface SchedulerRegisterResult {
 export async function registerCareersScheduler(): Promise<SchedulerRegisterResult> {
   // ── Duplicate-scheduler guard (Unified Orchestrator migration) ──
   // GitHub Actions is now the ONLY production scheduling authority (one crawl
-  // per day at 17:00 IST via the Unified Crawler Orchestrator). The legacy
+  // per day at 08:00 IST via the Unified Crawler Orchestrator). The legacy
   // 8-hourly BullMQ scheduler for the same production crawl is disabled by
   // default to prevent two schedulers double-crawling. Queue/worker EXECUTION
   // remains fully available (manual admin enqueues etc.). Staged rollback:
