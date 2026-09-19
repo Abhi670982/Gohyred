@@ -206,7 +206,11 @@ export async function GET(req: NextRequest) {
           portalCounts,
           data: cached.data, jobs: cached.data,
         });
-        resp.headers.set("Cache-Control", "public, max-age=300, stale-while-revalidate=600");
+        // Version headers let the client discard stale snapshots after a
+        // crawler bump; no-store keeps the browser from masking new jobs.
+        resp.headers.set("Cache-Control", "private, no-store");
+        resp.headers.set("X-Jobs-Version", globalVersion);
+        resp.headers.set("X-Jobs-Source-Version", portalsVersion);
         tracker.record("response_serialization", performance.now() - tResp0);
         return tracker.applyHeaders(resp);
       }
@@ -232,7 +236,9 @@ export async function GET(req: NextRequest) {
           portalCounts,
           data: cached.data, jobs: cached.data,
         });
-        resp.headers.set("Cache-Control", "public, max-age=0, stale-while-revalidate=600");
+        resp.headers.set("Cache-Control", "private, no-store");
+        resp.headers.set("X-Jobs-Version", globalVersion);
+        resp.headers.set("X-Jobs-Source-Version", portalsVersion);
         tracker.record("response_serialization", performance.now() - tResp0);
         return tracker.applyHeaders(resp);
       }
@@ -259,7 +265,9 @@ export async function GET(req: NextRequest) {
           portalCounts,
           data: waited.data, jobs: waited.data,
         });
-        resp.headers.set("Cache-Control", "public, max-age=300, stale-while-revalidate=600");
+        resp.headers.set("Cache-Control", "private, no-store");
+        resp.headers.set("X-Jobs-Version", globalVersion);
+        resp.headers.set("X-Jobs-Source-Version", portalsVersion);
         tracker.record("response_serialization", performance.now() - tResp0);
         return tracker.applyHeaders(resp);
       }
@@ -318,7 +326,9 @@ export async function GET(req: NextRequest) {
         portalCounts: result.portalCounts || buildDefaultPortalCounts(),
         data: result.data, jobs: result.data,
       });
-      resp.headers.set("Cache-Control", "public, max-age=300, stale-while-revalidate=600");
+      resp.headers.set("Cache-Control", "private, no-store");
+      resp.headers.set("X-Jobs-Version", globalVersion);
+      resp.headers.set("X-Jobs-Source-Version", portalsVersion);
       tracker.record("response_serialization", performance.now() - tResp0);
       return tracker.applyHeaders(resp);
     } finally {
