@@ -66,8 +66,16 @@ async function buildPublicEntries(rows: Array<Record<string, any>>): Promise<Sta
         if (marker.city) entry.city = marker.city;
         if (marker.address) entry.location = marker.address;
       } else {
-        entry.latitude = s.latitude ?? null;
-        entry.longitude = s.longitude ?? null;
+        if (s.dataSource === "crawler") {
+          // Enforce DATA-INTEGRITY RULE: strip fake city-centroid coordinates.
+          // These startups will now have null coordinates and won't show on the map,
+          // remaining in the admin queue for manual exact-location verification.
+          entry.latitude = null;
+          entry.longitude = null;
+        } else {
+          entry.latitude = s.latitude ?? null;
+          entry.longitude = s.longitude ?? null;
+        }
       }
       entry.hiring = (s.activeJobCount || 0) > 0;
       entry.createdAt = s.createdAt instanceof Date ? s.createdAt.toISOString() : String(s.createdAt);
