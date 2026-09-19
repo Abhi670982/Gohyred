@@ -2,12 +2,10 @@ import assert from "assert";
 import { prisma } from "../lib/prisma";
 import {
   CAREERS_SCHEDULER_ID,
-  CAREERS_SCHEDULE_EVERY_MS,
   registerCareersScheduler,
 } from "../lib/scheduler";
 import {
   CAREERS_REFRESH_STALE_MS,
-  isCareersDataStale,
   checkAndEnqueueCareersRefresh,
   getLastSuccessfulCareersCrawlTime,
 } from "../lib/careers-freshness";
@@ -21,27 +19,41 @@ async function runScheduledAcquisitionTests() {
   console.log("============================================================");
 
   try {
-    // ── TEST A, B, C: SCHEDULER REGISTRATION, IDEMPOTENCY & CADENCE ──────────
-    console.log("\n[A, B, C] Testing Scheduler Registration, Idempotency & Cadence...");
-    
-    // Register 1st time
-    const reg1 = await registerCareersScheduler();
-    assert.strictEqual(reg1.registered, true, "1st registration must return registered: true");
-    assert.strictEqual(reg1.schedulerId, CAREERS_SCHEDULER_ID, "Scheduler ID must match CAREERS_SCHEDULER_ID");
-    assert.strictEqual(reg1.cadenceMs, 8 * 60 * 60 * 1000, "Cadence must be 8 hours (28,800,000 ms)");
-    assert.strictEqual(reg1.runsPerDay, 3, "Runs per day must equal 3");
+    // ── TEST A, B, C: SCHEDULER REGISTRATION CONTRACT & IDEMPOTENCY ─────────
+    console.log("\n[A, B, C] Testing Scheduler Registration Contract & Idempotency...");
 
-    // Register 2nd time (idempotency check)
-    const reg2 = await registerCareersScheduler();
-    assert.strictEqual(reg2.registered, true, "2nd registration must succeed idempotently");
+    // Post-Orchestrator contract: GitHub Actions (17:00 IST via the Unified
+    // Crawler Orchestrator) is the SINGLE production scheduling authority. The
+    // legacy 8-hourly BullMQ careers scheduler MUST stay unregistered by
+    // default so two schedulers can never double-crawl the same workload.
+    const savedSchedulerFlag = process.env.ENABLE_BULLMQ_CAREERS_SCHEDULER;
+    delete process.env.ENABLE_BULLMQ_CAREERS_SCHEDULER;
+    try {
+      const reg1 = await registerCareersScheduler();
+      assert.strictEqual(reg1.registered, false, "Legacy BullMQ scheduler must be DISABLED by default (GitHub Actions is the scheduling authority)");
+      assert.strictEqual(reg1.schedulerId, CAREERS_SCHEDULER_ID, "Scheduler ID must match CAREERS_SCHEDULER_ID");
+      assert.strictEqual(reg1.cadenceMs, 8 * 60 * 60 * 1000, "Cadence metadata must remain 8 hours (28,800,000 ms)");
+      assert.strictEqual(reg1.runsPerDay, 3, "Runs-per-day metadata must remain 3");
 
-    const queue = getCrawlQueue();
-    if (queue) {
-      const schedulers = await (queue as any).getJobSchedulers();
-      const match = schedulers.find((s: any) => s.key === CAREERS_SCHEDULER_ID || s.name === CAREERS_SCHEDULER_ID);
-      assert.ok(match, "BullMQ must contain exactly the registered careers scheduler");
+      // Repeat registration must be deterministic (no behavior flip-flop).
+      const reg2 = await registerCareersScheduler();
+      assert.deepStrictEqual(
+        { registered: reg2.registered, schedulerId: reg2.schedulerId },
+        { registered: reg1.registered, schedulerId: reg1.schedulerId },
+        "Repeated registration must be deterministic"
+      );
+
+      const queue = getCrawlQueue();
+      if (queue && !reg1.registered) {
+        const schedulers = await (queue as any).getJobSchedulers();
+        const match = schedulers.find((s: any) => s.key === CAREERS_SCHEDULER_ID || s.name === CAREERS_SCHEDULER_ID);
+        assert.ok(!match, "The careers scheduler must NOT be present in BullMQ while disabled");
+      }
+    } finally {
+      if (savedSchedulerFlag !== undefined) process.env.ENABLE_BULLMQ_CAREERS_SCHEDULER = savedSchedulerFlag;
+      else delete process.env.ENABLE_BULLMQ_CAREERS_SCHEDULER;
     }
-    console.log("✅ TESTS A, B, C PASSED: Scheduler is idempotently registered with 8h / 3x daily cadence.");
+    console.log("✅ TESTS A, B, C PASSED: legacy BullMQ scheduler disabled by default (single scheduling authority); 8h / 3x metadata preserved; registration deterministic.");
 
     // ── TEST D, E: PIPELINE REUSE & USER-INDEPENDENCE ────────────────────────
     console.log("\n[D, E] Testing Pipeline Reuse & User-Independent Acquisition Payload...");

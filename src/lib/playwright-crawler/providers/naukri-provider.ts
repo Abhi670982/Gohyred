@@ -6,6 +6,7 @@ import type {
   ProviderPageResult,
 } from "../core/types";
 import { classifyEmploymentType } from "@/lib/utils/classifyEmploymentType";
+import { resolveApplyUrls } from "@/lib/crawler-orchestrator/apply-url";
 
 /**
  * Naukri.com Provider — Multi-Strategy
@@ -102,19 +103,30 @@ export class NaukriProvider extends BasePlaywrightProvider {
       throw new Error("Apify returned empty results");
     }
 
-    const jobs: NormalizedJob[] = result.map((j: any) => ({
+    const jobs: NormalizedJob[] = result.map((j: any) => {
+      // Preserve the real Naukri job URL. Naukri actors expose the job
+      // description page on `jdUrl` and the canonical link on `share_url`;
+      // prefer the deepest job URL available. A direct application URL is
+      // kept intact; otherwise the listing URL remains the safe fallback
+      // (never fabricated, never a search-results page).
+      const rawListing = j.jobUrl || j.url || j.share_url || j.jdUrl || "";
+      const directApply = j.applyUrl || j.job_url_direct || j.jdUrl || "";
+      const resolved = resolveApplyUrls({ sourceUrl: rawListing, applyUrl: directApply });
+      return {
       title: j.title || j.jobTitle || "",
       company: j.company || j.companyName || "",
       location: j.location || j.locationName || params.location,
       description: j.description || j.jobDescription || `${j.title || ""} at ${j.company || ""}`,
-      jobUrl: j.jobUrl || j.url || j.applyUrl || "",
+      jobUrl: resolved.sourceUrl,
+      applyUrl: resolved.applyUrl,
       source: "naukri" as const,
       externalJobId: j.sourceId || j.jobId || j.id || null,
       postedDate: j.postedDate || j.datePosted || j.postedText || null,
       employmentType: j.jobType || j.employmentType || this.detectType(j.title || ""),
       salary: j.salary || j.salaryText || null,
       remoteType: !!(j.isRemote || (j.location || "").toLowerCase().includes("remote")),
-    }));
+      };
+    });
 
     return { jobs, pagesFetched: 1 };
   }
@@ -140,19 +152,28 @@ export class NaukriProvider extends BasePlaywrightProvider {
 
     if (rawJobs.length === 0) throw new Error("SerpAPI returned 0 jobs");
 
-    const jobs: NormalizedJob[] = rawJobs.map((j: any) => ({
+    const jobs: NormalizedJob[] = rawJobs.map((j: any) => {
+      // apply_options[0].link is the direct application link; share_link is a
+      // Google redirect wrapper. Prefer the direct link, keep the redirect as
+      // the listing fallback.
+      const listing = j.share_link || j.related_links?.[0]?.link || "";
+      const direct = j.apply_options?.[0]?.link || "";
+      const resolved = resolveApplyUrls({ sourceUrl: listing, applyUrl: direct });
+      return {
       title: j.title || "",
       company: j.company_name || "",
       location: j.location || params.location,
       description: j.description || `${j.title || ""} at ${j.company_name || ""}`,
-      jobUrl: j.share_link || j.related_links?.[0]?.link || j.apply_options?.[0]?.link || "",
+      jobUrl: resolved.sourceUrl,
+      applyUrl: resolved.applyUrl,
       source: "naukri" as const,
       externalJobId: j.job_id || null,
       postedDate: j.detected_extensions?.posted_at || null,
       employmentType: this.detectType(j.title || ""),
       salary: j.detected_extensions?.salary || null,
       remoteType: !!(j.detected_extensions?.work_from_home || (j.location || "").toLowerCase().includes("remote")),
-    }));
+      };
+    });
 
     return { jobs, pagesFetched: 1 };
   }

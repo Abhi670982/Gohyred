@@ -20,6 +20,7 @@ import type { NormalizedJob, PlaywrightSource } from "./core/types";
 import { persistPortalJobs } from "@/lib/portal-jobs-persist";
 import type { PersistMetrics } from "@/lib/portal-jobs-persist";
 import { parsePostedDateStrict } from "@/lib/parse-posted-date";
+import { resolveApplyUrls } from "@/lib/crawler-orchestrator/apply-url";
 
 /**
  * Map Playwright source names to the source string used in the Job table.
@@ -47,12 +48,16 @@ function toPersistFormat(job: NormalizedJob): any {
     }
   }
 
+  // Apply-URL preservation: keep the provider's direct application URL when
+  // present; otherwise fall back to the listing URL. Never a search page.
+  const resolvedUrls = resolveApplyUrls({ sourceUrl: job.jobUrl, applyUrl: job.applyUrl });
+
   return {
     sourceId: job.externalJobId,
     source: mapSource(job.source),
     sourcePortal: mapSource(job.source),
-    sourceUrl: job.jobUrl,
-    applyUrl: job.applyUrl || job.jobUrl,
+    sourceUrl: resolvedUrls.sourceUrl,
+    applyUrl: resolvedUrls.applyUrl,
     title: job.title,
     company: job.company,
     location: job.location,

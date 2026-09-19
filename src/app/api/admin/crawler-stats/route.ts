@@ -135,28 +135,9 @@ export async function GET() {
         }
       });
 
-      const getNextScheduledCrawlUTC = (): Date => {
-        const now = new Date();
-        const year = now.getUTCFullYear();
-        const month = now.getUTCMonth();
-        const date = now.getUTCDate();
-        
-        const candidates = [
-          new Date(Date.UTC(year, month, date, 0, 0, 0)),
-          new Date(Date.UTC(year, month, date, 8, 0, 0)),
-          new Date(Date.UTC(year, month, date, 16, 0, 0)),
-          new Date(Date.UTC(year, month, date + 1, 0, 0, 0)),
-        ];
-        
-        for (const time of candidates) {
-          if (time.getTime() > now.getTime()) {
-            return time;
-          }
-        }
-        return candidates[0];
-      };
-      
-      nextScheduledCrawl = getNextScheduledCrawlUTC().toISOString();
+      // Unified schedule: ONE crawl per day at 17:00 IST (11:30 UTC).
+      const { getScheduleInfo } = await import("@/lib/crawler-orchestrator/profiles");
+      nextScheduledCrawl = getScheduleInfo().nextRunUtc.toISOString();
     } catch (runErr) {
       console.warn("[Admin Crawler Stats] CrawlerRun query error:", runErr);
     }

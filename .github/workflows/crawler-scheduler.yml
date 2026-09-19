@@ -1,0 +1,92 @@
+name: Crawler Scheduler Controller
+
+# ─────────────────────────────────────────────────────────────────────────────
+# THE production schedule: ONE run per day at 17:00 IST (11:30 UTC).
+# No other scheduled crawler workflow exists in this repository.
+#
+# This controller does NOT wait for the crawl: it validates config, selects
+# the day's profile, records intent metadata, dispatches the crawler-worker
+# workflow, and exits well within the 5-minute limit. The worker does the
+# actual crawling.
+# ─────────────────────────────────────────────────────────────────────────────
+
+on:
+  schedule:
+    # 11:30 UTC == 17:00 IST (UTC+5:30). One daily automatic run.
+    - cron: "30 11 * * *"
+  workflow_dispatch:
+    inputs:
+      pipelines:
+        description: "Optional comma-separated pipeline override (company-careers,job-portals,jobspy,playwright)"
+        required: false
+        default: ""
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: crawler-scheduler
+  cancel-in-progress: false
+
+jobs:
+  schedule:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+
+      - name: Preflight secret validation
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          echo "=== PREFLIGHT SECRET VALIDATION ==="
+          check_secret() {
+            local name="$1"; local val="$2"
+            if [ -n "$val" ]; then echo "$name: configured"; else echo "$name: missing"; fi
+          }
+          check_secret "DATABASE_URL" "$DATABASE_URL"
+          check_secret "CRON_SECRET" "$CRON_SECRET"
+
+      - name: Validate daily profile configuration
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+        run: |
+          npm ci --prefer-offline
+          npx prisma generate
+          npx tsx -e "
+            const { loadCrawlerProfiles, istDayKey } = require('./src/lib/crawler-orchestrator/profiles');
+            (async () => {
+              const { profiles } = await loadCrawlerProfiles();
+              const enabled = profiles.filter((p) => p.enabled);
+              if (enabled.length === 0) { console.error('No enabled crawler profiles configured.'); process.exit(1); }
+              console.log('Day (IST):', istDayKey());
+              console.log('Enabled profiles:', enabled.map((p) => p.id).join(', '));
+              console.log('Scheduler controller validated profile configuration OK.');
+            })().catch((e) => { console.error(e); process.exit(1); });
+          "
+
+      - name: Record schedule intent and dispatch crawler worker
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+          PIPELINES_OVERRIDE: ${{ github.event.inputs.pipelines }}
+        run: |
+          echo "Dispatching crawler-worker for IST day $(TZ=Asia/Kolkata date +%F)..."
+          gh workflow run crawler-worker.yml \
+            --ref "${GITHUB_REF_NAME}" \
+            -f triggered_by=schedule \
+            ${PIPELINES_OVERRIDE:+-f pipelines="$PIPELINES_OVERRIDE"}
+          echo "Controller complete — crawl proceeds asynchronously in crawler-worker."
