@@ -23,6 +23,7 @@
 import { prisma } from "@/lib/prisma";
 import { normalizeCompanyName } from "./company-normalizer";
 import { getCanonicalCompanyDomain } from "./company-domains";
+import { isValidLogoUrl } from "./logo-resolver";
 import { invalidateStartupRadarCache } from "./cache";
 import { ensurePendingEnrichment } from "./location-registry";
 
@@ -214,7 +215,7 @@ export async function ingestStartupsFromJobs(): Promise<{
 
       const domain = getCanonicalCompanyDomain(company.name) || null;
       const website = domain ? `https://${domain}` : null;
-      const logoUrl = company.logoUrl || (domain ? `https://www.google.com/s2/favicons?domain=${domain}&sz=128` : null);
+      const logoUrl = company.logoUrl && isValidLogoUrl(company.logoUrl) ? company.logoUrl.trim() : null;
 
       const CITY_CENTROIDS: Record<string, [number, number]> = {
         Gurugram: [28.4595, 77.0266],

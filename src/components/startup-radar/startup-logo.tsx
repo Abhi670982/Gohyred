@@ -1,11 +1,12 @@
 'use client';
 
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useCallback } from 'react';
 import { cn } from '@/lib/utils';
 import {
   getStartupLogoCandidateUrls,
   getInitials,
-  getInitialsScheme
+  getInitialsScheme,
+  markLogoUrlFailed
 } from '@/lib/startup-radar/logo-resolver';
 
 interface StartupLogoProps {
@@ -41,12 +42,10 @@ const PADDING_CLASSES = {
 
 /**
  * StartupLogo: Displays a startup logo with deterministic waterfall priority:
- * 1. startup.logoUrl
+ * 1. startup.logoUrl (database/crawler logo)
  * 2. Primary logo provider (Logo.dev if configured)
  * 3. Google high-res Favicon (128px)
- * 4. DuckDuckGo Favicon
- * 5. Unavatar
- * 6. Generated initials avatar fallback
+ * 4. Generated initials avatar fallback
  */
 export default function StartupLogo({
   logoUrl,
@@ -75,26 +74,14 @@ export default function StartupLogo({
   const initials = useMemo(() => getInitials(name), [name]);
   const scheme = useMemo(() => getInitialsScheme(name), [name]);
 
-  const handleImgError = () => {
-    setCandidateIdx((prev) => prev + 1);
-  };
-
-  const handleImgLoad = (e: React.SyntheticEvent<HTMLImageElement>) => {
-    const img = e.currentTarget;
-    // Google Favicon (with sz=128) returns a 16x16 generic globe placeholder when no real favicon exists.
-    // DuckDuckGo also returns a 16x16 generic placeholder when it has no favicon.
-    // If a provider returned this generic placeholder, reject it and advance to the next fallback candidate.
-    if (
-      activeUrl &&
-      (activeUrl.includes('google.com/s2/favicons') || activeUrl.includes('duckduckgo.com/ip3')) &&
-      img.naturalWidth <= 16 &&
-      img.naturalHeight <= 16
-    ) {
-      setCandidateIdx((prev) => prev + 1);
+  const handleImgError = useCallback(() => {
+    if (activeUrl) {
+      markLogoUrlFailed(activeUrl);
     }
-  };
+    setCandidateIdx((prev) => prev + 1);
+  }, [activeUrl]);
 
-  // No URL available or all candidates failed — show initials
+  // No URL available or candidate failed — show initials
   if (!activeUrl) {
     return (
       <div
@@ -126,7 +113,6 @@ export default function StartupLogo({
         src={activeUrl}
         alt={name}
         className="max-w-full max-h-full w-auto h-auto object-contain block m-auto"
-        onLoad={handleImgLoad}
         onError={handleImgError}
         loading="lazy"
       />

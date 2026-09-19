@@ -300,6 +300,9 @@ export const CANONICAL_DOMAINS: Record<string, string> = {
   'epic games': 'epicgames.com',
   'grafana labs': 'grafana.com',
   'yugabyte': 'yugabyte.com',
+  'fujitsu': 'fujitsu.com',
+  'the nudge': 'thenudge.org',
+  'the nudge institute': 'thenudge.org',
 };
 
 /**
@@ -319,6 +322,8 @@ export function cleanBrandName(name: string | null | undefined): string {
 
 /**
  * Determine the canonical domain for a company name.
+ * Only returns verified domains from embedded domain strings or curated dictionary.
+ * Does not guess unverified arbitrary domains.
  */
 export function getCanonicalCompanyDomain(name: string | null | undefined): string | null {
   if (!name || typeof name !== 'string') return null;
@@ -344,15 +349,6 @@ export function getCanonicalCompanyDomain(name: string | null | undefined): stri
   for (const [key, domain] of Object.entries(CANONICAL_DOMAINS)) {
     if (rawLower.startsWith(key) || brand.startsWith(key)) {
       return domain;
-    }
-  }
-
-  // 4. Default heuristic for clean brand tokens (e.g. "Swiggy" -> "swiggy.com", "Publicis Sapient" -> "publicissapient.com")
-  const words = brand.split(/\s+/).filter(Boolean);
-  if (words.length >= 1 && words.length <= 3) {
-    const joined = words.join('');
-    if (joined.length >= 3 && joined.length <= 30 && /^[a-z0-9]+$/i.test(joined)) {
-      return `${joined}.com`;
     }
   }
 
