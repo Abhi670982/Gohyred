@@ -299,6 +299,11 @@ export default function JobPortalsSection({
   });
   const [currentPage, setCurrentPage] = useState(1);
   const [showUpgradeModal, setShowUpgradeModal] = useState(false);
+  // NOTE: per-portal result counts were removed from the tab UI. The API is
+  // keyset-based (no exact totals — a COUNT per tab would be pure egress for
+  // decoration), so the only number the tabs ever had was the page size (20)
+  // mispresented as a count. Tabs are now label-only; pagination is driven
+  // purely by hasNext/nextCursor.
 
   useEffect(() => {
     fetchUserPlanStatus().catch(() => {});
@@ -362,10 +367,10 @@ export default function JobPortalsSection({
 
   const lastFetchedKeys = useRef<Record<string, string>>({});
   const abortControllersRef = useRef<Record<string, AbortController | null>>({});
+  // No per-portal total counts/pages state: the keyset API returns no exact
+  // totals (by design — no COUNT queries), and the only value the old state
+  // ever held was the page size misread as a count.
 
-  const [totalJobsCount, setTotalJobsCount] = useState<number>(0);
-  const [portalTotalCounts, setPortalTotalCounts] = useState<Record<string, number>>({});
-  const [portalTotalPages, setPortalTotalPages] = useState<Record<string, number>>({});
   // Keyset continuation cursors per portal (audit rule 6/13): cursors[fromPage]
   // = cursor to send when fetching page fromPage+1. The API has no OFFSET
   // support, so page 2+ MUST carry the cursor captured from the previous page.
@@ -456,15 +461,15 @@ export default function JobPortalsSection({
     return pagedJobs;
   }, [canShowPortalJobs, isLoggedOut, portalJobs, selectedJobType, selectedExpLevel, remoteOnly, datePosted, selectedSkills, skillMatchActive, matchedPortalJobs, pagedJobs]);
 
-  // Accurate server-reported totals. The 'all' tab uses the portal=all response
-  // directly (already globally deduplicated), NOT a sum of per-portal counts.
+  // Keyset mode (audit): the server reports no totals — "Page N" + a
+  // hasNext-driven Next button replace "Page N of M". No synthetic page cap:
+  // the Next button must stay enabled whenever the portal's hasNext flag is
+  // true, no matter how many pages exist.
+  const activePortalHasNext = portalHasNext[activePortal] === true;
   const totalPagesCount = useMemo(() => {
     if (isLoggedOut) return Math.max(1, Math.ceil(displayJobs.length / 20));
-    // Cursor mode (audit): the server no longer reports totals — "Page N" +
-    // a hasNext-driven Next button replace "Page N of M". Keep a synthetic
-    // +1 so the Next button stays clickable while the API reports hasNext.
-    return (portalTotalPages[activePortal] ?? 1) + 1;
-  }, [isLoggedOut, displayJobs.length, activePortal, portalTotalPages, isRestricted]);
+    return currentPage + 1;
+  }, [isLoggedOut, displayJobs.length, currentPage]);
 
   const renderableJobs = useMemo(() => {
     if (isLoggedOut) {
@@ -522,23 +527,17 @@ export default function JobPortalsSection({
       const cached = sessionStorage.getItem(cacheKey);
       if (cached) {
         try {
-          const { jobs, totalJobs, totalPages, timestamp, hasNext, nextCursor } = JSON.parse(cached);
+          const { jobs, timestamp, hasNext, nextCursor } = JSON.parse(cached);
           const isFresh = (Date.now() - timestamp) < 5 * 60 * 1000;
 
           if (isFresh && Array.isArray(jobs) && jobs.length > 0) {
-            const cachedCount = typeof totalJobs === 'number' ? totalJobs : jobs.length;
             setPortalJobs(prev => ({ ...prev, [portal]: jobs }));
-            setPortalTotalCounts(prev => ({ ...prev, [portal]: cachedCount }));
-            setPortalTotalPages(prev => ({ ...prev, [portal]: totalPages || 1 }));
             setPortalHasNext(prev => ({ ...prev, [portal]: Boolean(hasNext) }));
             // Keep the cursor walk consistent with the restored page.
             const stack = [...(portalCursorStackRef.current[portal] ?? [null])];
             stack[pageNum - 1] = pageNum > 1 ? (stack[pageNum - 1] ?? null) : null;
             stack[pageNum] = nextCursor ?? null;
             portalCursorStackRef.current[portal] = stack;
-            if (portal === activePortal) {
-              setTotalJobsCount(cachedCount);
-            }
             setPortalLoading(prev => ({ ...prev, [portal]: false }));
             setPortalErrors(prev => ({ ...prev, [portal]: null }));
             lastFetchedKeys.current[portal] = queryKey;
@@ -601,26 +600,20 @@ export default function JobPortalsSection({
 
       if (data.success) {
         const jobsList: PortalJobDTOV1[] = data.jobs || data.data || [];
-        const count = typeof data.totalJobs === 'number' ? data.totalJobs : jobsList.length;
         setPortalJobs(prev => ({ ...prev, [portal]: jobsList }));
-        setPortalTotalCounts(prev => ({ ...prev, [portal]: count }));
-        setPortalTotalPages(prev => ({ ...prev, [portal]: data.totalPages || 1 }));
-        // Record this page's cursor in the walk so the next page continues
-        // after its last row (keyset, no OFFSET).
-        setPortalHasNext(prev => ({ ...prev, [portal]: Boolean(data.hasNext) }));
+        // hasNext is THE pagination signal: derive it once here — reading
+        // data.hasNext inline elsewhere re-tests the whole Record object
+        // (always truthy), which dead-locked Next at page 2.
+        const hasNext = Boolean(data.hasNext);
+        setPortalHasNext(prev => ({ ...prev, [portal]: hasNext }));
         portalCursorStackRef.current[portal] = [...(portalCursorStackRef.current[portal] ?? [null])];
         portalCursorStackRef.current[portal][pageNum - 1] = continuationCursor;
         portalCursorStackRef.current[portal][pageNum] = data.nextCursor ?? null;
-        if (portal === activePortal || activePortal === 'all') {
-          setTotalJobsCount(prev => (portal === activePortal ? count : prev));
-        }
 
         if (jobsList.length > 0) {
           sessionStorage.setItem(cacheKey, JSON.stringify({
             jobs: jobsList,
-            totalJobs: count,
-            totalPages: data.totalPages || 1,
-            hasNext: Boolean(data.hasNext),
+            hasNext,
             nextCursor: data.nextCursor ?? null,
             timestamp: Date.now()
           }));
@@ -671,12 +664,25 @@ export default function JobPortalsSection({
   useEffect(() => {
     // Skip portal API fetch when skill matching is active and pre-scored results exist
     if (skillMatchActive && matchedPortalJobs !== undefined) return;
+    // Filter/keyword changes reset pagination to page 1 (effect below). If
+    // this effect races ahead with a stale page number for the NEW filter
+    // signature, skip it — issuing that request would OFFSET-skip into the
+    // new result set and land wrong rows. The page-reset re-render triggers
+    // the real page-1 fetch immediately after.
+    const skillsQuery = selectedSkills.length > 0 ? selectedSkills.join(',') : skillInput.trim();
+    const pendingFilterKey = `${keyword}::${effectiveLocation}::${skillsQuery}::${selectedJobType}::${selectedExpLevel}::${remoteOnly}::${datePosted}`;
+    if (currentPage > 1 && lastPortalFilterKeyRef.current[activePortal] !== undefined && lastPortalFilterKeyRef.current[activePortal] !== pendingFilterKey) {
+      return;
+    }
     triggerFetch(activePortal, keyword, effectiveLocation, false, currentPage);
-  }, [activePortal, keyword, effectiveLocation, currentPage, triggerFetch, skillMatchActive, matchedPortalJobs]);
+  }, [activePortal, keyword, effectiveLocation, currentPage, triggerFetch, skillMatchActive, matchedPortalJobs, selectedSkills, skillInput, selectedJobType, selectedExpLevel, remoteOnly, datePosted]);
 
+  // Any filter or query change starts a NEW result set: pagination must reset
+  // to page 1 so the next fetch begins a fresh keyset walk (no reused cursor,
+  // no OFFSET skip into unrelated rows).
   useEffect(() => {
     setCurrentPage(1);
-  }, [selectedJobType, selectedExpLevel, remoteOnly, datePosted, selectedSkills, skillInput]);
+  }, [keyword, effectiveLocation, selectedJobType, selectedExpLevel, remoteOnly, datePosted, selectedSkills, skillInput]);
 
   useEffect(() => {
     const currentControllers = abortControllersRef.current;
@@ -698,15 +704,16 @@ export default function JobPortalsSection({
   };
 
   const doRefresh = () => {
-    const PORTAL_CACHE_PREFIX = 'gohyred_portal_cache_';
     const portalsToFetch = activePortal === 'all' ? ['all'] : [activePortal];
 
     portalsToFetch.forEach(p => {
       delete lastFetchedKeys.current[p];
 
-      const skillsQuery = selectedSkills.length > 0 ? selectedSkills.join(",") : skillInput.trim();
-      const cacheKey = `${PORTAL_CACHE_PREFIX}${p}_${keyword}_${effectiveLocation}_${skillsQuery}`;
-      sessionStorage.removeItem(cacheKey);
+      // Reset the keyset walk: a refresh is a fresh page-1 fetch. Cursor and
+      // filter-signature refs must be cleared so stale cursors can never be
+      // replayed against the new result set.
+      portalCursorStackRef.current[p] = [null];
+      delete lastPortalFilterKeyRef.current[p];
 
       if (abortControllersRef.current[p]) {
         abortControllersRef.current[p]?.abort();
@@ -714,6 +721,7 @@ export default function JobPortalsSection({
       }
     });
 
+    if (currentPage !== 1) setCurrentPage(1);
     triggerFetch(activePortal, keyword, effectiveLocation, false, 1, true);
   };
 
@@ -998,25 +1006,10 @@ export default function JobPortalsSection({
 
         </div>
 
-        {/* Portal selection tabs */}
+        {/* Portal selection tabs (label-only — no result-count badges) */}
         <div className="flex overflow-x-auto gap-2 pb-2 flex-1 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
           {PORTAL_TABS.map((tab) => {
                 const isActive = tab.id === activePortal;
-                let rawCount: number | undefined;
-                if (skillMatchActive && matchedPortalJobs !== undefined) {
-                  if (tab.id === 'all') {
-                    rawCount = matchedPortalJobs.length;
-                  } else {
-                    rawCount = matchedPortalJobs.filter((j: any) =>
-                      (j.portal || j.source || '').toLowerCase() === tab.id.toLowerCase()
-                    ).length;
-                  }
-                } else {
-                  rawCount = portalTotalCounts[tab.id];
-                }
-                const tabCount = rawCount !== undefined
-                  ? (isRestricted ? Math.min(rawCount, 40) : rawCount)
-                  : undefined;
 
                 return (
                   <button
@@ -1033,14 +1026,6 @@ export default function JobPortalsSection({
                   >
                     <SourceLogo source={tab.id} label={tab.label} size={16} decorative />
                     <span>{tab.label}</span>
-                    {!isAnyLoading && tabCount !== undefined && tabCount > 0 && (
-                      <span className={cn(
-                        'px-1.5 py-0 rounded-full text-[10px] font-bold ml-1',
-                        isActive ? `${tab.activeBg} ${tab.activeText}` : 'bg-muted text-muted-foreground'
-                      )}>
-                        {tabCount.toLocaleString()}
-                      </span>
-                    )}
                   </button>
                 );
               })}
@@ -1210,7 +1195,7 @@ export default function JobPortalsSection({
 
 
 
-          {!isAnyLoading && displayJobs.length > 0 && (totalPagesCount > 1 || portalHasNext) && !skillMatchActive && (
+          {!isAnyLoading && displayJobs.length > 0 && (activePortalHasNext || currentPage > 1) && !skillMatchActive && (
             <div className="flex items-center justify-between pt-6 border-t border-border/70 mt-6">
               <Button
                 variant="outline"
@@ -1222,13 +1207,13 @@ export default function JobPortalsSection({
                 <ChevronLeft className="w-4 h-4" /> Previous
               </Button>
               <span className="text-xs text-muted-foreground font-semibold">
-                Page {currentPage}{portalHasNext ? '' : ' — end of results'}
+                Page {currentPage}{activePortalHasNext ? '' : ' — end of results'}
               </span>
               <Button
                 variant="outline"
                 size="sm"
                 onClick={() => setCurrentPage((p) => Math.min(p + 1, totalPagesCount))}
-                disabled={currentPage >= totalPagesCount || !portalHasNext}
+                disabled={!activePortalHasNext}
                 className="rounded-xl gap-1"
               >
                 Next <ChevronRight className="w-4 h-4" />

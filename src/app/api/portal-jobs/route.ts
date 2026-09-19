@@ -16,6 +16,13 @@ import {
   SEARCH_INTENT_STOP_WORDS,
 } from "@/lib/taxonomy";
 import { expandLocationTerms } from "@/lib/location-aliases";
+import {
+  decodePortalCursor,
+  buildPortalKeysetWhere,
+  derivePortalPage,
+  buildPortalNextCursor,
+  type PortalCursor,
+} from "@/lib/portal-pagination";
 
 export const dynamic = "force-dynamic";
 
@@ -623,32 +630,16 @@ async function fetchPortalJobsFromDB(params: {
   //    never used them; they were pure egress waste.
   const fetchPromise = (async () => {
     const t0 = performance.now();
-    // Decode keyset cursor when present.
-    let cursorTs: number | null = null;
-    let cursorId: string | null = null;
-    const rawCursor = portalCursorParam;
-    if (rawCursor) {
-      try {
-        const parsed = JSON.parse(Buffer.from(rawCursor, "base64url").toString("utf8"));
-        if (parsed && typeof parsed.t === "number" && typeof parsed.i === "string") {
-          cursorTs = parsed.t;
-          cursorId = parsed.i;
-        }
-      } catch { /* invalid cursor → treated as first page */ }
-    }
+    // Decode keyset cursor when present. Malformed cursors fail closed to
+    // first page — they must never throw or leak into the keyset WHERE.
+    const portalCursor: PortalCursor | null = decodePortalCursor(portalCursorParam);
 
-    const keysetWhere: Prisma.JobWhereInput =
-      cursorTs !== null && cursorId
-        ? {
-            OR: [
-              { postedAtDate: { lt: new Date(cursorTs) } },
-              { postedAtDate: new Date(cursorTs), id: { lt: cursorId } },
-            ],
-          }
-        : {};
+    const keysetWhere: Prisma.JobWhereInput = portalCursor
+      ? (buildPortalKeysetWhere(portalCursor) as Prisma.JobWhereInput)
+      : {};
 
     const jobs = await prisma.job.findMany({
-      where: cursorTs !== null && cursorId
+      where: portalCursor
         ? { AND: [finalWhereClause, keysetWhere] }
         : finalWhereClause,
       select: PORTAL_JOB_DTO_SELECT,
@@ -658,7 +649,7 @@ async function fetchPortalJobsFromDB(params: {
       ],
       // First page without cursor: skip=0 (no OFFSET cost). Continuation uses
       // the keyset WHERE above — never skip>0.
-      skip: cursorTs !== null && cursorId ? 0 : Math.max(0, (page - 1) * limit),
+      skip: portalCursor ? 0 : Math.max(0, (page - 1) * limit),
       take: limit + 1,
     });
     fetchDurationMs = performance.now() - t0;
@@ -716,9 +707,8 @@ async function fetchPortalJobsFromDB(params: {
   const tDedup0 = performance.now();
   // Keyset hasNext detection happens BEFORE dedupe so the extra row is only
   // used for the flag; the response exposes ≤limit jobs.
-  const hasNext = dbJobs.length > limit;
-  const pageJobs = hasNext ? dbJobs.slice(0, limit) : dbJobs;
-  const { unique: dedupedJobs } = dedupeDbJobs(pageJobs);
+  const { pageRows, hasNext } = derivePortalPage(dbJobs, limit);
+  const { unique: dedupedJobs } = dedupeDbJobs(pageRows);
   if (tracker) tracker.record("js_deduplication", performance.now() - tDedup0);
 
   const tDto0 = performance.now();
@@ -745,10 +735,10 @@ async function fetchPortalJobsFromDB(params: {
   if (tracker) tracker.record("dto_transformation", performance.now() - tDto0);
 
   // Continuation cursor from the last job on this page (null when no next).
+  // A dateless boundary row encodes the NULL-date tail cursor (n=true) so the
+  // next page continues strictly after it instead of stopping early.
   const lastJob = dedupedJobs[dedupedJobs.length - 1];
-  const nextCursor = hasNext && lastJob?.postedAtDate
-    ? Buffer.from(JSON.stringify({ t: lastJob.postedAtDate.getTime(), i: lastJob.id }), "utf8").toString("base64url")
-    : null;
+  const nextCursor = buildPortalNextCursor(lastJob, hasNext);
 
   return {
     data: formattedJobs,
