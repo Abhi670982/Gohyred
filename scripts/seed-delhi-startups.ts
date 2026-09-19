@@ -12,6 +12,7 @@ import path from "path";
 import type { FundingStage, LocationPrecision } from "@prisma/client";
 import { normalizeCompanyName } from "../src/lib/startup-radar/company-normalizer";
 import { invalidateStartupRadarCache } from "../src/lib/startup-radar/cache";
+import { isValidLogoUrl } from "../src/lib/startup-radar/logo-resolver";
 
 interface RawDelhiStartup {
   id: string;
@@ -72,9 +73,7 @@ async function main() {
 
   for (const item of rawListings) {
     const domain = extractDomain(item.website);
-    const logo =
-      item.logo_url ||
-      (domain ? `https://www.google.com/s2/favicons?domain=${domain}&sz=128` : null);
+    const logo = item.logo_url && isValidLogoUrl(item.logo_url) ? item.logo_url.trim() : null;
 
     const stage = mapFundingStage(item.stage);
     const precision: LocationPrecision =

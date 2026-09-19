@@ -12,6 +12,15 @@ import {
 
 async function verifyLogos() {
   const targetCompanies = [
+    'Centricity',
+    'CCN News 24',
+    'Unimonks',
+    'Zoe Nutrition',
+    'Agentropic',
+    'Agni Plywood',
+    'Kapoor Creation',
+    'Preemptive Technofield',
+    'Softcrayons IT Education',
     'StarZen',
     'Manikaran Power Limited',
     'Swiggy',

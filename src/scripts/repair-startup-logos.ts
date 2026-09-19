@@ -4,6 +4,10 @@ dotenv.config({ path: '.env' });
 
 import { prisma } from '../lib/prisma';
 import { extractDomain, isValidLogoUrl } from '../lib/startup-radar/logo-resolver';
+import { discoverWebsiteLogo } from '../lib/startup-radar/website-logo-finder';
+import { invalidateStartupRadarCache } from '../lib/startup-radar/cache';
+
+const CONCURRENCY_LIMIT = 6;
 
 function extractDomainFromUrlOrAts(url: string | null | undefined): string | null {
   if (!url) return null;
@@ -69,28 +73,10 @@ function extractDomainFromUrlOrAts(url: string | null | undefined): string | nul
   }
 }
 
-async function runBackfill() {
-  console.log('=== Starting Startup Domain & Logo Data Repair ===');
+async function runLogoRepair() {
+  console.log('=== STARTING PRODUCTION STARTUP LOGO RECOVERY & REPAIR ===\n');
 
-  // 1. Clean invalid single-character or corrupt logoUrls
-  const startupsWithBadLogos = await prisma.startup.findMany({
-    where: { logoUrl: { not: null } },
-    select: { id: true, name: true, logoUrl: true }
-  });
-
-  let cleanedBadLogos = 0;
-  for (const s of startupsWithBadLogos) {
-    if (!isValidLogoUrl(s.logoUrl)) {
-      await prisma.startup.update({
-        where: { id: s.id },
-        data: { logoUrl: null }
-      });
-      cleanedBadLogos++;
-    }
-  }
-  console.log(`Cleaned ${cleanedBadLogos} invalid 1-character/corrupt logoUrls from Startup records.`);
-
-  // 2. Sync website & domain from startup_location_enrichment
+  // 1. Sync website & domain from startup_location_enrichment for any missing domains
   const enrichments = await prisma.startupLocationEnrichment.findMany({
     where: { website: { not: null } },
     select: { startupId: true, website: true }
@@ -109,73 +95,162 @@ async function runBackfill() {
     });
     syncedFromEnrichment++;
   }
-  console.log(`Synced ${syncedFromEnrichment} websites & domains from Location Enrichment.`);
+  if (syncedFromEnrichment > 0) {
+    console.log(`Synced ${syncedFromEnrichment} websites & domains from Location Enrichment.`);
+  }
 
-  // 3. For startups that still lack a domain, discover from their Job URLs
-  const startupsWithoutDomain = await prisma.startup.findMany({
-    where: { domain: null },
-    select: { id: true, name: true, slug: true }
+  // 2. Query all startups that have stale or invalid logoUrls
+  // (contains google.com/s2/favicons, gstatic, unavatar, duckduckgo, or failed isValidLogoUrl)
+  const allStartupsWithLogo = await prisma.startup.findMany({
+    where: { logoUrl: { not: null } },
+    select: {
+      id: true,
+      name: true,
+      slug: true,
+      domain: true,
+      website: true,
+      logoUrl: true
+    }
   });
 
-  console.log(`Processing ${startupsWithoutDomain.length} startups without domain via Job URLs...`);
+  const targets = allStartupsWithLogo.filter(s => {
+    if (!s.logoUrl) return false;
+    const lower = s.logoUrl.toLowerCase();
+    const isStaleScraper =
+      lower.includes('google.com/s2/favicons') ||
+      lower.includes('gstatic.com') ||
+      lower.includes('unavatar.io') ||
+      lower.includes('duckduckgo.com') ||
+      lower.endsWith('.ico');
+    return isStaleScraper || !isValidLogoUrl(s.logoUrl);
+  });
 
-  let resolvedFromJobs = 0;
-  for (const s of startupsWithoutDomain) {
-    // Find jobs for this company
-    const jobs: any[] = await prisma.$queryRaw`
-      SELECT "applyUrl", "sourceUrl"
-      FROM "jobs"
-      WHERE LOWER("company") = LOWER(${s.name}) AND ("applyUrl" IS NOT NULL OR "sourceUrl" IS NOT NULL)
-      LIMIT 10;
-    `;
+  console.log(`Total Startups with logoUrl: ${allStartupsWithLogo.length}`);
+  console.log(`Target Startups with stale/scraper/invalid logoUrls: ${targets.length}`);
+  console.log(`Untouched Startups with valid genuine direct logos: ${allStartupsWithLogo.length - targets.length}\n`);
 
-    let discoveredDomain: string | null = null;
-    let discoveredWebsite: string | null = null;
+  if (targets.length === 0) {
+    console.log('No stale logo records to repair. All logoUrls are valid!');
+    return;
+  }
 
-    for (const j of jobs) {
-      if (j.applyUrl) {
-        discoveredDomain = extractDomainFromUrlOrAts(j.applyUrl);
-        if (discoveredDomain) {
-          discoveredWebsite = `https://${discoveredDomain}`;
-          break;
+  // In-memory domain/logo cache to avoid redundant network requests for identical domains
+  const domainLogoCache = new Map<string, string | null>();
+
+  let recoveredCount = 0;
+  let nullCount = 0;
+  let skippedCount = 0;
+  let failedCount = 0;
+
+  const sampleRecovered: Array<{ name: string; domain: string; logoUrl: string }> = [];
+
+  // Helper to process a single startup record
+  async function processStartup(startup: typeof targets[0], index: number, total: number) {
+    const domainKey = (startup.domain || extractDomain(startup.website) || '').toLowerCase();
+    const targetUrl = startup.website || (startup.domain ? `https://${startup.domain}` : null);
+
+    let discoveredLogoUrl: string | null = null;
+    let status: 'RECOVERED' | 'NULL' | 'SKIPPED' | 'FAILED' = 'NULL';
+
+    if (!targetUrl && !domainKey) {
+      // No domain or website available -> set to null
+      await prisma.startup.update({
+        where: { id: startup.id },
+        data: { logoUrl: null }
+      });
+      status = 'SKIPPED';
+      skippedCount++;
+    } else {
+      try {
+        if (domainKey && domainLogoCache.has(domainKey)) {
+          discoveredLogoUrl = domainLogoCache.get(domainKey) || null;
+        } else {
+          discoveredLogoUrl = await discoverWebsiteLogo(targetUrl || domainKey);
+          if (domainKey) {
+            domainLogoCache.set(domainKey, discoveredLogoUrl);
+          }
         }
-      }
-      if (j.sourceUrl) {
-        discoveredDomain = extractDomainFromUrlOrAts(j.sourceUrl);
-        if (discoveredDomain) {
-          discoveredWebsite = `https://${discoveredDomain}`;
-          break;
+
+        if (discoveredLogoUrl) {
+          await prisma.startup.update({
+            where: { id: startup.id },
+            data: { logoUrl: discoveredLogoUrl }
+          });
+          status = 'RECOVERED';
+          recoveredCount++;
+          if (sampleRecovered.length < 15) {
+            sampleRecovered.push({
+              name: startup.name,
+              domain: domainKey || startup.website || 'unknown',
+              logoUrl: discoveredLogoUrl
+            });
+          }
+        } else {
+          await prisma.startup.update({
+            where: { id: startup.id },
+            data: { logoUrl: null }
+          });
+          status = 'NULL';
+          nullCount++;
         }
+      } catch (err: any) {
+        await prisma.startup.update({
+          where: { id: startup.id },
+          data: { logoUrl: null }
+        });
+        status = 'FAILED';
+        failedCount++;
       }
     }
 
-    if (discoveredDomain) {
-      await prisma.startup.update({
-        where: { id: s.id },
-        data: {
-          domain: discoveredDomain,
-          website: discoveredWebsite
-        }
-      });
-      resolvedFromJobs++;
+    if (index % 25 === 0 || index === total) {
+      console.log(
+        `[${index}/${total}] ${startup.name} (${domainKey || 'no-domain'}) -> ${status} ${
+          discoveredLogoUrl ? `[${discoveredLogoUrl.slice(0, 60)}...]` : ''
+        }`
+      );
     }
   }
 
-  console.log(`Discovered & saved ${resolvedFromJobs} domains from matching Job records.`);
+  // Process in controlled batches
+  for (let i = 0; i < targets.length; i += CONCURRENCY_LIMIT) {
+    const chunk = targets.slice(i, i + CONCURRENCY_LIMIT);
+    await Promise.all(
+      chunk.map((startup, chunkIndex) => processStartup(startup, i + chunkIndex + 1, targets.length))
+    );
+  }
 
-  // 4. Report final stats
-  const total = await prisma.startup.count();
-  const withDomain = await prisma.startup.count({ where: { domain: { not: null } } });
-  const withWebsite = await prisma.startup.count({ where: { website: { not: null } } });
-  const withValidLogo = await prisma.startup.count({ where: { logoUrl: { not: null } } });
+  // 3. Invalidate Redis / in-memory cache
+  console.log('\nInvalidating Startup Radar cache layers...');
+  await invalidateStartupRadarCache();
 
-  console.log('\n=== Final Startup Data Stats ===');
-  console.log(`Total Startups: ${total}`);
-  console.log(`Startups with valid domain:  ${withDomain}`);
-  console.log(`Startups with valid website: ${withWebsite}`);
-  console.log(`Startups with direct logoUrl: ${withValidLogo}`);
+  // 4. Report final results
+  const finalTotal = await prisma.startup.count();
+  const finalWithValidLogo = await prisma.startup.count({ where: { logoUrl: { not: null } } });
+  const finalNullLogo = await prisma.startup.count({ where: { logoUrl: null } });
+
+  console.log('\n==================================================');
+  console.log('           REPAIR & RECOVERY COMPLETE             ');
+  console.log('==================================================');
+  console.log(`Total Stale Records Processed:     ${targets.length}`);
+  console.log(`Genuine Logos Recovered & Saved:   ${recoveredCount}`);
+  console.log(`No Website Logo Found (Set Null):  ${nullCount}`);
+  console.log(`Skipped (No Domain/Website):       ${skippedCount}`);
+  console.log(`Failed during fetch (Set Null):    ${failedCount}`);
+  console.log('--------------------------------------------------');
+  console.log(`Total Startups in DB:              ${finalTotal}`);
+  console.log(`Startups with Real Direct Logo:    ${finalWithValidLogo}`);
+  console.log(`Startups with Initials (Null):     ${finalNullLogo}`);
+  console.log('==================================================\n');
+
+  if (sampleRecovered.length > 0) {
+    console.log('Sample Recovered Genuine Logos:');
+    sampleRecovered.forEach((s, idx) => {
+      console.log(` ${idx + 1}. ${s.name} (${s.domain}) -> ${s.logoUrl}`);
+    });
+  }
 }
 
-runBackfill()
+runLogoRepair()
   .catch(console.error)
   .finally(() => prisma.$disconnect());

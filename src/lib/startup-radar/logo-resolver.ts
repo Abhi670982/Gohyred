@@ -17,16 +17,83 @@ import {
   isRealCompanyDomain
 } from './company-domains';
 
-const logoCache = new Map<string, string | null>();
+const MAX_FAILURE_CACHE_SIZE = 1000;
+const failedLogoUrls = new Set<string>();
+const failedDomains = new Set<string>();
 
 /**
- * Validate that a string is a genuine image URL, not empty, placeholder, or single-character.
+ * Mark a logo URL as failed (404/broken/placeholder) for the current session.
+ * Prevents repeating failed network requests across re-renders and map operations.
+ */
+export function markLogoUrlFailed(url: string | null | undefined): void {
+  if (!url || typeof url !== 'string') return;
+  const trimmed = url.trim();
+  if (!trimmed) return;
+  if (failedLogoUrls.size >= MAX_FAILURE_CACHE_SIZE) {
+    const firstKey = failedLogoUrls.keys().next().value;
+    if (firstKey) failedLogoUrls.delete(firstKey);
+  }
+  failedLogoUrls.add(trimmed);
+}
+
+/**
+ * Check if a logo URL has already failed in the current session.
+ */
+export function isLogoUrlFailed(url: string | null | undefined): boolean {
+  if (!url || typeof url !== 'string') return true;
+  return failedLogoUrls.has(url.trim());
+}
+
+/**
+ * Mark a domain as having no valid logo for the current session.
+ */
+export function markDomainFailed(domain: string | null | undefined): void {
+  if (!domain || typeof domain !== 'string') return;
+  const d = domain.toLowerCase().trim();
+  if (!d) return;
+  if (failedDomains.size >= MAX_FAILURE_CACHE_SIZE) {
+    const firstKey = failedDomains.keys().next().value;
+    if (firstKey) failedDomains.delete(firstKey);
+  }
+  failedDomains.add(d);
+}
+
+/**
+ * Check if a domain is known to have no valid logo in the current session.
+ */
+export function isDomainFailed(domain: string | null | undefined): boolean {
+  if (!domain || typeof domain !== 'string') return true;
+  return failedDomains.has(domain.toLowerCase().trim());
+}
+
+/**
+ * Validate that a string is a genuine image URL, not empty, placeholder, or third-party scraper.
  */
 export function isValidLogoUrl(url: string | null | undefined): boolean {
   if (!url || typeof url !== 'string') return false;
   const trimmed = url.trim();
   if (trimmed.length <= 8) return false;
   if (trimmed === 'undefined' || trimmed === 'null') return false;
+
+  // REJECT any third-party speculative scraper / favicon URLs or parked domain registrar placeholders
+  const lower = trimmed.toLowerCase();
+  if (
+    lower.includes('google.com/s2/favicons') ||
+    lower.includes('gstatic.com/favicon') ||
+    lower.includes('unavatar.io') ||
+    lower.includes('icons.duckduckgo.com') ||
+    lower.includes('hugedomains.com') ||
+    lower.includes('domainmarket.com') ||
+    lower.includes('sedo.com') ||
+    lower.includes('dan.com') ||
+    lower.includes('parkingcrew') ||
+    lower.includes('bodis.com') ||
+    lower.includes('afternic.com') ||
+    lower.endsWith('.ico')
+  ) {
+    return false;
+  }
+
   return (
     trimmed.startsWith('http://') ||
     trimmed.startsWith('https://') ||
@@ -71,15 +138,15 @@ export function extractDomain(input: string | null | undefined): string | null {
 }
 
 /**
- * Build primary logo URL from a domain.
+ * Build primary logo URL from a domain if configured with Logo.dev.
+ * Does NOT generate third-party favicon URLs.
  */
-export function buildDomainLogoUrl(domain: string): string {
+export function buildDomainLogoUrl(domain: string): string | null {
   const logoDevKey = process.env.NEXT_PUBLIC_LOGODEV_PUBLIC_KEY;
   if (logoDevKey && logoDevKey.trim() !== '') {
     return `https://img.logo.dev/${encodeURIComponent(domain)}?token=${encodeURIComponent(logoDevKey)}&size=128&format=png`;
   }
-  // High-resolution (128px) Google Favicon service — highly reliable edge CDN fallback
-  return `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=128`;
+  return null;
 }
 
 export interface LogoResolvable {
@@ -90,18 +157,21 @@ export interface LogoResolvable {
 }
 
 /**
- * Get all ordered candidate logo URLs for a startup (for image onerror fallback chains).
+ * Get all ordered candidate logo URLs for a startup.
+ * Returns only genuine database logos or Logo.dev (if configured).
+ * Does NOT generate Google favicon, Unavatar, or DuckDuckGo fallback requests.
  */
 export function getStartupLogoCandidateUrls(startup: LogoResolvable): string[] {
   const candidates: string[] = [];
   const { name, logoUrl, domain, website } = startup;
 
-  // 1. Direct valid database logo URL
-  if (isValidLogoUrl(logoUrl)) {
+  // 1. Direct valid database logo URL (if genuine and not failed)
+  if (isValidLogoUrl(logoUrl) && !isLogoUrlFailed(logoUrl)) {
     candidates.push(logoUrl!.trim());
+    return candidates;
   }
 
-  // Determine domain
+  // 2. Primary Provider: Logo.dev (ONLY if NEXT_PUBLIC_LOGODEV_PUBLIC_KEY configured)
   let d = extractDomain(domain);
   if (!d) {
     d = extractDomain(website);
@@ -110,28 +180,13 @@ export function getStartupLogoCandidateUrls(startup: LogoResolvable): string[] {
     d = getCanonicalCompanyDomain(name);
   }
 
-  if (d) {
+  if (d && !isDomainFailed(d)) {
     const logoDevKey = process.env.NEXT_PUBLIC_LOGODEV_PUBLIC_KEY;
     if (logoDevKey && logoDevKey.trim() !== '') {
-      candidates.push(`https://img.logo.dev/${encodeURIComponent(d)}?token=${encodeURIComponent(logoDevKey)}&size=128&format=png`);
-    }
-
-    // Google high-res 128px favicon
-    const googleFavicon = `https://www.google.com/s2/favicons?domain=${encodeURIComponent(d)}&sz=128`;
-    if (!candidates.includes(googleFavicon)) {
-      candidates.push(googleFavicon);
-    }
-
-    // Unavatar fallback
-    const unavatar = `https://unavatar.io/${encodeURIComponent(d)}?fallback=false`;
-    if (!candidates.includes(unavatar)) {
-      candidates.push(unavatar);
-    }
-
-    // DuckDuckGo Favicon fallback
-    const ddgFavicon = `https://icons.duckduckgo.com/ip3/${encodeURIComponent(d)}.ico`;
-    if (!candidates.includes(ddgFavicon)) {
-      candidates.push(ddgFavicon);
+      const logoDevUrl = `https://img.logo.dev/${encodeURIComponent(d)}?token=${encodeURIComponent(logoDevKey)}&size=128&format=png`;
+      if (!isLogoUrlFailed(logoDevUrl)) {
+        candidates.push(logoDevUrl);
+      }
     }
   }
 
@@ -140,46 +195,11 @@ export function getStartupLogoCandidateUrls(startup: LogoResolvable): string[] {
 
 /**
  * Resolve the primary logo URL using the priority waterfall.
- * Result is cached in-memory.
+ * Excludes URLs/domains known to have failed.
  */
 export function resolveStartupLogoUrl(startup: LogoResolvable): string | null {
-  const { name, logoUrl, domain, website } = startup;
-
-  // 1. Direct valid logo URL from database/crawler
-  if (isValidLogoUrl(logoUrl)) {
-    return logoUrl!.trim();
-  }
-
-  // Create a stable cache key
-  const cacheKey = `${domain || ''}|${website || ''}|${name || ''}`;
-  if (cacheKey.length > 2 && logoCache.has(cacheKey)) {
-    return logoCache.get(cacheKey) || null;
-  }
-
-  // 2. Domain from startup.domain
-  let d = extractDomain(domain);
-
-  // 3. Domain from startup.website
-  if (!d) {
-    d = extractDomain(website);
-  }
-
-  // 4. Canonical domain from company name
-  if (!d && name) {
-    d = getCanonicalCompanyDomain(name);
-  }
-
-  // 5. Build primary domain logo URL
-  let resolved: string | null = null;
-  if (d) {
-    resolved = buildDomainLogoUrl(d);
-  }
-
-  if (cacheKey.length > 2) {
-    logoCache.set(cacheKey, resolved);
-  }
-
-  return resolved;
+  const candidates = getStartupLogoCandidateUrls(startup);
+  return candidates[0] || null;
 }
 
 const INITIALS_FILTER_SUFFIXES = new Set([

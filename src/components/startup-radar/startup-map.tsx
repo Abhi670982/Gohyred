@@ -39,33 +39,21 @@ const CARTO_ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright">Ope
 import {
   getStartupLogoCandidateUrls,
   getInitials,
-  getInitialsScheme
+  getInitialsScheme,
+  markLogoUrlFailed
 } from '@/lib/startup-radar/logo-resolver';
 
 // ─── Global Logo Fallback Handler (delegated to avoid duplicated inline scripts) ───
 if (typeof window !== 'undefined' && !(window as any).__srLogoFallback) {
   (window as any).__srLogoFallback = (img: HTMLImageElement) => {
-    const f = (img.getAttribute('data-fallbacks') || '').split('|').filter(Boolean);
-    const i = parseInt(img.getAttribute('data-fallback-idx') || '0', 10);
-    if (i < f.length) {
-      img.setAttribute('data-fallback-idx', String(i + 1));
-      img.src = f[i];
-    } else {
-      const c = img.closest('.marker-logo-container') as HTMLElement | null;
-      if (c) {
-        c.style.display = 'none';
-        const n = c.nextElementSibling as HTMLElement | null;
-        if (n) n.style.display = 'flex';
-      }
+    if (img.src) {
+      markLogoUrlFailed(img.src);
     }
-  };
-  (window as any).__srLogoLoad = (img: HTMLImageElement) => {
-    if (
-      (img.src.includes('google.com/s2/favicons') || img.src.includes('duckduckgo.com/ip3')) &&
-      img.naturalWidth <= 16 &&
-      img.naturalHeight <= 16
-    ) {
-      (window as any).__srLogoFallback(img);
+    const c = img.closest('.marker-logo-container') as HTMLElement | null;
+    if (c) {
+      c.style.display = 'none';
+      const n = c.nextElementSibling as HTMLElement | null;
+      if (n) n.style.display = 'flex';
     }
   };
 }
@@ -99,7 +87,6 @@ function createMarkerIcon(
 
   const candidates = getStartupLogoCandidateUrls(startup);
   const primaryUrl = candidates[0] || null;
-  const fallbackUrls = candidates.slice(1);
   const initials = getInitials(name);
   const initialsScheme = getInitialsScheme(name);
 
@@ -129,12 +116,11 @@ function createMarkerIcon(
   const innerSize = size >= 48 ? 30 : size >= 44 ? 26 : size >= 40 ? 24 : size >= 36 ? 22 : 20;
   const fontSize = size > 44 ? 14 : size > 36 ? 12 : 10;
   const safeName = (name || '').replace(/["'<>&]/g, '');
-  const fallbacksStr = fallbackUrls.join('|').replace(/"/g, '&quot;');
 
   const logoHtml = primaryUrl
     ? `<div class="marker-logo-container">
         <div class="marker-logo-inner" style="width:${innerSize}px;height:${innerSize}px;">
-          <img class="marker-logo-img" src="${primaryUrl}" data-fallbacks="${fallbacksStr}" data-fallback-idx="0" alt="${safeName}" loading="lazy" onload="window.__srLogoLoad&&window.__srLogoLoad(this)" onerror="window.__srLogoFallback&&window.__srLogoFallback(this)" />
+          <img class="marker-logo-img" src="${primaryUrl}" alt="${safeName}" loading="lazy" onerror="window.__srLogoFallback&&window.__srLogoFallback(this)" />
         </div>
       </div>`
     : '';
