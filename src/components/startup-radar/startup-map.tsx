@@ -178,18 +178,56 @@ function getClusterIndex(startups: Startup[]): Supercluster | null {
   let index = indexCache.get(startups);
   if (index !== undefined) return index;
 
-  const points = startups
-    .filter(s => s.latitude != null && s.longitude != null)
-    .map(s => ({
+  const validStartups = startups.filter(s => s.latitude != null && s.longitude != null);
+  const coordCounts = new globalThis.Map<string, number>();
+
+  const points = validStartups.map(s => {
+    const lat = s.latitude as number;
+    const lng = s.longitude as number;
+    const key = `${lat.toFixed(5)}_${lng.toFixed(5)}`;
+    
+    const count = coordCounts.get(key) || 0;
+    coordCounts.set(key, count + 1);
+    
+    // Apply concentric circle spiderfying for exact duplicates so they don't overlap
+    // 1st item: center
+    // 2nd-9th items: inner circle (radius ~15m)
+    // 10th+ items: outer circle (radius ~30m)
+    let jLat = lat;
+    let jLng = lng;
+    if (count > 0) {
+      let ring = 1;
+      let itemsInRing = 8;
+      let indexInRing = count - 1;
+      
+      if (count > 8) {
+        ring = 2;
+        itemsInRing = 16;
+        indexInRing = count - 9;
+      }
+      
+      const angle = indexInRing * ((Math.PI * 2) / itemsInRing);
+      const radius = ring * 0.0002; // ~20 meters per ring, wide enough for 40px markers
+      
+      // We offset the start angle slightly for inner vs outer rings to interleave them
+      const angleOffset = ring === 2 ? (Math.PI / itemsInRing) : 0;
+      
+      jLat += Math.sin(angle + angleOffset) * radius;
+      jLng += Math.cos(angle + angleOffset) * radius;
+    }
+
+    return {
       type: 'Feature' as const,
       properties: { id: s.id },
-      geometry: { type: 'Point' as const, coordinates: [s.longitude as number, s.latitude as number] },
-    }));
+      geometry: { type: 'Point' as const, coordinates: [jLng, jLat] },
+    };
+  });
 
   if (!points.length) {
     index = null;
   } else {
-    const idx = new Supercluster({ radius: CLUSTER_RADIUS, maxZoom: MAX_MAP_ZOOM, minZoom: 0 });
+    // maxZoom must be one less than the map's maxZoom so clusters break into individual markers at max zoom
+    const idx = new Supercluster({ radius: CLUSTER_RADIUS, maxZoom: MAX_MAP_ZOOM - 1, minZoom: 0 });
     idx.load(points as any);
     index = idx;
   }
@@ -378,6 +416,9 @@ export default function StartupMap({
         } else {
           const s = byId.get(item.properties?.id as string);
           if (!s || s.latitude == null || s.longitude == null) continue;
+          
+          // Use the jittered coordinates from Supercluster, NOT s.latitude/s.longitude directly
+          const [lng, lat] = item.geometry.coordinates as [number, number];
 
           const key = `startup-${s.id}`;
           nextKeys.add(key);
@@ -392,8 +433,10 @@ export default function StartupMap({
               existing.isSel = isSel;
               existing.isLight = _isLight;
             }
+            // Ensure the marker is at the jittered position
+            existing.marker.setLatLng([lat, lng]);
           } else {
-            const m = L.marker([s.latitude, s.longitude], {
+            const m = L.marker([lat, lng], {
               icon: createMarkerIcon(s, isSel, _isLight),
               zIndexOffset: isSel ? 1000 : 0,
             });

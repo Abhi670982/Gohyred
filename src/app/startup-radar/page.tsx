@@ -1,7 +1,7 @@
 import StartupRadarClient from './startup-radar-client';
 import { getPublicStartupsDataset } from '@/lib/startup-radar/service';
 
-export const dynamic = 'force-dynamic';
+export const revalidate = 3600; // Cache the page for 1 hour
 
 const FAQS = [
   {

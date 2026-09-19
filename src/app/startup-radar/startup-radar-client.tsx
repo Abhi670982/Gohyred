@@ -117,6 +117,8 @@ function matchesStartupSearch(startup: Startup, query: string): boolean {
   return false;
 }
 
+
+
 interface StartupRadarClientProps {
   initialStartups: Startup[];
 }
