@@ -135,7 +135,7 @@ export async function GET() {
         }
       });
 
-      // Unified schedule: ONE crawl per day at 17:00 IST (11:30 UTC).
+      // Unified schedule: ONE crawl per day at 08:00 IST (02:30 UTC).
       const { getScheduleInfo } = await import("@/lib/crawler-orchestrator/profiles");
       nextScheduledCrawl = getScheduleInfo().nextRunUtc.toISOString();
     } catch (runErr) {

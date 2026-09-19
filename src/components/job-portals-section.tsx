@@ -239,6 +239,56 @@ interface JobPortalsSectionProps {
   onLimitReached?: (code?: string, message?: string) => void;
 }
 
+// ─── Server dataset-version probe (freshness guard) ──────────────────────────
+// The portal session-storage snapshot is a 5-minute paint optimization. After a
+// crawler mutation the server bumps its dataset version and invalidates the
+// server cache, so an unchanged-but-fresh snapshot would otherwise mask the
+// newly-created jobs until it expires. Mirrors the Careers page mechanism: a
+// short-lived probe promise keeps this to at most ONE cheap version check per
+// restore burst, and snapshots that predate the bump are discarded + refetched.
+let portalVersionProbe: Promise<{ serverVersion: string | null; sourceVersion: string | null }> | null = null;
+let portalVersionProbeAt = 0;
+const PORTAL_VERSION_PROBE_TTL_MS = 10 * 1000;
+
+function probePortalDatasetVersion() {
+  const now = Date.now();
+  if (portalVersionProbe && now - portalVersionProbeAt < PORTAL_VERSION_PROBE_TTL_MS) {
+    return portalVersionProbe;
+  }
+  portalVersionProbeAt = now;
+  portalVersionProbe = (async () => {
+    try {
+      const res = await fetch('/api/portal-jobs?portal=all&location=India&page=1&limit=1', {
+        signal: AbortSignal.timeout(5000),
+      });
+      return {
+        serverVersion: res.headers.get('X-Jobs-Version'),
+        sourceVersion: res.headers.get('X-Jobs-Source-Version'),
+      };
+    } catch {
+      return { serverVersion: null, sourceVersion: null };
+    }
+  })();
+  return portalVersionProbe;
+}
+
+async function isPortalSnapshotStale(
+  snapshotServerVersion?: string,
+  snapshotSourceVersion?: string
+): Promise<boolean> {
+  if (!snapshotServerVersion && !snapshotSourceVersion) return false;
+  const probe = await probePortalDatasetVersion();
+  // The portals source version is the precise signal (bumped only when a portal
+  // dataset mutates); fall back to the global version when it is absent.
+  if (snapshotSourceVersion && probe.sourceVersion) {
+    return snapshotSourceVersion !== probe.sourceVersion;
+  }
+  if (snapshotServerVersion && probe.serverVersion) {
+    return snapshotServerVersion !== probe.serverVersion;
+  }
+  return false;
+}
+
 export default function JobPortalsSection({
   keyword = '',
   locationInput = '',
@@ -527,7 +577,8 @@ export default function JobPortalsSection({
       const cached = sessionStorage.getItem(cacheKey);
       if (cached) {
         try {
-          const { jobs, timestamp, hasNext, nextCursor } = JSON.parse(cached);
+          const parsed = JSON.parse(cached);
+          const { jobs, timestamp, hasNext, nextCursor } = parsed;
           const isFresh = (Date.now() - timestamp) < 5 * 60 * 1000;
 
           if (isFresh && Array.isArray(jobs) && jobs.length > 0) {
@@ -541,7 +592,13 @@ export default function JobPortalsSection({
             setPortalLoading(prev => ({ ...prev, [portal]: false }));
             setPortalErrors(prev => ({ ...prev, [portal]: null }));
             lastFetchedKeys.current[portal] = queryKey;
-            return;
+
+            // Freshness guard: if the crawler mutated portal data and bumped
+            // the server version, this snapshot is stale — drop it and fall
+            // through to a network fetch instead of masking the new jobs.
+            const staleSnapshot = await isPortalSnapshotStale(parsed.serverVersion, parsed.sourceVersion);
+            if (!staleSnapshot) return;
+            sessionStorage.removeItem(cacheKey);
           }
         } catch {
           // ignore parsing errors
@@ -597,6 +654,8 @@ export default function JobPortalsSection({
         signal: abortControllersRef.current[portal]?.signal
       });
       const data = await res.json();
+      const respServerVersion = res.headers.get('X-Jobs-Version') || undefined;
+      const respSourceVersion = res.headers.get('X-Jobs-Source-Version') || undefined;
 
       if (data.success) {
         const jobsList: PortalJobDTOV1[] = data.jobs || data.data || [];
@@ -615,7 +674,9 @@ export default function JobPortalsSection({
             jobs: jobsList,
             hasNext,
             nextCursor: data.nextCursor ?? null,
-            timestamp: Date.now()
+            timestamp: Date.now(),
+            serverVersion: respServerVersion,
+            sourceVersion: respSourceVersion,
           }));
         }
 

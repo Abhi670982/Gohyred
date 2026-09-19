@@ -6,8 +6,8 @@ import {
   selectTomorrowsProfile,
   loadCrawlerProfiles,
   getScheduleInfo,
-  utcInstantForIst5pm,
-  DAILY_5PM_IST_CRON,
+  utcInstantForIst8am,
+  DAILY_8AM_IST_CRON,
   DEFAULT_PROFILES,
   CRAWLER_PROFILES_FLAG_KEY,
   dayKeyDiff,
@@ -21,28 +21,28 @@ async function runOrchestratorTests() {
   console.log("=== UNIFIED CRAWLER ORCHESTRATOR — TEST SUITE ===");
   console.log("============================================================");
 
-  // ── A+B. Schedule: exactly one daily 17:00 IST cron, no 5 AM schedule ─────
-  console.log("\n[A, B] GitHub schedule is exactly one daily 5 PM IST run...");
-  assert.strictEqual(DAILY_5PM_IST_CRON, "30 11 * * *", "Cron must be 30 11 * * * (11:30 UTC = 17:00 IST)");
+  // ── A+B. Schedule: exactly one daily 08:00 IST cron, no 5 AM schedule ─────
+  console.log("\n[A, B] GitHub schedule is exactly one daily 8 AM IST run...");
+  assert.strictEqual(DAILY_8AM_IST_CRON, "30 2 * * *", "Cron must be 30 2 * * * (02:30 UTC = 08:00 IST)");
   const sched = getScheduleInfo();
-  assert.strictEqual(sched.label, "Daily at 5:00 PM IST");
+  assert.strictEqual(sched.label, "Daily at 8:00 AM IST");
   const nextUtc = sched.nextRunUtc;
-  // Verify next run is at 17:00 IST (11:30 UTC) on some day.
-  assert.strictEqual(nextUtc.getUTCHours(), 11, "Next run must be 11:30 UTC");
-  assert.strictEqual(nextUtc.getUTCMinutes(), 30, "Next run must be 11:30 UTC");
-  // The workflow file must contain ONLY the 11:30 cron and no midnight cron.
+  // Verify next run is at 08:00 IST (02:30 UTC) on some day.
+  assert.strictEqual(nextUtc.getUTCHours(), 2, "Next run must be 02:30 UTC");
+  assert.strictEqual(nextUtc.getUTCMinutes(), 30, "Next run must be 02:30 UTC");
+  // The workflow file must contain ONLY the 02:30 cron and no midnight cron.
   const wfPath = path.join(process.cwd(), ".github/workflows/crawler-scheduler.yml");
   const wf = fs.existsSync(wfPath) ? fs.readFileSync(wfPath, "utf-8") : "";
   if (wf) {
     const crons = Array.from(wf.matchAll(/cron:\s*"([^"]+)"/g)).map((m) => m[1]);
-    assert.deepStrictEqual(crons, ["30 11 * * *"], "crawler-scheduler.yml must contain exactly one cron: 30 11 * * *");
+    assert.deepStrictEqual(crons, ["30 2 * * *"], "crawler-scheduler.yml must contain exactly one cron: 30 2 * * *");
     assert.ok(!wf.includes("0 0 * * *"), "No midnight (5:30 AM IST) cron may exist");
     assert.ok(!wf.includes("0 18 * * *"), "No 5 AM IST cron may exist");
   }
   // The legacy workflow must be gone.
   const legacyPath = path.join(process.cwd(), ".github/workflows/crawl-jobs.yml");
   assert.ok(!fs.existsSync(legacyPath), "Legacy crawl-jobs.yml (00:00 UTC schedule) must be removed");
-  console.log("✅ TESTS A, B PASSED: single daily 17:00 IST schedule; no 5 AM schedule; legacy workflow removed.");
+  console.log("✅ TESTS A, B PASSED: single daily 08:00 IST schedule; no 5 AM schedule; legacy workflow removed.");
 
   // ── C. Profile selection is deterministic ─────────────────────────────────
   console.log("\n[C] Profile selection is deterministic...");
@@ -99,17 +99,17 @@ async function runOrchestratorTests() {
   console.log("✅ TEST E PASSED: next day = next enabled profile, wrapping correctly.");
 
   // ── Day key math sanity ───────────────────────────────────────────────────
-  console.log("\n[Sanity] IST day key & 5 PM UTC instant...");
+  console.log("\n[Sanity] IST day key & 8 AM UTC instant...");
   assert.strictEqual(istDayKey(new Date("2026-09-01T00:30:00.000Z")), "2026-09-01", "06:00 IST same day");
   assert.strictEqual(istDayKey(new Date("2026-09-01T18:30:00.000Z")), "2026-09-02", "00:00 IST rolls to next day");
-  const fivePm = utcInstantForIst5pm("2026-09-01");
-  assert.strictEqual(fivePm.toISOString(), "2026-09-01T11:30:00.000Z", "17:00 IST = 11:30 UTC");
+  const eightAm = utcInstantForIst8am("2026-09-01");
+  assert.strictEqual(eightAm.toISOString(), "2026-09-01T02:30:00.000Z", "08:00 IST = 02:30 UTC");
   assert.strictEqual(dayKeyDiff("2026-09-01", "2026-09-05"), 4);
   assert.strictEqual(dayKeyDiff("2026-09-05", "2026-09-01"), -4);
-  // UTC midnight instant of 5PM IST for the IST day must not straddle days.
-  const instA = utcInstantForIst5pm("2026-06-15");
-  assert.strictEqual(istDayKey(new Date(instA.getTime() - 1)), "2026-06-15", "Instant before 17:00 IST is same day");
-  assert.strictEqual(istDayKey(new Date(instA.getTime())), "2026-06-15", "17:00 IST exactly is same day");
+  // UTC midnight instant of 8AM IST for the IST day must not straddle days.
+  const instA = utcInstantForIst8am("2026-06-15");
+  assert.strictEqual(istDayKey(new Date(instA.getTime() - 1)), "2026-06-15", "Instant before 08:00 IST is same day");
+  assert.strictEqual(istDayKey(new Date(instA.getTime())), "2026-06-15", "08:00 IST exactly is same day");
   console.log("✅ Sanity checks passed.");
 
   // ── G. Orchestrator module exports & dispatch wiring ──────────────────────

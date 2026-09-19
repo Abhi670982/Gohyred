@@ -304,7 +304,7 @@ function run() {
 
     // G: cursor walk is sent on page 2+ and restored from session cache.
     check('G: page 2+ sends the recorded continuation cursor', /if \(continuationCursor\) params\.append\('cursor', continuationCursor\)/.test(tsx));
-    check('M: session cache restores hasNext/nextCursor', /hasNext, nextCursor \} = JSON\.parse\(cached\)/.test(tsx));
+    check('M: session cache restores hasNext/nextCursor', /hasNext, nextCursor \} = parsed/.test(tsx));
 
     // I: portal switching and filter changes reset pagination.
     check('I: tab change resets to page 1', /handleTabChange[\s\S]*?setCurrentPage\(1\)/.test(tsx));
@@ -315,6 +315,39 @@ function run() {
 
     // K: cursor-aware cache identity end-to-end (frontend key includes page).
     check('K: frontend cache key embeds the page number', /_p\$\{pageNum\}_/.test(tsx));
+  }
+
+  console.log('[N. Crawler-to-UI freshness contract]');
+  {
+    const routePath = join(__dirname, '..', 'app', 'api', 'portal-jobs', 'route.ts');
+    const route = readFileSync(routePath, 'utf8');
+    const tsxPath = join(__dirname, '..', 'components', 'job-portals-section.tsx');
+    const tsx = readFileSync(tsxPath, 'utf8');
+
+    // Server: every portal-jobs response exposes the dataset version so the
+    // client can tell a post-crawl snapshot apart from a fresh one.
+    check('N1: portal route emits X-Jobs-Version', /resp\.headers\.set\("X-Jobs-Version", globalVersion\)/.test(route));
+    check('N2: portal route emits X-Jobs-Source-Version', /resp\.headers\.set\("X-Jobs-Source-Version", portalsVersion\)/.test(route));
+    check('N3: portal route is not browser-cacheable (private, no-store)', (route.match(/private, no-store/g) || []).length >= 4 && !/public, max-age/.test(route));
+
+    // Client: the snapshot carries the version it was fetched at…
+    check('N4: snapshot stores serverVersion/sourceVersion', /serverVersion: respServerVersion/.test(tsx) && /sourceVersion: respSourceVersion/.test(tsx));
+    // …and a fresh snapshot is version-checked before it is trusted.
+    check('N5: restore path probes the server version', /await isPortalSnapshotStale\(parsed\.serverVersion, parsed\.sourceVersion\)/.test(tsx));
+    check('N6: stale snapshot is discarded (removeItem) before refetch', /if \(!staleSnapshot\) return;\s*\n\s*sessionStorage\.removeItem\(cacheKey\);/.test(tsx));
+    check('N7: probe is a single cheap limit=1 request', /portal-jobs\?portal=all&location=India&page=1&limit=1/.test(tsx));
+    // Snapshot without version metadata (legacy) must not block the paint.
+    check('N8: missing version metadata is treated as not-stale', /if \(!snapshotServerVersion && !snapshotSourceVersion\) return false;/.test(tsx));
+
+    // Crawler: ONE logical version bump per run, portals source flagged.
+    const crawlerPath = join(__dirname, '..', 'lib', 'portal-fetcher', 'crawler.ts');
+    const crawler = readFileSync(crawlerPath, 'utf8');
+    check('N9: portal run bumps cache versions once (portals + sources)', /invalidateJobsCacheAfterMutation\(\{ portals: true, portalSources: Array\.from\(mutatedPortals\) \}\)/.test(crawler));
+
+    // Invalidation is INCR-based — never KEYS/DEL scans.
+    const cachePath = join(__dirname, '..', 'lib', 'jobs-cache.ts');
+    const cache = readFileSync(cachePath, 'utf8');
+    check('N10: version bump uses Redis INCR (no KEYS/DEL/scan)', /redis\.incr\(VERSION_KEY\)/.test(cache) && !/redis\.(keys|scan|flushall|flushdb)\(/i.test(cache));
   }
 
   console.log(`\n=== PORTAL PAGINATION: ${passed} passed, ${failed} failed ===`);

@@ -1,7 +1,7 @@
 name: Crawler Scheduler Controller
 
 # ─────────────────────────────────────────────────────────────────────────────
-# THE production schedule: ONE run per day at 17:00 IST (11:30 UTC).
+# THE production schedule: ONE run per day at 08:00 IST (02:30 UTC).
 # No other scheduled crawler workflow exists in this repository.
 #
 # This controller does NOT wait for the crawl: it validates config, selects
@@ -12,8 +12,8 @@ name: Crawler Scheduler Controller
 
 on:
   schedule:
-    # 11:30 UTC == 17:00 IST (UTC+5:30). One daily automatic run.
-    - cron: "30 11 * * *"
+    # 02:30 UTC == 08:00 IST (UTC+5:30). One daily automatic run.
+    - cron: "30 2 * * *"
   workflow_dispatch:
     inputs:
       pipelines:

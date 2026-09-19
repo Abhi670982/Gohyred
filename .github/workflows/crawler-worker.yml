@@ -2,7 +2,7 @@ name: Crawler Worker
 
 # ─────────────────────────────────────────────────────────────────────────────
 # The actual crawl execution, dispatched once per day by crawler-scheduler.yml
-# (17:00 IST) or manually via workflow_dispatch. Runs the Unified Crawler
+# (08:00 IST) or manually via workflow_dispatch. Runs the Unified Crawler
 # Orchestrator: overlap-guarded, ONE deterministic daily profile, four
 # pipelines with per-pipeline error isolation. No 5-minute pressure here —
 # the controller has already exited.
