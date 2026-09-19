@@ -92,6 +92,7 @@ export class FounditProvider extends BasePlaywrightProvider {
       location: j.location || params.location,
       description: j.description || `${j.title || ""} at ${j.company || ""}`,
       jobUrl: j.jobUrl || j.url || "",
+      applyUrl: j.applyUrl || j.job_url_direct || null,
       source: "foundit" as const,
       externalJobId: j.sourceId || j.jobId || j.id || null,
       postedDate: j.postedDate || j.postedText || null,
@@ -123,6 +124,8 @@ export class FounditProvider extends BasePlaywrightProvider {
       location: j.location || params.location,
       description: j.description || `${j.title || ""} at ${j.company_name || ""}`,
       jobUrl: j.share_link || j.apply_options?.[0]?.link || "",
+      // Direct application link preserved when the source exposes one.
+      applyUrl: j.apply_options?.[0]?.link || null,
       source: "foundit" as const,
       externalJobId: j.job_id || null,
       postedDate: j.detected_extensions?.posted_at || null,

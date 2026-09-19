@@ -67,6 +67,7 @@ export class WellfoundProvider extends BasePlaywrightProvider {
             location: j.location || params.location,
             description: j.description || `${j.title || ""} at ${j.company || ""}`,
             jobUrl: j.jobUrl || j.url || "",
+            applyUrl: j.applyUrl || j.job_url_direct || null,
             source: "wellfound" as const,
             externalJobId: j.sourceId || j.jobId || j.id || null,
             postedDate: j.postedDate || null,

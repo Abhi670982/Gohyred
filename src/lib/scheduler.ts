@@ -24,6 +24,25 @@ export interface SchedulerRegisterResult {
  * identified by CAREERS_SCHEDULER_ID, preventing duplicate recurring schedules across worker restarts.
  */
 export async function registerCareersScheduler(): Promise<SchedulerRegisterResult> {
+  // ── Duplicate-scheduler guard (Unified Orchestrator migration) ──
+  // GitHub Actions is now the ONLY production scheduling authority (one crawl
+  // per day at 17:00 IST via the Unified Crawler Orchestrator). The legacy
+  // 8-hourly BullMQ scheduler for the same production crawl is disabled by
+  // default to prevent two schedulers double-crawling. Queue/worker EXECUTION
+  // remains fully available (manual admin enqueues etc.). Staged rollback:
+  // set ENABLE_BULLMQ_CAREERS_SCHEDULER=true to re-enable.
+  const bullmqSchedulerEnabled = (process.env.ENABLE_BULLMQ_CAREERS_SCHEDULER ?? "false").toLowerCase();
+  if (bullmqSchedulerEnabled !== "true" && bullmqSchedulerEnabled !== "1") {
+    console.log("[Scheduler] ENABLE_BULLMQ_CAREERS_SCHEDULER unset/false — legacy 8h BullMQ careers scheduler NOT registered (GitHub Actions is the scheduling authority).");
+    return {
+      registered: false,
+      schedulerId: CAREERS_SCHEDULER_ID,
+      cadenceMs: CAREERS_SCHEDULE_EVERY_MS,
+      cadenceHours: 8,
+      runsPerDay: 3,
+    };
+  }
+
   // ── CRAWLER_ENABLED feature flag ──
   const crawlerEnabled = (process.env.CRAWLER_ENABLED ?? "true").toLowerCase();
   if (crawlerEnabled === "false" || crawlerEnabled === "0") {

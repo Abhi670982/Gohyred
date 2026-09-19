@@ -1,0 +1,92 @@
+name: Crawler Worker
+
+# ─────────────────────────────────────────────────────────────────────────────
+# The actual crawl execution, dispatched once per day by crawler-scheduler.yml
+# (17:00 IST) or manually via workflow_dispatch. Runs the Unified Crawler
+# Orchestrator: overlap-guarded, ONE deterministic daily profile, four
+# pipelines with per-pipeline error isolation. No 5-minute pressure here —
+# the controller has already exited.
+# ─────────────────────────────────────────────────────────────────────────────
+
+on:
+  workflow_dispatch:
+    inputs:
+      pipelines:
+        description: "Optional comma-separated pipeline override (company-careers,job-portals,jobspy,playwright)"
+        required: false
+        default: ""
+      triggered_by:
+        description: "Trigger label for run metadata"
+        required: false
+        default: "schedule"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: crawler-worker
+  cancel-in-progress: false
+
+jobs:
+  crawl:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+
+      - name: Setup Python for JobSpy
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+        run: |
+          npm ci --prefer-offline
+          npx prisma generate
+
+      - name: Prepare JobSpy python venv
+        run: |
+          python3 -m venv .venv-jobspy
+          .venv-jobspy/bin/pip install --quiet --upgrade pip
+          if [ -f scripts/jobspy_requirements.txt ]; then
+            .venv-jobspy/bin/pip install --quiet -r scripts/jobspy_requirements.txt
+          else
+            .venv-jobspy/bin/pip install --quiet jobspy pandas
+          fi
+
+      - name: Run Unified Crawler Orchestrator
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+          APIFY_TOKEN: ${{ secrets.APIFY_TOKEN }}
+          APIFY_API_TOKEN: ${{ secrets.APIFY_TOKEN }}
+          APIFY_TOKEN_TWO: ${{ secrets.APIFY_TOKEN_TWO }}
+          SERPAPI_KEY: ${{ secrets.SERPAPI_KEY }}
+          SERPAPI_API_KEY: ${{ secrets.SERPAPI_KEY }}
+          SERPAPI_KEY_TWO: ${{ secrets.SERPAPI_KEY_TWO }}
+          SERPAPI_KEY_THREE: ${{ secrets.SERPAPI_KEY_THREE }}
+          SCRAPERAPI_KEY: ${{ secrets.SCRAPERAPI_KEY }}
+          BRIGHTDATA_API_KEY: ${{ secrets.BRIGHTDATA_API_KEY }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          APP_URL: ${{ secrets.APP_URL }}
+          REDIS_URL: ${{ secrets.REDIS_URL }}
+          CRAWLER_ENABLED: "true"
+          JOBSPY_PYTHON: ${{ github.workspace }}/.venv-jobspy/bin/python3
+        run: |
+          PIPELINES_ARG="${{ github.event.inputs.pipelines }}"
+          if [ -n "$PIPELINES_ARG" ]; then
+            npx tsx src/scripts/run-orchestrator.ts --pipelines "$PIPELINES_ARG"
+          else
+            npx tsx src/scripts/run-orchestrator.ts
+          fi
