@@ -1,7 +1,7 @@
 /**
  * Unified Crawler Orchestrator — Daily Profile System
  *
- * ONE profile is selected per IST calendar day; the ONE scheduled 17:00 IST
+ * ONE profile is selected per IST calendar day; the ONE scheduled 08:00 IST
  * crawl uses that profile. Selection is deterministic (pure function of the
  * day's date string), so GitHub Actions retries / re-runs on the same day
  * always resolve to the SAME profile and never advance the rotation.
@@ -37,15 +37,15 @@ export function istDayKey(date: Date = new Date()): string {
 export const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 
 /**
- * UTC instant of 17:00 IST for the IST calendar day of `date`.
- * 17:00 IST === 11:30 UTC.
+ * UTC instant of 08:00 IST for the IST calendar day of `date`.
+ * 08:00 IST === 02:30 UTC.
  */
-export function utcInstantForIst5pm(dayKey: string): Date {
-  return new Date(`${dayKey}T17:00:00.000+05:30`);
+export function utcInstantForIst8am(dayKey: string): Date {
+  return new Date(`${dayKey}T08:00:00.000+05:30`);
 }
 
-/** The UTC cron expression for the daily 17:00 IST schedule. */
-export const DAILY_5PM_IST_CRON = "30 11 * * *";
+/** The UTC cron expression for the daily 08:00 IST schedule. */
+export const DAILY_8AM_IST_CRON = "30 2 * * *";
 
 // ─── Profile shape ───────────────────────────────────────────────────────────
 
@@ -227,20 +227,20 @@ export interface ScheduleInfo {
   label: string;
   /** UTC cron expression used by GitHub Actions. */
   cronUtc: string;
-  /** UTC instant of today's (or next) 17:00 IST run. */
+  /** UTC instant of today's (or next) 08:00 IST run. */
   nextRunUtc: Date;
 }
 
 export function getScheduleInfo(now: Date = new Date()): ScheduleInfo {
   const dayKey = istDayKey(now);
-  let next = utcInstantForIst5pm(dayKey);
+  let next = utcInstantForIst8am(dayKey);
   if (next.getTime() <= now.getTime()) {
     const nextDay = new Date(now.getTime() + 24 * 60 * 60 * 1000);
-    next = utcInstantForIst5pm(istDayKey(nextDay));
+    next = utcInstantForIst8am(istDayKey(nextDay));
   }
   return {
-    label: "Daily at 5:00 PM IST",
-    cronUtc: DAILY_5PM_IST_CRON,
+    label: "Daily at 8:00 AM IST",
+    cronUtc: DAILY_8AM_IST_CRON,
     nextRunUtc: next,
   };
 }

@@ -22,7 +22,7 @@ async function runScheduledAcquisitionTests() {
     // ── TEST A, B, C: SCHEDULER REGISTRATION CONTRACT & IDEMPOTENCY ─────────
     console.log("\n[A, B, C] Testing Scheduler Registration Contract & Idempotency...");
 
-    // Post-Orchestrator contract: GitHub Actions (17:00 IST via the Unified
+    // Post-Orchestrator contract: GitHub Actions (08:00 IST via the Unified
     // Crawler Orchestrator) is the SINGLE production scheduling authority. The
     // legacy 8-hourly BullMQ careers scheduler MUST stay unregistered by
     // default so two schedulers can never double-crawl the same workload.
