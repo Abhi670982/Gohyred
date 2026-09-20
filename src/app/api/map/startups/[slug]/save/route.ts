@@ -28,7 +28,10 @@ export async function POST(
     }
 
     // Resolve slug → startup
-    const startup = await prisma.startup.findUnique({ where: { slug } });
+    const startup = await prisma.startup.findUnique({
+      where: { slug },
+      select: { id: true },
+    });
     if (!startup) {
       return NextResponse.json(
         { success: false, error: "Startup not found" },
@@ -89,7 +92,10 @@ export async function DELETE(
     }
 
     // Resolve slug → startup
-    const startup = await prisma.startup.findUnique({ where: { slug } });
+    const startup = await prisma.startup.findUnique({
+      where: { slug },
+      select: { id: true },
+    });
     if (!startup) {
       return NextResponse.json(
         { success: false, error: "Startup not found" },

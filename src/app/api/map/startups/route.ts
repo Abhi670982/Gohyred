@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ingestStartupsFromJobs, isIngestionNeeded } from "@/lib/startup-radar/startup-ingestion";
 import { getPublicStartupsDataset } from "@/lib/startup-radar/service";
-import { invalidateStartupRadarCache, getSyncCacheMeta } from "@/lib/startup-radar/cache";
+import { getSyncCacheMeta } from "@/lib/startup-radar/cache";
 
 export const dynamic = "force-dynamic";
 
@@ -61,11 +61,6 @@ async function triggerIngestionIfNeeded(): Promise<void> {
 export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
-
-    const refresh = searchParams.get("refresh") === "true";
-    if (refresh) {
-      await invalidateStartupRadarCache();
-    }
 
     const search = (searchParams.get("search") || "").trim().toLowerCase();
     const area = (searchParams.get("area") || "").trim().toLowerCase();
