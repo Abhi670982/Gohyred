@@ -1,15 +1,23 @@
 /**
  * Safe utility for opening job application URLs in a new tab.
- * - Validates URL starts with http/https before opening (prevents blank tab on null/undefined)
+ * - Validates URL uses only http: or https: protocols (rejects javascript:, data:, etc.)
  * - Always passes noopener,noreferrer to prevent tab-napping attacks
  * - Detects Google search/share links and redirects to the actual portal job page
  */
 export function openJob(url: string | null | undefined, source?: string): void {
-  if (!url) return;
-  if (!url.startsWith("http://") && !url.startsWith("https://")) return;
+  if (!url || typeof url !== "string") return;
 
-  const resolved = resolvePortalUrl(url, source);
-  window.open(resolved, "_blank", "noopener,noreferrer");
+  const resolved = resolvePortalUrl(url.trim(), source);
+  try {
+    const parsed = new URL(resolved);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return;
+    }
+    window.open(parsed.href, "_blank", "noopener,noreferrer");
+  } catch {
+    // Malformed or invalid URL — do not attempt to open
+    return;
+  }
 }
 
 /**

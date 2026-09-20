@@ -149,16 +149,29 @@ export async function POST(req: NextRequest) {
     // 4. Multi-Layer Duplicate Website URL Detection
     const normalizedInputWebsite = normalizeUrl(website);
 
+    // Exact candidate permutations that normalizeUrl() maps to normalizedInputWebsite
+    const candidateUrls = [
+      `https://${normalizedInputWebsite}`,
+      `http://${normalizedInputWebsite}`,
+      `https://www.${normalizedInputWebsite}`,
+      `http://www.${normalizedInputWebsite}`,
+      `https://${normalizedInputWebsite}/`,
+      `http://${normalizedInputWebsite}/`,
+      `https://www.${normalizedInputWebsite}/`,
+      `http://www.${normalizedInputWebsite}/`,
+      normalizedInputWebsite,
+    ];
+
     // Check existing submissions (PENDING or APPROVED)
-    const existingSubmissions = await prisma.startupSubmission.findMany({
+    const duplicateSubmission = await prisma.startupSubmission.findFirst({
       where: {
-        status: { in: ['PENDING', 'APPROVED'] }
+        status: { in: ['PENDING', 'APPROVED'] },
+        website: { in: candidateUrls, mode: 'insensitive' },
       },
-      select: { website: true, startupName: true }
+      select: { id: true },
     });
 
-    const isDuplicateSubmission = existingSubmissions.some(sub => normalizeUrl(sub.website) === normalizedInputWebsite);
-    if (isDuplicateSubmission) {
+    if (duplicateSubmission) {
       return NextResponse.json(
         { success: false, error: "A startup with this website URL has already been submitted and is pending or approved." },
         { status: 409 }
@@ -166,17 +179,17 @@ export async function POST(req: NextRequest) {
     }
 
     // Check existing public Startup Radar startups
-    const existingStartups = await prisma.startup.findMany({
-      select: { website: true, domain: true }
+    const duplicateStartup = await prisma.startup.findFirst({
+      where: {
+        OR: [
+          { website: { in: candidateUrls, mode: 'insensitive' } },
+          { domain: { in: [normalizedInputWebsite, `www.${normalizedInputWebsite}`], mode: 'insensitive' } },
+        ],
+      },
+      select: { id: true },
     });
 
-    const isDuplicateStartup = existingStartups.some(st => {
-      const stWeb = normalizeUrl(st.website || '');
-      const stDom = normalizeUrl(st.domain || '');
-      return stWeb === normalizedInputWebsite || (stDom && stDom === normalizedInputWebsite);
-    });
-
-    if (isDuplicateStartup) {
+    if (duplicateStartup) {
       return NextResponse.json(
         { success: false, error: "This startup website is already listed in the Startup Radar directory." },
         { status: 409 }
