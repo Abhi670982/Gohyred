@@ -1237,14 +1237,37 @@ model AdvertisingRequest {
   updatedAt       DateTime           @updatedAt
   approvedAt      DateTime?
   rejectedAt      DateTime?
+  cancelledAt     DateTime?
 
   user            User?              @relation(fields: [userId], references: [id], onDelete: SetNull)
+  events          AdvertisingEvent[]
 
   @@index([status])
   @@index([createdAt])
   @@index([status, startDate, endDate])
   @@index([slot, status])
   @@map("advertising_requests")
+}
+
+enum AdvertisingEventType {
+  CLICK
+  IMPRESSION
+}
+
+model AdvertisingEvent {
+  id        String               @id @default(uuid())
+  adId      String
+  eventType AdvertisingEventType @default(CLICK)
+  placement String
+  slot      String
+  createdAt DateTime             @default(now())
+
+  ad        AdvertisingRequest   @relation(fields: [adId], references: [id], onDelete: Cascade)
+
+  @@index([eventType, createdAt(sort: Desc)])
+  @@index([adId, eventType, createdAt(sort: Desc)])
+  @@index([placement, slot, eventType, createdAt(sort: Desc)])
+  @@map("advertising_events")
 }
 
 enum PromotionSlot {

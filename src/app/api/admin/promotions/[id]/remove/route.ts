@@ -34,6 +34,7 @@ export async function POST(
       where: { id },
       data: {
         status: "CANCELLED",
+        cancelledAt: new Date(),
       },
     });
 

@@ -1858,7 +1858,7 @@ export default function JobsPage() {
                               {((displayedJobsSlice.length > 4 && i === 3) ||
                                 (displayedJobsSlice.length <= 4 && i === displayedJobsSlice.length - 1)) && (
                                 findJobsAds[0] ? (
-                                  <FindJobsPromotionCard promotion={findJobsAds[0]} index={i + 1} />
+                                  <FindJobsPromotionCard promotion={findJobsAds[0]} slot="JOBS_1" index={i + 1} />
                                 ) : (
                                   <FindJobsPromotionPlaceholder
                                     onOpenRequestForm={() => setAdRequestFormOpen(true)}
@@ -1871,7 +1871,7 @@ export default function JobsPage() {
                               {((displayedJobsSlice.length > 15 && i === 14) ||
                                 (displayedJobsSlice.length <= 15 && i === displayedJobsSlice.length - 1)) && (
                                 findJobsAds[1] ? (
-                                  <FindJobsPromotionCard promotion={findJobsAds[1]} index={i + 2} />
+                                  <FindJobsPromotionCard promotion={findJobsAds[1]} slot="JOBS_2" index={i + 2} />
                                 ) : (
                                   <FindJobsPromotionPlaceholder
                                     onOpenRequestForm={() => setAdRequestFormOpen(true)}
