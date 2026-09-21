@@ -13,7 +13,7 @@ test.describe('Jobs', () => {
   test('jobs page loads and shows job cards', async ({ page }) => {
     await page.goto('/jobs');
 
-    await expect(page.getByRole('heading', { name: 'Find Your Next Role' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Find Your Next Opportunity' })).toBeVisible();
     // Job cards render titles as h3 elements.
     await expect(page.locator('.card-premium h3').first()).toBeVisible({ timeout: 30_000 });
   });

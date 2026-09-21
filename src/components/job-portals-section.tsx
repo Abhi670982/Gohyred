@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -24,6 +24,8 @@ import { PortalUnifiedJob as PortalJobDTOV1 } from '@/lib/portal-fetcher/adapter
 import { parsePostedDate } from '@/lib/parse-posted-date';
 import Link from 'next/link';
 import { JobsErrorBoundary } from '@/components/error-boundary';
+import FindJobsPromotionCard, { FindJobsPromotion } from '@/components/advertising/find-jobs-promotion-card';
+import FindJobsPromotionPlaceholder from '@/components/advertising/find-jobs-promotion-placeholder';
 import { UpgradeModal } from '@/components/pricing/UpgradeModal';
 import { AuthRequiredModal } from '@/components/auth-required-modal';
 import { fetchCurrentUser, fetchSavedJobs, fetchUserPlanStatus } from '@/lib/api-helper';
@@ -190,27 +192,18 @@ const DATE_POSTED = [
 
 function PortalJobSkeleton() {
   return (
-    <div className="rounded-2xl border border-border/60 bg-card/50 p-4 space-y-3 animate-pulse">
-      <div className="flex items-start gap-2">
-        <Skeleton className="w-9 h-9 rounded-xl flex-shrink-0" />
-        <div className="flex-1 space-y-1.5">
+    <div className="rounded-xl border border-border/60 bg-card/50 p-4 animate-pulse">
+      <div className="flex items-center gap-3">
+        <Skeleton className="w-10 h-10 rounded-lg flex-shrink-0" />
+        <div className="flex-1 space-y-1.5 min-w-0">
+          <Skeleton className="h-3.5 w-3/5 rounded" />
           <Skeleton className="h-3 w-2/5 rounded" />
-          <Skeleton className="h-4 w-3/4 rounded" />
         </div>
-        <Skeleton className="h-5 w-16 rounded-full flex-shrink-0" />
+        <Skeleton className="h-7 w-16 rounded-lg flex-shrink-0" />
       </div>
-      <div className="flex gap-2">
-        <Skeleton className="h-3 w-24 rounded" />
-        <Skeleton className="h-3 w-16 rounded" />
-      </div>
-      <div className="flex gap-1">
-        <Skeleton className="h-4 w-12 rounded-md" />
-        <Skeleton className="h-4 w-16 rounded-md" />
-        <Skeleton className="h-4 w-10 rounded-md" />
-      </div>
-      <div className="flex justify-between items-center pt-1 border-t border-border/40">
-        <Skeleton className="h-3 w-24 rounded" />
-        <Skeleton className="h-7 w-16 rounded-lg" />
+      <div className="flex gap-1.5 mt-3">
+        <Skeleton className="h-5 w-14 rounded-md" />
+        <Skeleton className="h-5 w-16 rounded-md" />
       </div>
     </div>
   );
@@ -237,6 +230,10 @@ interface JobPortalsSectionProps {
   onClearSkillMatch?: () => void;
   /** Plan-aware limit handler (FREE → upgrade, PRO → reset card). */
   onLimitReached?: (code?: string, message?: string) => void;
+  /** Already-fetched Find Jobs ads from the Jobs page parent — REUSED, never
+   *  refetched here (same request powers both tabs). */
+  findJobsAds?: (FindJobsPromotion | null)[];
+  onOpenAdRequestForm?: () => void;
 }
 
 // ─── Server dataset-version probe (freshness guard) ──────────────────────────
@@ -306,6 +303,8 @@ export default function JobPortalsSection({
   matchedPortalJobs,
   onClearSkillMatch,
   onLimitReached,
+  findJobsAds = [null, null],
+  onOpenAdRequestForm,
 }: JobPortalsSectionProps) {
   const [activePortal, setActivePortal] = useState('all');
   const [showAuthModal, setShowAuthModal] = useState(false);
@@ -517,13 +516,13 @@ export default function JobPortalsSection({
   // true, no matter how many pages exist.
   const activePortalHasNext = portalHasNext[activePortal] === true;
   const totalPagesCount = useMemo(() => {
-    if (isLoggedOut) return Math.max(1, Math.ceil(displayJobs.length / 20));
+    if (isLoggedOut) return Math.max(1, Math.ceil(displayJobs.length / 10));
     return currentPage + 1;
   }, [isLoggedOut, displayJobs.length, currentPage]);
 
   const renderableJobs = useMemo(() => {
     if (isLoggedOut) {
-      return displayJobs.slice((currentPage - 1) * 20, currentPage * 20);
+      return displayJobs.slice((currentPage - 1) * 10, currentPage * 10);
     }
     return displayJobs;
   }, [isLoggedOut, displayJobs, currentPage]);
@@ -635,7 +634,7 @@ export default function JobPortalsSection({
       portal,
       location: loc.trim() || 'India',
       page: pageNum.toString(),
-      limit: isLoggedOut ? '40' : '20',
+      limit: isLoggedOut ? '40' : '10',
     });
 
     // Page 2+ continues after the previous page's last row via the keyset
@@ -797,9 +796,9 @@ export default function JobPortalsSection({
   const renderPortalFilterFields = () => (
     <>
       {/* 1. Job Type */}
-      <div className="space-y-3">
-        <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Job Type</h4>
-        <div className="space-y-2.5">
+      <div className="space-y-2.5">
+        <h4 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Job Type</h4>
+        <div className="space-y-2">
           {JOB_TYPES.map(type => (
             <div key={type.value} className="flex items-center gap-2.5">
               <input
@@ -814,7 +813,7 @@ export default function JobPortalsSection({
                 }}
                 className="w-3.5 h-3.5 text-primary border-border focus:ring-primary cursor-pointer accent-primary"
               />
-              <Label htmlFor={`portal-type-${type.value}`} className="text-xs font-semibold cursor-pointer select-none">
+              <Label htmlFor={`portal-type-${type.value}`} className="text-xs font-medium cursor-pointer select-none text-foreground/90">
                 {type.label}
               </Label>
             </div>
@@ -825,9 +824,9 @@ export default function JobPortalsSection({
       <Separator />
 
       {/* 2. Experience Level */}
-      <div className="space-y-3">
-        <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Experience Level</h4>
-        <div className="space-y-2.5">
+      <div className="space-y-2.5">
+        <h4 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Experience Level</h4>
+        <div className="space-y-2">
           {EXP_LEVELS.map(lvl => (
             <div key={lvl.value} className="flex items-center gap-2.5">
               <input
@@ -842,7 +841,7 @@ export default function JobPortalsSection({
                 }}
                 className="w-3.5 h-3.5 text-primary border-border focus:ring-primary cursor-pointer accent-primary"
               />
-              <Label htmlFor={`portal-lvl-${lvl.value}`} className="text-xs font-semibold cursor-pointer select-none">
+              <Label htmlFor={`portal-lvl-${lvl.value}`} className="text-xs font-medium cursor-pointer select-none text-foreground/90">
                 {lvl.label}
               </Label>
             </div>
@@ -855,7 +854,7 @@ export default function JobPortalsSection({
       {/* 3. Remote Only */}
       <div className="flex items-center justify-between">
         <div>
-          <Label htmlFor="portal-remote-toggle" className="text-xs font-bold cursor-pointer select-none">Remote Only</Label>
+          <Label htmlFor="portal-remote-toggle" className="text-xs font-medium cursor-pointer select-none text-foreground/90">Remote Only</Label>
           <p className="text-[10px] text-muted-foreground mt-0.5">Show only work-from-home roles</p>
         </div>
         <Checkbox
@@ -873,9 +872,9 @@ export default function JobPortalsSection({
       <Separator />
 
       {/* 4. Date Posted */}
-      <div className="space-y-3">
-        <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Date Posted</h4>
-        <div className="space-y-2.5">
+      <div className="space-y-2.5">
+        <h4 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Date Posted</h4>
+        <div className="space-y-2">
           {DATE_POSTED.map(item => (
             <div key={item.value} className="flex items-center gap-2.5">
               <input
@@ -889,7 +888,7 @@ export default function JobPortalsSection({
                 }}
                 className="w-3.5 h-3.5 text-primary border-border focus:ring-primary cursor-pointer accent-primary"
               />
-              <Label htmlFor={`portal-date-${item.value}`} className="text-xs font-semibold cursor-pointer select-none">
+              <Label htmlFor={`portal-date-${item.value}`} className="text-xs font-medium cursor-pointer select-none text-foreground/90">
                 {item.label}
               </Label>
             </div>
@@ -906,7 +905,7 @@ export default function JobPortalsSection({
               }}
               className="w-3.5 h-3.5 text-primary border-border focus:ring-primary cursor-pointer accent-primary"
             />
-            <Label htmlFor="portal-date-all" className="text-xs font-semibold cursor-pointer select-none">
+            <Label htmlFor="portal-date-all" className="text-xs font-medium cursor-pointer select-none text-foreground/90">
               Any Time
             </Label>
           </div>
@@ -916,8 +915,8 @@ export default function JobPortalsSection({
       <Separator />
 
       {/* 5. Filter by Skills */}
-      <div className="space-y-3">
-        <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Filter by Skills</h4>
+      <div className="space-y-2.5">
+        <h4 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Filter by Skills</h4>
         {selectedSkills.length > 0 && (
           <div className="flex gap-1.5 flex-wrap mb-2">
             {selectedSkills.map(skill => (
@@ -954,15 +953,15 @@ export default function JobPortalsSection({
   );
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-4 gap-6 items-start">
+    <div className={cn("grid grid-cols-1 gap-5 items-start", !filtersCollapsed && "lg:grid-cols-[240px_1fr]")}>
 
-      {/* ─── 1. Left Filtering Sidebar (Desktop Only) ────────────────────────── */}
+      {/* 1. Left Filtering Sidebar (Desktop Only) — height follows content */}
       <aside className={cn(
-        "hidden lg:block lg:col-span-1 card-premium space-y-6 p-5",
+        "hidden lg:block card-premium rounded-xl p-4 space-y-5",
         filtersCollapsed && "lg:hidden"
       )}>
         {renderPortalFilterFields()}
-        <Button onClick={clearAllFilters} variant="outline" className="w-full rounded-xl text-xs h-9 font-medium">
+        <Button onClick={clearAllFilters} variant="outline" className="w-full rounded-lg text-xs h-8 font-medium">
           Reset All Filters
         </Button>
       </aside>
@@ -1027,20 +1026,18 @@ export default function JobPortalsSection({
         document.body
       )}
 
-      {/* ─── 2. Right Content feed ─────────────────────────────────────────── */}
-      <div className={cn("space-y-4", filtersCollapsed ? "lg:col-span-4" : "lg:col-span-3")}>
+      {/* 2. Right Content feed */}
+      <div className="space-y-3">
 
-        {/* Toolbar row matching Careers. Result count is absolutely centered
-            against the FULL toolbar width (left: 50% + translateX(-50%)) so
-            button widths can never shift it. */}
-        <div className="relative flex items-center justify-between bg-card/60 backdrop-blur-md p-3 rounded-2xl border border-border/85 shadow-sm">
+        {/* Toolbar row matching Careers. */}
+        <div className="flex items-center justify-between gap-2">
           <Button
             variant="outline"
             size="sm"
             onClick={() => setMobileFilters(true)}
-            className="lg:hidden rounded-xl gap-1.5 h-9 text-xs relative"
+            className="lg:hidden rounded-lg gap-1.5 h-8 text-xs relative"
           >
-            <SlidersHorizontal className="w-4 h-4" />
+            <SlidersHorizontal className="w-3.5 h-3.5" />
             <span>Filters</span>
             {portalActiveFilterCount > 0 && (
               <span className="ml-0.5 px-1.5 py-0.2 text-[10px] font-bold rounded-full bg-primary text-primary-foreground">
@@ -1053,22 +1050,22 @@ export default function JobPortalsSection({
             variant="outline"
             size="sm"
             onClick={() => setFiltersCollapsed(!filtersCollapsed)}
-            className="hidden lg:flex rounded-xl gap-1.5 h-9 text-xs"
+            className="hidden lg:flex rounded-lg gap-1.5 h-8 text-xs"
           >
-            <SlidersHorizontal className="w-4 h-4" />
+            <SlidersHorizontal className="w-3.5 h-3.5" />
             {filtersCollapsed ? 'Show Filters' : 'Hide Filters'}
           </Button>
 
-          <p className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 text-xs text-muted-foreground font-semibold whitespace-nowrap pointer-events-none">
-            {!canShowPortalJobs && (
-              <span>Upload your resume to see matched jobs</span>
-            )}
-          </p>
+          {!canShowPortalJobs && (
+            <p className="text-xs text-muted-foreground font-medium">
+              Upload your resume to see matched jobs
+            </p>
+          )}
 
         </div>
 
-        {/* Portal selection tabs (label-only — no result-count badges) */}
-        <div className="flex overflow-x-auto gap-2 pb-2 flex-1 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
+        {/* Portal source chips (label-only — no result-count badges) */}
+        <div className="flex overflow-x-auto gap-1.5 pb-1.5 flex-1 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
           {PORTAL_TABS.map((tab) => {
                 const isActive = tab.id === activePortal;
 
@@ -1078,14 +1075,14 @@ export default function JobPortalsSection({
                     onClick={() => handleTabChange(tab.id)}
                     aria-pressed={isActive}
                     className={cn(
-                      'flex flex-shrink-0 whitespace-nowrap items-center gap-2 px-3.5 py-2 rounded-xl border text-xs font-semibold transition-all duration-200',
+                      'flex flex-shrink-0 whitespace-nowrap items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium transition-all duration-200',
                       'focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50',
                       isActive
-                        ? `${tab.activeBg} ${tab.activeBorder} ${tab.activeText} shadow-sm`
+                        ? `${tab.activeBg} ${tab.activeBorder} ${tab.activeText} font-semibold`
                         : 'border-border/60 bg-card/50 text-muted-foreground hover:border-border hover:bg-card hover:text-foreground'
                     )}
                   >
-                    <SourceLogo source={tab.id} label={tab.label} size={16} decorative />
+                    <SourceLogo source={tab.id} label={tab.label} size={14} decorative />
                     <span>{tab.label}</span>
                   </button>
                 );
@@ -1127,34 +1124,62 @@ export default function JobPortalsSection({
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, y: -8 }}
                     transition={{ duration: 0.2 }}
-                    className='grid gap-4 grid-cols-1 md:grid-cols-2'
+                    className='flex flex-col gap-2.5'
                   >
                     {renderableJobs.map((job, i) => (
-                      <PortalJobCard
-                        key={`${job.id || `${job.title}-${i}`}`}
-                        job={job}
-                        index={i}
-                        userId={currentUser?._id}
-                        initialIsSaved={job.id ? savedJobIds.has(job.id) : false}
-                        onLimitReached={onLimitReached ?? (() => setShowUpgradeModal(true))}
-                        onSavedToggle={(jobId, nowSaved) => {
-                          if (nowSaved) {
-                            setSavedJobIds(prev => new Set(prev).add(jobId));
-                          } else {
-                            setSavedJobIds(prev => {
-                              const next = new Set(prev);
-                              next.delete(jobId);
-                              return next;
-                            });
-                          }
-                        }}
-                      />
+                      <React.Fragment key={`${job.id || `${job.title}-${i}`}`}>
+                        <PortalJobCard
+                          job={job}
+                          index={i}
+                          userId={currentUser?._id}
+                          initialIsSaved={job.id ? savedJobIds.has(job.id) : false}
+                          onLimitReached={onLimitReached ?? (() => setShowUpgradeModal(true))}
+                          onSavedToggle={(jobId, nowSaved) => {
+                            if (nowSaved) {
+                              setSavedJobIds(prev => new Set(prev).add(jobId));
+                            } else {
+                              setSavedJobIds(prev => {
+                                const next = new Set(prev);
+                                next.delete(jobId);
+                                return next;
+                              });
+                            }
+                          }}
+                        />
+                        {/* Ad slot 1 — reuses the SAME parent-fetched ad data as
+                            Company Careers (position 1 after job 4). No extra fetch. */}
+                        {((renderableJobs.length > 4 && i === 3) ||
+                          (renderableJobs.length <= 4 && i === renderableJobs.length - 1)) && (
+                          findJobsAds[0] ? (
+                            <FindJobsPromotionCard promotion={findJobsAds[0]} index={i + 1} />
+                          ) : (
+                            <FindJobsPromotionPlaceholder
+                              onOpenRequestForm={() => onOpenAdRequestForm?.()}
+                              index={i + 1}
+                            />
+                          )
+                        )}
+
+                        {/* Ad slot 2 — reuses the SAME parent-fetched ad data
+                            (position 2 after job 15). No extra fetch. */}
+                        {((renderableJobs.length > 15 && i === 14) ||
+                          (renderableJobs.length <= 15 && i === renderableJobs.length - 1)) && (
+                          findJobsAds[1] ? (
+                            <FindJobsPromotionCard promotion={findJobsAds[1]} index={i + 2} />
+                          ) : (
+                            <FindJobsPromotionPlaceholder
+                              onOpenRequestForm={() => onOpenAdRequestForm?.()}
+                              index={i + 2}
+                            />
+                          )
+                        )}
+                      </React.Fragment>
                     ))}
                   </motion.div>
                 </AnimatePresence>
 
                 {isAnyLoading && (
-                  <div className='grid gap-4 mt-4 grid-cols-1 md:grid-cols-2'>
+                  <div className='flex flex-col gap-2.5 mt-2.5'>
                     {Array.from({ length: 2 }).map((_, i) => (
                       <PortalJobSkeleton key={`loading-more-${i}`} />
                     ))}
@@ -1162,8 +1187,8 @@ export default function JobPortalsSection({
                 )}
               </div>
             ) : isAnyLoading ? (
-              <div className='grid gap-4 grid-cols-1 md:grid-cols-2'>
-                {Array.from({ length: 4 }).map((_, i) => (
+              <div className='flex flex-col gap-2.5'>
+                {Array.from({ length: 5 }).map((_, i) => (
                   <PortalJobSkeleton key={i} />
                 ))}
               </div>

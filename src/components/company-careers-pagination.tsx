@@ -47,9 +47,10 @@ export function CompanyCareersPagination({
     : (currentPage >= (totalPages ?? 1) || isLoading);
 
   return (
-    <div
+    <nav
+      aria-label="Jobs pagination"
       className={cn(
-        "w-full my-8 p-4 sm:px-6 rounded-2xl border border-border/50 bg-card/30 backdrop-blur-sm shadow-sm transition-all",
+        "w-full my-6 px-4 py-2.5 rounded-xl border border-border/60 bg-card/40 shadow-sm",
         className
       )}
     >
@@ -61,27 +62,27 @@ export function CompanyCareersPagination({
             size="sm"
             onClick={() => onPageChange(currentPage - 1)}
             disabled={isPrevDisabled}
-            className="rounded-xl h-9 px-3.5 sm:px-4 text-xs sm:text-sm font-medium border-border/60 hover:bg-accent/60 disabled:opacity-40 select-none touch-auto flex items-center gap-1 sm:gap-1.5 transition-colors"
+            className="rounded-lg h-8 px-3 text-xs font-medium border-border/60 hover:bg-accent/60 disabled:opacity-40 select-none touch-auto flex items-center gap-1 transition-colors"
             aria-label="Previous page"
           >
-            <ChevronLeft className="w-4 h-4 shrink-0" />
+            <ChevronLeft className="w-3.5 h-3.5 shrink-0" />
             <span>Previous</span>
           </Button>
         </div>
 
         {/* Center: Page Indicator */}
         <div className="flex items-center justify-center text-center">
-          <p className="text-xs sm:text-sm font-semibold text-foreground tracking-tight select-none flex items-center gap-2">
-            {isLoading && <Loader2 className="w-3.5 h-3.5 animate-spin text-primary shrink-0" />}
+          <p className="text-xs font-medium text-muted-foreground tracking-tight select-none flex items-center gap-1.5 whitespace-nowrap">
+            {isLoading && <Loader2 className="w-3 h-3 animate-spin text-primary shrink-0" />}
             {useKeysetMode ? (
               <span>
-                Page <strong className="font-bold text-foreground">{currentPage}</strong>
-                {!hasNext && !isLoading && <span className="text-muted-foreground font-normal"> — end of results</span>}
+                Page <strong className="font-semibold text-foreground">{currentPage}</strong>
+                {!hasNext && !isLoading && <span className="font-normal"> — end of results</span>}
               </span>
             ) : (
               <span>
-                Page <strong className="font-bold text-foreground">{currentPage}</strong> of{' '}
-                <strong className="font-bold text-foreground">{totalPages}</strong>
+                Page <strong className="font-semibold text-foreground">{currentPage}</strong> of{' '}
+                <strong className="font-semibold text-foreground">{totalPages}</strong>
               </span>
             )}
           </p>
@@ -94,14 +95,14 @@ export function CompanyCareersPagination({
             size="sm"
             onClick={() => onPageChange(currentPage + 1)}
             disabled={isNextDisabled}
-            className="rounded-xl h-9 px-3.5 sm:px-4 text-xs sm:text-sm font-medium border-border/60 hover:bg-accent/60 disabled:opacity-40 select-none touch-auto flex items-center gap-1 sm:gap-1.5 transition-colors"
+            className="rounded-lg h-8 px-3 text-xs font-medium border-border/60 hover:bg-accent/60 disabled:opacity-40 select-none touch-auto flex items-center gap-1 transition-colors"
             aria-label="Next page"
           >
             <span>Next</span>
-            <ChevronRight className="w-4 h-4 shrink-0" />
+            <ChevronRight className="w-3.5 h-3.5 shrink-0" />
           </Button>
         </div>
       </div>
-    </div>
+    </nav>
   );
 }

@@ -4,8 +4,7 @@ import { useState } from 'react';
 import { motion } from 'framer-motion';
 import { useRouter } from 'next/navigation';
 import {
-  MapPin, Clock, Building2,
-  Wifi, Home, Users
+  MapPin, Clock, Building2, Wifi, Home, Users
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -51,21 +50,12 @@ export default function JobCard({
   const [showResumeWarningModal, setShowResumeWarningModal] = useState(false);
   const [pendingApplyEvent, setPendingApplyEvent] = useState<React.MouseEvent | null>(null);
 
-
-
   const processJobApply = async (e: React.MouseEvent) => {
     e.stopPropagation();
     trackVisitedJob(job);
     if (userId) {
       logActivity({ type: 'viewed', jobId: job._id, jobTitle: job.title, company: job.company }).catch(() => {});
     }
-
-    console.log("[Job Apply Debug] Job object:", { 
-      _id: job._id, 
-      source: job.source, 
-      sourceCategory: job.sourceCategory,
-      title: job.title 
-    });
 
     // Open loading tab immediately to bypass popup blocker and improve user responsiveness
     const newTab = window.open('about:blank', '_blank');
@@ -120,30 +110,12 @@ export default function JobCard({
                 font-size: 1.35rem;
                 font-weight: 600;
                 line-height: 1.4;
-                letter-spacing: -0.01em;
               }
               p {
                 margin: 0;
                 font-size: 0.9rem;
                 color: #9ca3af;
                 line-height: 1.5;
-              }
-              @media (max-width: 640px) {
-                body {
-                  padding: 32px 24px;
-                }
-                h2 {
-                  font-size: 1.4rem;
-                }
-                p {
-                  font-size: 0.95rem;
-                }
-                .loader {
-                  width: 56px;
-                  height: 56px;
-                  border-width: 4px;
-                  margin-bottom: 28px;
-                }
               }
             </style>
           </head>
@@ -162,7 +134,6 @@ export default function JobCard({
     // Always validate on backend apply-gate for security
     try {
       const payload = { jobId: job._id, source: job.source, sourceCategory: job.sourceCategory };
-      console.log("[Job Apply Debug] Request payload:", payload);
 
       if (isGuest) {
         // Anonymous users apply directly — skip the subscription entitlement
@@ -194,8 +165,6 @@ export default function JobCard({
       });
       const data = await res.json();
 
-      console.log("[Job Apply Debug] Response:", { status: res.status, data });
-
       // Signed-out visitor bounced by apply-gate's auth guard — redirect
       // straight to the source instead of denying.
       if (res.status === 401 || data?.code === 'AUTHENTICATION_REQUIRED') {
@@ -225,7 +194,7 @@ export default function JobCard({
         } catch (analyticsError) {
           console.warn('[Analytics Error]:', analyticsError);
         }
-        
+
         if ((data.code === 'FREE_JOB_LIMIT_REACHED' || data.code === 'PRO_JOB_LIMIT_REACHED') && onLimitReached) {
           onLimitReached(data.code, data.message);
         }
@@ -323,64 +292,83 @@ export default function JobCard({
   };
 
   return (
-    <motion.div
+    <motion.article
       initial={{ opacity: 0, y: 8 }}
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true, margin: "50px" }}
-      transition={{ duration: 0.25, delay: Math.min(index, 10) * 0.03, ease: 'easeOut' }}
-      whileHover={{ y: -2 }}
-      className="card-premium cursor-pointer group relative overflow-hidden"
+      transition={{ duration: 0.2, delay: Math.min(index, 8) * 0.025, ease: 'easeOut' }}
+      className="card-premium group relative rounded-xl overflow-hidden cursor-pointer
+                 hover:border-primary/25 hover:shadow-md focus-within:border-primary/25
+                 transition-[border-color,box-shadow] duration-200"
       onClick={handleCardClick}
-      style={{ transition: 'box-shadow 0.25s ease, border-color 0.25s ease, transform 0.25s ease' }}
+      tabIndex={0}
+      role="link"
+      aria-label={`Apply to ${job.title} at ${job.company}`}
+      onKeyDown={(e) => {
+        if ((e.key === 'Enter' || e.key === ' ') && !(e.target as HTMLElement).closest('button, a, input')) {
+          e.preventDefault();
+          handleApplyClick(e as unknown as React.MouseEvent);
+        }
+      }}
     >
-      {/* Hover glow */}
-      <div className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-500 rounded-2xl pointer-events-none"
-        style={{ background: `radial-gradient(ellipse at top left, ${job.companyColor || '#6366f1'}08, transparent 70%)` }} />
+      <div className="p-4">
+        {/* Row 1: logo · title/company/meta · actions */}
+        <div className="flex items-start gap-3">
+          <CompanyLogo
+            company={job.company}
+            companyLogo={job.companyLogo}
+            companyColor={job.companyColor}
+            className="w-10 h-10 rounded-lg shadow-sm"
+            fallback={
+              <span className="text-white font-semibold text-sm">
+                {job.companyLogo || job.company.charAt(0)}
+              </span>
+            }
+          />
 
-      <div className="p-5 relative z-10">
-        {/* Header */}
-        <div className="flex items-start justify-between gap-3 mb-4">
-          <div className="flex items-center gap-3">
-            {/* Company Logo */}
-            <CompanyLogo
-              company={job.company}
-              companyLogo={job.companyLogo}
-              companyColor={job.companyColor}
-              fallback={
-                <span className="text-white font-bold text-base">
-                  {job.companyLogo || job.company.charAt(0)}
-                </span>
-              }
-            />
-
-
-            <div>
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <h3 className="font-semibold text-sm leading-tight group-hover:text-primary transition-colors line-clamp-1" title={job.title}>
-                  {job.title}
-                </h3>
-                {job.featured && (
-                  <Badge className="text-[10px] h-4 px-1.5 gradient-brand text-white border-0 flex-shrink-0 rounded-full">Featured</Badge>
-                )}
-
-                {initialIsApplied && (
-                  <Badge className="text-[10px] h-4 px-1.5 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20 flex-shrink-0 rounded-full">Visited</Badge>
-                )}
-              </div>
-              {hasSourceLogo(job.source) && (
-                <div className="flex items-center gap-1.5 mt-1.5">
-                  <SourceLogo source={job.source} size={20} />
-                </div>
+          <div className="min-w-0 flex-1">
+            {/* Title + Featured/Visited badges */}
+            <div className="flex items-center gap-1.5 min-w-0">
+              <h3 className="text-[15px] font-semibold leading-snug text-foreground truncate group-hover:text-primary transition-colors" title={job.title}>
+                {job.title}
+              </h3>
+              {job.featured && (
+                <Badge className="text-[9px] h-4 px-1.5 gradient-brand text-white border-0 flex-shrink-0 rounded-full font-semibold">Featured</Badge>
               )}
-              <div className="flex items-center gap-1 mt-0.5">
-                <Building2 className="w-3 h-3 text-muted-foreground" />
-                <span className="text-xs text-muted-foreground">{job.company}</span>
-              </div>
+              {initialIsApplied && (
+                <Badge className="text-[9px] h-4 px-1.5 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20 flex-shrink-0 rounded-full font-semibold">Visited</Badge>
+              )}
+            </div>
+
+            {/* Company · location · posted time — one subtle scan line */}
+            <div className="mt-0.5 flex items-center gap-x-1.5 gap-y-0.5 flex-wrap text-xs text-muted-foreground leading-5">
+              <span className="inline-flex items-center gap-1 min-w-0">
+                <Building2 className="w-3 h-3 flex-shrink-0" />
+                <span className="truncate max-w-[180px]">{job.company}</span>
+              </span>
+              {job.location && (
+                <>
+                  <span aria-hidden="true" className="text-border">·</span>
+                  <span className="inline-flex items-center gap-1 min-w-0">
+                    <MapPin className="w-3 h-3 flex-shrink-0" />
+                    <span className="truncate max-w-[160px]">{job.location}</span>
+                  </span>
+                </>
+              )}
+              {showTime && (
+                <>
+                  <span aria-hidden="true" className="text-border">·</span>
+                  <span className="inline-flex items-center gap-1 flex-shrink-0">
+                    <Clock className="w-3 h-3" />
+                    {getTimeAgo()}
+                  </span>
+                </>
+              )}
             </div>
           </div>
 
-          {/* Action buttons */}
-          <div className="flex items-center gap-1">
+          {/* Save / share — quiet icon buttons, always available on desktop + mobile */}
+          <div className="flex items-center gap-0.5 -mr-1 shrink-0 max-sm:absolute max-sm:top-2.5 max-sm:right-2 max-sm:bg-background/80 max-sm:backdrop-blur-sm max-sm:rounded-lg">
             <SaveJobButton
               jobId={job._id}
               userId={userId}
@@ -399,59 +387,22 @@ export default function JobCard({
           </div>
         </div>
 
-        {/* Tags */}
-        <div className="flex flex-wrap gap-1.5 mb-3.5">
-          <Badge variant="secondary" className={cn('rounded-full text-xs border', locType.className)}>
-            <LocIcon className="w-3 h-3 mr-1" />
-            {locType.label}
-          </Badge>
-          <Badge variant="secondary" className="rounded-full text-xs">{job.type}</Badge>
-          {job.experience && (
-            <Badge variant="secondary" className="rounded-full text-xs">{job.experience}</Badge>
-          )}
-        </div>
-
-        {/* Location & Salary */}
-        <div className="flex items-center justify-between text-xs text-muted-foreground mb-3.5">
-          <div className="flex items-center gap-1">
-            <MapPin className="w-3 h-3" />
-            <span className="truncate max-w-[140px]">{job.location}</span>
-          </div>
-          {job.salary && job.salary !== 'Not disclosed' && (
-            <span className="font-semibold text-foreground text-xs">{job.salary}</span>
-          )}
-        </div>
-
-        {/* Skills */}
-        <div className="flex flex-wrap gap-1.5 mb-4">
-          {job.skills.slice(0, 4).map((skill) => (
-            <span
-              key={skill}
-              className="text-[10px] px-2 py-0.5 rounded-full bg-accent text-accent-foreground border border-border/60 font-medium"
-            >
-              {skill}
-            </span>
-          ))}
-          {job.skills.length > 4 && (
-            <span className="text-[10px] px-2 py-0.5 rounded-full bg-muted text-muted-foreground font-medium">
-              +{job.skills.length - 4} more
-            </span>
-          )}
-        </div>
-
-        {/* Footer */}
-        <div className="flex items-center justify-between pt-3 border-t border-border/50">
-          {showTime && (
-            <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              <Clock className="w-3 h-3" />
-              <span>{getTimeAgo()}</span>
-            </div>
-          )}
-
-          <div className="flex items-center gap-2">
-            {typeof job.matchScore === 'number' && job.matchScore > 0 ? (
-              <div className={cn(
-                'text-xs font-bold px-2 py-0.5 rounded-full',
+        {/* Row 2: metadata chips + source + Apply — one compact action line */}
+        <div className="mt-3 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+            <Badge variant="secondary" className={cn('rounded-md text-[11px] h-5 px-1.5 gap-1 font-medium', locType.className)}>
+              <LocIcon className="w-3 h-3" />
+              {locType.label}
+            </Badge>
+            {job.type && (
+              <Badge variant="secondary" className="rounded-md text-[11px] h-5 px-1.5 font-medium truncate max-w-[120px]">{job.type}</Badge>
+            )}
+            {job.experience && (
+              <Badge variant="secondary" className="rounded-md text-[11px] h-5 px-1.5 font-medium truncate max-w-[120px]">{job.experience}</Badge>
+            )}
+            {typeof job.matchScore === 'number' && job.matchScore > 0 && (
+              <span className={cn(
+                'inline-flex items-center text-[10px] h-5 px-1.5 font-bold rounded-md',
                 job.matchScore >= 80
                   ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
                   : job.matchScore >= 60
@@ -459,16 +410,25 @@ export default function JobCard({
                     : 'bg-orange-500/10 text-orange-600 dark:text-orange-400'
               )}>
                 {job.matchScore}% match
-              </div>
-            ) : null}
-            <Button
-              onClick={handleApplyClick}
-              size="sm"
-              className="h-7 px-3 text-xs rounded-full gradient-brand text-white border-0 hover:opacity-90 transition-opacity z-10 shadow-sm"
-            >
-              Apply
-            </Button>
+              </span>
+            )}
+            {job.salary && job.salary !== 'Not disclosed' && (
+              <span className="text-[11px] font-semibold text-foreground">{job.salary}</span>
+            )}
+            {hasSourceLogo(job.source) && (
+              <span className="inline-flex items-center h-5">
+                <SourceLogo source={job.source} size={18} />
+              </span>
+            )}
           </div>
+
+          <Button
+            onClick={handleApplyClick}
+            size="sm"
+            className="h-7 px-3 text-xs font-semibold rounded-lg gradient-brand text-white border-0 hover:opacity-90 transition-opacity shrink-0 shadow-sm"
+          >
+            Apply
+          </Button>
         </div>
       </div>
 
@@ -486,6 +446,6 @@ export default function JobCard({
           router.push('/resume');
         }}
       />
-    </motion.div>
+    </motion.article>
   );
 }
