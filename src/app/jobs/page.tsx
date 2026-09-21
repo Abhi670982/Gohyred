@@ -23,6 +23,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import JobCard from '@/components/job-card';
 import { CompanyCareersPagination } from '@/components/company-careers-pagination';
+import NumberedPagination from '@/components/jobs/numbered-pagination';
 import JobPortalsSection from '@/components/job-portals-section';
 import { JobsErrorBoundary } from '@/components/error-boundary';
 import { UpgradeModal } from '@/components/pricing/UpgradeModal';
@@ -1378,20 +1379,44 @@ export default function JobsPage() {
           </Button>
         </div>
 
-        {/* Hero + Match My Skills AI card — compact, typography-first.
-            Static subheading (no live count). AI card is a supporting element. */}
+        {/* Hero + Match My Skills — compact, typography-first.
+            Desktop: full AI card beside the hero. Mobile: slim CTA row
+            (Option A) to keep the feed, not the promo, the focus. */}
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex flex-col gap-1">
-            <h1 className="text-lg sm:text-xl font-bold tracking-tight text-foreground" style={{ fontFamily: 'var(--font-jakarta), Plus Jakarta Sans, sans-serif' }}>
+            <h1 className="text-base sm:text-xl font-bold tracking-tight text-foreground" style={{ fontFamily: 'var(--font-jakarta), Plus Jakarta Sans, sans-serif' }}>
               Find Your Next Opportunity
             </h1>
-            <p className="text-[13px] leading-snug text-muted-foreground" suppressHydrationWarning>
+            <p className="text-xs sm:text-[13px] leading-snug text-muted-foreground" suppressHydrationWarning>
               {FIND_JOBS_SUBHEADING}
             </p>
           </div>
 
-          {/* Match My Skills — premium compact AI card (backend untouched) */}
-          <div className="relative overflow-hidden rounded-xl border border-primary/20 bg-gradient-to-r from-primary/[0.06] via-card/90 to-primary/[0.04] p-2.5 shadow-sm shrink-0 lg:w-[320px]">
+          {/* Mobile: compact premium CTA row */}
+          <button
+            type="button"
+            onClick={handleAISearch}
+            disabled={loading || !user || matching}
+            className="lg:hidden group flex w-full items-center justify-between rounded-xl border border-primary/20 bg-gradient-to-r from-primary/[0.07] via-card/90 to-primary/[0.04] px-3 h-10 shadow-sm transition-colors hover:border-primary/40 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 disabled:opacity-60"
+          >
+            <span className="flex items-center gap-2 min-w-0">
+              <Target className="w-4 h-4 text-primary shrink-0" />
+              <span className="text-[13px] font-semibold text-foreground truncate">Match My Skills</span>
+            </span>
+            {matching ? (
+              <Loader2 className="w-4 h-4 animate-spin text-primary shrink-0" />
+            ) : (
+              <ArrowRight className="w-4 h-4 text-primary transition-transform group-hover:translate-x-0.5 shrink-0" />
+            )}
+          </button>
+          {skillWarning && (
+            <p className="text-red-500 text-[11px] font-semibold lg:hidden">
+              Please <Link href="/resume" className="underline font-bold hover:text-red-600 transition-colors">add your skills</Link> in the resume section first!
+            </p>
+          )}
+
+          {/* Desktop: full premium AI card */}
+          <div className="relative hidden lg:block overflow-hidden rounded-xl border border-primary/20 bg-gradient-to-r from-primary/[0.06] via-card/90 to-primary/[0.04] p-2.5 shadow-sm shrink-0 lg:w-[320px]">
             <div className="flex items-center gap-2.5">
               <div className="w-9 h-9 rounded-lg gradient-brand flex items-center justify-center shrink-0 shadow-sm">
                 <Target className="w-4 h-4 text-white" />
@@ -1411,13 +1436,14 @@ export default function JobsPage() {
                 {matching ? 'Matching…' : 'Match My Skills'}
               </Button>
             </div>
-            {skillWarning && (
-              <p className="text-red-500 text-[11px] font-semibold mt-1.5">
-                Please <Link href="/resume" className="underline font-bold hover:text-red-600 transition-colors">add your skills</Link> in the resume section first!
-              </p>
-            )}
           </div>
         </div>
+        {/* Desktop-only skill warning */}
+        {skillWarning && (
+          <p className="hidden lg:block text-red-500 text-[11px] font-semibold -mt-2 text-right">
+            Please <Link href="/resume" className="underline font-bold hover:text-red-600 transition-colors">add your skills</Link> in the resume section first!
+          </p>
+        )}
 
         {/* Search bar — compact premium surface; Search is an inline trailing
             control on mobile (never a full-width row), field+button on desktop. */}
@@ -1743,12 +1769,12 @@ export default function JobsPage() {
                           </div>
                         ))
                       ) : isSearching && !matching ? (
-                        <div className="col-span-full flex flex-col items-center justify-center py-20 text-center space-y-4">
+                        <div className="col-span-full flex flex-col items-center justify-center py-16 text-center space-y-4">
                           <Loader2 className="w-10 h-10 text-primary animate-spin" />
                           <p className="text-muted-foreground text-xs font-medium">Loading jobs...</p>
                         </div>
                       ) : matching ? (
-                        <div className="col-span-full flex flex-col items-center justify-center py-20 text-center space-y-4">
+                        <div className="col-span-full flex flex-col items-center justify-center py-16 text-center space-y-4">
                           <div className="relative">
                             <div className="w-20 h-20 rounded-3xl bg-gradient-to-br from-primary/20 to-primary/5 border border-primary/20 flex items-center justify-center">
                               <Loader2 className="w-10 h-10 text-primary animate-spin" />
@@ -1782,7 +1808,7 @@ export default function JobsPage() {
                           </Link>
                         </div>
                       ) : apiError ? (
-                        <div className="col-span-full flex flex-col items-center justify-center py-20 text-center bg-card/10 border border-dashed border-red-500/20 rounded-3xl p-8 space-y-4">
+                        <div className="col-span-full flex flex-col items-center justify-center py-16 text-center bg-card/10 border border-dashed border-red-500/20 rounded-3xl p-8 space-y-4">
                           <div className="w-16 h-16 rounded-2xl bg-red-500/10 flex items-center justify-center mb-2">
                             <AlertTriangle className="w-8 h-8 text-red-500" />
                           </div>
@@ -1865,15 +1891,12 @@ export default function JobsPage() {
                   {!loading && !skillWarning && displayedJobs.length > 0 && (
                     skillMatchActive ? (
                       matchedTotalPages > 1 && (
-                        <div className="flex items-center justify-center gap-2 pt-4">
-                          <Button variant="outline" size="sm" className="rounded-xl text-xs" disabled={matchPage <= 1} onClick={() => { setMatchPage(p => Math.max(1, p - 1)); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>
-                            Prev
-                          </Button>
-                          <span className="text-xs text-muted-foreground font-semibold">Page {matchPage} of {matchedTotalPages}</span>
-                          <Button variant="outline" size="sm" className="rounded-xl text-xs" disabled={matchPage >= matchedTotalPages} onClick={() => { setMatchPage(p => Math.min(matchedTotalPages, p + 1)); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>
-                            Next
-                          </Button>
-                        </div>
+                        <NumberedPagination
+                          currentPage={matchPage}
+                          maxKnownPage={matchedTotalPages}
+                          hasNext={matchPage < matchedTotalPages}
+                          onPageChange={(page) => setMatchPage(page)}
+                        />
                       )
                     ) : (
                       <CompanyCareersPagination

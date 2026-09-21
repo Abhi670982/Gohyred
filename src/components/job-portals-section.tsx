@@ -4,7 +4,7 @@ import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-  RefreshCw, AlertTriangle, ChevronLeft, ChevronRight,
+  RefreshCw, AlertTriangle,
   SlidersHorizontal, X, Upload,
   Activity, Clock
 } from 'lucide-react';
@@ -24,6 +24,7 @@ import { PortalUnifiedJob as PortalJobDTOV1 } from '@/lib/portal-fetcher/adapter
 import { parsePostedDate } from '@/lib/parse-posted-date';
 import Link from 'next/link';
 import { JobsErrorBoundary } from '@/components/error-boundary';
+import NumberedPagination from '@/components/jobs/numbered-pagination';
 import FindJobsPromotionCard, { FindJobsPromotion } from '@/components/advertising/find-jobs-promotion-card';
 import FindJobsPromotionPlaceholder from '@/components/advertising/find-jobs-promotion-placeholder';
 import { UpgradeModal } from '@/components/pricing/UpgradeModal';
@@ -515,10 +516,6 @@ export default function JobPortalsSection({
   // the Next button must stay enabled whenever the portal's hasNext flag is
   // true, no matter how many pages exist.
   const activePortalHasNext = portalHasNext[activePortal] === true;
-  const totalPagesCount = useMemo(() => {
-    if (isLoggedOut) return Math.max(1, Math.ceil(displayJobs.length / 10));
-    return currentPage + 1;
-  }, [isLoggedOut, displayJobs.length, currentPage]);
 
   const renderableJobs = useMemo(() => {
     if (isLoggedOut) {
@@ -1282,29 +1279,13 @@ export default function JobPortalsSection({
 
 
           {!isAnyLoading && displayJobs.length > 0 && (activePortalHasNext || currentPage > 1) && !skillMatchActive && (
-            <div className="flex items-center justify-between pt-6 border-t border-border/70 mt-6">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setCurrentPage((p) => Math.max(p - 1, 1))}
-                disabled={currentPage === 1}
-                className="rounded-xl gap-1"
-              >
-                <ChevronLeft className="w-4 h-4" /> Previous
-              </Button>
-              <span className="text-xs text-muted-foreground font-semibold">
-                Page {currentPage}{activePortalHasNext ? '' : ' — end of results'}
-              </span>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setCurrentPage((p) => Math.min(p + 1, totalPagesCount))}
-                disabled={!activePortalHasNext}
-                className="rounded-xl gap-1"
-              >
-                Next <ChevronRight className="w-4 h-4" />
-              </Button>
-            </div>
+            <NumberedPagination
+              currentPage={currentPage}
+              maxKnownPage={activePortalHasNext ? currentPage + 1 : currentPage}
+              hasNext={activePortalHasNext}
+              isLoading={isAnyLoading}
+              onPageChange={(page) => setCurrentPage(page)}
+            />
           )}
         </div>
       </div>

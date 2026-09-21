@@ -62,7 +62,6 @@ export default function PortalJobCard({
   const srcConfig = getSourceConfig(portalKey);
 
   const postedStr = formatRelativeTime(job.postedAtISO || job.postedDate);
-  const displaySkills = job.matchedSkills?.slice(0, 4) ?? [];
 
   const executeApplyFlow = async () => {
     // Use database ID if available, otherwise use sourceId, otherwise generate temp ID
@@ -309,8 +308,8 @@ export default function PortalJobCard({
           />
 
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-1.5 min-w-0">
-              <h3 className="text-[15px] font-semibold leading-snug text-foreground truncate group-hover:text-primary transition-colors" title={job.title}>
+            <div className="flex items-start gap-1.5 min-w-0">
+              <h3 className="text-sm sm:text-[15px] font-semibold leading-snug text-foreground line-clamp-2 group-hover:text-primary transition-colors" title={job.title}>
                 {job.title}
               </h3>
               {/* Match Score Badge */}
@@ -330,7 +329,7 @@ export default function PortalJobCard({
             <div className="mt-0.5 flex items-center gap-x-1.5 gap-y-0.5 flex-wrap text-xs text-muted-foreground leading-5">
               <span className="inline-flex items-center gap-1 min-w-0">
                 <Building2 className="w-3 h-3 flex-shrink-0" />
-                <span className="truncate max-w-[180px]">{job.company || 'Unknown Company'}</span>
+                <span className="truncate max-w-[160px] sm:max-w-[200px]">{job.company || 'Unknown Company'}</span>
               </span>
               {job.location && (
                 <>
@@ -354,7 +353,7 @@ export default function PortalJobCard({
           </div>
 
           {/* Save / share — quiet icon buttons */}
-          <div className="flex items-center gap-0.5 -mr-1 shrink-0 max-sm:absolute max-sm:top-2.5 max-sm:right-2 max-sm:bg-background/80 max-sm:backdrop-blur-sm max-sm:rounded-lg">
+          <div className="flex items-center gap-0.5 -mr-1 shrink-0">
             {job.id && (
               <SaveJobButton
                 jobId={job.id}
@@ -393,14 +392,6 @@ export default function PortalJobCard({
             {job.salaryText && job.salaryText !== 'Not disclosed' && (
               <span className="text-[11px] font-semibold text-foreground">{job.salaryText}</span>
             )}
-            {displaySkills.slice(0, 2).map((skill: string) => (
-              <span
-                key={skill}
-                className="hidden sm:inline-flex text-[10px] px-1.5 py-0.5 rounded-md bg-accent text-accent-foreground border border-border/60 font-medium capitalize truncate max-w-[110px]"
-              >
-                {skill}
-              </span>
-            ))}
             <span className="inline-flex items-center h-5">
               <SourceLogo source={portalKey} size={18} />
             </span>

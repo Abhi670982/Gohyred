@@ -88,7 +88,13 @@ export default function FindJobsPromotionCard({
         className
       )}
     >
-      <div className="p-4">
+      {/* Decorative lilac orb — subtle brand identity, no layout impact */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -top-10 -right-10 w-32 h-32 rounded-full bg-purple-400/15 blur-2xl"
+      />
+
+      <div className="p-3.5 sm:p-4 relative">
         {/* Row 1: logo · brand/headline · Sponsored badge */}
         <div className="flex items-start gap-3">
           <div className="w-10 h-10 rounded-lg bg-white/80 dark:bg-white/10 border border-purple-500/20 dark:border-purple-400/20 flex items-center justify-center shrink-0 overflow-hidden">

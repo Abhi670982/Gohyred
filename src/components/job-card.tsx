@@ -327,9 +327,10 @@ export default function JobCard({
           />
 
           <div className="min-w-0 flex-1">
-            {/* Title + Featured/Visited badges */}
-            <div className="flex items-center gap-1.5 min-w-0">
-              <h3 className="text-[15px] font-semibold leading-snug text-foreground truncate group-hover:text-primary transition-colors" title={job.title}>
+            {/* Title + Featured/Visited badges — 2-line clamp maximizes title
+                visibility on mobile without growing card height */}
+            <div className="flex items-start gap-1.5 min-w-0">
+              <h3 className="text-sm sm:text-[15px] font-semibold leading-snug text-foreground line-clamp-2 group-hover:text-primary transition-colors" title={job.title}>
                 {job.title}
               </h3>
               {job.featured && (
@@ -344,7 +345,7 @@ export default function JobCard({
             <div className="mt-0.5 flex items-center gap-x-1.5 gap-y-0.5 flex-wrap text-xs text-muted-foreground leading-5">
               <span className="inline-flex items-center gap-1 min-w-0">
                 <Building2 className="w-3 h-3 flex-shrink-0" />
-                <span className="truncate max-w-[180px]">{job.company}</span>
+                <span className="truncate max-w-[160px] sm:max-w-[200px]">{job.company}</span>
               </span>
               {job.location && (
                 <>
@@ -367,8 +368,8 @@ export default function JobCard({
             </div>
           </div>
 
-          {/* Save / share — quiet icon buttons, always available on desktop + mobile */}
-          <div className="flex items-center gap-0.5 -mr-1 shrink-0 max-sm:absolute max-sm:top-2.5 max-sm:right-2 max-sm:bg-background/80 max-sm:backdrop-blur-sm max-sm:rounded-lg">
+          {/* Save / share — quiet icon buttons */}
+          <div className="flex items-center gap-0.5 -mr-1 shrink-0">
             <SaveJobButton
               jobId={job._id}
               userId={userId}
