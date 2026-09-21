@@ -6,7 +6,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   RefreshCw, AlertTriangle,
   SlidersHorizontal, X, Upload,
-  Activity, Clock
+  Activity, Clock, ChevronRight
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -310,6 +310,27 @@ export default function JobPortalsSection({
 }: JobPortalsSectionProps) {
   const [activePortal, setActivePortal] = useState('all');
   const [showAuthModal, setShowAuthModal] = useState(false);
+
+  // Mobile chip-row scroll affordance: tracks whether more portal chips
+  // exist beyond the right edge of the horizontal scroller (presentation
+  // only — no data/fetch implications).
+  const chipScrollerRef = useRef<HTMLDivElement | null>(null);
+  const [chipCanScrollRight, setChipCanScrollRight] = useState(false);
+  const updateChipScrollState = useCallback(() => {
+    const el = chipScrollerRef.current;
+    if (!el) return;
+    setChipCanScrollRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 4);
+  }, []);
+  const handleChipScrollRight = useCallback(() => {
+    const el = chipScrollerRef.current;
+    if (!el) return;
+    el.scrollBy({ left: 160, behavior: 'smooth' });
+  }, []);
+  useEffect(() => {
+    updateChipScrollState();
+    window.addEventListener('resize', updateChipScrollState);
+    return () => window.removeEventListener('resize', updateChipScrollState);
+  }, [updateChipScrollState]);
 
   // Per-portal state. When the "All Portals" tab is active the API is queried
   // ONCE with portal=all (server-side global dedup + accurate totals) and the
@@ -1062,8 +1083,14 @@ export default function JobPortalsSection({
 
         </div>
 
-        {/* Portal source chips (label-only — no result-count badges) */}
-        <div className="flex overflow-x-auto gap-1.5 pb-1.5 flex-1 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
+        {/* Portal source chips (label-only — no result-count badges).
+            Mobile-only right-arrow affordance signals more portals →. */}
+        <div className="relative flex-1 min-w-0">
+          <div
+            ref={chipScrollerRef}
+            onScroll={updateChipScrollState}
+            className="flex overflow-x-auto gap-1.5 pb-1.5 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]"
+          >
           {PORTAL_TABS.map((tab) => {
                 const isActive = tab.id === activePortal;
 
@@ -1085,6 +1112,17 @@ export default function JobPortalsSection({
                   </button>
                 );
               })}
+          </div>
+          {chipCanScrollRight && (
+            <button
+              type="button"
+              onClick={handleChipScrollRight}
+              aria-label="Scroll to see more portals"
+              className="lg:hidden absolute right-0 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-background/95 border border-border/60 shadow-md flex items-center justify-center text-primary hover:bg-accent transition-colors"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          )}
         </div>
 
         {/* Main listing container */}
