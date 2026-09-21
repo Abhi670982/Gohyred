@@ -311,7 +311,7 @@ export default function JobCard({
         }
       }}
     >
-      <div className="p-4">
+      <div className="p-4 sm:p-3.5">
         {/* Row 1: logo · title/company/meta · actions */}
         <div className="flex items-start gap-3">
           <CompanyLogo
@@ -330,7 +330,7 @@ export default function JobCard({
             {/* Title + Featured/Visited badges — 2-line clamp maximizes title
                 visibility on mobile without growing card height */}
             <div className="flex items-start gap-1.5 min-w-0">
-              <h3 className="text-sm sm:text-[15px] font-semibold leading-snug text-foreground line-clamp-2 group-hover:text-primary transition-colors" title={job.title}>
+              <h3 className="text-sm sm:text-[15px] font-semibold leading-snug text-foreground line-clamp-2 sm:line-clamp-1 group-hover:text-primary transition-colors" title={job.title}>
                 {job.title}
               </h3>
               {job.featured && (
@@ -341,35 +341,31 @@ export default function JobCard({
               )}
             </div>
 
-            {/* Company line, then Location · Posted Time. Mobile keeps the
-                single inline scan line (unchanged); desktop wraps location+time
-                onto their own row aligned under the text column (reference). */}
-            <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground leading-5">
+            {/* Mobile scan line: company · location · time — unchanged.
+                Desktop moves company to its own row (with Apply) and
+                location·time into the compact metadata row below. */}
+            <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground leading-5 sm:hidden">
               <span className="inline-flex items-center gap-1 min-w-0">
                 <Building2 className="w-3 h-3 flex-shrink-0" />
-                <span className="truncate max-w-[160px] sm:max-w-[200px]">{job.company}</span>
+                <span className="truncate max-w-[160px]">{job.company}</span>
               </span>
-              {(job.location || showTime) && (
-              <span className="inline-flex items-center gap-x-1.5 sm:basis-full sm:pl-[52px]">
-                {job.location && (
-                  <>
-                    <span aria-hidden="true" className="text-border sm:hidden">·</span>
-                    <span className="inline-flex items-center gap-1 min-w-0">
-                      <MapPin className="w-3 h-3 flex-shrink-0" />
-                      <span className="truncate max-w-[160px]">{job.location}</span>
-                    </span>
-                  </>
-                )}
-                {showTime && (
-                  <>
-                    <span aria-hidden="true" className={cn('text-border', !job.location && 'sm:hidden')}>·</span>
-                    <span className="inline-flex items-center gap-1 flex-shrink-0">
-                      <Clock className="w-3 h-3" />
-                      {getTimeAgo()}
-                    </span>
-                  </>
-                )}
-              </span>
+              {job.location && (
+                <>
+                  <span aria-hidden="true" className="text-border">·</span>
+                  <span className="inline-flex items-center gap-1 min-w-0">
+                    <MapPin className="w-3 h-3 flex-shrink-0" />
+                    <span className="truncate max-w-[160px]">{job.location}</span>
+                  </span>
+                </>
+              )}
+              {showTime && (
+                <>
+                  <span aria-hidden="true" className="text-border">·</span>
+                  <span className="inline-flex items-center gap-1 flex-shrink-0">
+                    <Clock className="w-3 h-3" />
+                    {getTimeAgo()}
+                  </span>
+                </>
               )}
             </div>
           </div>
@@ -394,8 +390,25 @@ export default function JobCard({
           </div>
         </div>
 
-        {/* Row 2: type · experience · work mode (+ existing data) + Apply */}
-        <div className="mt-3 flex items-center justify-between gap-3">
+        {/* Desktop row 2: company ··· Apply → (reference layout) */}
+        <div className="hidden sm:flex items-center justify-between gap-3 mt-1 pl-[52px]">
+          <span className="inline-flex items-center gap-1 min-w-0 text-xs text-muted-foreground leading-5">
+            <Building2 className="w-3 h-3 flex-shrink-0" />
+            <span className="truncate max-w-[240px]">{job.company}</span>
+          </span>
+          <Button
+            onClick={handleApplyClick}
+            size="sm"
+            className="h-7 px-3 text-xs font-semibold rounded-lg gradient-brand text-white border-0 hover:opacity-90 transition-opacity shrink-0 shadow-sm"
+          >
+            Apply
+            <ArrowRight className="w-3 h-3 ml-0.5" />
+          </Button>
+        </div>
+
+        {/* Row 3: badges + location · posted time — ONE compact horizontal
+            system. Mobile keeps badges ··· Apply (its current row-2). */}
+        <div className="mt-3 sm:mt-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 sm:pl-[52px]">
           <div className="flex items-center gap-1.5 flex-wrap min-w-0">
             {job.type && (
               <Badge variant="secondary" className="rounded-md text-[11px] h-5 px-1.5 font-medium capitalize truncate max-w-[120px]">{job.type}</Badge>
@@ -429,13 +442,31 @@ export default function JobCard({
             )}
           </div>
 
+          {/* Desktop: location · posted time trail the badges on one line */}
+          {(job.location || showTime) && (
+            <div className="hidden sm:flex items-center gap-x-1.5 text-xs text-muted-foreground leading-5 ml-auto shrink-0">
+              {job.location && (
+                <span className="inline-flex items-center gap-1 min-w-0">
+                  <MapPin className="w-3 h-3 flex-shrink-0" />
+                  <span className="truncate max-w-[160px]">{job.location}</span>
+                </span>
+              )}
+              {showTime && (
+                <span className="inline-flex items-center gap-1 flex-shrink-0">
+                  <Clock className="w-3 h-3" />
+                  {getTimeAgo()}
+                </span>
+              )}
+            </div>
+          )}
+
+          {/* Mobile Apply — right-aligned bottom row (unchanged placement) */}
           <Button
             onClick={handleApplyClick}
             size="sm"
-            className="h-7 px-3 text-xs font-semibold rounded-lg gradient-brand text-white border-0 hover:opacity-90 transition-opacity shrink-0 shadow-sm"
+            className="sm:hidden ml-auto h-7 px-3 text-xs font-semibold rounded-lg gradient-brand text-white border-0 hover:opacity-90 transition-opacity shrink-0 shadow-sm"
           >
             Apply
-            <ArrowRight className="hidden sm:inline-block w-3 h-3 ml-0.5" />
           </Button>
         </div>
       </div>
