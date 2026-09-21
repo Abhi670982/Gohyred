@@ -1118,7 +1118,7 @@ export default function JobPortalsSection({
               type="button"
               onClick={handleChipScrollRight}
               aria-label="Scroll to see more portals"
-              className="lg:hidden absolute right-0 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-background/95 border border-border/60 shadow-md flex items-center justify-center text-primary hover:bg-accent transition-colors"
+              className="lg:hidden absolute right-0 top-1/2 -translate-y-1/2 w-10 h-10 rounded-lg bg-background border border-border/50 shadow-sm flex items-center justify-center text-primary hover:bg-accent transition-colors"
             >
               <ChevronRight className="w-4 h-4" />
             </button>
