@@ -121,6 +121,7 @@ export async function POST(
               where: { id: existingOccupant.id },
               data: {
                 status: "CANCELLED",
+                cancelledAt: new Date(),
               },
             }),
           ]
