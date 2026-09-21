@@ -289,13 +289,12 @@ export default function PortalJobCard({
         }
       }}
     >
-      <div className="p-4 sm:p-3.5">
-        {/* Row 1: logo · title/company/meta · actions */}
-        <div className="flex items-start gap-3">
+      <div className="p-4 sm:p-3.5 grid grid-cols-[40px_minmax(0,1fr)_auto] gap-x-3 items-start">
+        {/* Row 1: logo · title/company/meta · actions — identical grid to JobCard */}
           <CompanyLogo
             company={job.company}
             companyLogo={job.companyLogo}
-            containerClassName="bg-white w-10 h-10 rounded-lg shadow-sm"
+            containerClassName="bg-white w-10 h-10 rounded-lg shadow-sm sm:row-span-2 sm:self-center"
             fallback={
               <div className={cn(
                 'w-full h-full flex items-center justify-center font-semibold text-sm',
@@ -307,7 +306,7 @@ export default function PortalJobCard({
             }
           />
 
-          <div className="min-w-0 flex-1">
+          <div className="min-w-0">
             <div className="flex items-start gap-1.5 min-w-0">
               <h3 className="text-sm sm:text-[15px] font-semibold leading-snug text-foreground line-clamp-2 sm:line-clamp-1 group-hover:text-primary transition-colors" title={job.title}>
                 {job.title}
@@ -352,10 +351,18 @@ export default function PortalJobCard({
                 </>
               )}
             </div>
+
+            {/* Desktop: company directly beneath the title (reference) */}
+            <div className="hidden sm:flex items-center gap-1 mt-0.5 text-xs text-muted-foreground leading-5">
+              <Building2 className="w-3 h-3 flex-shrink-0" />
+              <span className="truncate max-w-[240px]">{job.company || 'Unknown Company'}</span>
+            </div>
           </div>
 
-          {/* Save / share — quiet icon buttons */}
-          <div className="flex items-center gap-0.5 -mr-1 shrink-0">
+          {/* Right action stack — bookmark/share above Apply, bottom-right
+              aligned with the metadata rows (reference) */}
+          <div className="flex flex-col items-end gap-2 -mr-1 sm:row-span-2 sm:self-stretch sm:justify-end">
+            <div className="flex items-center gap-0.5">
             {job.id && (
               <SaveJobButton
                 jobId={job.id}
@@ -373,28 +380,20 @@ export default function PortalJobCard({
               company={job.company || 'Unknown Company'}
               location={job.location || undefined}
             />
+            </div>
+            <Button
+              onClick={(e) => handleApply(e)}
+              size="sm"
+              className="hidden sm:inline-flex h-7 px-3 text-xs font-semibold rounded-lg gradient-brand text-white border-0 hover:opacity-90 transition-opacity shrink-0 shadow-sm"
+            >
+              Apply
+              <ArrowRight className="w-3 h-3 ml-0.5" />
+            </Button>
           </div>
-        </div>
 
-        {/* Desktop row 2: company ··· Apply → (reference layout) */}
-        <div className="hidden sm:flex items-center justify-between gap-3 mt-1 pl-[52px]">
-          <span className="inline-flex items-center gap-1 min-w-0 text-xs text-muted-foreground leading-5">
-            <Building2 className="w-3 h-3 flex-shrink-0" />
-            <span className="truncate max-w-[240px]">{job.company || 'Unknown Company'}</span>
-          </span>
-          <Button
-            onClick={(e) => handleApply(e)}
-            size="sm"
-            className="h-7 px-3 text-xs font-semibold rounded-lg gradient-brand text-white border-0 hover:opacity-90 transition-opacity shrink-0 shadow-sm"
-          >
-            Apply
-            <ArrowRight className="w-3 h-3 ml-0.5" />
-          </Button>
-        </div>
-
-        {/* Row 3: badges + location · posted time — ONE compact horizontal
-            system. Mobile keeps badges ··· Apply (its current row-2). */}
-        <div className="mt-3 sm:mt-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 sm:pl-[52px]">
+        {/* Metadata cell — badges, then location · posted time on desktop.
+            Mobile keeps badges ··· Apply (unchanged). */}
+        <div className="col-span-full sm:col-span-1 sm:col-start-2 sm:row-start-2 mt-3 sm:mt-2 min-w-0">
           <div className="flex items-center gap-1.5 flex-wrap min-w-0">
             {job.employmentType && (
               <Badge variant="secondary" className="rounded-md text-[11px] h-5 px-1.5 font-medium capitalize truncate max-w-[120px]">{job.employmentType}</Badge>
@@ -414,15 +413,24 @@ export default function PortalJobCard({
             <span className="inline-flex items-center h-5">
               <SourceLogo source={portalKey} size={18} />
             </span>
+
+            {/* Mobile Apply — right-aligned on the badges row (unchanged) */}
+            <Button
+              onClick={(e) => handleApply(e)}
+              size="sm"
+              className="sm:hidden ml-auto h-7 px-3 text-xs font-semibold rounded-lg gradient-brand text-white border-0 hover:opacity-90 transition-opacity shrink-0 shadow-sm"
+            >
+              Apply
+            </Button>
           </div>
 
-          {/* Desktop: location · posted time trail the badges on one line */}
+          {/* Desktop: location · posted time on their own compact line */}
           {(job.location || postedStr) && (
-            <div className="hidden sm:flex items-center gap-x-1.5 text-xs text-muted-foreground leading-5 ml-auto shrink-0">
+            <div className="hidden sm:flex items-center gap-x-2 mt-1 text-xs text-muted-foreground leading-5">
               {job.location && (
                 <span className="inline-flex items-center gap-1 min-w-0">
                   <MapPin className="w-3 h-3 flex-shrink-0" />
-                  <span className="truncate max-w-[160px]">{job.location}</span>
+                  <span className="truncate max-w-[200px]">{job.location}</span>
                 </span>
               )}
               {postedStr && (
@@ -433,15 +441,6 @@ export default function PortalJobCard({
               )}
             </div>
           )}
-
-          {/* Mobile Apply — right-aligned bottom row (unchanged placement) */}
-          <Button
-            onClick={(e) => handleApply(e)}
-            size="sm"
-            className="sm:hidden ml-auto h-7 px-3 text-xs font-semibold rounded-lg gradient-brand text-white border-0 hover:opacity-90 transition-opacity shrink-0 shadow-sm"
-          >
-            Apply
-          </Button>
         </div>
       </div>
 
