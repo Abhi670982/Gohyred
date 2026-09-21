@@ -25,6 +25,7 @@ import { parsePostedDate } from '@/lib/parse-posted-date';
 import Link from 'next/link';
 import { JobsErrorBoundary } from '@/components/error-boundary';
 import NumberedPagination from '@/components/jobs/numbered-pagination';
+import JobsResultsColumn from '@/components/jobs/jobs-results-column';
 import FindJobsPromotionCard, { FindJobsPromotion } from '@/components/advertising/find-jobs-promotion-card';
 import FindJobsPromotionPlaceholder from '@/components/advertising/find-jobs-promotion-placeholder';
 import { UpgradeModal } from '@/components/pricing/UpgradeModal';
@@ -1023,8 +1024,8 @@ export default function JobPortalsSection({
         document.body
       )}
 
-      {/* 2. Right Content feed */}
-      <div className="space-y-3">
+      {/* 2. Right Content feed — shared results geometry (identical to Careers) */}
+      <JobsResultsColumn>
 
         {/* Toolbar row matching Careers. */}
         <div className="flex items-center justify-between gap-2">
@@ -1288,7 +1289,7 @@ export default function JobPortalsSection({
             />
           )}
         </div>
-      </div>
+      </JobsResultsColumn>
 
       <UpgradeModal open={showUpgradeModal} onClose={() => setShowUpgradeModal(false)} />
       <AuthRequiredModal open={showAuthModal} onOpenChange={setShowAuthModal} />

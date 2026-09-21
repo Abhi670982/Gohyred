@@ -24,6 +24,7 @@ import {
 import JobCard from '@/components/job-card';
 import { CompanyCareersPagination } from '@/components/company-careers-pagination';
 import NumberedPagination from '@/components/jobs/numbered-pagination';
+import JobsResultsColumn from '@/components/jobs/jobs-results-column';
 import JobPortalsSection from '@/components/job-portals-section';
 import { JobsErrorBoundary } from '@/components/error-boundary';
 import { UpgradeModal } from '@/components/pricing/UpgradeModal';
@@ -1694,8 +1695,8 @@ export default function JobsPage() {
                   document.body
                 )}
 
-                {/* 2. Right Job Cards feed */}
-                <div className="space-y-3">
+                {/* 2. Right Job Cards feed — shared results geometry (identical in both tabs) */}
+                <JobsResultsColumn>
 
                   {/* Toolbar — Filters (mobile) / Show-Hide (desktop) + Clear. */}
                   <div className="flex items-center justify-between gap-2">
@@ -1910,7 +1911,7 @@ export default function JobsPage() {
                       />
                     )
                   )}
-                </div>
+                </JobsResultsColumn>
 
               </div>
             </motion.div>
@@ -1927,6 +1928,7 @@ export default function JobsPage() {
               exit={{ opacity: 0, y: -12 }}
               transition={{ duration: 0.25, ease: 'easeOut' }}
             >
+              <JobsResultsColumn>
               <JobPortalsSection
                 keyword={queryInput}
                 locationInput={locationInput}
@@ -1947,6 +1949,7 @@ export default function JobsPage() {
                 findJobsAds={findJobsAds}
                 onOpenAdRequestForm={() => setAdRequestFormOpen(true)}
               />
+              </JobsResultsColumn>
             </motion.div>
           </AnimatePresence>
         )}
