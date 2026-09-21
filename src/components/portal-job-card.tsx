@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { motion } from 'framer-motion';
-import { MapPin, Clock, Building2, Wifi } from 'lucide-react';
+import { MapPin, Clock, Building2, Wifi, ArrowRight } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -31,7 +31,7 @@ function formatRelativeTime(dateISO: string | null | undefined): string | null {
   if (!dateISO) return null;
   const d = new Date(dateISO);
   if (isNaN(d.getTime())) return null;
-  
+
   const diffMs = Date.now() - d.getTime();
   const diffMins = Math.floor(diffMs / 60000);
   const diffHrs = Math.floor(diffMs / 3600000);
@@ -45,14 +45,14 @@ function formatRelativeTime(dateISO: string | null | undefined): string | null {
   return `${diffMonths}mo ago`;
 }
 
-export default function PortalJobCard({ 
-  job, 
-  index = 0, 
+export default function PortalJobCard({
+  job,
+  index = 0,
   userId,
   initialIsSaved = false,
   hasUploadedResume,
   onLimitReached,
-  onSavedToggle 
+  onSavedToggle
 }: PortalJobCardProps) {
   const { isSignedIn: clerkSignedIn, isLoaded } = useAuth();
   const isGuest = isLoaded && !clerkSignedIn;
@@ -62,23 +62,13 @@ export default function PortalJobCard({
   const srcConfig = getSourceConfig(portalKey);
 
   const postedStr = formatRelativeTime(job.postedAtISO || job.postedDate);
-  const displaySkills = job.matchedSkills?.slice(0, 4) ?? [];
 
   const executeApplyFlow = async () => {
     // Use database ID if available, otherwise use sourceId, otherwise generate temp ID
     const jobIdentifier = job.id || job.sourceId || `temp-${Date.now()}`;
-    
-    console.log("[Portal Apply Debug] Job object:", { 
-      id: job.id, 
-      sourceId: job.sourceId, 
-      jobIdentifier,
-      source: portalKey,
-      title: job.title 
-    });
 
     // For fresh external jobs without database ID, redirect directly
     if (!job.id && job.applyUrl) {
-      console.log("[Portal Apply Debug] Fresh external job - direct redirect");
       try {
         trackMonetizationEvent('Portal Click Attempt', { portal: portalKey, allowed: true, direct: true });
       } catch (analyticsError) {
@@ -98,7 +88,6 @@ export default function PortalJobCard({
     // Anonymous users skip the subscription entitlement gate and apply directly
     // (entitlements only apply to signed-in account holders).
     if (isGuest) {
-      console.log("[Portal Apply Debug] Guest user - direct redirect");
       try {
         trackMonetizationEvent('Portal Click Attempt', { portal: portalKey, allowed: true, direct: true });
       } catch (analyticsError) {
@@ -172,19 +161,12 @@ export default function PortalJobCard({
                   font-weight: 600;
                   margin: 0 0 12px;
                   line-height: 1.4;
-                  letter-spacing: -0.01em;
                 }
                 p {
                   font-size: 0.9rem;
                   color: #a1a1aa;
                   margin: 0;
                   line-height: 1.5;
-                }
-                @media (max-width: 640px) {
-                  body { padding: 32px 24px; }
-                  h2 { font-size: 1.4rem; }
-                  p { font-size: 0.95rem; }
-                  .loader { width: 56px; height: 56px; border-width: 4px; margin-bottom: 28px; }
                 }
               </style>
             </head>
@@ -202,12 +184,11 @@ export default function PortalJobCard({
     }
 
     try {
-      const payload = { 
-        jobId: jobIdentifier, 
-        source: portalKey, 
-        sourceCategory: 'JOB_PORTAL' 
+      const payload = {
+        jobId: jobIdentifier,
+        source: portalKey,
+        sourceCategory: 'JOB_PORTAL'
       };
-      console.log("[Portal Apply Debug] Request payload:", payload);
 
       const res = await fetch('/api/jobs/apply-gate', {
         method: 'POST',
@@ -215,8 +196,6 @@ export default function PortalJobCard({
         body: JSON.stringify(payload),
       });
       const data = await res.json();
-
-      console.log("[Portal Apply Debug] Response:", { status: res.status, data });
 
       // Signed-out visitor bounced by apply-gate's auth guard — apply directly.
       if (res.status === 401 || data?.code === 'AUTHENTICATION_REQUIRED') {
@@ -242,7 +221,7 @@ export default function PortalJobCard({
       } catch (analyticsError) {
         console.warn('[Analytics Error]:', analyticsError);
       }
-      
+
       trackGAEvent('apply_job', {
         job_id: jobIdentifier,
         job_title: job.title,
@@ -250,7 +229,7 @@ export default function PortalJobCard({
         location: job.location || 'Unknown Location',
         application_source: portalKey
       });
-      
+
       const finalUrl = data.applyUrl || job.applyUrl || '';
       const resolvedUrl = resolvePortalUrl(finalUrl, portalKey);
       if (newTab) {
@@ -291,70 +270,99 @@ export default function PortalJobCard({
   };
 
   return (
-    <motion.div
+    <motion.article
       initial={{ opacity: 0, y: 8 }}
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true, margin: "50px" }}
-      transition={{ duration: 0.25, delay: Math.min(index, 10) * 0.03, ease: 'easeOut' }}
-      whileHover={{ y: -2 }}
-      className="card-premium cursor-pointer group relative overflow-hidden"
+      transition={{ duration: 0.2, delay: Math.min(index, 8) * 0.025, ease: 'easeOut' }}
+      className="card-premium group relative rounded-xl overflow-hidden cursor-pointer
+                 hover:border-primary/25 hover:shadow-md focus-within:border-primary/25
+                 transition-[border-color,box-shadow] duration-200"
       onClick={handleApply}
-      style={{ transition: 'box-shadow 0.25s ease, border-color 0.25s ease, transform 0.25s ease' }}
+      tabIndex={0}
+      role="link"
+      aria-label={`Apply to ${job.title} at ${job.company || 'Unknown Company'}`}
+      onKeyDown={(e) => {
+        if ((e.key === 'Enter' || e.key === ' ') && !(e.target as HTMLElement).closest('button, a, input')) {
+          e.preventDefault();
+          handleApply();
+        }
+      }}
     >
-      {/* Hover glow */}
-      <div className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-500 rounded-2xl pointer-events-none"
-        style={{ background: `radial-gradient(ellipse at top left, #6366f108, transparent 70%)` }} />
+      <div className="p-4 sm:p-3.5 grid grid-cols-[40px_minmax(0,1fr)_auto] gap-x-3 items-start">
+        {/* Row 1: logo · title/company/meta · actions — identical grid to JobCard */}
+          <CompanyLogo
+            company={job.company}
+            companyLogo={job.companyLogo}
+            containerClassName="bg-white w-10 h-10 rounded-lg shadow-sm sm:row-span-2 sm:self-center"
+            fallback={
+              <div className={cn(
+                'w-full h-full flex items-center justify-center font-semibold text-sm',
+                srcConfig.tintBg ?? 'bg-muted',
+                srcConfig.tintText ?? 'text-muted-foreground'
+              )}>
+                {job.company?.charAt(0)?.toUpperCase() || <Building2 className="w-4 h-4" />}
+              </div>
+            }
+          />
 
-      <div className="p-5 relative z-10">
-        {/* Header */}
-        <div className="flex items-start justify-between gap-3 mb-4">
-          <div className="flex items-center gap-3 min-w-0">
-            {/* Company Logo */}
-            <CompanyLogo
-              company={job.company}
-              companyLogo={job.companyLogo}
-              containerClassName="bg-white"
-              fallback={
-                <div className={cn(
-                  'w-full h-full flex items-center justify-center font-bold text-base',
-                  srcConfig.tintBg ?? 'bg-muted',
-                  srcConfig.tintText ?? 'text-muted-foreground'
+          <div className="min-w-0">
+            <div className="flex items-start gap-1.5 min-w-0">
+              <h3 className="text-sm sm:text-[15px] font-semibold leading-snug text-foreground line-clamp-2 sm:line-clamp-1 group-hover:text-primary transition-colors" title={job.title}>
+                {job.title}
+              </h3>
+              {/* Match Score Badge */}
+              {(job as any).matchScore != null && (job as any).matchScore > 0 && (
+                <span className={cn(
+                  'inline-flex items-center text-[9px] h-4 px-1.5 font-bold rounded-full flex-shrink-0',
+                  (job as any).matchScore >= 80 ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20'
+                  : (job as any).matchScore >= 60 ? 'bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/20'
+                  : 'bg-orange-500/15 text-orange-600 dark:text-orange-400 border border-orange-500/20'
                 )}>
-                  {job.company?.charAt(0)?.toUpperCase() || <Building2 className="w-5 h-5" />}
-                </div>
-              }
-            />
+                  {(job as any).matchScore}% Match
+                </span>
+              )}
+            </div>
 
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <h3 className="font-semibold text-sm leading-tight group-hover:text-primary transition-colors line-clamp-1" title={job.title}>
-                  {job.title}
-                </h3>
-
-                {/* Match Score Badge */}
-                {(job as any).matchScore != null && (job as any).matchScore > 0 && (
-                  <span className={cn(
-                    'inline-flex items-center text-[9px] h-4 font-bold px-1.5 rounded-full flex-shrink-0',
-                    (job as any).matchScore >= 80 ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20'
-                    : (job as any).matchScore >= 60 ? 'bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/20'
-                    : 'bg-orange-500/15 text-orange-600 dark:text-orange-400 border border-orange-500/20'
-                  )}>
-                    {(job as any).matchScore}% Match
+            {/* Mobile scan line: company · location · time — unchanged.
+                Desktop moves company to its own row (with Apply) and
+                location·time into the compact metadata row below. */}
+            <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground leading-5 sm:hidden">
+              <span className="inline-flex items-center gap-1 min-w-0">
+                <Building2 className="w-3 h-3 flex-shrink-0" />
+                <span className="truncate max-w-[160px]">{job.company || 'Unknown Company'}</span>
+              </span>
+              {job.location && (
+                <>
+                  <span aria-hidden="true" className="text-border">·</span>
+                  <span className="inline-flex items-center gap-1 min-w-0">
+                    <MapPin className="w-3 h-3 flex-shrink-0" />
+                    <span className="truncate max-w-[160px]">{job.location}</span>
                   </span>
-                )}
-              </div>
-              <div className="flex items-center gap-1.5 mt-1.5">
-                <SourceLogo source={portalKey} size={20} />
-              </div>
-              <div className="flex items-center gap-1 mt-0.5">
-                <Building2 className="w-3 h-3 text-muted-foreground" />
-                <span className="text-xs text-muted-foreground truncate">{job.company || 'Unknown Company'}</span>
-              </div>
+                </>
+              )}
+              {postedStr && (
+                <>
+                  <span aria-hidden="true" className="text-border">·</span>
+                  <span className="inline-flex items-center gap-1 flex-shrink-0">
+                    <Clock className="w-3 h-3" />
+                    {postedStr}
+                  </span>
+                </>
+              )}
+            </div>
+
+            {/* Desktop: company directly beneath the title (reference) */}
+            <div className="hidden sm:flex items-center gap-1 mt-0.5 text-xs text-muted-foreground leading-5">
+              <Building2 className="w-3 h-3 flex-shrink-0" />
+              <span className="truncate max-w-[240px]">{job.company || 'Unknown Company'}</span>
             </div>
           </div>
 
-          {/* Action buttons */}
-          <div className="flex items-center gap-1">
+          {/* Right action stack — bookmark/share above Apply, bottom-right
+              aligned with the metadata rows (reference) */}
+          <div className="flex flex-col items-end gap-2 -mr-1 sm:row-span-2 sm:self-stretch sm:justify-end">
+            <div className="flex items-center gap-0.5">
             {job.id && (
               <SaveJobButton
                 jobId={job.id}
@@ -372,75 +380,67 @@ export default function PortalJobCard({
               company={job.company || 'Unknown Company'}
               location={job.location || undefined}
             />
-          </div>
-        </div>
-
-        {/* Tags */}
-        <div className="flex flex-wrap gap-1.5 mb-3.5">
-          {job.isRemote && (
-            <Badge variant="secondary" className="bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20 rounded-full text-xs border">
-              <Wifi className="w-3 h-3 mr-1" />
-              Remote
-            </Badge>
-          )}
-          {job.employmentType && (
-            <Badge variant="secondary" className="rounded-full text-xs capitalize">{job.employmentType}</Badge>
-          )}
-          {job.experienceLevel && (
-            <Badge variant="secondary" className="rounded-full text-xs capitalize">{job.experienceLevel}</Badge>
-          )}
-        </div>
-
-        {/* Location & Salary */}
-        <div className="flex items-center justify-between text-xs text-muted-foreground mb-3.5">
-          <div className="flex items-center gap-1">
-            <MapPin className="w-3 h-3" />
-            <span className="truncate max-w-[140px]">{job.location || 'Location not specified'}</span>
-          </div>
-          {job.salaryText && job.salaryText !== 'Not disclosed' && (
-            <span className="font-semibold text-foreground text-xs">{job.salaryText}</span>
-          )}
-        </div>
-
-        {/* Skills */}
-        {displaySkills.length > 0 && (
-          <div className="flex flex-wrap gap-1.5 mb-4">
-            {displaySkills.map((skill: string) => (
-              <span
-                key={skill}
-                className="text-[10px] px-2 py-0.5 rounded-full bg-accent text-accent-foreground border border-border/60 font-medium capitalize"
-              >
-                {skill}
-              </span>
-            ))}
-            {(job.matchedSkills?.length ?? 0) > 4 && (
-              <span className="text-[10px] px-2 py-0.5 rounded-full bg-muted text-muted-foreground font-medium">
-                +{(job.matchedSkills?.length ?? 0) - 4} more
-              </span>
-            )}
-          </div>
-        )}
-
-        {/* Footer */}
-        <div className="flex items-center justify-between pt-3 border-t border-border/50">
-          {postedStr ? (
-            <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              <Clock className="w-3 h-3" />
-              <span>{postedStr}</span>
             </div>
-          ) : (
-            <div />
-          )}
-
-          <div className="flex items-center gap-2">
             <Button
               onClick={(e) => handleApply(e)}
               size="sm"
-              className="h-7 px-3 text-xs rounded-full gradient-brand text-white border-0 hover:opacity-90 transition-opacity z-10 shadow-sm"
+              className="hidden sm:inline-flex h-7 px-3 text-xs font-semibold rounded-lg gradient-brand text-white border-0 hover:opacity-90 transition-opacity shrink-0 shadow-sm"
+            >
+              Apply
+              <ArrowRight className="w-3 h-3 ml-0.5" />
+            </Button>
+          </div>
+
+        {/* Metadata cell — badges, then location · posted time on desktop.
+            Mobile keeps badges ··· Apply (unchanged). */}
+        <div className="col-span-full sm:col-span-1 sm:col-start-2 sm:row-start-2 mt-3 sm:mt-2 min-w-0">
+          <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+            {job.employmentType && (
+              <Badge variant="secondary" className="rounded-md text-[11px] h-5 px-1.5 font-medium capitalize truncate max-w-[120px]">{job.employmentType}</Badge>
+            )}
+            {job.experienceLevel && (
+              <Badge variant="secondary" className="rounded-md text-[11px] h-5 px-1.5 font-medium capitalize truncate max-w-[120px]">{job.experienceLevel}</Badge>
+            )}
+            {job.isRemote && (
+              <Badge variant="secondary" className="bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20 rounded-md text-[11px] h-5 px-1.5 gap-1 font-medium">
+                <Wifi className="w-3 h-3" />
+                Remote
+              </Badge>
+            )}
+            {job.salaryText && job.salaryText !== 'Not disclosed' && (
+              <span className="text-[11px] font-semibold text-foreground">{job.salaryText}</span>
+            )}
+            <span className="inline-flex items-center h-5">
+              <SourceLogo source={portalKey} size={18} />
+            </span>
+
+            {/* Mobile Apply — right-aligned on the badges row (unchanged) */}
+            <Button
+              onClick={(e) => handleApply(e)}
+              size="sm"
+              className="sm:hidden ml-auto h-7 px-3 text-xs font-semibold rounded-lg gradient-brand text-white border-0 hover:opacity-90 transition-opacity shrink-0 shadow-sm"
             >
               Apply
             </Button>
           </div>
+
+          {/* Desktop: location · posted time on their own compact line */}
+          {(job.location || postedStr) && (
+            <div className="hidden sm:flex items-center gap-x-2 mt-1 text-xs text-muted-foreground leading-5">
+              {job.location && (
+                <span className="inline-flex items-center gap-1 min-w-0">
+                  <MapPin className="w-3 h-3 flex-shrink-0" />
+                  <span className="truncate max-w-[200px]">{job.location}</span>
+                </span>
+              )}
+              {postedStr && (
+                <span className="inline-flex items-center gap-1 flex-shrink-0">
+                  <Clock className="w-3 h-3" />
+                  {postedStr}
+                </span>
+              )}
+            </div>
+          )}
         </div>
       </div>
 
@@ -456,6 +456,6 @@ export default function PortalJobCard({
           }
         }}
       />
-    </motion.div>
+    </motion.article>
   );
 }
