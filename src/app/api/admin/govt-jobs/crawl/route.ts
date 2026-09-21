@@ -1,0 +1,477 @@
+import { NextResponse } from 'next/server';
+import { createClient } from '@supabase/supabase-js';
+import * as cheerio from 'cheerio';
+import { verifyAdmin } from '@/lib/admin-auth';
+import { getRedisClient } from '@/lib/redis';
+
+const supabaseUrl = process.env.NEXT_PUBLIC_GOV_SUPABASE_URL || '';
+const supabaseServiceKey = process.env.GOV_SUPABASE_SERVICE_ROLE_KEY || '';
+
+const supabaseAdmin = createClient(supabaseUrl, supabaseServiceKey);
+
+export async function POST(request: Request) {
+  try {
+    const admin = await verifyAdmin();
+    if (!admin) {
+      return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    }
+
+    // 1. Setup Organization and Sources
+    let orgId: string;
+    let latestSourceId: string;
+    let admissionSourceId: string;
+
+    const { data: orgData } = await supabaseAdmin
+      .from('organizations')
+      .select('id')
+      .eq('name', 'Sarkari Result')
+      .single();
+
+    if (orgData) {
+      orgId = orgData.id;
+    } else {
+      const { data: newOrg } = await supabaseAdmin
+        .from('organizations')
+        .insert({
+          name: 'Sarkari Result',
+          short_name: 'SR',
+          website: 'https://www.sarkariresult.com/',
+          type: 'other'
+        })
+        .select('id')
+        .single();
+      orgId = newOrg!.id;
+    }
+
+    const { data: srcData } = await supabaseAdmin
+      .from('sources')
+      .select('id, name')
+      .in('name', ['Sarkari Result Latest Jobs', 'Sarkari Result Admission']);
+
+    const existingLatest = srcData?.find(s => s.name === 'Sarkari Result Latest Jobs');
+    const existingAdmission = srcData?.find(s => s.name === 'Sarkari Result Admission');
+
+    if (existingLatest) {
+      latestSourceId = existingLatest.id;
+    } else {
+      const { data: newSrc } = await supabaseAdmin
+        .from('sources')
+        .insert({
+          name: 'Sarkari Result Latest Jobs',
+          organization_id: orgId,
+          listing_url: 'https://www.sarkariresult.com/',
+          parser_key: 'sarkari_result_latest',
+          allowed_domains: ['sarkariresult.com']
+        })
+        .select('id')
+        .single();
+      latestSourceId = newSrc!.id;
+    }
+
+    if (existingAdmission) {
+      admissionSourceId = existingAdmission.id;
+    } else {
+      const { data: newSrc } = await supabaseAdmin
+        .from('sources')
+        .insert({
+          name: 'Sarkari Result Admission',
+          organization_id: orgId,
+          listing_url: 'https://www.sarkariresult.com/',
+          parser_key: 'sarkari_result_admission',
+          allowed_domains: ['sarkariresult.com']
+        })
+        .select('id')
+        .single();
+      admissionSourceId = newSrc!.id;
+    }
+
+    // 2. Delete Expired Jobs (where application_end < current date)
+    const today = new Date().toISOString().split('T')[0];
+    const { count: deletedCount } = await supabaseAdmin
+      .from('job_postings')
+      .delete({ count: 'exact' })
+      .lt('application_end', today);
+
+    // 3. Crawl Sarkari Result
+    const res = await fetch('https://www.sarkariresult.com/', {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/115.0.0.0 Safari/537.36',
+      }
+    });
+    const html = await res.text();
+    const $ = cheerio.load(html);
+
+    // Find the "Latest Jobs" box and "Admission" box using the new SarkariResult structure (GenerateBlocks)
+    let latestJobsDiv: any = null;
+    let admissionDiv: any = null;
+
+    $('.gb-inside-container').each((_, el) => {
+        const headlines = $(el).find('.gb-headline').map((_, h) => $(h).text().trim().toLowerCase()).get();
+        if (headlines.includes('latest job') || headlines.includes('latest jobs')) {
+            latestJobsDiv = $(el);
+        }
+        if (headlines.includes('admission')) {
+            admissionDiv = $(el);
+        }
+    });
+
+    // Fallbacks to old structure
+    if (!latestJobsDiv) {
+      latestJobsDiv = $('#post').filter(function() { return $(this).find('div.heading:contains("Latest Jobs")').length > 0; });
+      if (latestJobsDiv.length === 0) latestJobsDiv = $('#post').eq(2); 
+    }
+
+    if (!admissionDiv) {
+      admissionDiv = $('#post').filter(function() { return $(this).find('div.heading:contains("Admission")').length > 0; });
+      if (admissionDiv.length === 0) admissionDiv = $('#post').eq(4);
+    }
+
+    const jobLinks: { title: string, url: string, type: 'latest' | 'admission' }[] = [];
+    
+    // Extract Latest Jobs
+    if (latestJobsDiv && latestJobsDiv.length > 0) {
+      latestJobsDiv.find('a').each((_: any, el: any) => {
+        let title = $(el).text().trim();
+        let url = $(el).attr('href');
+        
+        if (title && url) {
+          if (!url.startsWith('http')) {
+            url = new URL(url, 'https://www.sarkariresult.com/').href;
+          }
+          const t = title.toLowerCase();
+          if (!t.includes('view more') && !t.includes('latest job') && !url.includes('t.me') && !url.includes('youtube.com')) {
+              jobLinks.push({ title, url, type: 'latest' });
+          }
+        }
+      });
+    }
+
+    // Extract Admissions
+    if (admissionDiv && admissionDiv.length > 0) {
+      admissionDiv.find('a').each((_: any, el: any) => {
+        let title = $(el).text().trim();
+        let url = $(el).attr('href');
+        
+        if (title && url) {
+          if (!url.startsWith('http')) {
+            url = new URL(url, 'https://www.sarkariresult.com/').href;
+          }
+          const t = title.toLowerCase();
+          if (!t.includes('view more') && !t.includes('admission') && !url.includes('t.me') && !url.includes('youtube.com')) {
+              jobLinks.push({ title, url, type: 'admission' });
+          }
+        }
+      });
+    }
+
+    // Take top 50 from each to ensure we don't miss jobs
+    const latestToCrawl = jobLinks.filter(j => j.type === 'latest').slice(0, 50);
+    const admissionToCrawl = jobLinks.filter(j => j.type === 'admission').slice(0, 50);
+    const jobsToCrawl = [...latestToCrawl, ...admissionToCrawl];
+    
+    let newJobsCount = 0;
+    let missingApplyLinkCount = 0;
+
+    for (const job of jobsToCrawl) {
+      try {
+        // Fetch detail page
+        const detailRes = await fetch(job.url, {
+           headers: {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/115.0.0.0 Safari/537.36',
+          }
+        });
+        const detailHtml = await detailRes.text();
+        const $d = cheerio.load(detailHtml);
+
+        let applyUrl = '';
+        let applicationEnd = null;
+
+        // Try to find the apply link more robustly
+        $d('a').each((_, a) => {
+          const href = $d(a).attr('href');
+          if (!href) return;
+          
+          const aText = $d(a).text().toLowerCase();
+          const tdText = $d(a).closest('td').prev('td').text().toLowerCase();
+          const parentTrText = $d(a).closest('tr').children('td').first().text().toLowerCase();
+          
+          // Match if link text says apply/registration, or if the row's first column says it
+          if (aText.includes('apply online') || aText.includes('registration') || tdText.includes('apply online') || tdText.includes('registration') || parentTrText.includes('apply online') || parentTrText.includes('registration')) {
+              // Ignore social/video links
+              if (!applyUrl && !href.includes('youtube.com') && !href.includes('t.me') && !href.includes('sarkariresult.com/page/')) {
+                  applyUrl = href;
+              }
+          }
+        });
+
+        // Try to find last date
+        $d('table tr').each((_, row) => {
+          const text = $d(row).text().toLowerCase();
+          if (text.includes('last date')) {
+              // basic extraction attempt for last date
+              const dateMatch = text.match(/(\d{1,2}\/\d{1,2}\/\d{4})/);
+              if (dateMatch) {
+                  const parts = dateMatch[1].split('/');
+                  if (parts.length === 3) {
+                      // assume DD/MM/YYYY
+                      applicationEnd = `${parts[2]}-${parts[1]}-${parts[0]}`;
+                  }
+              }
+          }
+        });
+
+        // Generate slug from title
+        const slug = job.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)+/g, '');
+        const sourceHash = Buffer.from(job.url).toString('base64');
+        
+        // Extract basic JSON
+        const extracted_json: any = {
+            dates: [],
+            fee: { items: [] },
+            eligibility: { items: [] },
+            vacancy_table: [],
+            category_table: [],
+            extra_tables: [],
+            important_links: []
+        };
+        
+        function sanitizeText(s: string): string {
+            if (!s) return s;
+            s = s.replace(/For the latest updates on.*?\(Since 2012\)\.?/gi, '');
+            s = s.replace(/For the latest updates.*?visit sarkariresult.*?official website/gi, '');
+            s = s.replace(/Sarkari Result®?\s*:\s*/gi, '');
+            s = s.replace(/SarkariResult®?\s*:\s*/gi, '');
+            s = s.replace(/SarkariResult\.com/gi, 'Gohyred.com');
+            s = s.replace(/Sarkari Result/gi, 'Gohyred');
+            s = s.replace(/SarkariResult/gi, 'Gohyred');
+            return s.trim();
+        }
+
+        // 1. Extract Important Links from the bottom
+        let importantLinksTable = $d('table').filter((_, table) => {
+            return $d(table).text().toLowerCase().includes('useful important links');
+        }).last();
+
+        if (importantLinksTable.length) {
+            importantLinksTable.find('tr').each((_, row) => {
+                const rowText = $d(row).text().trim().toLowerCase();
+                if (rowText.includes('useful important links') || rowText.includes('sarkari result android app') || rowText.includes('how to fill')) return;
+                
+                const cols = $d(row).find('td');
+                if (cols.length >= 2) {
+                    const label = $d(cols[0]).text().trim();
+                    let url = $d(cols[cols.length-1]).find('a').attr('href');
+                    
+                    if (label && url && !url.includes('youtube.com') && !url.includes('t.me') && !label.toLowerCase().includes('join sarkari') && !url.includes('sarkariresult.tools') && !url.includes('sarkariresult.com') && !label.toLowerCase().includes('resizer') && !label.toLowerCase().includes('photo') && !label.toLowerCase().includes('video')) {
+                        extracted_json.important_links.push({ label, url });
+                        
+                        if (!applyUrl && (label.toLowerCase().includes('apply') || label.toLowerCase().includes('registration') || label.toLowerCase().includes('counselling') || label.toLowerCase().includes('form'))) {
+                            applyUrl = url;
+                        }
+                    }
+                }
+            });
+        }
+
+        // 2. Find main sections based on strong tags - check ALL tables
+        $d('table').find('tr').each((_, row) => {
+            $d(row).find('td, th').each((_, cell) => {
+                const cellHtml = $d(cell).html() || '';
+                const bText = $d(cell).find('h3, b, strong').first().text().trim() || $d(cell).text().trim();
+                
+                let textLines: string[] = [];
+                if ($d(cell).find('li').length > 0) {
+                    $d(cell).find('li').each((_, li) => {
+                        const text = sanitizeText($d(li).text().trim());
+                        if (text) textLines.push(text);
+                    });
+                } else {
+                    textLines = cellHtml.split(/<br\s*\/?>/i).map(l => sanitizeText(cheerio.load(l).text().trim())).filter(l => l && l.length > 2);
+                }
+
+                if (bText.includes('Important Dates')) {
+                    extracted_json.dates = textLines.filter(l => !l.includes('Important Dates'));
+                } else if (bText.includes('Application Fee')) {
+                    extracted_json.fee.items = textLines.filter(l => !l.includes('Application Fee'));
+                } else if (bText.includes('Age Limit')) {
+                    extracted_json.eligibility.items = textLines.filter(l => !l.includes('Age Limit'));
+                }
+            });
+        });
+
+        // 3. Extract strict tables (Vacancy, Category, and all extra informative tables)
+        $d('table').each((_, table) => {
+            let inVacancyTable = false;
+            let inCategoryTable = false;
+            let currentExtraTable: any = null;
+
+            $d(table).find('tr').each((_, row) => {
+                const rowText = $d(row).text().trim().toLowerCase();
+                
+                // If we see typical layout text, break out of table mode
+                if (rowText.includes('useful important links') || rowText.includes('sarkari result android app') || rowText.includes('click here') || rowText.includes('telegram') || rowText.includes('resizer') || rowText.includes('how to fill') || rowText.includes('video') || rowText.includes('interested candidates can read') || rowText.includes('apple ios app')) {
+                    inVacancyTable = false;
+                    inCategoryTable = false;
+                    if (currentExtraTable) extracted_json.extra_tables.push(currentExtraTable);
+                    currentExtraTable = null;
+                    return;
+                }
+
+                const rowData: string[] = [];
+                $d(row).find('th, td').each((_, cell) => {
+                    const text = sanitizeText($d(cell).text().trim());
+                    if (text && !text.includes('Important Dates') && !text.includes('Application Fee') && !text.includes('Age Limit')) {
+                        rowData.push(text);
+                    }
+                });
+
+                if (rowData.length === 0) return;
+
+                if ($d(row).find('h3, b, strong').text().includes('Important Dates')) return;
+
+                // Detect headers
+                if (rowData.length === 1 && rowData[0].length > 15) {
+                    const headerText = rowData[0];
+                    if (headerText.toLowerCase().includes('vacancy details') || headerText.toLowerCase().includes('post details')) {
+                        inVacancyTable = true;
+                        inCategoryTable = false;
+                        if (currentExtraTable) extracted_json.extra_tables.push(currentExtraTable);
+                        currentExtraTable = null;
+                    } else if (headerText.toLowerCase().includes('category wise vacancy')) {
+                        inCategoryTable = true;
+                        inVacancyTable = false;
+                        if (currentExtraTable) extracted_json.extra_tables.push(currentExtraTable);
+                        currentExtraTable = null;
+                    } else if (!headerText.includes('Gohyred') && !headerText.includes('Sarkari Result')) {
+                        inVacancyTable = false;
+                        inCategoryTable = false;
+                        if (currentExtraTable) extracted_json.extra_tables.push(currentExtraTable);
+                        currentExtraTable = { title: headerText, data: [] };
+                    }
+                    return;
+                }
+
+                if (rowText.includes('post name') && (rowText.includes('total') || rowText.includes('eligibility') || rowText.includes('post'))) {
+                    inVacancyTable = true;
+                    inCategoryTable = false;
+                    if (currentExtraTable) extracted_json.extra_tables.push(currentExtraTable);
+                    currentExtraTable = null;
+                } else if (rowText.includes('category wise vacancy') || (rowText.includes('ur') && rowText.includes('obc') && rowText.includes('sc'))) {
+                    inCategoryTable = true;
+                    inVacancyTable = false;
+                    if (currentExtraTable) extracted_json.extra_tables.push(currentExtraTable);
+                    currentExtraTable = null;
+                }
+
+                if (rowData.length === 1 && rowData[0].length > 50 && (rowData[0].includes('Sarkari Result') || rowData[0].includes('Gohyred'))) {
+                    return; // skip junk rows
+                }
+
+                if (rowData.length > 0) {
+                    if (inVacancyTable) {
+                        extracted_json.vacancy_table.push(rowData);
+                    } else if (inCategoryTable) {
+                        extracted_json.category_table.push(rowData);
+                    } else {
+                        if (!currentExtraTable) {
+                            let title = 'Other Details';
+                            if (rowData.length === 1) {
+                                title = rowData[0];
+                                currentExtraTable = { title, data: [] };
+                            } else if ($d(row).find('th').length > 0) {
+                                currentExtraTable = { title, data: [rowData] };
+                            } else {
+                                currentExtraTable = { title, data: [rowData] };
+                            }
+                        } else {
+                            currentExtraTable.data.push(rowData);
+                        }
+                    }
+                }
+            });
+
+            if (currentExtraTable) {
+                extracted_json.extra_tables.push(currentExtraTable);
+            }
+        });
+        
+        extracted_json.extra_tables = extracted_json.extra_tables.filter((t: any) => t.data.length > 0);
+
+        // Check if job exists by source_hash
+        const { data: existingJobByHash } = await supabaseAdmin
+          .from('job_postings')
+          .select('id')
+          .eq('source_hash', sourceHash)
+          .maybeSingle();
+
+        // Check if job exists by exact title
+        const { data: existingJobByTitle } = await supabaseAdmin
+          .from('job_postings')
+          .select('id')
+          .eq('title', job.title)
+          .maybeSingle();
+
+        if (!existingJobByHash && !existingJobByTitle) {
+          // If no apply URL, it used to go to needs_review. 
+          // Now we default to published so it always shows on the UI even if apply link is missing.
+          const status = 'published';
+          
+          if (!applyUrl) missingApplyLinkCount++;
+          
+          const currentSourceId = job.type === 'latest' ? latestSourceId : admissionSourceId;
+
+          await supabaseAdmin
+            .from('job_postings')
+            .insert({
+              organization_id: orgId,
+              source_id: currentSourceId,
+              title: job.title,
+              slug: `${slug}-${Math.floor(Math.random() * 10000)}`,
+              official_url: job.url,
+              apply_url: applyUrl || null,
+              application_end: applicationEnd,
+              status: status,
+              source_hash: sourceHash,
+              extracted_json: extracted_json
+            });
+          newJobsCount++;
+        }
+      } catch (err) {
+        console.error(`Failed to scrape detail page for ${job.title}`, err);
+      }
+    }
+
+    // 4. Invalidate Redis Cache
+    const redis = getRedisClient();
+    if (redis) {
+        try {
+            // Delete the default empty search cache
+            await redis.del('govt_jobs:public:search:');
+            
+            // To be thorough, we can try to delete all keys matching the pattern
+            // but for safety in serverless environments, deleting the main key is usually enough
+            // if we want to delete all, we can use scan or keys
+            const keys = await redis.keys('govt_jobs:public:search:*');
+            if (keys && keys.length > 0) {
+                await redis.del(...keys);
+            }
+        } catch (e) {
+            console.error('Failed to invalidate Redis cache', e);
+        }
+    }
+
+    return NextResponse.json({ 
+      success: true, 
+      stats: {
+        totalScraped: jobsToCrawl.length,
+        newJobs: newJobsCount,
+        deletedExpired: deletedCount || 0,
+        missingApplyLinks: missingApplyLinkCount
+      }
+    });
+
+  } catch (error: any) {
+    console.error('Crawler API Error:', error);
+    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+  }
+}

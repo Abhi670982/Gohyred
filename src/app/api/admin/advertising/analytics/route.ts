@@ -82,7 +82,7 @@ export async function GET(req: NextRequest) {
       }),
     ]);
 
-    const activeAdIds = activeAds.map((a) => a.id);
+    const activeAdIds = activeAds.map((a: any) => a.id);
 
     // ── 2. Query Current Analytics (Active Ads Only) ────────────────────────
     const filteredCurrentWhere: any = {
@@ -213,7 +213,7 @@ export async function GET(req: NextRequest) {
     }
 
     // Format active ad performance rows
-    const performanceRows = adSlotCounts.map((item) => {
+    const performanceRows = adSlotCounts.map((item: any) => {
       const ad = activeAdMap.get(item.adId);
       return {
         adId: item.adId,
@@ -227,7 +227,7 @@ export async function GET(req: NextRequest) {
       };
     });
 
-    performanceRows.sort((a, b) => b.clicks - a.clicks);
+    performanceRows.sort((a: any, b: any) => b.clicks - a.clicks);
 
     // ── 3. Build Ad History ────────────────────────────────────────────────
     const lifetimeClicksMap = new Map<string, number>();
@@ -235,7 +235,7 @@ export async function GET(req: NextRequest) {
       lifetimeClicksMap.set(item.adId, item._count._all);
     }
 
-    const history = allPromotions.map((promo) => {
+    const history = allPromotions.map((promo: any) => {
       const isActive =
         promo.status === "APPROVED" &&
         promo.slot !== null &&
@@ -285,7 +285,7 @@ export async function GET(req: NextRequest) {
         placements: placementBreakdown,
         performance: performanceRows,
         history,
-        availableAds: allPromotions.map((a) => ({
+        availableAds: allPromotions.map((a: any) => ({
           id: a.id,
           companyName: a.companyName,
           adTitle: a.adTitle,

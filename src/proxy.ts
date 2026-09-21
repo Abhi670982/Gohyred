@@ -56,6 +56,7 @@ const isPublicRoute = createRouteMatcher([
   "/api/team-applications(.*)",
   "/api/jobs(.*)",
   "/api/portal-jobs(.*)",
+  "/api/govt-jobs(.*)",
   "/api/proxy-image(.*)",
   "/api/announcement(.*)",
   "/api/suggestions(.*)",

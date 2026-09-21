@@ -7,7 +7,7 @@ import { useUser } from '@clerk/nextjs';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   LayoutDashboard, Briefcase, FileText, Settings,
-  ChevronLeft, ChevronRight, Bookmark, HelpCircle, Map, Crown, CircleUserRound, UserPlus
+  ChevronLeft, ChevronRight, Bookmark, HelpCircle, Map, Crown, CircleUserRound, UserPlus, Building2
 } from 'lucide-react';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
@@ -30,6 +30,7 @@ const navItems: NavItem[] = [
   { href: '/dashboard',         label: 'Dashboard',        icon: LayoutDashboard },
   { href: '/jobs',              label: 'Find Jobs',         icon: Briefcase },
   { href: '/startup-radar',     label: 'Startup Radar',    icon: Map },
+  { href: '/govt-jobs',         label: 'Govt Jobs',         icon: Building2 },
   { href: '/jobs/saved',        label: 'Saved Jobs',        icon: Bookmark },
   { href: '/resume',            label: 'Resume',            icon: FileText },
   { href: '/pricing',           label: 'Upgrade to Pro',     icon: Crown },

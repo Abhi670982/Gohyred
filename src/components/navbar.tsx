@@ -33,8 +33,15 @@ const navLinks: NavLink[] = [
   { href: '/about', label: 'About' },
   { href: '/jobs', label: 'Browse Jobs' },
   { href: '/startup-radar', label: 'Startup Radar' },
-  { href: '/pricing', label: 'Pricing' },
-  { href: '/blog', label: 'Blog' },
+  { href: '/govt-jobs', label: 'Govt Jobs' },
+  { 
+    label: 'Resources',
+    isDropdown: true,
+    children: [
+      { href: '/pricing', label: 'Pricing' },
+      { href: '/blog', label: 'Blog' }
+    ]
+  }
 ];
 
 export default function Navbar({ hideLogoOnDesktop = false }: { hideLogoOnDesktop?: boolean }) {

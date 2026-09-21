@@ -85,6 +85,7 @@ export default function AdminLayoutClient({ children, adminUser }: AdminLayoutCl
     { name: "Pro Waitlist", href: "/admin/waitlist", icon: Clock },
     { name: "Admins", href: "/admin/admins", icon: Shield },
     { name: "Jobs", href: "/admin/jobs", icon: Briefcase },
+    { name: "Govt Jobs", href: "/admin/govt-jobs", icon: Building2 },
     { name: "Crawler Monitoring", href: "/admin/crawler", icon: Activity },
     { name: "Companies", href: "/admin/companies", icon: Building2 },
     { name: "Startup Submissions", href: "/admin/startup-submissions", icon: Building2 },
