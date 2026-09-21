@@ -23,6 +23,14 @@ import {
   Moon,
   X,
   ArrowRight,
+  MousePointerClick,
+  BarChart3,
+  TrendingUp,
+  Filter,
+  Radio,
+  Globe,
+  History as HistoryIcon,
+  Clock,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import RotatingAdCard, { Ad } from "@/components/advertising/rotating-ad-card";
@@ -30,6 +38,100 @@ import FindJobsPromotionCard from "@/components/advertising/find-jobs-promotion-
 import FindJobsPromotionPlaceholder from "@/components/advertising/find-jobs-promotion-placeholder";
 
 type PromotionSlot = "TOP_SLOT_1" | "TOP_SLOT_2" | "BOTTOM_SLOT_1" | "BOTTOM_SLOT_2" | "BOTTOM_SLOT_3" | "FIND_JOBS" | "FIND_JOBS_1" | "FIND_JOBS_2";
+
+interface AnalyticsKpis {
+  totalClicks: number;
+  allTimeTotalClicks: number;
+  todayClicks: number;
+  last7DaysClicks: number;
+  last30DaysClicks: number;
+  activeAdsCount: number;
+}
+
+interface AnalyticsPerformanceItem {
+  adId: string;
+  companyName: string;
+  adTitle: string;
+  destinationUrl: string;
+  placement: string;
+  slot: string;
+  status: string;
+  clicks: number;
+}
+
+interface AnalyticsHistoryItem {
+  adId: string;
+  companyName: string;
+  adTitle: string;
+  destinationUrl: string;
+  placement: string;
+  slot: string;
+  status: string;
+  rawStatus?: string;
+  isActive: boolean;
+  totalClicks: number;
+  createdAt: string;
+  cancelledAt: string | null;
+  startDate?: string;
+  endDate?: string;
+}
+
+interface AnalyticsData {
+  kpis: AnalyticsKpis;
+  placementSlots?: Record<string, { slots: Record<string, number>; total: number }>;
+  mapRadar: {
+    slots: Record<string, number>;
+    total: number;
+  };
+  placements: Record<string, number>;
+  performance: AnalyticsPerformanceItem[];
+  history?: AnalyticsHistoryItem[];
+  availableAds: {
+    id: string;
+    companyName: string;
+    adTitle: string;
+    status: string;
+  }[];
+}
+
+function formatAdDateTime(dateStr?: string | null): string {
+  if (!dateStr) return "—";
+  const d = new Date(dateStr);
+  if (isNaN(d.getTime())) return "—";
+  return d.toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  });
+}
+
+function getSlotDisplayInfo(slotKey: string) {
+  const map: Record<string, { name: string; badge: string }> = {
+    MAP_RADAR_1: { name: "Slot 1 (Top Left)", badge: "TOP_1" },
+    MAP_RADAR_2: { name: "Slot 2 (Top Right)", badge: "TOP_2" },
+    MAP_RADAR_3: { name: "Slot 3 (Bottom Left)", badge: "BOT_1" },
+    MAP_RADAR_4: { name: "Slot 4 (Bottom Center)", badge: "BOT_2" },
+    MAP_RADAR_5: { name: "Slot 5 (Bottom Right)", badge: "BOT_3" },
+    JOBS_1: { name: "Position 1 (Primary Sponsored)", badge: "POS_1" },
+    JOBS_2: { name: "Position 2 (Secondary Sponsored)", badge: "POS_2" },
+  };
+
+  return (
+    map[slotKey] || {
+      name: slotKey.replace(/_/g, " "),
+      badge: slotKey,
+    }
+  );
+}
+
+function getPlacementDisplayName(placementKey: string) {
+  if (placementKey === "MAP_RADAR") return "Map Radar Position Attribution";
+  if (placementKey === "JOBS") return "Find Jobs Position Attribution";
+  return `${placementKey.replace(/_/g, " ")} Position Attribution`;
+}
 
 interface PromotionItem {
   id: string;
@@ -213,6 +315,22 @@ export default function AdminAdvertisingPage() {
     }
   }, [error]);
 
+  // Tab State
+  const [activeTab, setActiveTab] = useState<"analytics" | "slots">("analytics");
+
+  // Analytics State
+  const [analyticsLoading, setAnalyticsLoading] = useState(true);
+  const [analyticsRefreshing, setAnalyticsRefreshing] = useState(false);
+  const [analyticsDateRange, setAnalyticsDateRange] = useState<"all" | "today" | "7d" | "30d">("all");
+  const [analyticsPlacement, setAnalyticsPlacement] = useState<string>("ALL");
+  const [analyticsAdId, setAnalyticsAdId] = useState<string>("ALL");
+  const [analyticsData, setAnalyticsData] = useState<AnalyticsData | null>(null);
+
+  // History Filter State
+  const [historyPlacementFilter, setHistoryPlacementFilter] = useState<string>("ALL");
+  const [historyStatusFilter, setHistoryStatusFilter] = useState<string>("ALL");
+  const [historySearchQuery, setHistorySearchQuery] = useState<string>("");
+
   // Fetch promotions (Only event-driven, zero polling)
   const fetchPromotions = useCallback(async (showRefreshing = false) => {
     if (showRefreshing) setRefreshing(true);
@@ -236,9 +354,71 @@ export default function AdminAdvertisingPage() {
     }
   }, []);
 
+  const fetchAnalytics = useCallback(async (showRefreshing = false) => {
+    if (showRefreshing) setAnalyticsRefreshing(true);
+    else setAnalyticsLoading(true);
+
+    try {
+      const params = new URLSearchParams({
+        dateRange: analyticsDateRange,
+        placement: analyticsPlacement,
+        adId: analyticsAdId,
+      });
+
+      const res = await fetch(`/api/admin/advertising/analytics?${params.toString()}`);
+      const data = await res.json();
+
+      if (data.success && data.data) {
+        setAnalyticsData(data.data);
+      } else {
+        setError(data.error || "Failed to load ad analytics");
+      }
+    } catch (err: any) {
+      setError(err?.message || "Failed to fetch ad analytics");
+    } finally {
+      setAnalyticsLoading(false);
+      setAnalyticsRefreshing(false);
+    }
+  }, [analyticsDateRange, analyticsPlacement, analyticsAdId]);
+
+  // Keep fetchAnalytics in a ref for interval and event listeners
+  const fetchAnalyticsRef = useRef(fetchAnalytics);
+  useEffect(() => {
+    fetchAnalyticsRef.current = fetchAnalytics;
+  }, [fetchAnalytics]);
+
+  // Automatic background refresh (every 10s) and immediate refresh on tab visibility
+  useEffect(() => {
+    if (activeTab !== "analytics") return;
+
+    // 10s interval background polling
+    const interval = setInterval(() => {
+      // Silent background refresh (don't show full loading spinner)
+      fetchAnalyticsRef.current(false);
+    }, 10000);
+
+    // Visibility change handler (immediate refresh when user returns to tab)
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        fetchAnalyticsRef.current(false);
+      }
+    };
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, [activeTab]);
+
   useEffect(() => {
     fetchPromotions();
   }, [fetchPromotions]);
+
+  useEffect(() => {
+    fetchAnalytics();
+  }, [fetchAnalytics]);
 
   // Open Editor for Creating New Promotion
   const handleOpenCreate = (slot: PromotionSlot) => {
@@ -521,22 +701,30 @@ export default function AdminAdvertisingPage() {
               <Megaphone className="w-5 h-5" />
             </div>
             <h1 className="text-xl font-bold text-[#f4f4f5] tracking-tight">
-              Promotions & Ads Management
+              Advertising & Promotions
             </h1>
           </div>
           <p className="text-xs text-[#71717a] mt-1.5 leading-relaxed">
-            Manage live sponsored slots, create staged drafts, preview in real widget context, and publish promotions.
+            Monitor real-time ad click analytics, track position attribution, and manage live sponsored placement slots.
           </p>
         </div>
 
         <div className="flex items-center gap-3">
           <button
-            onClick={() => fetchPromotions(true)}
-            disabled={refreshing || loading}
-            className="flex items-center gap-2 px-3 py-2 rounded-xl bg-[#18181b] border border-[#27272a] text-xs font-semibold text-[#a1a1aa] hover:text-[#f4f4f5] hover:border-[#3f3f46] transition-all disabled:opacity-50"
-            title="Refresh promotions"
+            onClick={() => {
+              if (activeTab === "analytics") {
+                fetchAnalytics(true);
+              } else {
+                fetchPromotions(true);
+              }
+            }}
+            disabled={refreshing || loading || analyticsLoading || analyticsRefreshing}
+            className="flex items-center gap-2 px-3 py-2 rounded-xl bg-[#18181b] border border-[#27272a] text-xs font-semibold text-[#a1a1aa] hover:text-[#f4f4f5] hover:border-[#3f3f46] transition-all disabled:opacity-50 cursor-pointer"
+            title="Refresh current view"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? "animate-spin text-indigo-400" : ""}`} />
+            <RefreshCw
+              className={`w-3.5 h-3.5 ${(refreshing || analyticsRefreshing) ? "animate-spin text-indigo-400" : ""}`}
+            />
             <span>Refresh</span>
           </button>
 
@@ -571,154 +759,862 @@ export default function AdminAdvertisingPage() {
         </div>
       )}
 
-      {/* Loading Skeleton */}
-      {loading && (
-        <div className="flex flex-col items-center justify-center py-20 gap-3 text-[#71717a]">
-          <Loader2 className="w-6 h-6 animate-spin text-indigo-400" />
-          <p className="text-xs">Loading promotion slots...</p>
+      {/* Navigation Tabs */}
+      <div className="flex items-center gap-2 border-b border-[#27272a] pb-2">
+        <button
+          onClick={() => setActiveTab("analytics")}
+          className={cn(
+            "flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer",
+            activeTab === "analytics"
+              ? "bg-indigo-600/15 text-indigo-400 border border-indigo-500/30 shadow-sm"
+              : "text-[#a1a1aa] hover:text-[#f4f4f5] hover:bg-[#18181b]"
+          )}
+        >
+          <BarChart3 className="w-4 h-4" />
+          <span>Ad Click Analytics</span>
+          {analyticsData && (
+            <span className="px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 text-[10px] font-bold font-mono">
+              {analyticsData.kpis.allTimeTotalClicks.toLocaleString()}
+            </span>
+          )}
+        </button>
+
+        <button
+          onClick={() => setActiveTab("slots")}
+          className={cn(
+            "flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer",
+            activeTab === "slots"
+              ? "bg-indigo-600/15 text-indigo-400 border border-indigo-500/30 shadow-sm"
+              : "text-[#a1a1aa] hover:text-[#f4f4f5] hover:bg-[#18181b]"
+          )}
+        >
+          <Layers className="w-4 h-4" />
+          <span>Placements & Slots Management</span>
+        </button>
+      </div>
+
+      {/* ─────────────────────────────────────────────────────────────
+          TAB 1: AD CLICK ANALYTICS
+      ───────────────────────────────────────────────────────────── */}
+      {activeTab === "analytics" && (
+        <div className="space-y-8 animate-in fade-in duration-200">
+          {/* Section Header & Filters */}
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 p-4 sm:p-5 rounded-2xl bg-[#121215] border border-[#27272a]">
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+                  Real-time Attribution
+                </span>
+                <h2 className="text-sm font-bold text-[#f4f4f5]">Ad Performance & Click Attribution</h2>
+              </div>
+              <p className="text-xs text-[#71717a] mt-1">
+                Attribution by position, placement, and time range.
+              </p>
+            </div>
+
+            {/* Filter Controls */}
+            <div className="flex flex-wrap items-center gap-2.5">
+              {/* Date Range Filter */}
+              <div className="flex items-center gap-1 bg-[#18181b] border border-[#27272a] rounded-xl p-1">
+                {(
+                  [
+                    { id: "all", label: "All Time" },
+                    { id: "today", label: "Today" },
+                    { id: "7d", label: "7 Days" },
+                    { id: "30d", label: "30 Days" },
+                  ] as const
+                ).map((range) => (
+                  <button
+                    key={range.id}
+                    onClick={() => setAnalyticsDateRange(range.id)}
+                    className={cn(
+                      "px-2.5 py-1 text-[11px] font-medium rounded-lg transition-all cursor-pointer",
+                      analyticsDateRange === range.id
+                        ? "bg-indigo-600 text-white shadow-sm font-semibold"
+                        : "text-[#a1a1aa] hover:text-[#f4f4f5]"
+                    )}
+                  >
+                    {range.label}
+                  </button>
+                ))}
+              </div>
+
+              {/* Placement Filter */}
+              <select
+                value={analyticsPlacement}
+                onChange={(e) => setAnalyticsPlacement(e.target.value)}
+                className="px-3 py-1.5 rounded-xl bg-[#18181b] border border-[#27272a] text-[#f4f4f5] text-xs focus:outline-none focus:border-indigo-500"
+              >
+                <option value="ALL">All Placements</option>
+                <option value="MAP_RADAR">Map Radar (MAP_RADAR)</option>
+                <option value="JOBS">Find Jobs (JOBS)</option>
+              </select>
+
+              {/* Ad Filter */}
+              <select
+                value={analyticsAdId}
+                onChange={(e) => setAnalyticsAdId(e.target.value)}
+                className="px-3 py-1.5 rounded-xl bg-[#18181b] border border-[#27272a] text-[#f4f4f5] text-xs focus:outline-none focus:border-indigo-500 max-w-[200px] truncate"
+              >
+                <option value="ALL">All Advertisements</option>
+                {analyticsData?.availableAds?.map((ad) => (
+                  <option key={ad.id} value={ad.id}>
+                    {ad.companyName} ({ad.status})
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {/* Loading Indicator for Analytics */}
+          {analyticsLoading && !analyticsData && (
+            <div className="flex flex-col items-center justify-center py-20 gap-3 text-[#71717a]">
+              <Loader2 className="w-6 h-6 animate-spin text-indigo-400" />
+              <p className="text-xs">Loading ad analytics...</p>
+            </div>
+          )}
+
+          {analyticsData && (
+            <>
+              {/* ─────────────────────────────────────────────────────────
+                  KPI CARDS (Top Left: TOTAL AD CLICKS)
+              ───────────────────────────────────────────────────────── */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                {/* PROMINENT TOP-LEFT KPI: CURRENT ACTIVE CLICKS */}
+                <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-indigo-500/15 via-purple-500/10 to-[#121215] border border-indigo-500/40 p-5 shadow-lg shadow-indigo-950/30">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-extrabold uppercase tracking-wider text-indigo-400">
+                      CURRENT ACTIVE CLICKS
+                    </span>
+                    <div className="p-2 rounded-xl bg-indigo-500/20 text-indigo-400 border border-indigo-500/30">
+                      <MousePointerClick className="w-4 h-4" />
+                    </div>
+                  </div>
+                  <div className="mt-3">
+                    <p className="text-3xl font-black text-white tracking-tight">
+                      {analyticsData.kpis.totalClicks.toLocaleString()}
+                    </p>
+                    <p className="text-[11px] text-[#a1a1aa] mt-1.5 flex items-center gap-1.5">
+                      <span className="inline-block w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                      All-time: <strong className="text-white">{analyticsData.kpis.allTimeTotalClicks.toLocaleString()}</strong> across active ads
+                    </p>
+                  </div>
+                </div>
+
+                {/* KPI 2: Today's Clicks */}
+                <div className="rounded-2xl bg-[#121215] border border-[#27272a] p-5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-[#a1a1aa]">
+                      Today's Clicks
+                    </span>
+                    <div className="p-2 rounded-xl bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                      <TrendingUp className="w-4 h-4" />
+                    </div>
+                  </div>
+                  <div className="mt-3">
+                    <p className="text-3xl font-black text-white tracking-tight">
+                      {analyticsData.kpis.todayClicks.toLocaleString()}
+                    </p>
+                    <p className="text-[11px] text-[#71717a] mt-1.5">
+                      Recorded since 00:00 today
+                    </p>
+                  </div>
+                </div>
+
+                {/* KPI 3: Last 7 Days */}
+                <div className="rounded-2xl bg-[#121215] border border-[#27272a] p-5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-[#a1a1aa]">
+                      Last 7 Days
+                    </span>
+                    <div className="p-2 rounded-xl bg-blue-500/10 text-blue-400 border border-blue-500/20">
+                      <Calendar className="w-4 h-4" />
+                    </div>
+                  </div>
+                  <div className="mt-3">
+                    <p className="text-3xl font-black text-white tracking-tight">
+                      {analyticsData.kpis.last7DaysClicks.toLocaleString()}
+                    </p>
+                    <p className="text-[11px] text-[#71717a] mt-1.5">
+                      30-day volume: {analyticsData.kpis.last30DaysClicks.toLocaleString()}
+                    </p>
+                  </div>
+                </div>
+
+                {/* KPI 4: Active Ads */}
+                <div className="rounded-2xl bg-[#121215] border border-[#27272a] p-5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-[#a1a1aa]">
+                      Active Ads
+                    </span>
+                    <div className="p-2 rounded-xl bg-amber-500/10 text-amber-400 border border-amber-500/20">
+                      <Megaphone className="w-4 h-4" />
+                    </div>
+                  </div>
+                  <div className="mt-3">
+                    <p className="text-3xl font-black text-white tracking-tight">
+                      {analyticsData.kpis.activeAdsCount}
+                    </p>
+                    <p className="text-[11px] text-[#71717a] mt-1.5">
+                      Live campaigns currently serving
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {/* ─────────────────────────────────────────────────────────
+                  PLACEMENT SLOT ATTRIBUTION PANELS (GENERIC: MAP RADAR, JOBS, ETC.)
+              ───────────────────────────────────────────────────────── */}
+              {Object.entries(
+                analyticsData.placementSlots || { MAP_RADAR: analyticsData.mapRadar }
+              ).map(([placementKey, pData]) => {
+                const isJobs = placementKey === "JOBS";
+                const isMapRadar = placementKey === "MAP_RADAR";
+                const entries = Object.entries(pData.slots || {});
+                if (entries.length === 0) return null;
+
+                const gridColsClass =
+                  entries.length <= 2
+                    ? "grid-cols-1 sm:grid-cols-2"
+                    : entries.length === 3
+                    ? "grid-cols-1 sm:grid-cols-3"
+                    : entries.length === 4
+                    ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-4"
+                    : "grid-cols-1 sm:grid-cols-2 lg:grid-cols-5";
+
+                return (
+                  <div
+                    key={placementKey}
+                    className="rounded-2xl bg-[#121215] border border-[#27272a] p-5 space-y-4"
+                  >
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#27272a] pb-4">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span
+                            className={cn(
+                              "text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded border",
+                              isJobs
+                                ? "bg-blue-500/15 text-blue-400 border-blue-500/30"
+                                : isMapRadar
+                                ? "bg-indigo-500/15 text-indigo-400 border-indigo-500/30"
+                                : "bg-purple-500/15 text-purple-400 border-purple-500/30"
+                            )}
+                          >
+                            {placementKey.replace(/_/g, " ")}
+                          </span>
+                          <h3 className="text-sm font-bold text-[#f4f4f5]">
+                            {getPlacementDisplayName(placementKey)} ({entries.length} Positions)
+                          </h3>
+                        </div>
+                        <p className="text-xs text-[#71717a] mt-1">
+                          Individual click tracking across each distinct {placementKey.replace(/_/g, " ")} slot.
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={cn(
+                            "px-3 py-1.5 rounded-xl border text-xs font-bold font-mono",
+                            isJobs
+                              ? "bg-blue-600/15 border-blue-500/30 text-blue-400"
+                              : "bg-indigo-600/15 border-indigo-500/30 text-indigo-400"
+                          )}
+                        >
+                          {placementKey.replace(/_/g, " ")} Total: {pData.total.toLocaleString()} clicks
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Generic Slot Attribution Grid */}
+                    <div className={cn("grid gap-3", gridColsClass)}>
+                      {entries.map(([slotKey, slotClicks]) => {
+                        const info = getSlotDisplayInfo(slotKey);
+                        const pct =
+                          pData.total > 0
+                            ? Math.round((slotClicks / pData.total) * 100)
+                            : 0;
+
+                        return (
+                          <div
+                            key={slotKey}
+                            className="rounded-xl bg-[#18181b] border border-[#27272a] p-4 flex flex-col justify-between gap-3 hover:border-[#3f3f46] transition-all"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div>
+                                <span
+                                  className={cn(
+                                    "text-[10px] font-mono font-bold",
+                                    isJobs ? "text-blue-400" : "text-indigo-400"
+                                  )}
+                                >
+                                  {slotKey}
+                                </span>
+                                <p className="text-xs font-bold text-[#f4f4f5] mt-0.5">
+                                  {info.name}
+                                </p>
+                              </div>
+                              <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-white/5 text-[#a1a1aa] border border-[#27272a]">
+                                {info.badge}
+                              </span>
+                            </div>
+
+                            <div>
+                              <div className="flex items-baseline justify-between">
+                                <span className="text-2xl font-black text-white font-mono">
+                                  {slotClicks.toLocaleString()}
+                                </span>
+                                <span className="text-[10px] font-semibold text-[#71717a]">
+                                  {pct}% of {placementKey.toLowerCase().replace(/_/g, " ")}
+                                </span>
+                              </div>
+                              {/* Progress bar */}
+                              <div className="w-full h-1.5 rounded-full bg-[#27272a] mt-2 overflow-hidden">
+                                <div
+                                  className={cn(
+                                    "h-full rounded-full transition-all duration-300",
+                                    isJobs
+                                      ? "bg-gradient-to-r from-blue-500 to-cyan-500"
+                                      : "bg-gradient-to-r from-indigo-500 to-purple-500"
+                                  )}
+                                  style={{ width: `${pct}%` }}
+                                />
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+
+              {/* ─────────────────────────────────────────────────────────
+                  PLACEMENT DISTRIBUTION OVERVIEW
+              ───────────────────────────────────────────────────────── */}
+              <div className="rounded-2xl bg-[#121215] border border-[#27272a] p-5 space-y-4">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-blue-500/15 text-blue-400 border border-blue-500/30">
+                      Placements
+                    </span>
+                    <h3 className="text-sm font-bold text-[#f4f4f5]">
+                      Placement-Level Clicks
+                    </h3>
+                  </div>
+                  <span className="text-xs text-[#71717a]">
+                    Total Placements: {Object.keys(analyticsData.placements || {}).length}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {Object.entries(analyticsData.placements || {}).map(([place, clicks]) => {
+                    const totalAll = analyticsData.kpis.totalClicks || 1;
+                    const pct = Math.round((clicks / totalAll) * 100);
+
+                    return (
+                      <div
+                        key={place}
+                        className="rounded-xl bg-[#18181b] border border-[#27272a] p-4 flex items-center justify-between"
+                      >
+                        <div>
+                          <p className="text-xs font-bold text-[#f4f4f5] uppercase tracking-wide">
+                            {place.replace(/_/g, " ")}
+                          </p>
+                          <p className="text-[11px] text-[#71717a] mt-0.5">
+                            {pct}% of filtered clicks
+                          </p>
+                        </div>
+                        <div className="text-right">
+                          <p className="text-xl font-black text-white font-mono">
+                            {clicks.toLocaleString()}
+                          </p>
+                          <span className="text-[10px] text-[#a1a1aa]">clicks</span>
+                        </div>
+                      </div>
+                    );
+                  })}
+
+                  {Object.keys(analyticsData.placements || {}).length === 0 && (
+                    <div className="col-span-3 text-center py-6 text-xs text-[#71717a]">
+                      No placement click events found for this filter.
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* ─────────────────────────────────────────────────────────
+                  AD PERFORMANCE ATTRIBUTION TABLE
+              ───────────────────────────────────────────────────────── */}
+              <div className="rounded-2xl bg-[#121215] border border-[#27272a] overflow-hidden">
+                <div className="p-4 sm:p-5 border-b border-[#27272a] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-sm font-bold text-[#f4f4f5]">
+                      Ad Performance Breakdown
+                    </h3>
+                    <p className="text-xs text-[#71717a] mt-0.5">
+                      Attributed clicks per advertisement, placement, and slot position.
+                    </p>
+                  </div>
+                  <span className="text-xs text-[#71717a] font-mono">
+                    {analyticsData.performance.length} Attributed Segments
+                  </span>
+                </div>
+
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs text-[#a1a1aa]">
+                    <thead className="bg-[#18181b] border-b border-[#27272a] text-[10px] uppercase font-bold tracking-wider text-[#71717a]">
+                      <tr>
+                        <th className="py-3 px-4">Advertisement / Brand</th>
+                        <th className="py-3 px-4">Placement</th>
+                        <th className="py-3 px-4">Slot Position</th>
+                        <th className="py-3 px-4">Status</th>
+                        <th className="py-3 px-4 text-right">Clicks</th>
+                        <th className="py-3 px-4 text-right">Destination</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#27272a]">
+                      {analyticsData.performance.map((item, idx) => (
+                        <tr
+                          key={`${item.adId}-${item.placement}-${item.slot}-${idx}`}
+                          className="hover:bg-[#18181b]/50 transition-colors"
+                        >
+                          <td className="py-3 px-4">
+                            <div>
+                              <p className="font-bold text-sm text-[#f4f4f5]">
+                                {item.companyName}
+                              </p>
+                              <p className="text-[11px] text-[#71717a] truncate max-w-[240px]">
+                                {item.adTitle}
+                              </p>
+                            </div>
+                          </td>
+
+                          <td className="py-3 px-4">
+                            <span className="px-2 py-0.5 rounded-md bg-[#18181b] border border-[#27272a] text-[10px] font-semibold text-[#f4f4f5] uppercase font-mono">
+                              {item.placement}
+                            </span>
+                          </td>
+
+                          <td className="py-3 px-4">
+                            <span className="px-2 py-0.5 rounded-md bg-indigo-500/15 border border-indigo-500/30 text-[10px] font-bold text-indigo-400 font-mono">
+                              {item.slot}
+                            </span>
+                          </td>
+
+                          <td className="py-3 px-4">
+                            <span
+                              className={cn(
+                                "px-2 py-0.5 rounded-full text-[10px] font-bold uppercase",
+                                item.status === "APPROVED"
+                                  ? "bg-emerald-500/15 text-emerald-400 border border-emerald-500/30"
+                                  : item.status === "DRAFT"
+                                  ? "bg-amber-500/15 text-amber-400 border border-amber-500/30"
+                                  : "bg-zinc-500/15 text-zinc-400 border border-zinc-500/30"
+                              )}
+                            >
+                              {item.status}
+                            </span>
+                          </td>
+
+                          <td className="py-3 px-4 text-right">
+                            <div className="inline-flex flex-col items-end">
+                              <span className="font-black text-sm text-white font-mono">
+                                {item.clicks.toLocaleString()}
+                              </span>
+                              <div className="w-16 h-1 rounded-full bg-[#27272a] mt-1 overflow-hidden">
+                                <div
+                                  className="h-full rounded-full bg-indigo-500"
+                                  style={{
+                                    width: `${Math.min(
+                                      100,
+                                      Math.round((item.clicks / (analyticsData.kpis.totalClicks || 1)) * 100)
+                                    )}%`,
+                                  }}
+                                />
+                              </div>
+                            </div>
+                          </td>
+
+                          <td className="py-3 px-4 text-right">
+                            {item.destinationUrl && item.destinationUrl !== "—" ? (
+                              <a
+                                href={item.destinationUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 text-[11px] text-indigo-400 hover:text-indigo-300 font-medium hover:underline"
+                              >
+                                <span>Visit</span>
+                                <ExternalLink className="w-3 h-3" />
+                              </a>
+                            ) : (
+                              <span className="text-[#71717a]">—</span>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+
+                      {analyticsData.performance.length === 0 && (
+                        <tr>
+                          <td colSpan={6} className="py-12 text-center text-xs text-[#71717a]">
+                            No ad click events recorded for the selected filter range.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {/* ─────────────────────────────────────────────────────────
+                  AD HISTORY (HISTORICAL RECORDS & LIFECYCLE DATES)
+              ───────────────────────────────────────────────────────── */}
+              <div className="rounded-2xl bg-[#121215] border border-[#27272a] overflow-hidden">
+                <div className="p-4 sm:p-5 border-b border-[#27272a] flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <div className="p-1.5 rounded-lg bg-indigo-500/10 border border-indigo-500/20 text-indigo-400">
+                        <HistoryIcon className="w-4 h-4" />
+                      </div>
+                      <h3 className="text-sm font-bold text-[#f4f4f5]">
+                        Ad History & Lifetime Records
+                      </h3>
+                    </div>
+                    <p className="text-xs text-[#71717a] mt-1">
+                      Historical ledger aggregated by Ad ID. Preserves lifetime clicks and removal timestamps when ads expire or are replaced.
+                    </p>
+                  </div>
+
+                  {/* History Filters */}
+                  <div className="flex flex-wrap items-center gap-2">
+                    {/* Search filter */}
+                    <input
+                      type="text"
+                      placeholder="Search company or ad..."
+                      value={historySearchQuery}
+                      onChange={(e) => setHistorySearchQuery(e.target.value)}
+                      className="px-3 py-1.5 rounded-xl bg-[#18181b] border border-[#27272a] text-[#f4f4f5] text-xs placeholder:text-[#52525b] focus:outline-none focus:border-indigo-500 w-44"
+                    />
+
+                    {/* Placement Filter */}
+                    <select
+                      value={historyPlacementFilter}
+                      onChange={(e) => setHistoryPlacementFilter(e.target.value)}
+                      className="px-3 py-1.5 rounded-xl bg-[#18181b] border border-[#27272a] text-[#f4f4f5] text-xs focus:outline-none focus:border-indigo-500"
+                    >
+                      <option value="ALL">All Placements</option>
+                      <option value="MAP_RADAR">Map Radar</option>
+                      <option value="JOBS">Find Jobs</option>
+                    </select>
+
+                    {/* Status Filter */}
+                    <select
+                      value={historyStatusFilter}
+                      onChange={(e) => setHistoryStatusFilter(e.target.value)}
+                      className="px-3 py-1.5 rounded-xl bg-[#18181b] border border-[#27272a] text-[#f4f4f5] text-xs focus:outline-none focus:border-indigo-500"
+                    >
+                      <option value="ALL">All Statuses</option>
+                      <option value="ACTIVE">Active Only</option>
+                      <option value="REMOVED">Removed / Cancelled</option>
+                      <option value="EXPIRED">Expired</option>
+                      <option value="DRAFT">Draft</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs text-[#a1a1aa]">
+                    <thead className="bg-[#18181b] border-b border-[#27272a] text-[10px] uppercase font-bold tracking-wider text-[#71717a]">
+                      <tr>
+                        <th className="py-3 px-4">Company / Brand</th>
+                        <th className="py-3 px-4">Placement</th>
+                        <th className="py-3 px-4">Slot</th>
+                        <th className="py-3 px-4 text-right">Lifetime Clicks</th>
+                        <th className="py-3 px-4">Status</th>
+                        <th className="py-3 px-4">Created Date</th>
+                        <th className="py-3 px-4">Expired / Removed Date</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#27272a]">
+                      {(analyticsData.history || [])
+                        .filter((item) => {
+                          if (historyPlacementFilter !== "ALL") {
+                            const p = (item.placement || "").toUpperCase();
+                            if (historyPlacementFilter === "MAP_RADAR" && !p.includes("MAP_RADAR") && p !== "BOTH") {
+                              return false;
+                            }
+                            if (historyPlacementFilter === "JOBS" && !p.includes("JOBS") && p !== "BOTH") {
+                              return false;
+                            }
+                          }
+                          if (historyStatusFilter !== "ALL") {
+                            if (historyStatusFilter === "ACTIVE" && item.status !== "ACTIVE") return false;
+                            if (historyStatusFilter === "REMOVED" && item.status !== "REMOVED" && item.rawStatus !== "CANCELLED") return false;
+                            if (historyStatusFilter === "EXPIRED" && item.status !== "EXPIRED") return false;
+                            if (historyStatusFilter === "DRAFT" && item.rawStatus !== "DRAFT") return false;
+                          }
+                          if (historySearchQuery.trim()) {
+                            const q = historySearchQuery.toLowerCase();
+                            const match =
+                              (item.companyName || "").toLowerCase().includes(q) ||
+                              (item.adTitle || "").toLowerCase().includes(q) ||
+                              (item.slot || "").toLowerCase().includes(q);
+                            if (!match) return false;
+                          }
+                          return true;
+                        })
+                        .map((item) => (
+                          <tr
+                            key={item.adId}
+                            className="hover:bg-[#18181b]/50 transition-colors"
+                          >
+                            <td className="py-3 px-4">
+                              <div>
+                                <p className="font-bold text-sm text-[#f4f4f5]">
+                                  {item.companyName}
+                                </p>
+                                <p className="text-[11px] text-[#71717a] truncate max-w-[240px]">
+                                  {item.adTitle}
+                                </p>
+                              </div>
+                            </td>
+
+                            <td className="py-3 px-4">
+                              <span className="px-2 py-0.5 rounded-md bg-[#18181b] border border-[#27272a] text-[10px] font-semibold text-[#f4f4f5] uppercase font-mono">
+                                {item.placement}
+                              </span>
+                            </td>
+
+                            <td className="py-3 px-4">
+                              <span className="px-2 py-0.5 rounded-md bg-indigo-500/15 border border-indigo-500/30 text-[10px] font-bold text-indigo-400 font-mono">
+                                {item.slot}
+                              </span>
+                            </td>
+
+                            <td className="py-3 px-4 text-right">
+                              <span className="font-black text-sm text-white font-mono">
+                                {item.totalClicks.toLocaleString()}
+                              </span>
+                            </td>
+
+                            <td className="py-3 px-4">
+                              <span
+                                className={cn(
+                                  "px-2 py-0.5 rounded-full text-[10px] font-bold uppercase",
+                                  item.status === "ACTIVE"
+                                    ? "bg-emerald-500/15 text-emerald-400 border border-emerald-500/30"
+                                    : item.status === "REMOVED"
+                                    ? "bg-rose-500/15 text-rose-400 border border-rose-500/30"
+                                    : item.status === "EXPIRED"
+                                    ? "bg-amber-500/15 text-amber-400 border border-amber-500/30"
+                                    : item.rawStatus === "DRAFT"
+                                    ? "bg-zinc-500/15 text-zinc-400 border border-zinc-500/30"
+                                    : "bg-blue-500/15 text-blue-400 border border-blue-500/30"
+                                )}
+                              >
+                                {item.status}
+                              </span>
+                            </td>
+
+                            <td className="py-3 px-4 font-mono text-[11px] text-[#d4d4d8]">
+                              {formatAdDateTime(item.createdAt)}
+                            </td>
+
+                            <td className="py-3 px-4 font-mono text-[11px] text-[#a1a1aa]">
+                              {item.isActive
+                                ? "—"
+                                : item.cancelledAt
+                                ? formatAdDateTime(item.cancelledAt)
+                                : "—"}
+                            </td>
+                          </tr>
+                        ))}
+
+                      {(!analyticsData.history || analyticsData.history.length === 0) && (
+                        <tr>
+                          <td colSpan={7} className="py-12 text-center text-xs text-[#71717a]">
+                            No advertising history records found.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </>
+          )}
         </div>
       )}
 
-      {!loading && (
-        <div className="space-y-10">
-          {/* ─────────────────────────────────────────────────────────────
-              SECTION 1: TOP ORDER (Top Slot 1, Top Slot 2)
-          ───────────────────────────────────────────────────────────── */}
-          <section className="space-y-4">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-indigo-500/15 text-indigo-400 border border-indigo-500/30">
-                  Top Order
-                </span>
-                <h2 className="text-sm font-bold text-[#f4f4f5]">Top Promotion Slots (2 Slots)</h2>
-              </div>
-              <span className="text-[11px] text-[#71717a]">Top-left & Top-right banner slots</span>
+      {/* ─────────────────────────────────────────────────────────────
+          TAB 2: PLACEMENTS & SLOTS MANAGEMENT (EXISTING LOGIC)
+      ───────────────────────────────────────────────────────────── */}
+      {activeTab === "slots" && (
+        <div className="space-y-10 animate-in fade-in duration-200">
+          {/* Loading Skeleton */}
+          {loading && (
+            <div className="flex flex-col items-center justify-center py-20 gap-3 text-[#71717a]">
+              <Loader2 className="w-6 h-6 animate-spin text-indigo-400" />
+              <p className="text-xs">Loading promotion slots...</p>
             </div>
+          )}
 
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              {topSlots.map((config) => {
-                const slotItem = slotsData[config.slot];
-                return (
-                  <SlotCard
-                    key={config.slot}
-                    config={config}
-                    slotItem={slotItem}
-                    onOpenCreate={() => handleOpenCreate(config.slot)}
-                    onOpenEdit={handleOpenEdit}
-                    onOpenPreview={handleOpenPreview}
-                    onPublish={(promo) => handlePublish(promo, false)}
-                    onOpenRemove={(promo) => {
-                      setPromoToRemove(promo);
-                      setRemoveModalOpen(true);
-                    }}
-                  />
-                );
-              })}
-            </div>
-          </section>
+          {!loading && (
+            <>
+              {/* ─────────────────────────────────────────────────────────────
+                  SECTION 1: TOP ORDER (Top Slot 1, Top Slot 2)
+              ───────────────────────────────────────────────────────────── */}
+              <section className="space-y-4">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-indigo-500/15 text-indigo-400 border border-indigo-500/30">
+                      Top Order
+                    </span>
+                    <h2 className="text-sm font-bold text-[#f4f4f5]">Top Promotion Slots (2 Slots)</h2>
+                  </div>
+                  <span className="text-[11px] text-[#71717a]">Top-left & Top-right banner slots</span>
+                </div>
 
-          {/* ─────────────────────────────────────────────────────────────
-              SECTION 2: BOTTOM ORDER (Bottom Slot 1, Bottom Slot 2, Bottom Slot 3)
-          ───────────────────────────────────────────────────────────── */}
-          <section className="space-y-4">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-amber-500/15 text-amber-400 border border-amber-500/30">
-                  Bottom Order
-                </span>
-                <h2 className="text-sm font-bold text-[#f4f4f5]">Bottom Promotion Slots (3 Slots)</h2>
-              </div>
-              <span className="text-[11px] text-[#71717a]">Bottom 3 compact advertiser slots</span>
-            </div>
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                  {topSlots.map((config) => {
+                    const slotItem = slotsData[config.slot];
+                    return (
+                      <SlotCard
+                        key={config.slot}
+                        config={config}
+                        slotItem={slotItem}
+                        onOpenCreate={() => handleOpenCreate(config.slot)}
+                        onOpenEdit={handleOpenEdit}
+                        onOpenPreview={handleOpenPreview}
+                        onPublish={(promo) => handlePublish(promo, false)}
+                        onOpenRemove={(promo) => {
+                          setPromoToRemove(promo);
+                          setRemoveModalOpen(true);
+                        }}
+                      />
+                    );
+                  })}
+                </div>
+              </section>
 
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-              {bottomSlots.map((config) => {
-                const slotItem = slotsData[config.slot];
-                return (
-                  <SlotCard
-                    key={config.slot}
-                    config={config}
-                    slotItem={slotItem}
-                    onOpenCreate={() => handleOpenCreate(config.slot)}
-                    onOpenEdit={handleOpenEdit}
-                    onOpenPreview={handleOpenPreview}
-                    onPublish={(promo) => handlePublish(promo, false)}
-                    onOpenRemove={(promo) => {
-                      setPromoToRemove(promo);
-                      setRemoveModalOpen(true);
-                    }}
-                  />
-                );
-              })}
-            </div>
-          </section>
+              {/* ─────────────────────────────────────────────────────────────
+                  SECTION 2: BOTTOM ORDER (Bottom Slot 1, Bottom Slot 2, Bottom Slot 3)
+              ───────────────────────────────────────────────────────────── */}
+              <section className="space-y-4">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-amber-500/15 text-amber-400 border border-amber-500/30">
+                      Bottom Order
+                    </span>
+                    <h2 className="text-sm font-bold text-[#f4f4f5]">Bottom Promotion Slots (3 Slots)</h2>
+                  </div>
+                  <span className="text-[11px] text-[#71717a]">Bottom 3 compact advertiser slots</span>
+                </div>
 
-          {/* ─────────────────────────────────────────────────────────────
-              SECTION 3: FIND JOBS PROMOTIONS (2 Dedicated Positions)
-          ───────────────────────────────────────────────────────────── */}
-          <section className="space-y-4 pt-6 border-t border-[#27272a]">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
-                  Find Jobs
-                </span>
-                <h2 className="text-sm font-bold text-[#f4f4f5]">Find Jobs Promotions (2 Dedicated Positions)</h2>
-              </div>
-              <span className="text-[11px] text-[#71717a]">Deterministic Position 1 and Position 2 brand cards rendered on Find Jobs</span>
-            </div>
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                  {bottomSlots.map((config) => {
+                    const slotItem = slotsData[config.slot];
+                    return (
+                      <SlotCard
+                        key={config.slot}
+                        config={config}
+                        slotItem={slotItem}
+                        onOpenCreate={() => handleOpenCreate(config.slot)}
+                        onOpenEdit={handleOpenEdit}
+                        onOpenPreview={handleOpenPreview}
+                        onPublish={(promo) => handlePublish(promo, false)}
+                        onOpenRemove={(promo) => {
+                          setPromoToRemove(promo);
+                          setRemoveModalOpen(true);
+                        }}
+                      />
+                    );
+                  })}
+                </div>
+              </section>
 
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              {FIND_JOBS_SLOT_CONFIGS.map((config) => {
-                const slotItem = slotsData[config.slot] || { live: null, drafts: [] };
-                return (
-                  <SlotCard
-                    key={config.slot}
-                    config={config}
-                    slotItem={slotItem}
-                    onOpenCreate={() => handleOpenCreate(config.slot)}
-                    onOpenEdit={handleOpenEdit}
-                    onOpenPreview={handleOpenPreview}
-                    onPublish={(promo) => handlePublish(promo, false)}
-                    onOpenRemove={(promo) => {
-                      setPromoToRemove(promo);
-                      setRemoveModalOpen(true);
-                    }}
-                  />
-                );
-              })}
-            </div>
-          </section>
+              {/* ─────────────────────────────────────────────────────────────
+                  SECTION 3: FIND JOBS PROMOTIONS (Position 1 & Position 2)
+              ───────────────────────────────────────────────────────────── */}
+              <section className="space-y-4 pt-4 border-t border-[#27272a]">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-blue-500/15 text-blue-400 border border-blue-500/30">
+                      Find Jobs Page
+                    </span>
+                    <h2 className="text-sm font-bold text-[#f4f4f5]">Find Jobs Promotions (2 Dedicated Positions)</h2>
+                  </div>
+                  <span className="text-[11px] text-[#71717a]">Sponsored brand cards on Find Jobs</span>
+                </div>
 
-          {/* ─────────────────────────────────────────────────────────────
-              UNASSIGNED DRAFTS SECTION (If Any)
-          ───────────────────────────────────────────────────────────── */}
-          {unassignedDrafts.length > 0 && (
-            <section className="space-y-3 pt-6 border-t border-[#27272a]">
-              <h3 className="text-xs font-bold text-[#a1a1aa] uppercase tracking-wider">
-                Unassigned Promotion Drafts ({unassignedDrafts.length})
-              </h3>
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-                {unassignedDrafts.map((draft) => (
-                  <div
-                    key={draft.id}
-                    className="p-3.5 rounded-xl bg-[#121214] border border-[#27272a] flex items-center justify-between gap-3"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-xs font-bold text-[#f4f4f5] truncate">{draft.companyName}</p>
-                      <p className="text-[10px] text-[#71717a] truncate">{draft.destinationUrl}</p>
-                    </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <button
-                        onClick={() => handleOpenEdit(draft)}
-                        className="px-2.5 py-1 rounded-lg bg-[#18181b] hover:bg-[#27272a] border border-[#27272a] text-[10px] font-semibold text-[#f4f4f5]"
-                      >
-                        Assign Slot
-                      </button>
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                  {FIND_JOBS_SLOT_CONFIGS.map((config) => {
+                    const slotItem = slotsData[config.slot] || { live: null, drafts: [] };
+                    return (
+                      <SlotCard
+                        key={config.slot}
+                        config={config}
+                        slotItem={slotItem}
+                        onOpenCreate={() => handleOpenCreate(config.slot)}
+                        onOpenEdit={handleOpenEdit}
+                        onOpenPreview={handleOpenPreview}
+                        onPublish={(promo) => handlePublish(promo, false)}
+                        onOpenRemove={(promo) => {
+                          setPromoToRemove(promo);
+                          setRemoveModalOpen(true);
+                        }}
+                      />
+                    );
+                  })}
+                </div>
+              </section>
+
+              {/* ─────────────────────────────────────────────────────────────
+                  SECTION 4: UNASSIGNED STAGED DRAFTS
+              ───────────────────────────────────────────────────────────── */}
+              {unassignedDrafts.length > 0 && (
+                <section className="space-y-4 pt-4 border-t border-[#27272a]">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-purple-500/15 text-purple-400 border border-purple-500/30">
+                        Unassigned
+                      </span>
+                      <h2 className="text-sm font-bold text-[#f4f4f5]">
+                        Unassigned Staged Drafts ({unassignedDrafts.length})
+                      </h2>
                     </div>
                   </div>
-                ))}
-              </div>
-            </section>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                    {unassignedDrafts.map((draft) => (
+                      <div
+                        key={draft.id}
+                        className="p-3.5 rounded-xl bg-[#121215] border border-[#27272a] flex items-center justify-between gap-3"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs font-bold text-[#f4f4f5] truncate">{draft.companyName}</p>
+                          <p className="text-[11px] text-[#71717a] truncate">{draft.adTitle}</p>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            onClick={() => handleOpenPreview(draft)}
+                            className="p-1.5 rounded-lg text-[#71717a] hover:text-[#f4f4f5] hover:bg-[#18181b]"
+                            title="Preview Draft"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            onClick={() => handleOpenEdit(draft)}
+                            className="p-1.5 rounded-lg text-[#71717a] hover:text-indigo-400 hover:bg-[#18181b]"
+                            title="Edit Draft"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
+            </>
           )}
         </div>
       )}

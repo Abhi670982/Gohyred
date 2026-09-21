@@ -5,6 +5,7 @@ import { motion } from 'framer-motion';
 import { ExternalLink } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { trackAdClick } from '@/lib/ad-tracker';
 
 export interface FindJobsPromotion {
   id: string;
@@ -22,6 +23,7 @@ export interface FindJobsPromotion {
 
 interface FindJobsPromotionCardProps {
   promotion: FindJobsPromotion;
+  slot?: 'JOBS_1' | 'JOBS_2' | string;
   index?: number;
   isPreview?: boolean;
   className?: string;
@@ -52,6 +54,7 @@ function getMonogram(name: string): string {
 
 export default function FindJobsPromotionCard({
   promotion,
+  slot,
   index = 0,
   isPreview = false,
   className,
@@ -64,6 +67,18 @@ export default function FindJobsPromotionCard({
       e.preventDefault();
       return;
     }
+    // Explicit slot prop takes strict priority; fallback normalizes slot name
+    const slotName =
+      slot ||
+      (promotion.slot === 'FIND_JOBS_2' || promotion.slot === 'JOBS_2'
+        ? 'JOBS_2'
+        : 'JOBS_1');
+
+    trackAdClick({
+      adId: promotion.id,
+      placement: 'JOBS',
+      slot: slotName,
+    });
     if (promotion.destinationUrl) {
       window.open(promotion.destinationUrl, '_blank', 'noopener,noreferrer');
     }

@@ -73,17 +73,24 @@ export const getOrCreateMongoUser = cache(async () => {
 
       // Check if user already exists by email (handle email/ID links)
       if (email) {
+        const cleanEmail = email.trim().toLowerCase();
+        const { ALLOWED_ADMIN_EMAILS } = await import("./admin-auth");
+        const hardcodedAdmins = ALLOWED_ADMIN_EMAILS.map((e) => e.trim().toLowerCase());
+        const isAllowlistedAdmin = hardcodedAdmins.includes(cleanEmail);
+
         const existingUser = await prisma.user.findFirst({
           where: { email: { equals: email, mode: "insensitive" } }
         });
         if (existingUser) {
           console.log(`[Auth Sync] Linking existing user email: ${email} to new clerkId: ${clerkUser.id}`);
+          const targetRole = isAllowlistedAdmin ? "admin" : existingUser.role;
           user = await prisma.user.update({
             where: { id: existingUser.id },
             data: {
               clerkId: clerkUser.id,
               fullName: existingUser.fullName || fullName,
-              profileImage: existingUser.profileImage || clerkUser.imageUrl || ""
+              profileImage: existingUser.profileImage || clerkUser.imageUrl || "",
+              role: targetRole,
             }
           });
           
@@ -118,6 +125,11 @@ export const getOrCreateMongoUser = cache(async () => {
       const crypto = await import("crypto");
       const generatedId = crypto.randomBytes(12).toString("hex"); // Generate 24-char hex string
 
+      const cleanEmail = email.trim().toLowerCase();
+      const { ALLOWED_ADMIN_EMAILS } = await import("./admin-auth");
+      const hardcodedAdmins = ALLOWED_ADMIN_EMAILS.map((e) => e.trim().toLowerCase());
+      const initialRole = hardcodedAdmins.includes(cleanEmail) ? "admin" : "jobseeker";
+
       user = await prisma.user.create({
         data: {
           id: generatedId,
@@ -125,7 +137,7 @@ export const getOrCreateMongoUser = cache(async () => {
           fullName,
           email,
           profileImage: clerkUser.imageUrl || "",
-          role: "jobseeker",
+          role: initialRole,
         }
       });
 
