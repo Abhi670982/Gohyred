@@ -400,6 +400,54 @@ model ContactMessage {
   @@map("contact_messages")
 }
 
+enum TeamApplicationStatus {
+  NEW
+  REVIEWING
+  SHORTLISTED
+  REJECTED
+  HIRED
+}
+
+// ─── Join Our Team ────────────────────────────────────────────────────────
+// Public careers application submitted from /join-the-team. Admin-managed via
+// /admin/team-applications. Resumes are stored via the existing Cloudinary
+// infrastructure (randomized public_id, never linked publicly); only the
+// secure reference is persisted here.
+
+model TeamApplication {
+  id             String                @id @default(uuid())
+  fullName       String
+  email          String
+  phone          String
+  /// Selected primary role (see TEAM_ROLES in src/lib/team-application-validation.ts)
+  role           String
+  college        String
+  course         String
+  graduationYear Int
+  /// Optional fields
+  location       String?
+  linkedinUrl    String?
+  githubUrl      String?
+  portfolioUrl   String?
+  experience     String?
+  introduction   String?
+  /// Secure resume reference — randomized Cloudinary public_id + URL + original
+  /// filename. Never an arbitrary client-controlled URL.
+  resumeUrl      String?
+  resumePublicId String?
+  resumeFileName String?
+  /// Admin-only state (never accepted from the public form)
+  status         TeamApplicationStatus   @default(NEW)
+  adminNotes     String?
+  createdAt      DateTime                @default(now())
+  updatedAt      DateTime                @updatedAt
+
+  @@index([status, createdAt(sort: Desc)])
+  @@index([email, createdAt(sort: Desc)])
+  @@index([role, status])
+  @@map("team_applications")
+}
+
 model AboutTeamMember {
   id          String   @id @default(uuid())
   name        String

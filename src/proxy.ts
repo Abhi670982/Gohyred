@@ -52,6 +52,8 @@ const isPublicRoute = createRouteMatcher([
   "/auth/forgot-password(.*)",
   "/sso-callback(.*)",
   "/api/webhooks(.*)",
+  "/api/join-the-team(.*)",
+  "/api/team-applications(.*)",
   "/api/jobs(.*)",
   "/api/portal-jobs(.*)",
   "/api/proxy-image(.*)",
