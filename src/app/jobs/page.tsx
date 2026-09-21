@@ -1393,22 +1393,20 @@ export default function JobsPage() {
             </p>
           </div>
 
-          {/* Mobile: compact premium CTA row */}
+          {/* Mobile: compact right-aligned CTA — same visual weight as the
+              job-card Apply button (h-7 px-3 gradient), never full-width */}
           <button
             type="button"
             onClick={handleAISearch}
             disabled={loading || !user || matching}
-            className="lg:hidden group flex w-full items-center justify-between rounded-xl border border-primary/20 bg-gradient-to-r from-primary/[0.07] via-card/90 to-primary/[0.04] px-3 h-10 shadow-sm transition-colors hover:border-primary/40 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 disabled:opacity-60"
+            className="lg:hidden self-end inline-flex items-center gap-1.5 h-7 px-3 text-xs font-semibold rounded-lg gradient-brand text-white shadow-sm transition-opacity hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 disabled:opacity-60 shrink-0"
           >
-            <span className="flex items-center gap-2 min-w-0">
-              <Target className="w-4 h-4 text-primary shrink-0" />
-              <span className="text-[13px] font-semibold text-foreground truncate">Match My Skills</span>
-            </span>
             {matching ? (
-              <Loader2 className="w-4 h-4 animate-spin text-primary shrink-0" />
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
             ) : (
-              <ArrowRight className="w-4 h-4 text-primary transition-transform group-hover:translate-x-0.5 shrink-0" />
+              <Target className="w-3.5 h-3.5" />
             )}
+            {matching ? 'Matching…' : 'Match My Skills'}
           </button>
           {skillWarning && (
             <p className="text-red-500 text-[11px] font-semibold lg:hidden">

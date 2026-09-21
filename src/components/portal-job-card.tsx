@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { motion } from 'framer-motion';
-import { MapPin, Clock, Building2, Wifi } from 'lucide-react';
+import { MapPin, Clock, Building2, Wifi, ArrowRight } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -325,15 +325,19 @@ export default function PortalJobCard({
               )}
             </div>
 
-            {/* Company · location · posted — one subtle scan line */}
-            <div className="mt-0.5 flex items-center gap-x-1.5 gap-y-0.5 flex-wrap text-xs text-muted-foreground leading-5">
+            {/* Company line, then Location · Posted Time. Mobile keeps the
+                single inline scan line (unchanged); desktop wraps location+time
+                onto their own row aligned under the text column (reference). */}
+            <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground leading-5">
               <span className="inline-flex items-center gap-1 min-w-0">
                 <Building2 className="w-3 h-3 flex-shrink-0" />
                 <span className="truncate max-w-[160px] sm:max-w-[200px]">{job.company || 'Unknown Company'}</span>
               </span>
+              {(job.location || postedStr) && (
+              <span className="inline-flex items-center gap-x-1.5 sm:basis-full sm:pl-[52px]">
               {job.location && (
                 <>
-                  <span aria-hidden="true" className="text-border">·</span>
+                  <span aria-hidden="true" className="text-border sm:hidden">·</span>
                   <span className="inline-flex items-center gap-1 min-w-0">
                     <MapPin className="w-3 h-3 flex-shrink-0" />
                     <span className="truncate max-w-[160px]">{job.location}</span>
@@ -342,12 +346,14 @@ export default function PortalJobCard({
               )}
               {postedStr && (
                 <>
-                  <span aria-hidden="true" className="text-border">·</span>
+                  <span aria-hidden="true" className={cn('text-border', !job.location && 'sm:hidden')}>·</span>
                   <span className="inline-flex items-center gap-1 flex-shrink-0">
                     <Clock className="w-3 h-3" />
                     {postedStr}
                   </span>
                 </>
+              )}
+              </span>
               )}
             </div>
           </div>
@@ -377,17 +383,17 @@ export default function PortalJobCard({
         {/* Row 2: metadata chips + source + Apply */}
         <div className="mt-3 flex items-center justify-between gap-3">
           <div className="flex items-center gap-1.5 flex-wrap min-w-0">
-            {job.isRemote && (
-              <Badge variant="secondary" className="bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20 rounded-md text-[11px] h-5 px-1.5 gap-1 font-medium">
-                <Wifi className="w-3 h-3" />
-                Remote
-              </Badge>
-            )}
             {job.employmentType && (
               <Badge variant="secondary" className="rounded-md text-[11px] h-5 px-1.5 font-medium capitalize truncate max-w-[120px]">{job.employmentType}</Badge>
             )}
             {job.experienceLevel && (
               <Badge variant="secondary" className="rounded-md text-[11px] h-5 px-1.5 font-medium capitalize truncate max-w-[120px]">{job.experienceLevel}</Badge>
+            )}
+            {job.isRemote && (
+              <Badge variant="secondary" className="bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20 rounded-md text-[11px] h-5 px-1.5 gap-1 font-medium">
+                <Wifi className="w-3 h-3" />
+                Remote
+              </Badge>
             )}
             {job.salaryText && job.salaryText !== 'Not disclosed' && (
               <span className="text-[11px] font-semibold text-foreground">{job.salaryText}</span>
@@ -403,6 +409,7 @@ export default function PortalJobCard({
             className="h-7 px-3 text-xs font-semibold rounded-lg gradient-brand text-white border-0 hover:opacity-90 transition-opacity shrink-0 shadow-sm"
           >
             Apply
+            <ArrowRight className="hidden sm:inline-block w-3 h-3 ml-0.5" />
           </Button>
         </div>
       </div>
