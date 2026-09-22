@@ -149,22 +149,25 @@ export default function StartupRadarShowcase() {
           >
             <div className="relative h-full rounded-3xl border border-border/80 dark:border-zinc-800/80 bg-card/70 dark:bg-zinc-950/70 backdrop-blur-xl p-5 sm:p-7 shadow-2xl overflow-hidden flex flex-col justify-between gap-5">
               {/* Card Header */}
-              <div className="flex items-center justify-between pb-4 border-b border-border/60 relative z-10">
-                <div className="flex items-center gap-3">
+              <div className="flex items-center justify-between gap-3 pb-4 border-b border-border/60 relative z-10">
+                <div className="flex items-center gap-3 min-w-0">
                   <div className="w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-500 flex items-center justify-center font-bold shrink-0">
                     <MapPin className="w-5 h-5" />
                   </div>
-                  <div>
-                    <h4 className="font-bold text-sm sm:text-base text-foreground">
+                  <div className="min-w-0">
+                    <h4 className="font-bold text-sm sm:text-base text-foreground truncate">
                       Delhi NCR startup radar
                     </h4>
                     <p className="text-xs text-muted-foreground flex items-center gap-1.5 mt-0.5">
-                      <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                      Live verified startup database
+                      <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
+                      <span className="truncate">Live verified startup database</span>
                     </p>
                   </div>
                 </div>
-                <Badge variant="outline" className="bg-primary/5 border-primary/25 text-primary text-xs font-semibold px-2.5 py-1">
+                <Badge
+                  variant="outline"
+                  className="bg-primary/5 border-primary/25 text-primary text-xs font-semibold px-2.5 py-1 shrink-0 inline-flex items-center justify-center text-center leading-none whitespace-nowrap"
+                >
                   Active hubs
                 </Badge>
               </div>

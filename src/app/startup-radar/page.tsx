@@ -30,7 +30,14 @@ const FAQS = [
   },
 ];
 
-export default async function StartupRadarPage() {
+interface StartupRadarPageProps {
+  searchParams?: Promise<{ [key: string]: string | string[] | undefined }>;
+}
+
+export default async function StartupRadarPage({ searchParams }: StartupRadarPageProps) {
+  const resolvedSearchParams = searchParams ? await searchParams : {};
+  const viewParam = typeof resolvedSearchParams.view === 'string' ? resolvedSearchParams.view : undefined;
+  const initialViewMode = viewParam === 'grid' ? 'grid' : 'map';
   const startups = await getPublicStartupsDataset();
 
   // Structured Data (Schema.org ItemList + FAQPage)
@@ -91,7 +98,7 @@ export default async function StartupRadarPage() {
       </div>
 
       {/* ─── Client Interactive Full-Screen Map & Grid Application ─────── */}
-      <StartupRadarClient initialStartups={startups} />
+      <StartupRadarClient initialStartups={startups} initialViewMode={initialViewMode} />
     </>
   );
 }

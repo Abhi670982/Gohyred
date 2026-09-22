@@ -6,7 +6,7 @@
 
 import {
   Search, Clock, MonitorSmartphone, GraduationCap, ShieldCheck,
-  BarChart3, FileCheck, Radar, RefreshCw, Briefcase,
+  BarChart3, FileSearch, Radar, RefreshCw, Briefcase,
   UserCircle, Home,
 } from 'lucide-react';
 import type { ElementType } from 'react';
@@ -44,7 +44,7 @@ export const JOB_SOURCES: { key: string; label: string }[] = [
 export const BEYOND_SEARCH: CardItem[] = [
   { icon: Radar, title: 'Startup Radar',              description: 'Discover promising startups, explore regional tech corridors, and apply directly to hiring companies.', href: '/features/startup-radar' },
   { icon: BarChart3, title: 'Dashboard Analytics',     description: 'Track your plan usage, monitor job view activity, and gain insights with AI resume intelligence.', href: '/features/dashboard-analytics' },
-  { icon: FileCheck, title: 'AI Resume Optimization',  description: 'Improve your resume with AI-powered recommendations and ATS-focused guidance.', href: '/features/ai-resume-optimization' },
+  { icon: FileSearch, title: 'AI Resume Optimization',  description: 'Improve your resume with AI-powered recommendations and ATS-focused guidance.', href: '/features/ai-resume-optimization' },
 ];
 
 export const WHO_ITS_FOR: CardItem[] = [
