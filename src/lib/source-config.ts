@@ -87,7 +87,14 @@ export const SOURCE_CONFIG: Record<string, SourceConfig> = {
     logo: '/logos/adzunalogo.png',
     logoRender: 'chip',
   },
-  jooble: { id: 'jooble', label: 'Jooble' },
+  jooble: {
+    id: 'jooble',
+    label: 'Jooble',
+    logo: '/logos/jooble.svg',
+    logoRender: 'fill',
+    tintBg: 'bg-blue-600/10',
+    tintText: 'text-blue-700 dark:text-blue-400',
+  },
 };
 
 const SOURCE_ALIASES: Record<string, string> = {
