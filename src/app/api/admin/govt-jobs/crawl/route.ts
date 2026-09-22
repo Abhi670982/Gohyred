@@ -9,6 +9,137 @@ const supabaseServiceKey = process.env.GOV_SUPABASE_SERVICE_ROLE_KEY || '';
 
 const supabaseAdmin = createClient(supabaseUrl, supabaseServiceKey);
 
+interface CleanTable {
+  title?: string;
+  headers: string[];
+  rows: string[][];
+  isWide: boolean;
+}
+
+function isJunkTable(rows: string[][]): boolean {
+  if (!rows || rows.length === 0) return true;
+  const flatText = rows.map(r => r.join(' ')).join(' ').toLowerCase();
+  if (flatText.includes('name of post') && flatText.includes('post date')) return true;
+  if (rows.length <= 2 && (flatText.includes('apply online') || flatText.includes('official website') || flatText.includes('click here') || flatText.includes('useful important links') || flatText.includes('how to fill') || flatText.includes('telegram') || flatText.includes('whatsapp') || flatText.includes('download mobile app'))) return true;
+  return false;
+}
+
+function sanitizeAndSplitTableRows(rawRows: string[][], defaultTitle?: string): CleanTable[] {
+  if (!Array.isArray(rawRows) || rawRows.length === 0) return [];
+
+  const validRows = rawRows.filter(row => {
+    if (!Array.isArray(row) || row.length === 0) return false;
+    if (row.length > 25) return false;
+    const joined = row.join(' ');
+    if (joined.length > 300 && (joined.includes('Subject') && joined.includes('UR') && joined.includes('Total'))) return false;
+    if (row.length === 1 && joined.length > 100 && joined.includes('\n\n')) return false;
+    return true;
+  });
+
+  if (validRows.length === 0) return [];
+  if (isJunkTable(validRows)) return [];
+
+  const tables: CleanTable[] = [];
+  let currentTitle = defaultTitle;
+  let currentGroup: string[][] = [];
+  let currentCols = 0;
+
+  for (let i = 0; i < validRows.length; i++) {
+    const row = validRows[i];
+
+    if (row.length === 1 && row[0].length > 5 && !row[0].includes('http')) {
+      if (currentGroup.length > 0) {
+        if (!isJunkTable(currentGroup) && currentGroup.length > 1) {
+          tables.push({
+            title: currentTitle,
+            headers: currentGroup[0],
+            rows: currentGroup.slice(1),
+            isWide: currentGroup[0].length > 4
+          });
+        }
+        currentGroup = [];
+      }
+      currentTitle = row[0];
+      currentCols = 0;
+      continue;
+    }
+
+    const rowText = row.map(c => c.toLowerCase().trim());
+    const isHeaderRow = rowText.some(c => 
+      c === 'post name' || c === 'subject' || c === 'category' || 
+      c === 'ur' || c === 'class' || c === 'trade name' || c === 'total' || c === 'total post'
+    );
+
+    if (currentGroup.length === 0) {
+      currentGroup.push(row);
+      currentCols = row.length;
+    } else {
+      if (row.length !== currentCols || (isHeaderRow && currentGroup.length >= 2)) {
+        if (!isJunkTable(currentGroup) && currentGroup.length > 1) {
+          tables.push({
+            title: currentTitle,
+            headers: currentGroup[0],
+            rows: currentGroup.slice(1),
+            isWide: currentGroup[0].length > 4
+          });
+        }
+        currentGroup = [row];
+        currentCols = row.length;
+        if (isHeaderRow && rowText.includes('subject')) {
+          currentTitle = 'Subject Wise Vacancy Details';
+        } else if (!currentTitle || currentTitle === defaultTitle) {
+          currentTitle = defaultTitle;
+        }
+      } else {
+        currentGroup.push(row);
+      }
+    }
+  }
+
+  if (currentGroup.length > 0 && !isJunkTable(currentGroup) && currentGroup.length > 1) {
+    tables.push({
+      title: currentTitle,
+      headers: currentGroup[0],
+      rows: currentGroup.slice(1),
+      isWide: currentGroup[0].length > 4
+    });
+  }
+
+  return tables;
+}
+
+function processJobTables(ej: any): CleanTable[] {
+  const allTables: CleanTable[] = [];
+
+  if (ej.vacancy_table?.length) {
+    allTables.push(...sanitizeAndSplitTableRows(ej.vacancy_table, 'Vacancy Details'));
+  }
+  if (ej.category_table?.length) {
+    allTables.push(...sanitizeAndSplitTableRows(ej.category_table, 'Category Wise Vacancy Details'));
+  }
+  if (Array.isArray(ej.extra_tables)) {
+    ej.extra_tables.forEach((et: any) => {
+      allTables.push(...sanitizeAndSplitTableRows(et.data, et.title));
+    });
+  }
+
+  const uniqueTables: CleanTable[] = [];
+  for (const t of allTables) {
+    if (!t.headers || t.headers.length === 0 || !t.rows || t.rows.length === 0) continue;
+    const headerKey = t.headers.join('|').toLowerCase();
+    const firstRowKey = t.rows[0]?.join('|').toLowerCase() || '';
+    const isDup = uniqueTables.some(u => 
+      u.headers.join('|').toLowerCase() === headerKey && 
+      (u.rows[0]?.join('|').toLowerCase() === firstRowKey)
+    );
+    if (!isDup) {
+      uniqueTables.push(t);
+    }
+  }
+
+  return uniqueTables;
+}
+
 export async function POST(request: Request) {
   try {
     const admin = await verifyAdmin();
@@ -24,8 +155,8 @@ export async function POST(request: Request) {
     const { data: orgData } = await supabaseAdmin
       .from('organizations')
       .select('id')
-      .eq('name', 'Sarkari Result')
-      .single();
+      .eq('name', 'Gohyred')
+      .maybeSingle();
 
     if (orgData) {
       orgId = orgData.id;
@@ -33,9 +164,9 @@ export async function POST(request: Request) {
       const { data: newOrg } = await supabaseAdmin
         .from('organizations')
         .insert({
-          name: 'Sarkari Result',
-          short_name: 'SR',
-          website: 'https://www.sarkariresult.com/',
+          name: 'Gohyred',
+          short_name: 'Gohyred',
+          website: 'https://gohyred.com/',
           type: 'other'
         })
         .select('id')
@@ -262,7 +393,7 @@ export async function POST(request: Request) {
                     const label = $d(cols[0]).text().trim();
                     let url = $d(cols[cols.length-1]).find('a').attr('href');
                     
-                    if (label && url && !url.includes('youtube.com') && !url.includes('t.me') && !label.toLowerCase().includes('join sarkari') && !url.includes('sarkariresult.tools') && !url.includes('sarkariresult.com') && !label.toLowerCase().includes('resizer') && !label.toLowerCase().includes('photo') && !label.toLowerCase().includes('video')) {
+                    if (label && url && !url.includes('youtube.com') && !url.includes('t.me') && !label.toLowerCase().includes('join sarkari') && !url.includes('sarkariresult.tools') && !url.includes('sarkariresult.com') && !label.toLowerCase().includes('resizer') && !label.toLowerCase().includes('photo') && !label.toLowerCase().includes('video') && !label.toLowerCase().includes('android app')) {
                         extracted_json.important_links.push({ label, url });
                         
                         if (!applyUrl && (label.toLowerCase().includes('apply') || label.toLowerCase().includes('registration') || label.toLowerCase().includes('counselling') || label.toLowerCase().includes('form'))) {
@@ -309,7 +440,7 @@ export async function POST(request: Request) {
                 const rowText = $d(row).text().trim().toLowerCase();
                 
                 // If we see typical layout text, break out of table mode
-                if (rowText.includes('useful important links') || rowText.includes('sarkari result android app') || rowText.includes('click here') || rowText.includes('telegram') || rowText.includes('resizer') || rowText.includes('how to fill') || rowText.includes('video') || rowText.includes('interested candidates can read') || rowText.includes('apple ios app')) {
+                if (rowText.includes('useful important links') || rowText.includes('sarkari result android app') || rowText.includes('click here') || rowText.includes('telegram') || rowText.includes('resizer') || rowText.includes('how to fill') || rowText.includes('video') || rowText.includes('interested candidates can read') || rowText.includes('apple ios app') || rowText.includes('important information') || rowText.includes('before filling')) {
                     inVacancyTable = false;
                     inCategoryTable = false;
                     if (currentExtraTable) extracted_json.extra_tables.push(currentExtraTable);
@@ -318,14 +449,14 @@ export async function POST(request: Request) {
                 }
 
                 const rowData: string[] = [];
-                $d(row).find('th, td').each((_, cell) => {
-                    const text = sanitizeText($d(cell).text().trim());
+                $d(row).children('th, td').each((_, cell) => {
+                    const text = sanitizeText($d(cell).clone().find('table').remove().end().text().trim());
                     if (text && !text.includes('Important Dates') && !text.includes('Application Fee') && !text.includes('Age Limit')) {
                         rowData.push(text);
                     }
                 });
 
-                if (rowData.length === 0) return;
+                if (rowData.length === 0 || rowData.length > 25) return;
 
                 if ($d(row).find('h3, b, strong').text().includes('Important Dates')) return;
 
@@ -396,6 +527,34 @@ export async function POST(request: Request) {
         });
         
         extracted_json.extra_tables = extracted_json.extra_tables.filter((t: any) => t.data.length > 0);
+
+        // Sanitize and normalize tables before persisting to database
+        const cleanedTables = processJobTables(extracted_json);
+        if (cleanedTables.length > 0) {
+          let newVacancy: string[][] = [];
+          let newCategory: string[][] = [];
+          const newExtra: { title: string; data: string[][] }[] = [];
+
+          cleanedTables.forEach((t, idx) => {
+            const normalizedRows = t.rows.map(r => t.headers.map((_, cIdx) => r[cIdx] || ''));
+            const tableData = [t.headers, ...normalizedRows];
+
+            if (idx === 0) {
+              newVacancy = tableData;
+            } else if (idx === 1 && (t.title?.includes('Category') || t.title?.includes('Subject') || t.headers.length > 4)) {
+              newCategory = tableData;
+            } else {
+              newExtra.push({
+                title: t.title || `Details Table ${idx + 1}`,
+                data: tableData
+              });
+            }
+          });
+
+          extracted_json.vacancy_table = newVacancy;
+          extracted_json.category_table = newCategory;
+          extracted_json.extra_tables = newExtra;
+        }
 
         // Check if job exists by source_hash
         const { data: existingJobByHash } = await supabaseAdmin

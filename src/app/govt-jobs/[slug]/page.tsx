@@ -45,6 +45,142 @@ function sanitizeGovData(obj: any, keyName?: string): any {
   return obj;
 }
 
+interface CleanTable {
+  title?: string;
+  headers: string[];
+  rows: string[][];
+  isWide: boolean;
+}
+
+function isJunkTable(rows: string[][]): boolean {
+  if (!rows || rows.length === 0) return true;
+  const flatText = rows.map(r => r.join(' ')).join(' ').toLowerCase();
+  if (flatText.includes('name of post') && flatText.includes('post date')) return true;
+  if (rows.length <= 2 && (flatText.includes('apply online') || flatText.includes('official website') || flatText.includes('click here') || flatText.includes('useful important links') || flatText.includes('how to fill') || flatText.includes('telegram') || flatText.includes('whatsapp') || flatText.includes('download mobile app'))) return true;
+  return false;
+}
+
+function sanitizeAndSplitTableRows(rawRows: string[][], defaultTitle?: string): CleanTable[] {
+  if (!Array.isArray(rawRows) || rawRows.length === 0) return [];
+
+  const validRows = rawRows.filter(row => {
+    if (!Array.isArray(row) || row.length === 0) return false;
+    // Reject scraped nested table blobs or giant rows
+    if (row.length > 25) return false;
+    const joined = row.join(' ');
+    if (joined.length > 300 && (joined.includes('Subject') && joined.includes('UR') && joined.includes('Total'))) return false;
+    if (row.length === 1 && joined.length > 100 && joined.includes('\n\n')) return false;
+    return true;
+  });
+
+  if (validRows.length === 0) return [];
+  if (isJunkTable(validRows)) return [];
+
+  const tables: CleanTable[] = [];
+  let currentTitle = defaultTitle;
+  let currentGroup: string[][] = [];
+  let currentCols = 0;
+
+  for (let i = 0; i < validRows.length; i++) {
+    const row = validRows[i];
+
+    // Detect section title row (single cell with descriptive text)
+    if (row.length === 1 && row[0].length > 5 && !row[0].includes('http')) {
+      if (currentGroup.length > 0) {
+        if (!isJunkTable(currentGroup) && currentGroup.length > 1) {
+          tables.push({
+            title: currentTitle,
+            headers: currentGroup[0],
+            rows: currentGroup.slice(1),
+            isWide: currentGroup[0].length > 4
+          });
+        }
+        currentGroup = [];
+      }
+      currentTitle = row[0];
+      currentCols = 0;
+      continue;
+    }
+
+    const rowText = row.map(c => c.toLowerCase().trim());
+    const isHeaderRow = rowText.some(c => 
+      c === 'post name' || c === 'subject' || c === 'category' || 
+      c === 'ur' || c === 'class' || c === 'trade name' || c === 'total' || c === 'total post'
+    );
+
+    if (currentGroup.length === 0) {
+      currentGroup.push(row);
+      currentCols = row.length;
+    } else {
+      // Split when column count changes or when a clear new header row is encountered
+      if (row.length !== currentCols || (isHeaderRow && currentGroup.length >= 2)) {
+        if (!isJunkTable(currentGroup) && currentGroup.length > 1) {
+          tables.push({
+            title: currentTitle,
+            headers: currentGroup[0],
+            rows: currentGroup.slice(1),
+            isWide: currentGroup[0].length > 4
+          });
+        }
+        currentGroup = [row];
+        currentCols = row.length;
+        if (isHeaderRow && rowText.includes('subject')) {
+          currentTitle = 'Subject Wise Vacancy Details';
+        } else if (!currentTitle || currentTitle === defaultTitle) {
+          currentTitle = defaultTitle;
+        }
+      } else {
+        currentGroup.push(row);
+      }
+    }
+  }
+
+  if (currentGroup.length > 0 && !isJunkTable(currentGroup) && currentGroup.length > 1) {
+    tables.push({
+      title: currentTitle,
+      headers: currentGroup[0],
+      rows: currentGroup.slice(1),
+      isWide: currentGroup[0].length > 4
+    });
+  }
+
+  return tables;
+}
+
+function processJobTables(job: any): CleanTable[] {
+  const ej = job.extracted_json || {};
+  const allTables: CleanTable[] = [];
+
+  if (ej.vacancy_table?.length) {
+    allTables.push(...sanitizeAndSplitTableRows(ej.vacancy_table, 'Vacancy Details'));
+  }
+  if (ej.category_table?.length) {
+    allTables.push(...sanitizeAndSplitTableRows(ej.category_table, 'Category Wise Vacancy Details'));
+  }
+  if (Array.isArray(ej.extra_tables)) {
+    ej.extra_tables.forEach((et: any) => {
+      allTables.push(...sanitizeAndSplitTableRows(et.data, et.title));
+    });
+  }
+
+  // Deduplicate tables (e.g. if category table appears both in extra_tables and vacancy_table)
+  const uniqueTables: CleanTable[] = [];
+  for (const t of allTables) {
+    if (!t.headers || t.headers.length === 0 || !t.rows || t.rows.length === 0) continue;
+    const headerKey = t.headers.join('|').toLowerCase();
+    const firstRowKey = t.rows[0]?.join('|').toLowerCase() || '';
+    const isDup = uniqueTables.some(u => 
+      u.headers.join('|').toLowerCase() === headerKey && 
+      (u.rows[0]?.join('|').toLowerCase() === firstRowKey)
+    );
+    if (!isDup) {
+      uniqueTables.push(t);
+    }
+  }
+
+  return uniqueTables;
+}
+
 type Props = {
   params: Promise<{ slug: string }>;
 };
@@ -59,31 +195,28 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     const cached = await redis.get(cacheKey);
     if (cached) {
       const data = JSON.parse(cached);
-      const safeOrgName = data.organization_name === 'Sarkari Result' ? 'Gohyred' : data.organization_name;
       return {
-        title: `${data.title} | ${safeOrgName} | Gohyred Govt Jobs`,
-        description: `Official government job notification for ${data.title} at ${safeOrgName}.`,
+        title: `${data.title} | Gohyred Govt Jobs`,
+        description: `Official government job notification for ${data.title} on Gohyred.`,
       };
     }
   }
 
-  const { data } = await govPublicClient
-    .from('job_postings')
-    .select('title, organization_name')
-    .eq('id', slug)
-    .single();
+  const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(slug);
+  const query = govPublicClient.from('job_postings').select('title');
+  const { data } = isUuid 
+    ? await query.eq('id', slug).maybeSingle()
+    : await query.eq('slug', slug).maybeSingle();
 
-  if (!data) return { title: 'Job Not Found | Gohyred' };
-
-  const safeOrgName = data.organization_name === 'Sarkari Result' ? 'Gohyred' : data.organization_name;
+  if (!data) return { title: 'Government Job | Gohyred' };
 
   if (redis) {
     await redis.set(cacheKey, JSON.stringify(data), "EX", 86400); // cache for 24h
   }
 
   return {
-    title: `${data.title} | ${safeOrgName} | Gohyred Govt Jobs`,
-    description: `Official government job notification for ${data.title} at ${safeOrgName}.`,
+    title: `${data.title} | Gohyred Govt Jobs`,
+    description: `Official government job notification for ${data.title} on Gohyred.`,
   };
 }
 
@@ -102,11 +235,11 @@ export default async function GovtJobDetailPage({ params }: Props) {
   }
 
   if (!job) {
-    const { data, error } = await govPublicClient
-      .from('job_postings')
-      .select('*')
-      .eq('id', slug)
-      .single();
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(slug);
+    const query = govPublicClient.from('job_postings').select('*');
+    const { data, error } = isUuid 
+      ? await query.eq('id', slug).maybeSingle()
+      : await query.eq('slug', slug).maybeSingle();
 
     if (error || !data) {
       notFound();
@@ -120,6 +253,7 @@ export default async function GovtJobDetailPage({ params }: Props) {
 
   // Sanitize all data to remove competitor brand names before rendering
   const safeJob = sanitizeGovData(job);
+  const cleanTables = processJobTables(safeJob);
 
   return (
     <div className="min-h-screen bg-background">
@@ -256,76 +390,98 @@ export default async function GovtJobDetailPage({ params }: Props) {
                 </div>
               )}
 
-              {safeJob.extracted_json && (safeJob.extracted_json as any).vacancy_table && (safeJob.extracted_json as any).vacancy_table.length > 0 && (
-                <div className="mb-8 bg-card border rounded-2xl p-6 shadow-sm overflow-x-auto">
-                  <h3 className="m-0 mb-4 text-lg font-bold">Vacancy Details</h3>
-                  <div className="w-full overflow-x-auto pb-4">
-                    <table className="w-full text-sm text-left">
-                      <thead className="bg-primary/5 text-primary whitespace-nowrap">
-                        <tr>
-                          {((safeJob.extracted_json as any).vacancy_table[0] as string[]).map((col: string, i: number) => (
-                            <th key={i} className="px-4 py-3 font-semibold rounded-t-lg">{col}</th>
-                          ))}
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-border/50">
-                        {((safeJob.extracted_json as any).vacancy_table as string[][]).slice(1).map((row, i) => (
-                          <tr key={i} className="hover:bg-muted/30 transition-colors">
-                            {row.map((cell, j) => (
-                              <td key={j} className="px-4 py-3 min-w-[200px] align-top leading-relaxed">{cell}</td>
-                            ))}
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
+              {cleanTables.map((tbl, tblIdx) => {
+                const isCompact = tbl.headers.length <= 4;
+                return (
+                  <div key={tblIdx} className="mb-8 bg-card border rounded-2xl p-4 sm:p-6 shadow-sm overflow-hidden">
+                    {tbl.title && (
+                      <h3 className="m-0 mb-4 text-lg font-bold text-foreground flex items-center gap-2">
+                        <span className="w-2.5 h-2.5 rounded-full bg-primary inline-block"></span>
+                        {tbl.title}
+                      </h3>
+                    )}
+                    <div className="w-full overflow-x-auto pb-2">
+                      <table className="w-full text-sm border-collapse border border-border/60 table-auto">
+                        <thead className="bg-primary/10 text-primary font-bold">
+                          <tr>
+                            {tbl.headers.map((col, cIdx) => {
+                              const headerLower = col.toLowerCase().trim();
+                              const isEligibility = headerLower.includes('eligibility') || headerLower.includes('qualification') || headerLower.includes('criteria');
+                              const isPost = cIdx === 0 || headerLower.includes('post') || headerLower.includes('subject');
 
-              {safeJob.extracted_json && (safeJob.extracted_json as any).category_table && (safeJob.extracted_json as any).category_table.length > 0 && (
-                <div className="mb-8 bg-card border rounded-2xl p-6 shadow-sm overflow-x-auto">
-                  <h3 className="m-0 mb-4 text-lg font-bold">Category Wise Vacancy Details</h3>
-                  <div className="w-full overflow-x-auto pb-4">
-                    <table className="w-full text-sm text-left">
-                      <thead className="bg-primary/5 text-primary whitespace-nowrap">
-                        <tr>
-                          {((safeJob.extracted_json as any).category_table[0] as string[]).map((col: string, i: number) => (
-                            <th key={i} className="px-4 py-3 font-semibold rounded-t-lg">{col}</th>
-                          ))}
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-border/50">
-                        {((safeJob.extracted_json as any).category_table as string[][]).slice(1).map((row, i) => (
-                          <tr key={i} className="hover:bg-muted/30 transition-colors">
-                            {row.map((cell, j) => (
-                              <td key={j} className="px-4 py-3 min-w-[200px] align-top leading-relaxed">{cell}</td>
-                            ))}
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
+                              let headerAlign = "text-center";
+                              let headerWidth = "";
+                              let headerWrap = "whitespace-nowrap";
 
-              {safeJob.extracted_json && Array.isArray((safeJob.extracted_json as any).extra_tables) && ((safeJob.extracted_json as any).extra_tables).map((tableData: any, index: number) => (
-                <div key={index} className="mb-8 bg-card border rounded-2xl p-6 shadow-sm overflow-x-auto">
-                  {tableData.title && <h3 className="m-0 mb-4 text-lg font-bold text-primary">{tableData.title}</h3>}
-                  <div className="w-full overflow-x-auto pb-4">
-                    <table className="w-full text-sm text-left">
-                      <tbody className="divide-y divide-border/50">
-                        {tableData.data.map((row: string[], i: number) => (
-                          <tr key={i} className={`${i === 0 ? 'bg-primary/5 font-semibold text-primary' : 'hover:bg-muted/30'} transition-colors`}>
-                            {row.map((cell: string, j: number) => (
-                              <td key={j} className="px-4 py-3 min-w-[200px] align-top leading-relaxed whitespace-pre-wrap">{cell}</td>
-                            ))}
+                              if (isEligibility) {
+                                headerAlign = "text-left";
+                                headerWrap = "whitespace-normal";
+                                headerWidth = isCompact ? "w-auto sm:w-[55%]" : "min-w-[240px]";
+                              } else if (isPost) {
+                                headerAlign = "text-left";
+                                headerWrap = "whitespace-normal";
+                                headerWidth = isCompact ? "w-auto sm:w-[30%]" : "min-w-[160px]";
+                              } else if (cIdx === 1 && tbl.headers.length === 3) {
+                                headerWidth = "w-auto sm:w-[15%]";
+                              }
+
+                              return (
+                                <th
+                                  key={cIdx}
+                                  className={`px-3 py-2.5 sm:px-4 sm:py-3 font-bold border border-border/60 align-middle text-xs sm:text-sm tracking-wide ${headerAlign} ${headerWidth} ${headerWrap}`}
+                                >
+                                  {col}
+                                </th>
+                              );
+                            })}
                           </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                        </thead>
+                        <tbody>
+                          {tbl.rows.map((rawRow, rIdx) => {
+                            const row = tbl.headers.map((_, cIdx) => rawRow[cIdx] || '');
+                            return (
+                              <tr key={rIdx} className="even:bg-muted/15 hover:bg-muted/30 transition-colors">
+                              {row.map((cell, cIdx) => {
+                                const headerName = tbl.headers[cIdx]?.toLowerCase().trim() || '';
+                                const isEligibilityCol = headerName.includes('eligibility') || headerName.includes('qualification') || headerName.includes('criteria') || headerName.includes('requirement');
+                                const isTotalCol = !isEligibilityCol && (headerName === 'total' || headerName === 'total post' || (headerName.includes('total') && !headerName.includes('detail')));
+                                const isPostCol = cIdx === 0 || headerName.includes('post') || headerName.includes('subject') || headerName.includes('district');
+
+                                let cellAlign = "text-center";
+                                let cellClass = "text-muted-foreground";
+
+                                if (isEligibilityCol) {
+                                  cellAlign = "text-left";
+                                  cellClass = "whitespace-pre-line leading-relaxed text-muted-foreground break-words";
+                                } else if (isTotalCol) {
+                                  cellAlign = "text-center";
+                                  cellClass = "font-bold text-primary bg-primary/5 whitespace-nowrap";
+                                } else if (isPostCol) {
+                                  cellAlign = "text-left";
+                                  cellClass = "font-semibold text-foreground leading-snug";
+                                } else {
+                                  cellAlign = "text-center";
+                                  cellClass = "whitespace-nowrap font-mono text-xs sm:text-sm text-foreground";
+                                }
+
+                                return (
+                                  <td
+                                    key={cIdx}
+                                    className={`px-3 py-2.5 sm:px-4 sm:py-3 border border-border/60 align-middle ${cellAlign} ${cellClass}`}
+                                  >
+                                    {cell}
+                                  </td>
+                                );
+                              })}
+                            </tr>
+                          );
+                        })}
+                        </tbody>
+                      </table>
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
 
               <h3 className="mb-4">Important Links</h3>
               <p className="text-muted-foreground text-sm">To proceed with your application or to read the detailed PDF notification, please use the verified links below.</p>
@@ -333,7 +489,9 @@ export default async function GovtJobDetailPage({ params }: Props) {
 
             <div className="mt-8 flex flex-col sm:flex-row flex-wrap gap-4">
               {safeJob.extracted_json && Array.isArray((safeJob.extracted_json as any).important_links) && (safeJob.extracted_json as any).important_links.length > 0 ? (
-                ((safeJob.extracted_json as any).important_links).map((link: any, i: number) => {
+                ((safeJob.extracted_json as any).important_links)
+                  .filter((link: any) => !link.label.toLowerCase().includes('android app'))
+                  .map((link: any, i: number) => {
                   const labelLow = link.label.toLowerCase();
                   const isPrimary = labelLow.includes('apply') || labelLow.includes('registration');
                   const isAdmit = labelLow.includes('admit');

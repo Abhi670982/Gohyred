@@ -1,8 +1,9 @@
 import { Metadata } from 'next';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
-import { ArrowLeft, Building2 } from 'lucide-react';
+import { ArrowLeft, Building2, Calendar, Clock } from 'lucide-react';
 import { govPublicClient } from '@/lib/supabase-gov/public';
+import { extractGovtJobDates } from '@/lib/govt-jobs-utils';
 
 export const metadata: Metadata = {
   title: 'All Latest Jobs | Gohyred',
@@ -40,15 +41,34 @@ export default async function LatestJobsPage() {
       <main className="max-w-4xl mx-auto px-4 sm:px-6 py-12">
         <div className="bg-card border border-border rounded-2xl shadow-sm overflow-hidden">
           <ul className="divide-y divide-border/50">
-            {items?.map((item) => (
-              <li key={item.id} className="group">
-                <Link href={`/govt-jobs/${item.id}`} className="block p-5 hover:bg-accent/50 transition-colors">
-                  <h3 className="text-base font-semibold text-foreground group-hover:text-primary transition-colors">
-                    {item.title}
-                  </h3>
-                </Link>
-              </li>
-            ))}
+            {items?.map((item) => {
+              const dates = extractGovtJobDates(item);
+              return (
+                <li key={item.id} className="group">
+                  <Link href={`/govt-jobs/${item.id}`} className="block p-5 hover:bg-accent/50 transition-colors">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <h3 className="text-base font-semibold text-foreground group-hover:text-primary transition-colors flex-1">
+                        {item.title}
+                      </h3>
+                      <div className="flex items-center gap-2 text-xs shrink-0 flex-wrap">
+                        {dates.startDate && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20 font-medium">
+                            <Calendar className="w-3 h-3 text-emerald-500" />
+                            <span>Start: <span className="font-semibold text-foreground/90">{dates.startDate}</span></span>
+                          </span>
+                        )}
+                        {dates.lastDate && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-500/10 text-rose-700 dark:text-rose-400 border border-rose-500/20 font-medium">
+                            <Clock className="w-3 h-3 text-rose-500" />
+                            <span>Last: <span className="font-semibold text-foreground/90">{dates.lastDate}</span></span>
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </Link>
+                </li>
+              );
+            })}
           </ul>
           {(!items || items.length === 0) && (
             <p className="p-8 text-center text-muted-foreground">No jobs found.</p>

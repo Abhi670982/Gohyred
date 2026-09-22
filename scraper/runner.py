@@ -34,11 +34,11 @@ def run_all_sources():
         supabase: Client = create_client(supabase_url, supabase_key)
         
         # Ensure generic org and source exist
-        org_resp = supabase.table('organizations').select('id').eq('name', 'Official Portal').execute()
+        org_resp = supabase.table('organizations').select('id').eq('name', 'Gohyred').execute()
         if org_resp.data:
             org_id = org_resp.data[0]['id']
         else:
-            new_org = supabase.table('organizations').insert({'name': 'Official Portal', 'type': 'other'}).execute()
+            new_org = supabase.table('organizations').insert({'name': 'Gohyred', 'short_name': 'Gohyred', 'type': 'other'}).execute()
             org_id = new_org.data[0]['id']
             
         src_resp = supabase.table('sources').select('id').eq('name', 'Aggregator').execute()

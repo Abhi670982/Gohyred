@@ -31,6 +31,8 @@ class SarkariParser:
             'eligibility': None,
             'application_start': None,
             'application_end': None,
+            'vacancy_table': [],
+            'category_table': []
         }
         try:
             resp = requests.get(url, headers=self.headers, timeout=10)
@@ -114,12 +116,27 @@ class SarkariParser:
                                     'interested candidate' in row_text or
                                     'sarkari result' in row_text or
                                     'download the' in row_text or
-                                    'official website' in row_text):
+                                    'official website' in row_text or
+                                    'important information' in row_text or
+                                    'before filling' in row_text):
                                     break
                                     
-                                cols = [td.get_text(" ", strip=True) for td in next_tr.find_all(['td', 'th'])]
+                                direct_cells = next_tr.find_all(['td', 'th'], recursive=False)
+                                if len(direct_cells) > 25:
+                                    next_tr = next_tr.find_next_sibling('tr')
+                                    continue
+
+                                cols = []
+                                for td in direct_cells:
+                                    if td.find('table'):
+                                        clone = BeautifulSoup(str(td), 'html.parser')
+                                        for nested_tbl in clone.find_all('table'):
+                                            nested_tbl.decompose()
+                                        cols.append(clone.get_text(" ", strip=True))
+                                    else:
+                                        cols.append(td.get_text(" ", strip=True))
                                 
-                                # Clean up Sarkari branding in cols just in case
+                                # Clean up Sarkari branding in cols
                                 clean_cols = []
                                 for col in cols:
                                     clean = col
@@ -127,7 +144,7 @@ class SarkariParser:
                                         clean = clean.replace(term, 'Our Portal')
                                     clean_cols.append(clean)
                                     
-                                if any(clean_cols):
+                                if any(clean_cols) and len(clean_cols) <= 25:
                                     table_data.append(clean_cols)
                                 next_tr = next_tr.find_next_sibling('tr')
                         break
@@ -153,8 +170,6 @@ class SarkariParser:
 
             details['fee'] = {'items': fee_items} if fee_items else None
             details['eligibility'] = {'items': age_items} if age_items else None
-            
-            # We can put dates in extracted_json
             details['dates'] = date_items if date_items else None
 
             return details
@@ -192,28 +207,13 @@ class SarkariParser:
                     seen_hashes.add(source_hash)
                     
                     # Deep scrape details
-                    logger.info(f"Deep scraping: {link}")
                     details = self.fetch_job_details(link)
-                    
-                    jobs.append({
+                    job_data = {
                         'title': title,
-                        'source_hash': source_hash,
-                        'official_url': details.get('official_url_real') or details.get('apply_url'),
-                        'apply_url': details.get('apply_url'),
-                        'notification_url': details.get('notification_url'),
-                        'syllabus_url': details.get('syllabus_url'),
-                        'admit_card_url': details.get('admit_card_url'),
-                        'result_url': details.get('result_url'),
-                        'fee': details['fee'],
-                        'eligibility': details['eligibility'],
-                        'dates': details.get('dates'),
-                        'short_info': details.get('short_info'),
-                        'vacancy_table': details.get('vacancy_table'),
-                        'category_table': details.get('category_table'),
                         'category': category,
-                        'organization_name': 'Our Portal',
-                        'source_hash': source_hash
-                    })
-
-        logger.info(f"Parsed {len(jobs)} total links from SarkariResult")
+                        'source_hash': source_hash,
+                        'official_url': link,
+                        **details
+                    }
+                    jobs.append(job_data)
         return jobs

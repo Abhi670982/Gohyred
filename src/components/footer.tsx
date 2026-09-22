@@ -65,6 +65,7 @@ const footerLinks = {
   Product: [
     { label: 'Find Jobs', href: '/jobs' },
     { label: 'Startup Radar', href: '/startup-radar' },
+    { label: 'Govt Jobs', href: '/govt-jobs' },
     { label: 'Resume Tools', href: '/resume' },
     { label: 'AI Matching', href: '/' },
   ],
