@@ -1,10 +1,26 @@
 'use client';
 
+import { useState } from 'react';
 import { motion } from 'framer-motion';
 import { History, CheckCircle2, ArrowRight, Kanban, BellRing, Clock } from 'lucide-react';
-import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { useAuth } from '@clerk/nextjs';
+import { AuthRequiredModal } from '@/components/auth-required-view';
 
 export default function VirtualJobTrackingPage() {
+  const router = useRouter();
+  const { isSignedIn, isLoaded } = useAuth();
+  const [showAuthModal, setShowAuthModal] = useState(false);
+
+  const handleCtaClick = (e: React.MouseEvent) => {
+    e.preventDefault();
+    if (isLoaded && isSignedIn) {
+      router.push('/jobs/saved');
+    } else {
+      setShowAuthModal(true);
+    }
+  };
+
   return (
     <div className="min-h-screen pt-8 pb-16 bg-background">
       <div className="max-w-6xl mx-auto px-4 sm:px-6">
@@ -55,11 +71,21 @@ export default function VirtualJobTrackingPage() {
         >
           <h2 className="text-3xl font-bold mb-4">Ready to get organized?</h2>
           <p className="text-lg text-muted-foreground mb-8">Join thousands of job seekers who manage their search with Gohyred.</p>
-          <Link href="/sign-up" className="inline-flex items-center gap-2 px-8 py-4 rounded-full bg-primary text-white font-semibold hover:opacity-90 transition-opacity">
+          <button
+            type="button"
+            onClick={handleCtaClick}
+            className="inline-flex items-center gap-2 px-8 py-4 rounded-full bg-primary text-white font-semibold hover:opacity-90 transition-opacity cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+          >
             Start Tracking Free <ArrowRight className="w-5 h-5" />
-          </Link>
+          </button>
         </motion.div>
       </div>
+
+      <AuthRequiredModal
+        isOpen={showAuthModal}
+        onClose={() => setShowAuthModal(false)}
+        redirectUrl="/jobs/saved"
+      />
     </div>
   );
 }

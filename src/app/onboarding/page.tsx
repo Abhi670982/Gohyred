@@ -65,13 +65,13 @@ export default function OnboardingPage() {
           setUser(currentUser);
           const prof = await fetchProfile(currentUser._id);
           setProfile(prof);
-          
+
           // If already onboarded, redirect to resume page
           if (prof && prof.isOnboarded) {
             router.push('/resume');
             return;
           }
-          
+
           // Prepopulate details if available
           if (prof) {
             if (prof.headline) {
@@ -330,9 +330,9 @@ export default function OnboardingPage() {
             Job<span className="text-foreground">Fusion</span>
           </span>
         </div>
-        <Button 
-          variant="ghost" 
-          size="sm" 
+        <Button
+          variant="ghost"
+          size="sm"
           onClick={handleSkip}
           disabled={submitting}
           className="rounded-xl text-muted-foreground hover:text-foreground text-xs"
@@ -343,14 +343,14 @@ export default function OnboardingPage() {
 
       {/* Main Wizard Card */}
       <div className="max-w-xl w-full mx-auto flex-1 flex flex-col justify-center">
-        <motion.div 
+        <motion.div
           initial={{ opacity: 0, y: 15 }}
           animate={{ opacity: 1, y: 0 }}
           className="card-premium p-6 sm:p-8 relative overflow-hidden"
         >
           {/* Progress bar */}
           <div className="absolute top-0 left-0 right-0 h-1 bg-muted">
-            <motion.div 
+            <motion.div
               className="h-full gradient-brand"
               animate={{ width: `${(step / totalSteps) * 100}%` }}
               transition={{ duration: 0.3 }}
@@ -372,7 +372,7 @@ export default function OnboardingPage() {
             </div>
           )}
 
-          <form 
+          <form
             onSubmit={handleSubmit}
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
@@ -536,22 +536,21 @@ export default function OnboardingPage() {
                   </div>
 
                   {/* Resume Upload Box */}
-                  <div 
+                  <div
                     onClick={handleResumeUploadClick}
-                    className={`border-2 border-dashed rounded-2xl p-6 text-center cursor-pointer transition-all ${
-                      resumeUrl 
-                        ? 'border-emerald-500/40 bg-emerald-500/5' 
+                    className={`border-2 border-dashed rounded-2xl p-6 text-center cursor-pointer transition-all ${resumeUrl
+                        ? 'border-emerald-500/40 bg-emerald-500/5'
                         : 'border-border hover:border-primary/50 hover:bg-accent/30'
-                    }`}
+                      }`}
                   >
-                    <input 
-                      type="file" 
-                      ref={fileInputRef} 
-                      onChange={handleResumeFileChange} 
-                      accept=".pdf,.docx" 
-                      className="hidden" 
+                    <input
+                      type="file"
+                      ref={fileInputRef}
+                      onChange={handleResumeFileChange}
+                      accept=".pdf,.docx"
+                      className="hidden"
                     />
-                    
+
                     {uploading ? (
                       <div className="space-y-2">
                         <Loader2 className="w-8 h-8 text-primary animate-spin mx-auto" />
@@ -604,9 +603,9 @@ export default function OnboardingPage() {
                             className={cn("rounded-xl h-10 flex-1", newSkillError && "border-red-500 focus-visible:ring-red-500")}
                           />
                         </div>
-                        <Button 
-                          type="button" 
-                          variant="secondary" 
+                        <Button
+                          type="button"
+                          variant="secondary"
                           onClick={handleAddSkill}
                           className="rounded-xl h-10 px-3.5"
                         >
@@ -626,13 +625,13 @@ export default function OnboardingPage() {
                         <p className="text-xs text-muted-foreground italic">No skills added yet. Upload your resume or enter them manually.</p>
                       ) : (
                         skills.map((s) => (
-                          <div 
-                            key={s.name} 
+                          <div
+                            key={s.name}
                             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-muted/60 border border-border/80 text-xs font-medium text-foreground w-max"
                           >
                             <span>{s.name}</span>
-                            <button 
-                              type="button" 
+                            <button
+                              type="button"
                               onClick={() => handleRemoveSkill(s.name)}
                               className="text-muted-foreground hover:text-destructive flex items-center justify-center rounded-full touch-auto p-0.5 shrink-0"
                               style={{ minHeight: 0, minWidth: 0 }}

@@ -292,16 +292,16 @@ function DashboardBlurShell() {
 }
 
 const activityConfig = {
-  applied:         { icon: Briefcase,    color: '#6366f1', label: 'Applied' },
-  interview:       { icon: Calendar,     color: '#10b981', label: 'Interview' },
-  saved:           { icon: Bookmark,     color: '#8b5cf6', label: 'Saved' },
-  viewed:          { icon: Eye,          color: '#64748b', label: 'Viewed' },
-  offer:           { icon: Star,         color: '#f59e0b', label: 'Offer' },
-  rejected:        { icon: XCircle,      color: '#ef4444', label: 'Rejected' },
-  updated_resume:  { icon: FileText,     color: '#8b5cf6', label: 'Resume Updated' },
+  applied: { icon: Briefcase, color: '#6366f1', label: 'Applied' },
+  interview: { icon: Calendar, color: '#10b981', label: 'Interview' },
+  saved: { icon: Bookmark, color: '#8b5cf6', label: 'Saved' },
+  viewed: { icon: Eye, color: '#64748b', label: 'Viewed' },
+  offer: { icon: Star, color: '#f59e0b', label: 'Offer' },
+  rejected: { icon: XCircle, color: '#ef4444', label: 'Rejected' },
+  updated_resume: { icon: FileText, color: '#8b5cf6', label: 'Resume Updated' },
   updated_profile: { icon: CheckCircle2, color: '#10b981', label: 'Profile Updated' },
-  resume_parsed:   { icon: FileCode,     color: '#ec4899', label: 'Resume Parsed' },
-  ai_request:      { icon: Zap,          color: '#3b82f6', label: 'AI Action' },
+  resume_parsed: { icon: FileCode, color: '#ec4899', label: 'Resume Parsed' },
+  ai_request: { icon: Zap, color: '#3b82f6', label: 'AI Action' },
   subscription_changed: { icon: CreditCard, color: '#f59e0b', label: 'Plan Updated' },
 };
 
@@ -349,11 +349,11 @@ export default function DashboardPage() {
           setLoading(false);
         }
       }
-    } catch {}
+    } catch { }
 
     async function loadData() {
       try {
-        const dash = await fetchDashboardData(); 
+        const dash = await fetchDashboardData();
 
         if (dash?.user) {
           setUser(dash.user);
@@ -373,7 +373,7 @@ export default function DashboardPage() {
               const isPro = dash.subscription.planId === 'pro_monthly' || dash.subscription.planId === 'pro_yearly';
               sessionStorage.setItem('gohyred_is_pro', String(isPro));
             }
-          } catch {}
+          } catch { }
         } else {
           router.push('/sign-in');
         }
@@ -512,7 +512,7 @@ export default function DashboardPage() {
                 className="rounded-xl gradient-brand text-white border-0 font-semibold text-[11px] px-4 hover:opacity-90 shadow-sm h-8"
                 aria-label="Upgrade to Pro plan"
               >
-                
+
                 Upgrade to Pro
               </Button>
             )}
@@ -826,11 +826,11 @@ export default function DashboardPage() {
           </div>
           <div className="space-y-2">
             {[
-              { href: '/jobs', icon: Briefcase,  color: '#6366f1', label: 'Browse Jobs',       sub: 'Search all available listings' },
-              { href: '/jobs/saved', icon: Bookmark,   color: '#f59e0b', label: 'Saved Jobs',        sub: 'View your bookmarked roles' },
-              { href: '/resume', icon: FileText,  color: '#10b981', label: 'Manage Resume',     sub: 'Upload or update your CV' },
-              { href: '/profile', icon: User,      color: '#ec4899', label: 'Edit Profile',      sub: 'Update your skills & experience' },
-              { href: '/settings', icon: Star,      color: '#8b5cf6', label: 'Settings',          sub: 'Appearance and preferences' },
+              { href: '/jobs', icon: Briefcase, color: '#6366f1', label: 'Browse Jobs', sub: 'Search all available listings' },
+              { href: '/jobs/saved', icon: Bookmark, color: '#f59e0b', label: 'Saved Jobs', sub: 'View your bookmarked roles' },
+              { href: '/resume', icon: FileText, color: '#10b981', label: 'Manage Resume', sub: 'Upload or update your CV' },
+              { href: '/profile', icon: User, color: '#ec4899', label: 'Edit Profile', sub: 'Update your skills & experience' },
+              { href: '/settings', icon: Star, color: '#8b5cf6', label: 'Settings', sub: 'Appearance and preferences' },
             ].map(({ href, icon: Icon, color, label, sub }) => (
               <Link key={href} href={href}
                 className="flex items-center gap-3 p-3 rounded-xl hover:bg-muted/50 transition-colors group">
