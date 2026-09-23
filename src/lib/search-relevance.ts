@@ -331,6 +331,9 @@ const JOB_LIST_COLUMNS = [
   '"location"', '"locationType"', '"salary"', '"experience"',
   '"type"', '"skills"', '"matchScore"', '"postedAt"', '"postedAtDate"',
   '"featured"', '"source"', '"sourceCategory"', '"applyUrl"',
+  // Needed by the COMPANY_CAREER keyset cursor: dateless rows order by
+  // COALESCE("postedAtDate","fetchedAt"), so fetchedAt must transfer too.
+  '"fetchedAt"',
 ] as const;
 
 const JOB_LIST_SELECT_SQL = Prisma.raw(JOB_LIST_COLUMNS.join(", "));
@@ -349,6 +352,14 @@ export interface SearchCursor {
   k: (string | number | null)[];
   /** Cursor schema version. */
   v: 1;
+  /**
+   * Optional ordering-mode marker. The WHERE clause must stay symmetric with
+   * the ORDER BY that produced the cursor — this tag tells the continuation
+   * builder when the cursor was issued under the COALESCE("postedAtDate",
+   * "fetchedAt") ordering used for COMPANY_CAREER browse pages. Cursors
+   * without it (legacy or non-careers modes) keep their original semantics.
+   */
+  m?: string;
 }
 
 function encodeCursor(c: SearchCursor): string {
@@ -361,14 +372,34 @@ function decodeCursor(raw: string | null | undefined): SearchCursor | null {
     const parsed = JSON.parse(Buffer.from(raw, "base64url").toString("utf8"));
     if (!parsed || parsed.v !== 1 || !Array.isArray(parsed.k)) return null;
     if (parsed.k.length === 0 || parsed.k.length > 4) return null;
+    // The mode tag must be a KNOWN ordering mode. The continuation WHERE is
+    // built from this tag, so an unknown/unverifiable tag must fail closed
+    // (treated as a first page) — a WHERE built from a bogus mode could widen
+    // (re-admit) rows the ORDER BY would never place there.
+    if (parsed.m !== undefined) {
+      if (typeof parsed.m !== "string" || parsed.m.length > 32) return null;
+      if (parsed.m !== SEARCH_CURSOR_MODE_CAREERS_LATEST) return null;
+    }
     return parsed as SearchCursor;
   } catch {
     return null;
   }
 }
 
+/**
+ * Careers-browse ordering tag: keyset rows on COMPANY_CAREER 'latest' pages
+ * order by COALESCE("postedAtDate","fetchedAt") so dateless jobs (postedAtDate
+ * NULL) stay interleaved by crawl recency instead of sinking into an
+ * unreachable tail.
+ */
+export const SEARCH_CURSOR_MODE_CAREERS_LATEST = "careers-latest";
+
 /** Encode a cursor from the last row's sort keys (exported for the API route). */
-export function buildSearchCursor(sortMode: "relevance" | "latest" | "oldest", lastRow: Record<string, unknown>): string {
+export function buildSearchCursor(
+  sortMode: "relevance" | "latest" | "oldest",
+  lastRow: Record<string, unknown>,
+  mode?: string
+): string {
   if (sortMode === "relevance") {
     // postedAtDate null/missing → null component; buildCursorWhereSql encodes
     // the NULLS LAST boundary for it (never silently drops those rows).
@@ -383,10 +414,23 @@ export function buildSearchCursor(sortMode: "relevance" | "latest" | "oldest", l
   }
   // t === 0 encodes a NULL postedAtDate boundary (raw timestamps are always
   // > 0, so 0 is an unambiguous sentinel inside a validated cursor).
-  const ts = lastRow.postedAtDate == null || lastRow.postedAtDate === ""
-    ? 0
-    : new Date(lastRow.postedAtDate as string | Date).getTime();
-  return encodeCursor({ k: [Number.isFinite(ts) ? ts : 0, String(lastRow.id ?? "")], v: 1 });
+  // careers-latest uses the EFFECTIVE key COALESCE(postedAtDate, fetchedAt);
+  // fetchedAt is NOT NULL in the schema, so the 0 sentinel cannot normally
+  // arise for it (kept as a defensive fallback).
+  const coalesce = mode === SEARCH_CURSOR_MODE_CAREERS_LATEST;
+  const underlying = coalesce
+    ? (lastRow.postedAtDate ?? lastRow.fetchedAt)
+    : lastRow.postedAtDate;
+  const ts =
+    underlying == null || underlying === ""
+      ? 0
+      : new Date(underlying as string | Date).getTime();
+  const cursor: SearchCursor = {
+    k: [Number.isFinite(ts) ? ts : 0, String(lastRow.id ?? "")],
+    v: 1,
+  };
+  if (mode) cursor.m = mode;
+  return encodeCursor(cursor);
 }
 
 /**
@@ -397,7 +441,11 @@ export function buildSearchCursor(sortMode: "relevance" | "latest" | "oldest", l
  * NULL-keyed rows (id tiebreak). Because every page's final row is captured in
  * the cursor, NULL-keyed rows are never skipped.
  */
-function buildCursorWhereSql(cursor: SearchCursor, sortMode: "relevance" | "latest" | "oldest"): Prisma.Sql {
+function buildCursorWhereSql(
+  cursor: SearchCursor,
+  sortMode: "relevance" | "latest" | "oldest",
+  mode?: string
+): Prisma.Sql {
   const parts: Prisma.Sql[] = [];
 
   if (sortMode === "relevance") {
@@ -426,14 +474,24 @@ function buildCursorWhereSql(cursor: SearchCursor, sortMode: "relevance" | "late
       }
     }
   } else {
-    // ORDER BY postedAtDate DESC/ASC NULLS LAST, id DESC/ASC
+    // ORDER BY postedAtDate DESC/ASC NULLS LAST, id DESC/ASC — except
+    // careers-latest, where the sort column is COALESCE("postedAtDate",
+    // "fetchedAt") so dateless rows order by crawl recency and stay reachable.
     const [ts, id] = cursor.k;
     const t = Number(ts);
     const desc = sortMode !== "oldest";
     const cmp = desc ? Prisma.raw(`<`) : Prisma.raw(`>`);
+    const useCoalesce = mode === SEARCH_CURSOR_MODE_CAREERS_LATEST;
+    const sortKey = useCoalesce
+      ? Prisma.sql`COALESCE("postedAtDate","fetchedAt")`
+      : Prisma.sql`"postedAtDate"`;
     if (Number.isFinite(t) && t > 0) {
       const iso = new Date(t).toISOString();
-      parts.push(Prisma.sql`("postedAtDate" ${cmp} ${iso}::timestamptz OR ("postedAtDate" = ${iso}::timestamptz AND "id" ${cmp} ${String(id)}))`);
+      parts.push(Prisma.sql`(${sortKey} ${cmp} ${iso}::timestamptz OR (${sortKey} = ${iso}::timestamptz AND "id" ${cmp} ${String(id)}))`);
+    } else if (useCoalesce) {
+      // Impossible under the normal COALESCE path (fetchedAt is NOT NULL).
+      // Defensive fallback: never widen — narrow to the same key with id tiebreak.
+      parts.push(Prisma.sql`("postedAtDate" IS NULL AND "id" ${cmp} ${String(id)})`);
     } else {
       // t === 0 encodes a NULL postedAtDate boundary row (see buildSearchCursor).
       // Under NULLS LAST ordering only NULL-postedAtDate rows can follow it.
@@ -586,10 +644,22 @@ export function buildStructuredSearchPageSql(p: StructuredSearchParams & { curso
   const sortMode: "relevance" | "latest" | "oldest" = hasTextQuery
     ? "relevance"
     : p.sortBy === "oldest" || p.order === "asc" ? "oldest" : "latest";
+
+  // COMPANY_CAREER browse (no text query) orders by the effective key
+  // COALESCE("postedAtDate","fetchedAt") so freshly-crawled dateless jobs are
+  // interleaved instead of sinking into an unreachable NULLS LAST tail.
+  const isCareersLatest =
+    !hasTextQuery &&
+    sortMode === "latest" &&
+    (cat === "COMPANY_CAREER" || cat === "CAREERS");
+
   const cursor = decodeCursor(p.cursor);
   if (cursor && cursor.k.length > 0) {
     scoreSqlRef = hasTextQuery ? relevance.scoreSql : Prisma.empty;
-    const cursorWhere = buildCursorWhereSql(cursor, sortMode);
+    // The WHERE must mirror the ORDER BY that ISSUED this cursor (encoded in
+    // the cursor itself), not just the current request — a continuation of a
+    // careers-latest page keeps COALESCE semantics even if request params drift.
+    const cursorWhere = buildCursorWhereSql(cursor, sortMode, cursor.m);
     if (cursorWhere !== Prisma.empty) {
       where.push(cursorWhere);
     }
@@ -602,7 +672,9 @@ export function buildStructuredSearchPageSql(p: StructuredSearchParams & { curso
       Prisma.sql`ORDER BY ${relevance.scoreSql} DESC, "postedAtDate" DESC NULLS LAST, "id" DESC`
     : sortMode === "oldest"
       ? Prisma.sql`ORDER BY "postedAtDate" ASC NULLS LAST, "id" ASC`
-      : Prisma.sql`ORDER BY "postedAtDate" DESC NULLS LAST, "id" DESC`;
+      : isCareersLatest
+        ? Prisma.sql`ORDER BY COALESCE("postedAtDate","fetchedAt") DESC NULLS LAST, "id" DESC`
+        : Prisma.sql`ORDER BY "postedAtDate" DESC NULLS LAST, "id" DESC`;
 
   // NO OFFSET. NO COUNT. LIMIT limit+1: the extra row only detects hasNext and
   // is stripped by the caller before it reaches any response.
@@ -613,6 +685,7 @@ export function buildStructuredSearchPageSql(p: StructuredSearchParams & { curso
   return {
     pageSql,
     cursorColumns: hasTextQuery ? ["score"] : [],
-    makeCursor: (lastRawRow: Record<string, unknown>) => buildSearchCursor(sortMode, lastRawRow),
+    makeCursor: (lastRawRow: Record<string, unknown>) =>
+      buildSearchCursor(sortMode, lastRawRow, isCareersLatest ? SEARCH_CURSOR_MODE_CAREERS_LATEST : undefined),
   };
 }

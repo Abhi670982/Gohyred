@@ -29,6 +29,7 @@ export const COMPANY_CRAWLER_LIVE_STATUS_TTL_SECONDS = 6 * 60 * 60; // 6 hours
 export type CompanyCrawlerCompanyOutcome =
   | "success"
   | "empty"
+  | "partial"
   | "failed"
   | "backoff_skipped"
   | "not_attempted";

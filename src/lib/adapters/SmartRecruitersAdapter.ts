@@ -1,5 +1,5 @@
 import { AbstractAdapter } from "./AbstractAdapter";
-import { SmartRecruitersAdapterOptions } from "./BaseAdapter";
+import { SmartRecruitersAdapterOptions, ATS_REQUEST_TIMEOUT_MS } from "./BaseAdapter";
 import { NormalizedJob, AdapterSource } from "../types/normalizedJob";
 import { parseJobLocation } from "../utils/parseLocation";
 import { parsePostedDate } from "../utils/parsePostedDate";
@@ -21,6 +21,14 @@ export interface RawSmartRecruitersJob {
   [key: string]: unknown;
 }
 
+/**
+ * Hard cap on postings collected from one SmartRecruiters board. Guards an
+ * adversarially large / misreported totalFound from ballooning a fetch into an
+ * unbounded number of network round-trips. When the cap is hit mid-board we
+ * keep what we have and mark the fetch PARTIAL (reachable but incomplete).
+ */
+export const SMART_RECRUITERS_MAX_JOBS = 2000;
+
 export class SmartRecruitersAdapter extends AbstractAdapter<SmartRecruitersAdapterOptions, RawSmartRecruitersJob> {
   readonly source: AdapterSource = "smartrecruiters";
 
@@ -29,25 +37,60 @@ export class SmartRecruitersAdapter extends AbstractAdapter<SmartRecruitersAdapt
     let offset = 0;
     const limit = 100;
 
-    while (offset < 500) {
+    // Reset per fetch: a previous run's partial state must never leak into a
+    // fresh crawl of the same board.
+    this.healthMetrics.partial = false;
+
+    while (results.length < SMART_RECRUITERS_MAX_JOBS) {
       const url = `https://api.smartrecruiters.com/v1/companies/${options.slug}/postings?limit=${limit}&offset=${offset}`;
       const res = await fetch(url, {
         headers: { Accept: "application/json", "User-Agent": "Gohyred-CrawlEngine/1.0" },
-        signal: AbortSignal.timeout(5000),
+        signal: AbortSignal.timeout(ATS_REQUEST_TIMEOUT_MS),
       });
 
       if (!res.ok) {
-        if (offset > 0) break;
+        // Reachable-then-stalled: a page error at offset > 0 means we have a
+        // valid partial set. Signal PARTIAL instead of silently pretending the
+        // whole board was empty (the old `break` hid real outages).
+        if (results.length > 0) {
+          this.healthMetrics.partial = true;
+          break;
+        }
         throw new Error(`SmartRecruiters API responded with HTTP ${res.status}`);
       }
 
       const data = await res.json();
-      if (!data || !Array.isArray(data.content) || data.content.length === 0) break;
+      if (!data || !Array.isArray(data.content)) {
+        if (results.length > 0) {
+          this.healthMetrics.partial = true;
+          break;
+        }
+        throw new Error(`SmartRecruiters API returned a malformed payload`);
+      }
+
+      if (data.content.length === 0) break;
 
       results.push(...data.content);
 
+      if (results.length >= SMART_RECRUITERS_MAX_JOBS) {
+        // Cap reached with more pages possibly pending — record as partial.
+        this.healthMetrics.partial = true;
+        break;
+      }
+
       if (data.content.length < limit) break;
+
       offset += limit;
+
+      // Drive pagination off the provider's own total when available, so the
+      // "next page exists" decision is exact (not a 500-page blind walk).
+      const totalFound =
+        typeof data.pagination?.totalFound === "number"
+          ? data.pagination.totalFound
+          : typeof data.totalFound === "number"
+            ? data.totalFound
+            : undefined;
+      if (typeof totalFound === "number" && offset >= totalFound) break;
     }
 
     return results;
