@@ -1,5 +1,5 @@
 import { AbstractAdapter } from "./AbstractAdapter";
-import { RecruiteeAdapterOptions } from "./BaseAdapter";
+import { RecruiteeAdapterOptions, ATS_REQUEST_TIMEOUT_MS } from "./BaseAdapter";
 import { NormalizedJob, AdapterSource } from "../types/normalizedJob";
 import { parseJobLocation } from "../utils/parseLocation";
 import { parsePostedDate } from "../utils/parsePostedDate";
@@ -30,7 +30,7 @@ export class RecruiteeAdapter extends AbstractAdapter<RecruiteeAdapterOptions, R
     const url = `https://${options.slug}.recruitee.com/api/offers`;
     const res = await fetch(url, {
       headers: { Accept: "application/json", "User-Agent": "Gohyred-CrawlEngine/1.0" },
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(ATS_REQUEST_TIMEOUT_MS),
     });
 
     if (!res.ok) {
@@ -39,7 +39,7 @@ export class RecruiteeAdapter extends AbstractAdapter<RecruiteeAdapterOptions, R
 
     const data = await res.json();
     if (!data || !Array.isArray(data.offers)) {
-      return [];
+      throw new Error("Recruitee API returned a malformed payload (expected { offers: [...] })");
     }
 
     return data.offers;

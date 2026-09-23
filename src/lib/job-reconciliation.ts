@@ -74,6 +74,7 @@ export async function reconcileSourceJobs(
 //
 // Trust rule (per company):
 //   - ATS board returned (with or without jobs)  → TRUSTED  (reachable)
+//   - ATS board PARTIAL (reachable, incomplete)  → EXCLUDED (cannot prove absence)
 //   - ATS board in backoff / failed fetch        → EXCLUDED (no evidence)
 //   - SerpAPI "unknown" company with >=1 match   → TRUSTED  (partial evidence)
 //   - SerpAPI company with no match              → EXCLUDED (cannot prove absence)
@@ -124,6 +125,10 @@ export function selectCompanyReconcileTargets(
       skipped[company] = "COMPANY_FETCH_FAILED";
     } else if (outcome === "backoff_skipped") {
       skipped[company] = "COMPANY_IN_BACKOFF";
+    } else if (outcome === "partial") {
+      // Reachable but provably incomplete (mid-board pagination failure/cap):
+      // absence of a key among the partial set is NOT evidence of closure.
+      skipped[company] = "COMPANY_CRAWL_PARTIAL";
     } else {
       skipped[company] = "COMPANY_NOT_VERIFIED";
     }

@@ -1,5 +1,5 @@
 import { AbstractAdapter } from "./AbstractAdapter";
-import { LeverAdapterOptions } from "./BaseAdapter";
+import { LeverAdapterOptions, ATS_REQUEST_TIMEOUT_MS } from "./BaseAdapter";
 import { NormalizedJob, AdapterSource } from "../types/normalizedJob";
 import { parseJobLocation } from "../utils/parseLocation";
 import { parsePostedDate } from "../utils/parsePostedDate";
@@ -28,7 +28,7 @@ export class LeverAdapter extends AbstractAdapter<LeverAdapterOptions, RawLeverJ
     const url = `https://api.lever.co/v0/postings/${options.slug}?mode=json`;
     const res = await fetch(url, {
       headers: { Accept: "application/json", "User-Agent": "Gohyred-CrawlEngine/1.0" },
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(ATS_REQUEST_TIMEOUT_MS),
     });
 
     if (!res.ok) {
@@ -37,7 +37,7 @@ export class LeverAdapter extends AbstractAdapter<LeverAdapterOptions, RawLeverJ
 
     const data = await res.json();
     if (!data || !Array.isArray(data)) {
-      return [];
+      throw new Error("Lever API returned a malformed payload (expected a JSON array)");
     }
 
     return data;

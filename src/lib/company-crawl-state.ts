@@ -20,7 +20,7 @@ export async function isCompanyInBackoff(companyName: string): Promise<boolean> 
 
     const timeSinceErrorMs = Date.now() - record.updatedAt.getTime();
     if (timeSinceErrorMs < BACKOFF_WINDOW_MS) {
-      console.log(`[Crawl Health] Skipping ${companyName}: in 30-min failure backoff window (${Math.round(timeSinceErrorMs / 60000)}m elapsed).`);
+      console.log(`[Crawl Health] Skipping ${companyName}: in 2-min failure backoff window (${Math.round(timeSinceErrorMs / 1000)}s elapsed).`);
       return true;
     }
 

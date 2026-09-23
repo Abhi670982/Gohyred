@@ -14,7 +14,7 @@ import {
   fetchGreenhouseJobs,
   fetchLeverJobs,
   fetchAshbyJobs,
-  fetchSmartRecruitersJobs,
+  fetchSmartRecruitersJobsDetailed,
   fetchRecruiteeJobs,
   fetchWorkableJobs,
   fetchBreezyJobs,
@@ -27,10 +27,69 @@ import {
 } from "../company-crawl-state";
 
 // Cache in-flight ATS API requests per company to prevent duplicate fetches across concurrent search queries
-const apiCache = new Map<string, { data: RawATSJob[]; timestamp: number }>();
+const apiCache = new Map<string, { data: RawATSJob[]; timestamp: number; partial?: boolean }>();
 const CACHE_TTL_MS = 15 * 60 * 1000; // 15 minutes cache
 
 const BACKOFF_BASE_MS = 1000;
+
+/** SerpAPI has no pagination stream — a single google_jobs page per company is
+ *  the default. Env-tunable, hard-clamped to 1..3 pages (each page = 10 jobs
+ *  = one paid request per company per page). */
+const SERPAPI_REQUEST_TIMEOUT_MS = 30_000;
+const SERPAPI_UNKNOWN_MAX_PAGES_DEFAULT = 1;
+const SERPAPI_UNKNOWN_MAX_PAGES_MIN = 1;
+const SERPAPI_UNKNOWN_MAX_PAGES_MAX = 3;
+
+export function getSerpUnknownMaxPages(): number {
+  const raw = process.env.SERPAPI_UNKNOWN_MAX_PAGES ?? String(SERPAPI_UNKNOWN_MAX_PAGES_DEFAULT);
+  const val = parseInt(raw, 10);
+  if (Number.isFinite(val) && val >= SERPAPI_UNKNOWN_MAX_PAGES_MIN) {
+    return Math.min(val, SERPAPI_UNKNOWN_MAX_PAGES_MAX);
+  }
+  return SERPAPI_UNKNOWN_MAX_PAGES_DEFAULT;
+}
+
+/**
+ * Builds a per-company SerpAPI google_jobs query. Per-company (instead of one
+ * giant OR across every unknown company) keeps attribution exact: results are
+ * matched against that ONE company, so a job found by the "Search.io" result
+ * set cannot leak into an unrelated company's board.
+ */
+export function buildUnknownCompanySerpQuery(company: string): string {
+  const name = (company || "").trim().replace(/"/g, "");
+  if (!name) return `"software" OR "developer" OR "engineer" OR "tech" OR "data"`;
+  return `("software" OR "developer" OR "engineer" OR "tech" OR "data") (company:"${name}")`;
+}
+
+/** Exact, case-insensitive attribution of a SerpAPI job to one configured company. */
+export function pickUnknownCompanyMatch(
+  candidates: CompanySource[],
+  companyName: unknown
+): CompanySource | undefined {
+  if (typeof companyName !== "string" || !companyName.trim()) return undefined;
+  const name = companyName.trim().toLowerCase();
+  return candidates.find((c) => c.company.trim().toLowerCase() === name);
+}
+
+/**
+ * ATS types the careers crawler currently has a real fetch branch for. Anything
+ * else (workday/custom) is declared `not_attempted` rather than a misleading
+ * "empty board" — an unimplemented ATS must never masquerade as an empty one.
+ */
+export const SUPPORTED_CAREER_ATS_TYPES: readonly string[] = [
+  "greenhouse",
+  "lever",
+  "ashby",
+  "smartrecruiters",
+  "recruitee",
+  "workable",
+  "breezy",
+];
+export const UNSUPPORTED_ATS_TYPE_REASON = "UNSUPPORTED_ATS_TYPE";
+
+export function isSupportedCareerAtsType(atsType: string): boolean {
+  return SUPPORTED_CAREER_ATS_TYPES.includes(atsType);
+}
 
 async function getCachedApiJobs(
   companyName: string,
@@ -50,6 +109,27 @@ async function getCachedApiJobs(
   return data;
 }
 
+/**
+ * Cached variant for SmartRecruiters that ALSO caches the `partial` health
+ * signal, so a cached result set cannot masks a mid-board incompleteness that
+ * happened on the fetch that populated the cache.
+ */
+async function getCachedSmartRecruitersJobs(
+  companyName: string,
+  fetcher: () => Promise<{ jobs: RawATSJob[]; partial: boolean }>
+): Promise<{ jobs: RawATSJob[]; partial: boolean }> {
+  const cached = apiCache.get(companyName);
+  const now = Date.now();
+
+  if (cached && now - cached.timestamp < CACHE_TTL_MS) {
+    return { jobs: cached.data, partial: cached.partial ?? false };
+  }
+
+  const res = await fetcher();
+  apiCache.set(companyName, { data: res.jobs, timestamp: now, partial: res.partial });
+  return res;
+}
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -58,10 +138,10 @@ function sleep(ms: number): Promise<void> {
  * Bounded transient-only retry. Never retries permanent failures (HTTP
  * 400/401/403/404, malformed) — only timeout/network, 429, and temporary 5xx.
  */
-async function fetchWithTransientRetry(
+async function fetchWithTransientRetry<T>(
   companyName: string,
-  fetcher: () => Promise<RawATSJob[]>
-): Promise<RawATSJob[]> {
+  fetcher: () => Promise<T>
+): Promise<T> {
   const maxAttempts = getCompanyFetchRetryLimit();
   if (maxAttempts <= 1) {
     return fetcher();
@@ -157,9 +237,10 @@ export class CareersAdapter implements SourceAdapter {
     attempted: number;
     success: number;
     empty: number;
+    partial: number;
     failed: number;
     backoffSkipped: number;
-  } = { attempted: 0, success: 0, empty: 0, failed: 0, backoffSkipped: 0 };
+  } = { attempted: 0, success: 0, empty: 0, partial: 0, failed: 0, backoffSkipped: 0 };
 
   /**
    * Per-company OUTCOME for the current run (success/empty/failed/backoff_skipped).
@@ -185,7 +266,7 @@ export class CareersAdapter implements SourceAdapter {
     // Companies matched via the SerpAPI "unknown" pass (≥1 job attributed).
     const matchedUnknownCompanies = new Set<string>();
 
-    this.companyMetrics = { attempted: 0, success: 0, empty: 0, failed: 0, backoffSkipped: 0 };
+    this.companyMetrics = { attempted: 0, success: 0, empty: 0, partial: 0, failed: 0, backoffSkipped: 0 };
     this.companyOutcomes = {};
 
     const unknownCompanies = companies.filter(
@@ -210,76 +291,91 @@ export class CareersAdapter implements SourceAdapter {
       }
 
       if (keys.length > 0) {
-        const companyOrBlock = unknownCompanies.map(c => `company:"${c.company}"`).join(" OR ");
-        const serpQuery = `("software" OR "developer" OR "engineer" OR "tech" OR "data") (${companyOrBlock})`;
-        const url = `https://serpapi.com/search.json?engine=google_jobs&q=${encodeURIComponent(serpQuery)}&location=${encodeURIComponent("India")}&start=0&chips=date_posted:month&api_key=`;
+        const maxPages = getSerpUnknownMaxPages();
 
-        let currentKeyIndex = 0;
-        const maxRetries = keys.length - 1;
-        let retryCount = 0;
+        for (const company of unknownCompanies) {
+          const serpQuery = buildUnknownCompanySerpQuery(company.company);
+          const baseUrl = `https://serpapi.com/search.json?engine=google_jobs&q=${encodeURIComponent(serpQuery)}&location=${encodeURIComponent("India")}&chips=date_posted:month&api_key=`;
 
-        while (true) {
-          const apiKey = keys[currentKeyIndex];
-          if (!apiKey) break;
+          for (let page = 0; page < maxPages; page++) {
+            let pageHandled = false;
 
-          try {
-            console.log(`[Careers Adapter SerpAPI] Executing combined fetch for unknown companies via key index ${currentKeyIndex}...`);
-            const res = await fetch(url + apiKey);
-            if (!res.ok) {
-              if ((res.status === 429 || res.status === 402) && currentKeyIndex < keys.length - 1 && retryCount < maxRetries) {
-                currentKeyIndex++;
-                retryCount++;
-                continue;
-              }
-              throw new Error(`HTTP ${res.status}`);
-            }
+            // Key rotation stays error-driven and bounded by keys.length; a
+            // successful page keeps the current key (quota only consumes on
+            // request anyway).
+            let keyIndex = 0;
+            let retryCount = 0;
 
-            const data = await res.json();
-            const rawJobs = data.jobs_results || [];
-            console.log(`[Careers Adapter SerpAPI] Successfully fetched ${rawJobs.length} jobs for top companies`);
-            rawPostingsFetched += rawJobs.length;
+            while (true) {
+              const apiKey = keys[keyIndex];
+              if (!apiKey) break;
 
-            for (const rj of rawJobs) {
-              const matchCompany = unknownCompanies.find(
-                c => c.company.toLowerCase() === (rj.company_name || "").toLowerCase()
-              );
-
-              if (matchCompany) {
-                matchedUnknownCompanies.add(matchCompany.company);
-                this.companyOutcomes[matchCompany.company] = { outcome: "success", error: null };
-                const rawObj = {
-                  title: rj.title || "Software Engineer",
-                  company: matchCompany.company,
-                  location: rj.location || "India",
-                  description: rj.description || "",
-                  url: rj.apply_options?.[0]?.link || rj.related_links?.[0]?.link || rj.share_link || matchCompany.careersUrl,
-                  // Parse human-relative "posted_at" text; NEVER fallback to
-                  // crawl-time `new Date()`. Unknown → dateless (kept, age unknown).
-                  first_published_at: parseSerpDate(rj.detected_extensions?.posted_at),
-                  jobType: rj.detected_extensions?.schedule_type || "full-time",
-                  sourceJobId: rj.job_id || null,
-                  _isCareersCrawled: true,
-                };
-
-                const mapped = this.mapToUnified(rawObj);
-                if (!seenHashes.has(mapped.dedupeHash)) {
-                  seenHashes.add(mapped.dedupeHash);
-                  allJobs.push({
-                    ...rawObj,
-                    _mappedHash: mapped.dedupeHash,
-                  });
+              try {
+                const url = `${baseUrl}start=${page * 10}`;
+                console.log(`[Careers Adapter SerpAPI] Fetching page ${page + 1}/${maxPages} for "${company.company}" via key index ${keyIndex}...`);
+                const res = await fetch(url, { signal: AbortSignal.timeout(SERPAPI_REQUEST_TIMEOUT_MS) });
+                if (!res.ok) {
+                  if ((res.status === 429 || res.status === 402) && keyIndex < keys.length - 1 && retryCount < keys.length - 1) {
+                    keyIndex++;
+                    retryCount++;
+                    continue;
+                  }
+                  throw new Error(`HTTP ${res.status}`);
                 }
+
+                const data = await res.json();
+                const rawJobs = data.jobs_results || [];
+                console.log(`[Careers Adapter SerpAPI] Page ${page + 1} for "${company.company}" returned ${rawJobs.length} raw result(s).`);
+                rawPostingsFetched += rawJobs.length;
+
+                for (const rj of rawJobs) {
+                  // Exact per-company attribution — a per-company query cannot
+                  // leak results into an unrelated configured company.
+                  const matchCompany = pickUnknownCompanyMatch([company], rj.company_name);
+
+                  if (matchCompany) {
+                    matchedUnknownCompanies.add(matchCompany.company);
+                    this.companyOutcomes[matchCompany.company] = { outcome: "success", error: null };
+                    const rawObj = {
+                      title: rj.title || "Software Engineer",
+                      company: matchCompany.company,
+                      location: rj.location || "India",
+                      description: rj.description || "",
+                      url: rj.apply_options?.[0]?.link || rj.related_links?.[0]?.link || rj.share_link || matchCompany.careersUrl,
+                      // Parse human-relative "posted_at" text; NEVER fallback to
+                      // crawl-time `new Date()`. Unknown → dateless (kept, age unknown).
+                      first_published_at: parseSerpDate(rj.detected_extensions?.posted_at),
+                      jobType: rj.detected_extensions?.schedule_type || "full-time",
+                      sourceJobId: rj.job_id || null,
+                      _isCareersCrawled: true,
+                    };
+
+                    const mapped = this.mapToUnified(rawObj);
+                    if (!seenHashes.has(mapped.dedupeHash)) {
+                      seenHashes.add(mapped.dedupeHash);
+                      allJobs.push({
+                        ...rawObj,
+                        _mappedHash: mapped.dedupeHash,
+                      });
+                    }
+                  }
+                }
+                pageHandled = true;
+                break;
+              } catch (err: any) {
+                if (keyIndex < keys.length - 1 && retryCount < keys.length - 1) {
+                  keyIndex++;
+                  retryCount++;
+                  continue;
+                }
+                console.error(`[Careers Adapter SerpAPI Failed] ${company.company} page ${page + 1}:`, err.message || err);
+                break;
               }
             }
-            break;
-          } catch (err: any) {
-            if (currentKeyIndex < keys.length - 1 && retryCount < maxRetries) {
-              currentKeyIndex++;
-              retryCount++;
-              continue;
-            }
-            console.error(`[Careers Adapter SerpAPI Failed]`, err.message || err);
-            break;
+
+            // Fatal page error (or key exhaustion) stops the remaining pages
+            // for THIS company but never blocks the next company's query.
+            if (!pageHandled) break;
           }
         }
       }
@@ -319,6 +415,18 @@ export class CareersAdapter implements SourceAdapter {
           }
           providerMetrics[provider].total++;
 
+          // Unsupported ATS type (e.g. workday/custom with no fetch branch yet)
+          // is declared not_attempted BEFORE the attempted counter — an
+          // unimplemented ATS must never masquerade as an empty board, and it
+          // must not count as "attempted" for run-status math.
+          if (!isSupportedCareerAtsType(company.atsType)) {
+            this.companyOutcomes[company.company] = {
+              outcome: "not_attempted",
+              error: `${UNSUPPORTED_ATS_TYPE_REASON}:${company.atsType}`,
+            };
+            return;
+          }
+
           const inBackoff = await isCompanyInBackoff(company.company);
           if (inBackoff) {
             this.companyMetrics.backoffSkipped++;
@@ -330,6 +438,9 @@ export class CareersAdapter implements SourceAdapter {
           attemptedCompanies++;
           try {
             let rawJobs: RawATSJob[] = [];
+            // Reachable-but-incomplete (currently only SmartRecruiters mid-board
+            // pagination failure or the MAX_JOBS cap).
+            let rawJobsPartial = false;
             const slug = company.slug || company.id;
             const companyName = company.company;
 
@@ -340,7 +451,11 @@ export class CareersAdapter implements SourceAdapter {
             } else if (company.atsType === "ashby") {
               rawJobs = await fetchWithTransientRetry(companyName, () => getCachedApiJobs(companyName, () => fetchAshbyJobs(slug)));
             } else if (company.atsType === "smartrecruiters") {
-              rawJobs = await fetchWithTransientRetry(companyName, () => getCachedApiJobs(companyName, () => fetchSmartRecruitersJobs(slug)));
+              const sr = await fetchWithTransientRetry(companyName, () =>
+                getCachedSmartRecruitersJobs(companyName, () => fetchSmartRecruitersJobsDetailed(slug))
+              );
+              rawJobs = sr.jobs;
+              rawJobsPartial = sr.partial;
             } else if (company.atsType === "recruitee") {
               rawJobs = await fetchWithTransientRetry(companyName, () => getCachedApiJobs(companyName, () => fetchRecruiteeJobs(slug)));
             } else if (company.atsType === "workable") {
@@ -350,15 +465,26 @@ export class CareersAdapter implements SourceAdapter {
             }
 
             rawPostingsFetched += rawJobs.length;
-            // Distinguish SUCCESS-with-jobs from SUCCESS-with-0-jobs: a reachable
-            // but empty board is a valid outcome, an errored fetch is a FAILED.
+            // Distinguish SUCCESS-with-jobs / SUCCESS-with-0 (a valid empty
+            // board) from PARTIAL (reachable but provably incomplete) and
+            // FAILED (an errored fetch).
             if (rawJobs.length > 0) {
-              this.companyMetrics.success++;
-              this.companyOutcomes[companyName] = { outcome: "success", error: null };
+              if (rawJobsPartial) {
+                this.companyMetrics.partial++;
+                this.companyOutcomes[companyName] = { outcome: "partial", error: "PARTIAL_BOARD_FETCH" };
+              } else {
+                this.companyMetrics.success++;
+                this.companyOutcomes[companyName] = { outcome: "success", error: null };
+              }
+            } else if (rawJobsPartial) {
+              this.companyMetrics.partial++;
+              this.companyOutcomes[companyName] = { outcome: "partial", error: "PARTIAL_BOARD_FETCH" };
             } else {
               this.companyMetrics.empty++;
               this.companyOutcomes[companyName] = { outcome: "empty", error: null };
             }
+            // Reachability (what recordCompanyCrawlSuccess tracks) is independent
+            // of completeness — a partial board is still healthy.
             await recordCompanyCrawlSuccess(companyName, rawJobs.length, company.careersUrl);
             successfulCompanies++;
             providerMetrics[provider].success++;
@@ -412,8 +538,10 @@ export class CareersAdapter implements SourceAdapter {
     console.log(`   Companies Attempted:   ${attemptedCompanies}`);
     console.log(`   Companies Successful:  ${successfulCompanies}`);
     console.log(`   Companies Failed:      ${failedCompanies}`);
+    console.log(`   Companies Partial:     ${this.companyMetrics.partial}`);
     console.log(`   Companies Backoff-Skip: ${this.companyMetrics.backoffSkipped}`);
     console.log(`   Companies Empty(0-jobs): ${this.companyMetrics.empty}`);
+    console.log(`   Unknown Co. Matched:   ${matchedUnknownCompanies.size}`);
     console.log(`   Raw Jobs Fetched:      ${rawPostingsFetched}`);
     console.log(`   Unique Matched Jobs:   ${allJobs.length}`);
     console.log(`   Duration:              ${durationSec}s`);
