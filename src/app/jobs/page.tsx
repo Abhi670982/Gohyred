@@ -253,7 +253,7 @@ export default function JobsPage() {
   const [mounted, setMounted] = useState(false);
   useEffect(() => { setMounted(true); }, []);
 
-  const careersActiveFilterCount = useMemo(() => {
+  const activeFilterCount = useMemo(() => {
     let count = 0;
     count += selectedJobTypes.length;
     count += selectedExpLevels.length;
@@ -1501,35 +1501,6 @@ export default function JobsPage() {
               </span>
             </button>
 
-            {/* Portals Tab (first) */}
-            <button
-              id="tab-job-portals"
-              onClick={() => {
-                setActiveTab('portals');
-                setFilterLoading(false);
-                setStaleRefresh(false);
-              }}
-              className={cn(
-                'relative flex items-center gap-2.5 px-5 py-2.5 rounded-xl text-sm font-semibold transition-all duration-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50',
-                activeTab === 'portals'
-                  ? 'text-white shadow-lg'
-                  : 'text-muted-foreground hover:text-foreground hover:bg-muted/60'
-              )}
-            >
-              {activeTab === 'portals' && (
-                <motion.div
-                  layoutId="tab-active-bg"
-                  className="absolute inset-0 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 shadow-[0_4px_14px_rgba(99,102,241,0.35)]"
-                  initial={false}
-                  transition={{ type: 'spring', stiffness: 400, damping: 35 }}
-                />
-              )}
-              <span className="relative z-10 flex items-center gap-2">
-                <Globe className="w-4 h-4" />
-                Job Portals
-              </span>
-            </button>
-
             {/* Careers Tab (second) */}
             <button
               id="tab-company-careers"
@@ -1598,43 +1569,37 @@ export default function JobsPage() {
           </div>
         </div>
 
-        {/* Company Careers Tab Content */}
-        {activeTab === 'careers' && (
-        <AnimatePresence mode="wait">
-            <motion.div
-              key="careers-tab"
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -12 }}
-              transition={{ duration: 0.25, ease: 'easeOut' }}
-            >
-              <div className={cn("grid grid-cols-1 gap-5 items-start", !filtersCollapsed && "lg:grid-cols-[240px_1fr]")}>
-                {/* 1. Left Filtering Sidebar (Desktop Only) — height follows content */}
-                <aside className={cn(
-                  "hidden lg:block card-premium rounded-xl p-4 space-y-5",
-                  filtersCollapsed && "lg:hidden"
-                )}>
-                  {renderCareersFilterFields()}
-                  <Button onClick={clearAll} variant="outline" className="w-full rounded-lg text-xs h-8">
-                    Reset All Filters
-                  </Button>
-                </aside>
+        {/* ─── Universal Filter layout — ONE filter system (Company Careers is
+            the canonical spec) shared by BOTH tabs. Filter state lives at page
+            level and is NEVER reset on tab switch: the active tab only decides
+            which results render below the shared toolbar. ── */}
+        <div className={cn("grid grid-cols-1 gap-5 items-start", !filtersCollapsed && "lg:grid-cols-[240px_1fr]")}>
+          {/* 1. Left Filtering Sidebar (Desktop Only) — height follows content */}
+          <aside className={cn(
+            "hidden lg:block card-premium rounded-xl p-4 space-y-5",
+            filtersCollapsed && "lg:hidden"
+          )}>
+            {renderCareersFilterFields()}
+            <Button onClick={clearAll} variant="outline" className="w-full rounded-lg text-xs h-8">
+              Reset All Filters
+            </Button>
+          </aside>
 
-                {/* Mobile Filter Overlay (Portal to document.body) */}
-                {mounted && mobileFilters && createPortal(
+          {/* Mobile Filter Overlay (Portal to document.body) — shared by both tabs */}
+          {mounted && mobileFilters && createPortal(
                   <div className="fixed inset-0 z-[9999] bg-background flex flex-col animate-in fade-in-0 slide-in-from-bottom-3 duration-200 lg:hidden">
                     {/* Mobile Header (Sticky at top) */}
                     <div className="sticky top-0 z-20 flex items-center justify-between px-5 py-3.5 pt-[max(0.875rem,env(safe-area-inset-top))] border-b border-border/80 bg-background/95 backdrop-blur-md">
                       <div className="flex items-center gap-2">
                         <h3 className="font-bold text-base text-foreground">Filters</h3>
-                        {careersActiveFilterCount > 0 && (
+                        {activeFilterCount > 0 && (
                           <span className="px-2 py-0.5 text-xs font-semibold rounded-full bg-primary/10 text-primary">
-                            {careersActiveFilterCount}
+                            {activeFilterCount}
                           </span>
                         )}
                       </div>
                       <div className="flex items-center gap-2">
-                        {careersActiveFilterCount > 0 && (
+                        {activeFilterCount > 0 && (
                           <button
                             type="button"
                             onClick={clearAll}
@@ -1695,9 +1660,9 @@ export default function JobsPage() {
                     >
                       <SlidersHorizontal className="w-3.5 h-3.5" />
                       <span>Filters</span>
-                      {careersActiveFilterCount > 0 && (
+                      {activeFilterCount > 0 && (
                         <span className="ml-0.5 px-1.5 py-0.2 text-[10px] font-bold rounded-full bg-primary text-primary-foreground">
-                          {careersActiveFilterCount}
+                          {activeFilterCount}
                         </span>
                       )}
                     </Button>
@@ -1729,7 +1694,17 @@ export default function JobsPage() {
                     </div>
                   </div>
 
-                  {/* Main Jobs Listing with Error Boundary */}
+                  {/* Main Jobs Listing — the active tab decides which results
+                      render; the shared filter system above is untouched. */}
+                  <AnimatePresence mode="wait">
+                    {activeTab === 'careers' ? (
+                    <motion.div
+                      key="careers-tab"
+                      initial={{ opacity: 0, y: 12 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -12 }}
+                      transition={{ duration: 0.25, ease: 'easeOut' }}
+                    >
                   <JobsErrorBoundary
                     fallback={
                       <div className="col-span-full flex flex-col items-center justify-center py-10 bg-destructive/10 text-destructive rounded-2xl border border-destructive/20 p-8 space-y-4">
@@ -1896,48 +1871,43 @@ export default function JobsPage() {
                       />
                     )
                   )}
+                    </motion.div>
+                    ) : (
+                    <motion.div
+                      key="portals-tab"
+                      initial={{ opacity: 0, y: 12 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -12 }}
+                      transition={{ duration: 0.25, ease: 'easeOut' }}
+                    >
+                      <JobPortalsSection
+                        keyword={queryInput}
+                        locationInput={locationInput}
+                        profileSkills={profile?.skills?.map((s: any) => (typeof s === 'string' ? s : s.name)) || []}
+                        hasResume={hasResume}
+                        isLoggedOut={isLoggedOut}
+                        selectedJobTypes={selectedJobTypes}
+                        selectedExpLevels={selectedExpLevels}
+                        remoteOnly={remoteOnly}
+                        datePosted={datePosted}
+                        selectedSkills={selectedSkills}
+                        onClearAllFilters={clearAll}
+                        initialUser={user}
+                        initialSavedJobIds={savedJobIds}
+                        skillMatchActive={skillMatchActive}
+                        userSkills={profile?.skills?.map((s: any) => (typeof s === 'string' ? s : s.name).toLowerCase()) || []}
+                        matchedPortalJobs={matchedPortalJobs}
+                        onClearSkillMatch={() => setSkillMatchActive(false)}
+                        onLimitReached={handleLimitReached}
+                        findJobsAds={findJobsAds}
+                        onOpenAdRequestForm={() => setAdRequestFormOpen(true)}
+                      />
+                    </motion.div>
+                    )}
+                  </AnimatePresence>
                 </JobsResultsColumn>
 
               </div>
-            </motion.div>
-          </AnimatePresence>
-        )} {/* end careers tab */}
-
-        {/* Job Portals Tab Content */}
-        {activeTab === 'portals' && (
-          <AnimatePresence mode="wait">
-            <motion.div
-              key="portals-tab"
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -12 }}
-              transition={{ duration: 0.25, ease: 'easeOut' }}
-            >
-              <JobsResultsColumn>
-              <JobPortalsSection
-                keyword={queryInput}
-                locationInput={locationInput}
-                profileSkills={profile?.skills?.map((s: any) => (typeof s === 'string' ? s : s.name)) || []}
-                hasResume={hasResume}
-                isLoggedOut={isLoggedOut}
-                mobileFilters={mobileFilters}
-                setMobileFilters={setMobileFilters}
-                filtersCollapsed={filtersCollapsed}
-                setFiltersCollapsed={setFiltersCollapsed}
-                initialUser={user}
-                initialSavedJobIds={savedJobIds}
-                skillMatchActive={skillMatchActive}
-                userSkills={profile?.skills?.map((s: any) => (typeof s === 'string' ? s : s.name).toLowerCase()) || []}
-                matchedPortalJobs={matchedPortalJobs}
-                onClearSkillMatch={() => setSkillMatchActive(false)}
-                onLimitReached={handleLimitReached}
-                findJobsAds={findJobsAds}
-                onOpenAdRequestForm={() => setAdRequestFormOpen(true)}
-              />
-              </JobsResultsColumn>
-            </motion.div>
-          </AnimatePresence>
-        )}
       </motion.main>
 
       {/* Feature Temporarily Unavailable Toast */}
