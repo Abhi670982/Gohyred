@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { X, Plus } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { trackAdClick } from '@/lib/ad-tracker';
 import AdRequestForm from './ad-request-form';
 
 export interface Ad {
@@ -89,6 +90,7 @@ export default function RotatingAdCard({
               href={slot1Ad.destinationUrl}
               target="_blank"
               rel="noopener noreferrer"
+              onClick={() => trackAdClick({ adId: slot1Ad.id, placement: 'MAP_RADAR', slot: 'MAP_RADAR_1' })}
               className={cn(
                 'flex items-center gap-2 p-1.5 sm:p-2 rounded-xl min-h-[44px]',
                 'bg-muted/40 dark:bg-[#181c2b] border border-border/60 dark:border-white/[0.08]',
@@ -149,6 +151,7 @@ export default function RotatingAdCard({
               href={slot2Ad.destinationUrl}
               target="_blank"
               rel="noopener noreferrer"
+              onClick={() => trackAdClick({ adId: slot2Ad.id, placement: 'MAP_RADAR', slot: 'MAP_RADAR_2' })}
               className={cn(
                 'flex items-center gap-2 p-1.5 sm:p-2 rounded-xl min-h-[44px]',
                 'bg-muted/40 dark:bg-[#181c2b] border border-border/60 dark:border-white/[0.08]',
@@ -212,6 +215,7 @@ export default function RotatingAdCard({
               href={slot3Ad.destinationUrl}
               target="_blank"
               rel="noopener noreferrer"
+              onClick={() => trackAdClick({ adId: slot3Ad.id, placement: 'MAP_RADAR', slot: 'MAP_RADAR_3' })}
               className={cn(
                 'rounded-lg bg-muted/40 dark:bg-[#181c2b] hover:bg-muted/60 dark:hover:bg-[#1f2436]',
                 'border border-border/60 dark:border-white/[0.08] hover:border-primary/40 dark:hover:border-white/20',
@@ -247,6 +251,7 @@ export default function RotatingAdCard({
               href={slot4Ad.destinationUrl}
               target="_blank"
               rel="noopener noreferrer"
+              onClick={() => trackAdClick({ adId: slot4Ad.id, placement: 'MAP_RADAR', slot: 'MAP_RADAR_4' })}
               className={cn(
                 'rounded-lg bg-muted/40 dark:bg-[#181c2b] hover:bg-muted/60 dark:hover:bg-[#1f2436]',
                 'border border-border/60 dark:border-white/[0.08] hover:border-primary/40 dark:hover:border-white/20',
@@ -282,6 +287,7 @@ export default function RotatingAdCard({
               href={slot5Ad.destinationUrl}
               target="_blank"
               rel="noopener noreferrer"
+              onClick={() => trackAdClick({ adId: slot5Ad.id, placement: 'MAP_RADAR', slot: 'MAP_RADAR_5' })}
               className={cn(
                 'rounded-lg bg-muted/40 dark:bg-[#181c2b] hover:bg-muted/60 dark:hover:bg-[#1f2436]',
                 'border border-border/60 dark:border-white/[0.08] hover:border-primary/40 dark:hover:border-white/20',

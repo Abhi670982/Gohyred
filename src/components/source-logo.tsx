@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Layers } from 'lucide-react';
+import { Layers, Building2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { ALL_SOURCES_KEY, getSourceConfig, normalizeSourceKey } from '@/lib/source-config';
 
@@ -24,9 +24,11 @@ export function SourceLogo({
 }: SourceLogoProps) {
   const [failed, setFailed] = useState(false);
 
-  const isAllSource = normalizeSourceKey(source) === ALL_SOURCES_KEY;
+  const normalizedKey = normalizeSourceKey(source);
+  const isAllSource = normalizedKey === ALL_SOURCES_KEY || normalizedKey === 'aggregator';
+  const isCareers = normalizedKey === 'careers' || normalizedKey === 'company_career';
   const cfg = getSourceConfig(source);
-  const displayLabel = label ?? (isAllSource ? 'All job sources' : cfg.label);
+  const displayLabel = label ?? (isAllSource ? 'All job sources' : isCareers ? 'Company Careers' : cfg.label);
   const radius = Math.round(size * RADIUS_RATIO);
   const a11y = decorative
     ? { 'aria-hidden': true as const }
@@ -45,6 +47,23 @@ export function SourceLogo({
         style={{ width: size, height: size, borderRadius: radius }}
       >
         <Layers style={{ width: size * 0.55, height: size * 0.55 }} strokeWidth={2.2} />
+      </span>
+    );
+  }
+
+  if (isCareers && !cfg.logo) {
+    return (
+      <span
+        {...a11y}
+        className={cn(
+          'inline-flex shrink-0 items-center justify-center',
+          'bg-gradient-to-br from-blue-500/15 to-indigo-500/15 text-blue-600 dark:text-blue-400',
+          'ring-1 ring-inset ring-blue-500/20',
+          className
+        )}
+        style={{ width: size, height: size, borderRadius: radius }}
+      >
+        <Building2 style={{ width: size * 0.55, height: size * 0.55 }} strokeWidth={2.2} />
       </span>
     );
   }

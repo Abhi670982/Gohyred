@@ -23,6 +23,8 @@ import {
 } from '@/components/ui/dropdown-menu';
 import JobCard from '@/components/job-card';
 import { CompanyCareersPagination } from '@/components/company-careers-pagination';
+import NumberedPagination from '@/components/jobs/numbered-pagination';
+import JobsResultsColumn from '@/components/jobs/jobs-results-column';
 import JobPortalsSection from '@/components/job-portals-section';
 import { JobsErrorBoundary } from '@/components/error-boundary';
 import { UpgradeModal } from '@/components/pricing/UpgradeModal';
@@ -246,6 +248,7 @@ export default function JobsPage() {
   const [matchedAllJobs, setMatchedAllJobs] = useState<any[]>([]); // ALL matched jobs from server-side /api/jobs/match
 
   const [filtersCollapsed, setFiltersCollapsed] = useState(false);
+  // Job Portals is the primary/default experience; Company Careers is second.
   const [activeTab, setActiveTab] = useState<'careers' | 'portals'>('portals');
   const [mounted, setMounted] = useState(false);
   useEffect(() => { setMounted(true); }, []);
@@ -515,7 +518,7 @@ export default function JobsPage() {
             if (normalizedQuery.includes('sourceCategory=COMPANY_CAREER')) {
               try {
                 sessionStorage.setItem(CAREERS_CACHE_KEY_SESSION, cacheKey);
-                sessionStorage.setItem('gohyred_initial_careers_jobs', JSON.stringify(data.data.slice(0, 20)));
+                sessionStorage.setItem('gohyred_initial_careers_jobs', JSON.stringify(data.data.slice(0, 10)));
                 sessionStorage.setItem('gohyred_careers_total', String(data.total || 0));
                 sessionStorage.setItem('gohyred_careers_hasNext', String(Boolean(data.hasNext)));
                 sessionStorage.setItem('gohyred_careers_nextCursor', data.nextCursor ?? '');
@@ -543,7 +546,7 @@ export default function JobsPage() {
           setActiveQuery('');
           setActiveLocation('');
           // Re-fetch default careers
-          fetchFilteredJobs('source=careers&sourceCategory=COMPANY_CAREER&sortBy=postedAt&order=desc&page=1&limit=20', false);
+          fetchFilteredJobs('source=careers&sourceCategory=COMPANY_CAREER&sortBy=postedAt&order=desc&page=1&limit=10', false);
         }
       } catch (err: any) {
         // Ignore aborted requests — a newer request has taken over
@@ -668,7 +671,7 @@ export default function JobsPage() {
           canonicalCareersParams.set('datePosted', initialDatePosted);
         }
         canonicalCareersParams.set('page', String(initialPage));
-        canonicalCareersParams.set('limit', isLoggedOut ? '40' : '20');
+        canonicalCareersParams.set('limit', isLoggedOut ? '40' : '10');
         const canonicalCareersQuery = canonicalCareersParams.toString();
         const canonicalCareersCacheKey = JOBS_CACHE_PREFIX + normalizeJobsQueryString(canonicalCareersQuery);
 
@@ -872,7 +875,7 @@ export default function JobsPage() {
     }
 
     params.set('page', String(page));
-    params.set('limit', isLoggedOut ? '40' : '20');
+    params.set('limit', isLoggedOut ? '40' : '10');
 
     // Keyset continuation (audit): page 2+ carries the cursor captured from
     // the previous page's response. Page 1 always starts a fresh walk — any
@@ -1004,7 +1007,7 @@ export default function JobsPage() {
   }, [isLoggedOut, basePreviewJobs, jobsList, selectedJobTypes, selectedExpLevels, remoteOnly, datePosted, selectedSkills, skillMatchActive, matchedAllJobs]);
 
   // Client-side pagination for matched results (20 per page)
-  const MATCH_PAGE_SIZE = 20;
+  const MATCH_PAGE_SIZE = 10;
   const matchedTotalPages = skillMatchActive ? Math.max(1, Math.ceil(displayedJobs.length / MATCH_PAGE_SIZE)) : totalPages;
   const displayedJobsSlice = (skillMatchActive || isLoggedOut)
     ? displayedJobs.slice(((skillMatchActive ? matchPage : currentPage) - 1) * MATCH_PAGE_SIZE, (skillMatchActive ? matchPage : currentPage) * MATCH_PAGE_SIZE)
@@ -1145,7 +1148,7 @@ export default function JobsPage() {
       params.set('datePosted', datePosted);
     }
     params.set('page', String(currentPage));
-    params.set('limit', isLoggedOut ? '40' : '20');
+    params.set('limit', isLoggedOut ? '40' : '10');
     return params.toString();
   }, [activeQuery, activeLocation, remoteOnly, selectedSources, selectedJobTypes, selectedExpLevels, selectedSkills, datePosted, currentPage, isLoggedOut]);
 
@@ -1183,18 +1186,18 @@ export default function JobsPage() {
   const renderCareersFilterFields = () => (
     <>
       {/* Job Type Checklist */}
-      <div className="space-y-3">
-        <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Job Type</h4>
-        <div className="space-y-2.5">
+      <div className="space-y-2.5">
+        <h4 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Job Type</h4>
+        <div className="space-y-2">
           {JOB_TYPES.map(type => (
             <div key={type.value} className="flex items-center gap-2.5">
               <Checkbox
                 id={`type-${type.value}`}
                 checked={selectedJobTypes.includes(type.value)}
                 onCheckedChange={() => toggleJobType(type.value)}
-                className="rounded-lg border-border"
+                className="rounded border-border"
               />
-              <Label htmlFor={`type-${type.value}`} className="text-xs font-semibold cursor-pointer">
+              <Label htmlFor={`type-${type.value}`} className="text-xs font-medium cursor-pointer text-foreground/90">
                 {type.label}
               </Label>
             </div>
@@ -1205,18 +1208,18 @@ export default function JobsPage() {
       <Separator />
 
       {/* Experience Level Checklist */}
-      <div className="space-y-3">
-        <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Experience Level</h4>
-        <div className="space-y-2.5">
+      <div className="space-y-2.5">
+        <h4 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Experience Level</h4>
+        <div className="space-y-2">
           {EXPERIENCE_LEVELS.map(lvl => (
             <div key={lvl.value} className="flex items-center gap-2.5">
               <Checkbox
                 id={`lvl-${lvl.value}`}
                 checked={selectedExpLevels.includes(lvl.value)}
                 onCheckedChange={() => toggleExpLevel(lvl.value)}
-                className="rounded-lg border-border"
+                className="rounded border-border"
               />
-              <Label htmlFor={`lvl-${lvl.value}`} className="text-xs font-semibold cursor-pointer">
+              <Label htmlFor={`lvl-${lvl.value}`} className="text-xs font-medium cursor-pointer text-foreground/90">
                 {lvl.label}
               </Label>
             </div>
@@ -1229,7 +1232,7 @@ export default function JobsPage() {
       {/* Remote Toggle */}
       <div className="flex items-center justify-between">
         <div>
-          <Label htmlFor="remote-toggle" className="text-xs font-bold cursor-pointer">Remote Only</Label>
+          <Label htmlFor="remote-toggle" className="text-xs font-medium cursor-pointer text-foreground/90">Remote Only</Label>
           <p className="text-[10px] text-muted-foreground mt-0.5">Show only work-from-home roles</p>
         </div>
         <Checkbox
@@ -1240,16 +1243,16 @@ export default function JobsPage() {
             setRemoteOnly(nextVal);
             trackGAEvent('job_filter', { filter_type: 'remote', filter_value: nextVal ? 'true' : 'false' });
           }}
-          className="rounded-lg border-border"
+          className="rounded border-border"
         />
       </div>
 
       <Separator />
 
       {/* Date Posted */}
-      <div className="space-y-3">
-        <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Date Posted</h4>
-        <div className="space-y-2.5">
+      <div className="space-y-2.5">
+        <h4 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Date Posted</h4>
+        <div className="space-y-2">
           {DATE_POSTED.map(item => (
             <div key={item.value} className="flex items-center gap-2.5">
               <input
@@ -1263,7 +1266,7 @@ export default function JobsPage() {
                 }}
                 className="w-3.5 h-3.5 text-primary border-border focus:ring-primary cursor-pointer accent-primary"
               />
-              <Label htmlFor={`date-${item.value}`} className="text-xs font-semibold cursor-pointer">
+              <Label htmlFor={`date-${item.value}`} className="text-xs font-medium cursor-pointer text-foreground/90">
                 {item.label}
               </Label>
             </div>
@@ -1280,7 +1283,7 @@ export default function JobsPage() {
               }}
               className="w-3.5 h-3.5 text-primary border-border focus:ring-primary cursor-pointer accent-primary"
             />
-            <Label htmlFor="date-all" className="text-xs font-semibold cursor-pointer">
+            <Label htmlFor="date-all" className="text-xs font-medium cursor-pointer text-foreground/90">
               Any Time
             </Label>
           </div>
@@ -1290,8 +1293,8 @@ export default function JobsPage() {
       <Separator />
 
       {/* Skills Search */}
-      <div className="relative space-y-3">
-        <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Filter by Skills</h4>
+      <div className="relative space-y-2.5">
+        <h4 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Filter by Skills</h4>
         <div className="flex gap-1.5 flex-wrap">
           {selectedSkills.map(skill => (
             <Badge key={skill} variant="secondary" className="rounded-full pl-2 pr-1.5 py-0.5 gap-1 capitalize text-xs">
@@ -1308,7 +1311,7 @@ export default function JobsPage() {
           dataSource="skills"
           onSelect={(skill) => addSkill(skill)}
           placeholder="Type skill (e.g. React)..."
-          className="rounded-xl bg-muted/40 text-xs border-border/80"
+          className="rounded-lg bg-muted/40 text-xs border-border/80"
         />
       </div>
     </>
@@ -1319,8 +1322,8 @@ export default function JobsPage() {
       <motion.main
         initial={{ opacity: 0, y: 8 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.25, ease: 'easeOut' }}
-        className="flex-1 p-3 sm:p-4 lg:p-6 max-w-[1440px] w-full mx-auto space-y-5"
+        transition={{ duration: 0.2, ease: 'easeOut' }}
+        className="flex-1 p-3 sm:p-4 lg:p-6 max-w-[1280px] w-full mx-auto space-y-4"
       >
         {/* Back Button */}
         <div>
@@ -1328,52 +1331,82 @@ export default function JobsPage() {
             variant="ghost"
             size="sm"
             onClick={() => router.push('/dashboard')}
-            className="h-8 px-2.5 rounded-xl text-xs gap-1.5 text-muted-foreground hover:text-foreground hover:bg-accent -ml-2 transition-all touch-auto"
+            className="h-7 px-2 rounded-lg text-xs gap-1.5 text-muted-foreground hover:text-foreground hover:bg-accent -ml-2 transition-all touch-auto"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             Back to Dashboard
           </Button>
         </div>
 
-        {/* Search Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <h1 className="text-xl sm:text-2xl font-bold mb-1" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
-              Find Your Next Role
+        {/* Hero + Match My Skills — compact, typography-first.
+            Desktop: full AI card beside the hero. Mobile: slim CTA row
+            (Option A) to keep the feed, not the promo, the focus. */}
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex flex-col gap-1">
+            <h1 className="text-base sm:text-xl font-bold tracking-tight text-foreground" style={{ fontFamily: 'var(--font-jakarta), Plus Jakarta Sans, sans-serif' }}>
+              Find Your Next Opportunity
             </h1>
-            {/* PERFORMANCE: permanent static subheading — no DB COUNT behind it.
-                Must always be visible regardless of search/filter state. */}
-            <p className="text-muted-foreground text-sm" suppressHydrationWarning>
+            <p className="text-xs sm:text-[13px] leading-snug text-muted-foreground" suppressHydrationWarning>
               {FIND_JOBS_SUBHEADING}
             </p>
           </div>
 
-          <div className="flex flex-col items-end gap-1.5">
-
-            <Button
-              onClick={handleAISearch}
-              disabled={loading || !user || matching}
-              className="gradient-brand text-white border-0 rounded-xl h-10 px-5 font-semibold hover:opacity-90 shadow-md glow-sm flex items-center btn-press"
-            >
-              {matching ? (
-                <Loader2 className="w-4.5 h-4.5 mr-2 animate-spin" />
-              ) : (
-                <Target className="w-4.5 h-4.5 mr-2" />
-              )}
-              {matching ? 'Matching...' : 'Match My Skills'}
-            </Button>
-            {skillWarning && (
-              <p className="text-red-500 text-xs font-semibold mt-1">
-                Please <Link href="/resume" className="underline font-bold hover:text-red-600 transition-colors">add your skills</Link> in the resume section first!
-              </p>
+          {/* Mobile: compact right-aligned CTA — same visual weight as the
+              job-card Apply button (h-7 px-3 gradient), never full-width */}
+          <button
+            type="button"
+            onClick={handleAISearch}
+            disabled={loading || !user || matching}
+            className="lg:hidden self-end inline-flex items-center gap-1.5 h-7 px-3 text-xs font-semibold rounded-lg gradient-brand text-white shadow-sm transition-opacity hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 disabled:opacity-60 shrink-0"
+          >
+            {matching ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Target className="w-3.5 h-3.5" />
             )}
+            {matching ? 'Matching…' : 'Match My Skills'}
+          </button>
+          {skillWarning && (
+            <p className="text-red-500 text-[11px] font-semibold lg:hidden">
+              Please <Link href="/resume" className="underline font-bold hover:text-red-600 transition-colors">add your skills</Link> in the resume section first!
+            </p>
+          )}
+
+          {/* Desktop: full premium AI card */}
+          <div className="relative hidden lg:block overflow-hidden rounded-xl border border-primary/20 bg-gradient-to-r from-primary/[0.06] via-card/90 to-primary/[0.04] p-2.5 shadow-sm shrink-0 lg:w-[320px]">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-lg gradient-brand flex items-center justify-center shrink-0 shadow-sm">
+                <Target className="w-4 h-4 text-white" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-[13px] font-semibold text-foreground leading-tight">Smarter job search with AI</p>
+                <p className="text-[11px] text-muted-foreground leading-snug mt-0.5">Rank roles against your resume skills</p>
+              </div>
+              <Button
+                onClick={handleAISearch}
+                disabled={loading || !user || matching}
+                className="h-7 px-3 text-xs font-semibold rounded-lg gradient-brand text-white border-0 hover:opacity-90 shadow-sm shrink-0 btn-press"
+              >
+                {matching ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : null}
+                {matching ? 'Matching…' : 'Match My Skills'}
+              </Button>
+            </div>
           </div>
         </div>
+        {/* Desktop-only skill warning */}
+        {skillWarning && (
+          <p className="hidden lg:block text-red-500 text-[11px] font-semibold -mt-2 text-right">
+            Please <Link href="/resume" className="underline font-bold hover:text-red-600 transition-colors">add your skills</Link> in the resume section first!
+          </p>
+        )}
 
-        {/* Search Bar */}
-        <div className="glass bg-white/90 dark:bg-black/60 backdrop-blur-3xl rounded-2xl p-2.5 border border-white/20 dark:border-white/8 shadow-sm relative z-30">
-          <div className="flex flex-col sm:flex-row gap-2">
-            <div className="flex items-center gap-2.5 flex-1 px-3">
+        {/* Search bar — compact premium surface; Search is an inline trailing
+            control on mobile (never a full-width row), field+button on desktop. */}
+        <div className="bg-card/90 border border-border/80 rounded-xl p-1.5 shadow-sm transition-colors focus-within:border-primary/40 relative z-30">
+          <div className="flex flex-col sm:flex-row gap-1">
+            <div className="flex items-center gap-2 flex-1 px-3 rounded-lg transition-colors focus-within:bg-accent/40">
               <Search className="w-4 h-4 text-muted-foreground flex-shrink-0" />
               <Input
                 value={queryInput}
@@ -1382,10 +1415,20 @@ export default function JobsPage() {
                 disabled={isLoggedOut}
                 placeholder={isLoggedOut ? "Sign in to search roles or companies..." : "Role, title, or company..."}
                 className="border-0 bg-transparent shadow-none focus-visible:ring-0 focus-visible:ring-offset-0 focus:outline-none focus-visible:outline-none h-9 px-0 text-sm disabled:cursor-not-allowed disabled:opacity-60"
+                aria-label="Search job title or company"
               />
+              {/* Mobile: compact Search button rides inside the keyword row */}
+              <Button
+                onClick={() => !isLoggedOut && handleManualSearch()}
+                size="sm"
+                disabled={isLoggedOut || isManualSearching}
+                className="sm:hidden rounded-lg gradient-brand text-white font-semibold text-xs h-7 px-2.5 shrink-0 disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {isManualSearching ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : 'Search'}
+              </Button>
             </div>
             <div className="hidden sm:block w-px bg-border/60 my-2" />
-            <div className="flex items-center gap-2.5 flex-1 px-3">
+            <div className="flex items-center gap-2 flex-1 px-3 rounded-lg transition-colors focus-within:bg-accent/40">
               <MapPin className="w-4 h-4 text-muted-foreground flex-shrink-0" />
               <Input
                 value={locationInput}
@@ -1394,9 +1437,11 @@ export default function JobsPage() {
                 disabled={isLoggedOut}
                 placeholder={isLoggedOut ? "Sign in to search locations..." : "City, country or remote..."}
                 className="border-0 bg-transparent shadow-none focus-visible:ring-0 focus-visible:ring-offset-0 focus:outline-none focus-visible:outline-none h-9 px-0 text-sm disabled:cursor-not-allowed disabled:opacity-60"
+                aria-label="Search by location"
               />
-              <Button onClick={() => !isLoggedOut && handleManualSearch()} size="sm" disabled={isLoggedOut || isManualSearching} className="rounded-xl ml-2 gradient-brand text-white font-semibold disabled:opacity-50 disabled:cursor-not-allowed">
-                {isManualSearching ? <Loader2 className="w-4 h-4 mr-1.5 animate-spin" /> : null}
+              {/* Desktop: full Search button in the location row */}
+              <Button onClick={() => !isLoggedOut && handleManualSearch()} size="sm" disabled={isLoggedOut || isManualSearching} className="hidden sm:inline-flex rounded-lg ml-1 gradient-brand text-white font-semibold text-xs h-8 px-4 disabled:opacity-50 disabled:cursor-not-allowed">
+                {isManualSearching ? <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" /> : null}
                 {isManualSearching ? 'Searching...' : 'Search'}
               </Button>
               {(queryInput || locationInput || activeQuery || activeLocation) && (
@@ -1411,7 +1456,8 @@ export default function JobsPage() {
                   }}
                   size="icon"
                   variant="ghost"
-                  className="rounded-full h-8 w-8 ml-1 shrink-0 bg-muted/50 hover:bg-muted/80 hover:text-foreground transition-colors"
+                  className="rounded-full h-8 w-8 ml-0.5 shrink-0 bg-muted/50 hover:bg-muted/80 hover:text-foreground transition-colors max-sm:hidden"
+                  aria-label="Clear search"
                 >
                   <X className="w-4 h-4" />
                 </Button>
@@ -1420,14 +1466,40 @@ export default function JobsPage() {
           </div>
         </div>
 
-
-
-
-
-        {/* ─── Tab Switcher ─────────────────────────────────────────────────── */}
+        {/* ─── Tab Switcher — compact segmented control, Job Portals default ── */}
         <div className="relative flex items-center justify-center">
-          {/* Background pill track */}
-          <div className="relative flex items-center gap-1 p-1 rounded-2xl bg-card/60 border border-border/70 backdrop-blur-md shadow-sm">
+          <div className="relative flex items-center gap-0.5 p-0.5 rounded-xl bg-muted/50 border border-border/60" role="tablist" aria-label="Job source">
+
+            {/* Portals Tab (primary/default) */}
+            <button
+              id="tab-job-portals"
+              role="tab"
+              aria-selected={activeTab === 'portals'}
+              onClick={() => {
+                setActiveTab('portals');
+                setFilterLoading(false);
+                setStaleRefresh(false);
+              }}
+              className={cn(
+                'relative flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-[13px] font-semibold transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50',
+                activeTab === 'portals'
+                  ? 'text-white shadow-sm'
+                  : 'text-muted-foreground hover:text-foreground'
+              )}
+            >
+              {activeTab === 'portals' && (
+                <motion.div
+                  layoutId="tab-active-bg"
+                  className="absolute inset-0 rounded-lg bg-gradient-to-r from-indigo-600 to-purple-600"
+                  initial={false}
+                  transition={{ type: 'spring', stiffness: 400, damping: 35 }}
+                />
+              )}
+              <span className="relative z-10 flex items-center gap-1.5">
+                <Globe className="w-3.5 h-3.5" />
+                Job Portals
+              </span>
+            </button>
 
             {/* Portals Tab (first) */}
             <button
@@ -1461,6 +1533,8 @@ export default function JobsPage() {
             {/* Careers Tab (second) */}
             <button
               id="tab-company-careers"
+              role="tab"
+              aria-selected={activeTab === 'careers'}
               onClick={() => {
                 // Restore careers data from cache before switching tabs.
                 // This prevents the skeleton flash when returning to careers.
@@ -1502,33 +1576,29 @@ export default function JobsPage() {
                 setActiveTab('careers');
               }}
               className={cn(
-                'relative flex items-center gap-2.5 px-5 py-2.5 rounded-xl text-sm font-semibold transition-all duration-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50',
+                'relative flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-[13px] font-semibold transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50',
                 activeTab === 'careers'
-                  ? 'text-white shadow-lg'
-                  : 'text-muted-foreground hover:text-foreground hover:bg-muted/60'
+                  ? 'text-white shadow-sm'
+                  : 'text-muted-foreground hover:text-foreground'
               )}
             >
-              {/* Active background */}
               {activeTab === 'careers' && (
                 <motion.div
                   layoutId="tab-active-bg"
-                  className="absolute inset-0 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 shadow-[0_4px_14px_rgba(16,185,129,0.35)]"
+                  className="absolute inset-0 rounded-lg bg-gradient-to-r from-emerald-600 to-teal-500"
                   initial={false}
                   transition={{ type: 'spring', stiffness: 400, damping: 35 }}
                 />
               )}
-              <span className="relative z-10 flex items-center gap-2">
-                <Building2 className="w-4 h-4" />
+              <span className="relative z-10 flex items-center gap-1.5">
+                <Building2 className="w-3.5 h-3.5" />
                 Company Careers
               </span>
             </button>
           </div>
-
-          {/* Decorative divider lines */}
-          <div className="hidden sm:block absolute left-0 right-0 top-1/2 -z-10 h-px bg-gradient-to-r from-transparent via-border/60 to-transparent" />
         </div>
 
-        {/* ─── Company Careers Tab Content ──────────────────────────────────── */}
+        {/* Company Careers Tab Content */}
         {activeTab === 'careers' && (
         <AnimatePresence mode="wait">
             <motion.div
@@ -1538,14 +1608,14 @@ export default function JobsPage() {
               exit={{ opacity: 0, y: -12 }}
               transition={{ duration: 0.25, ease: 'easeOut' }}
             >
-              <div className="grid grid-cols-1 lg:grid-cols-4 gap-6 items-start">
-                {/* 1. Left Filtering Sidebar (Desktop Only) */}
+              <div className={cn("grid grid-cols-1 gap-5 items-start", !filtersCollapsed && "lg:grid-cols-[240px_1fr]")}>
+                {/* 1. Left Filtering Sidebar (Desktop Only) — height follows content */}
                 <aside className={cn(
-                  "hidden lg:block lg:col-span-1 space-y-6 card-premium p-5",
+                  "hidden lg:block card-premium rounded-xl p-4 space-y-5",
                   filtersCollapsed && "lg:hidden"
                 )}>
                   {renderCareersFilterFields()}
-                  <Button onClick={clearAll} variant="outline" className="w-full rounded-xl text-xs h-9">
+                  <Button onClick={clearAll} variant="outline" className="w-full rounded-lg text-xs h-8">
                     Reset All Filters
                   </Button>
                 </aside>
@@ -1603,29 +1673,27 @@ export default function JobsPage() {
                         onClick={() => setMobileFilters(false)}
                         className="flex-1 rounded-xl gradient-brand text-white text-xs h-11 font-semibold shadow-md"
                       >
-                        Apply Filters
+                        Show Jobs
                       </Button>
                     </div>
                   </div>,
                   document.body
                 )}
 
-                {/* 2. Right Job Cards feed */}
-                <div className={cn("space-y-4", filtersCollapsed ? "lg:col-span-4" : "lg:col-span-3")}>
+                {/* 2. Right Job Cards feed — shared results geometry (identical in both tabs) */}
+                <JobsResultsColumn>
 
-                  {/* Header and Toolbar. Result count is absolutely centered
-                      against the FULL toolbar width (left: 50% + translate(-50%))
-                      so button widths can never shift it. */}
-                  <div className="relative flex items-center justify-between bg-card/60 backdrop-blur-md p-3 rounded-2xl border border-border/85 shadow-sm">
+                  {/* Toolbar — Filters (mobile) / Show-Hide (desktop) + Clear. */}
+                  <div className="flex items-center justify-between gap-2">
 
                     {/* Mobile Filter toggle button */}
                     <Button
                       variant="outline"
                       size="sm"
                       onClick={() => setMobileFilters(true)}
-                      className="lg:hidden rounded-xl gap-1.5 h-9 text-xs relative"
+                      className="lg:hidden rounded-lg gap-1.5 h-8 text-xs relative"
                     >
-                      <SlidersHorizontal className="w-4 h-4" />
+                      <SlidersHorizontal className="w-3.5 h-3.5" />
                       <span>Filters</span>
                       {careersActiveFilterCount > 0 && (
                         <span className="ml-0.5 px-1.5 py-0.2 text-[10px] font-bold rounded-full bg-primary text-primary-foreground">
@@ -1639,20 +1707,20 @@ export default function JobsPage() {
                       variant="outline"
                       size="sm"
                       onClick={() => setFiltersCollapsed(!filtersCollapsed)}
-                      className="hidden lg:flex rounded-xl gap-1.5 h-9 text-xs"
+                      className="hidden lg:flex rounded-lg gap-1.5 h-8 text-xs"
                     >
-                      <SlidersHorizontal className="w-4 h-4" />
+                      <SlidersHorizontal className="w-3.5 h-3.5" />
                       {filtersCollapsed ? 'Show Filters' : 'Hide Filters'}
                     </Button>
 
 
-                    <div className="flex items-center gap-2 sm:gap-3.5">
+                    <div className="flex items-center gap-2">
                       {hasActiveFilters ? (
                         <Button
                           variant="outline"
                           size="sm"
                           onClick={clearAll}
-                          className="rounded-xl border-border h-9 font-medium gap-1 text-xs select-none hover:bg-accent touch-auto"
+                          className="rounded-lg border-border h-8 font-medium gap-1 text-xs select-none hover:bg-accent touch-auto"
                         >
                           <X className="w-3.5 h-3.5" />
                           Clear
@@ -1672,31 +1740,27 @@ export default function JobsPage() {
                       </div>
                     }
                   >
-                    <div className='grid gap-4 grid-cols-1 md:grid-cols-2'>
+                    <div className='flex flex-col gap-2.5'>
                       {(profileLoading || loading || (filterLoading && !staleRefresh)) ? (
-                        Array.from({ length: 6 }).map((_, i) => (
-                          <div key={i} className="card-premium p-6 rounded-2xl space-y-4 animate-pulse border border-border/40">
+                        Array.from({ length: 8 }).map((_, i) => (
+                          <div key={i} className="card-premium rounded-xl p-4 animate-pulse border border-border/40">
                             <div className="flex items-center gap-3">
-                              <div className="w-12 h-12 rounded-xl bg-muted/60" />
-                              <div className="space-y-2 flex-1">
-                                <div className="h-4 w-3/4 rounded bg-muted/60" />
-                                <div className="h-3 w-1/2 rounded bg-muted/60" />
+                              <div className="w-10 h-10 rounded-lg bg-muted/60 flex-shrink-0" />
+                              <div className="space-y-1.5 flex-1 min-w-0">
+                                <div className="h-3.5 w-3/5 rounded bg-muted/60" />
+                                <div className="h-3 w-2/5 rounded bg-muted/40" />
                               </div>
-                            </div>
-                            <div className="h-12 w-full rounded-xl bg-muted/40" />
-                            <div className="flex gap-2 pt-2">
-                              <div className="h-6 w-16 rounded-lg bg-muted/60" />
-                              <div className="h-6 w-16 rounded-lg bg-muted/60" />
+                              <div className="h-7 w-16 rounded-lg bg-muted/40" />
                             </div>
                           </div>
                         ))
                       ) : isSearching && !matching ? (
-                        <div className="col-span-full flex flex-col items-center justify-center py-20 text-center space-y-4">
+                        <div className="col-span-full flex flex-col items-center justify-center py-16 text-center space-y-4">
                           <Loader2 className="w-10 h-10 text-primary animate-spin" />
                           <p className="text-muted-foreground text-xs font-medium">Loading jobs...</p>
                         </div>
                       ) : matching ? (
-                        <div className="col-span-full flex flex-col items-center justify-center py-20 text-center space-y-4">
+                        <div className="col-span-full flex flex-col items-center justify-center py-16 text-center space-y-4">
                           <div className="relative">
                             <div className="w-20 h-20 rounded-3xl bg-gradient-to-br from-primary/20 to-primary/5 border border-primary/20 flex items-center justify-center">
                               <Loader2 className="w-10 h-10 text-primary animate-spin" />
@@ -1730,7 +1794,7 @@ export default function JobsPage() {
                           </Link>
                         </div>
                       ) : apiError ? (
-                        <div className="col-span-full flex flex-col items-center justify-center py-20 text-center bg-card/10 border border-dashed border-red-500/20 rounded-3xl p-8 space-y-4">
+                        <div className="col-span-full flex flex-col items-center justify-center py-16 text-center bg-card/10 border border-dashed border-red-500/20 rounded-3xl p-8 space-y-4">
                           <div className="w-16 h-16 rounded-2xl bg-red-500/10 flex items-center justify-center mb-2">
                             <AlertTriangle className="w-8 h-8 text-red-500" />
                           </div>
@@ -1781,7 +1845,7 @@ export default function JobsPage() {
                               {((displayedJobsSlice.length > 4 && i === 3) ||
                                 (displayedJobsSlice.length <= 4 && i === displayedJobsSlice.length - 1)) && (
                                 findJobsAds[0] ? (
-                                  <FindJobsPromotionCard promotion={findJobsAds[0]} index={i + 1} />
+                                  <FindJobsPromotionCard promotion={findJobsAds[0]} slot="JOBS_1" index={i + 1} />
                                 ) : (
                                   <FindJobsPromotionPlaceholder
                                     onOpenRequestForm={() => setAdRequestFormOpen(true)}
@@ -1794,7 +1858,7 @@ export default function JobsPage() {
                               {((displayedJobsSlice.length > 15 && i === 14) ||
                                 (displayedJobsSlice.length <= 15 && i === displayedJobsSlice.length - 1)) && (
                                 findJobsAds[1] ? (
-                                  <FindJobsPromotionCard promotion={findJobsAds[1]} index={i + 2} />
+                                  <FindJobsPromotionCard promotion={findJobsAds[1]} slot="JOBS_2" index={i + 2} />
                                 ) : (
                                   <FindJobsPromotionPlaceholder
                                     onOpenRequestForm={() => setAdRequestFormOpen(true)}
@@ -1813,36 +1877,33 @@ export default function JobsPage() {
                   {!loading && !skillWarning && displayedJobs.length > 0 && (
                     skillMatchActive ? (
                       matchedTotalPages > 1 && (
-                        <div className="flex items-center justify-center gap-2 pt-4">
-                          <Button variant="outline" size="sm" className="rounded-xl text-xs" disabled={matchPage <= 1} onClick={() => { setMatchPage(p => Math.max(1, p - 1)); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>
-                            Prev
-                          </Button>
-                          <span className="text-xs text-muted-foreground font-semibold">Page {matchPage} of {matchedTotalPages}</span>
-                          <Button variant="outline" size="sm" className="rounded-xl text-xs" disabled={matchPage >= matchedTotalPages} onClick={() => { setMatchPage(p => Math.min(matchedTotalPages, p + 1)); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>
-                            Next
-                          </Button>
-                        </div>
+                        <NumberedPagination
+                          currentPage={matchPage}
+                          maxKnownPage={matchedTotalPages}
+                          hasNext={matchPage < matchedTotalPages}
+                          onPageChange={(page) => setMatchPage(page)}
+                        />
                       )
                     ) : (
                       <CompanyCareersPagination
                         currentPage={currentPage}
-                        totalPages={isLoggedOut ? Math.max(1, Math.ceil(displayedJobs.length / 20)) : (isRestricted ? Math.min(totalPages, 2) : undefined)}
+                        totalPages={isLoggedOut ? Math.max(1, Math.ceil(displayedJobs.length / 10)) : (isRestricted ? Math.min(totalPages, 2) : undefined)}
                         totalJobs={isLoggedOut ? displayedJobs.length : (isRestricted ? Math.min(effectiveCareersCount, 40) : undefined)}
                         hasNext={isLoggedOut || isRestricted ? undefined : hasCareersNext}
-                        limit={20}
+                        limit={10}
                         isLoading={isSearching}
                         onPageChange={handlePageChange}
                       />
                     )
                   )}
-                </div>
+                </JobsResultsColumn>
 
               </div>
             </motion.div>
           </AnimatePresence>
         )} {/* end careers tab */}
 
-        {/* ─── Job Portals Tab Content ─────────────────────────────────────── */}
+        {/* Job Portals Tab Content */}
         {activeTab === 'portals' && (
           <AnimatePresence mode="wait">
             <motion.div
@@ -1852,6 +1913,7 @@ export default function JobsPage() {
               exit={{ opacity: 0, y: -12 }}
               transition={{ duration: 0.25, ease: 'easeOut' }}
             >
+              <JobsResultsColumn>
               <JobPortalsSection
                 keyword={queryInput}
                 locationInput={locationInput}
@@ -1869,7 +1931,10 @@ export default function JobsPage() {
                 matchedPortalJobs={matchedPortalJobs}
                 onClearSkillMatch={() => setSkillMatchActive(false)}
                 onLimitReached={handleLimitReached}
+                findJobsAds={findJobsAds}
+                onOpenAdRequestForm={() => setAdRequestFormOpen(true)}
               />
+              </JobsResultsColumn>
             </motion.div>
           </AnimatePresence>
         )}

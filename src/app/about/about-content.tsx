@@ -1,6 +1,6 @@
 'use client';
 
-import { Search, ArrowRight, Check, Layers, Lightbulb, Radar, MapPin, TrendingUp, Zap } from 'lucide-react';
+import { Search, ArrowRight, Check, Layers, FileSearch, Radar, MapPin, TrendingUp, Zap, UsersRound } from 'lucide-react';
 import { motion, type Variants } from 'framer-motion';
 import Link from 'next/link';
 import { useAuth } from '@clerk/nextjs';
@@ -415,13 +415,15 @@ export default function AboutContent({ teamSection }: AboutContentProps) {
             transition={{ duration: 0.5, delay: 0.25 }}
             className="mt-10 w-full mx-auto bg-card dark:bg-card/30 rounded-2xl border border-border/60 shadow-sm"
           >
-            <div className="flex flex-col md:flex-row items-center justify-between px-8 py-7 md:px-10 divide-y md:divide-y-0 md:divide-x divide-border/40">
+            <div className="grid grid-cols-4 divide-x divide-border/40 px-2 sm:px-6 md:px-10 py-4 sm:py-6 md:py-7">
               {ABOUT_STATS.map((stat) => (
-                <div key={stat.label} className="flex-1 flex flex-col items-center justify-center py-3.5 md:py-0 text-center w-full">
-                  <span className="text-2xl md:text-[28px] font-bold text-foreground mb-1 tracking-tight font-display">
+                <div key={stat.label} className="flex flex-col items-center justify-center px-1 sm:px-2 text-center w-full min-w-0">
+                  <span className="text-lg sm:text-2xl md:text-[28px] font-bold text-foreground mb-0.5 sm:mb-1 tracking-tight font-display">
                     {stat.value}
                   </span>
-                  <span className="text-xs text-muted-foreground font-medium">{stat.label}</span>
+                  <span className="text-[10px] sm:text-xs text-muted-foreground font-medium leading-tight text-center">
+                    {stat.label}
+                  </span>
                 </div>
               ))}
             </div>
@@ -587,13 +589,15 @@ export default function AboutContent({ teamSection }: AboutContentProps) {
                   ))}
                 </ul>
 
-                <Link
-                  href="/startup-radar"
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-primary
-                             text-white font-semibold text-[13px] hover:opacity-90 transition-opacity"
-                >
-                  Open Startup Radar <ArrowRight className="w-4 h-4" />
-                </Link>
+                <div className="flex justify-center sm:justify-start">
+                  <Link
+                    href="/startup-radar"
+                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-primary
+                               text-white font-semibold text-[13px] hover:opacity-90 transition-opacity"
+                  >
+                    Open Startup Radar <ArrowRight className="w-4 h-4" />
+                  </Link>
+                </div>
               </div>
 
               {/* Visual mini-panel (static, mirrors the live map's language) */}
@@ -672,7 +676,7 @@ export default function AboutContent({ teamSection }: AboutContentProps) {
                             dark:border-border/40 rounded-2xl p-6 shadow-sm flex flex-col justify-between">
               <div>
                 <div className="w-9 h-9 bg-primary/10 rounded-lg flex items-center justify-center mb-4 text-primary">
-                  <Lightbulb className="w-[18px] h-[18px]" />
+                  <FileSearch className="w-[18px] h-[18px]" />
                 </div>
                 <h3 className="text-base font-bold mb-2 text-foreground font-display">
                   AI Resume Matching
@@ -791,6 +795,44 @@ export default function AboutContent({ teamSection }: AboutContentProps) {
             {teamSection}
           </motion.div>
         )}
+
+        {/* ── Join Our Journey (careers CTA) ── */}
+        <motion.div variants={itemVariants} className="mb-16">
+          <div className="relative overflow-hidden rounded-[2rem] border border-border/70 bg-gradient-to-br from-blue-50/90 via-white to-blue-100/50 dark:from-blue-500/10 dark:via-card/40 dark:to-blue-500/5 shadow-sm">
+            <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-primary/40 to-transparent" />
+            <div className="absolute inset-0 bg-gradient-to-tr from-primary/[0.05] to-transparent pointer-events-none" />
+
+            <div className="relative z-10 flex flex-col md:flex-row md:items-center gap-8 md:gap-12 p-8 sm:p-10 md:p-12">
+              <div className="flex-1">
+                <div className="flex items-center gap-2.5 mb-3">
+                  <span className="w-9 h-9 rounded-xl bg-primary/10 dark:bg-primary/15 flex items-center justify-center text-primary">
+                    <UsersRound className="w-[18px] h-[18px]" />
+                  </span>
+                  <span className="text-[11px] font-bold tracking-[0.18em] uppercase text-primary">
+                    Join Our Journey
+                  </span>
+                </div>
+                <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground font-display">
+                  Ready to build the future of job search?
+                </h2>
+                <p className="mt-2.5 text-sm text-muted-foreground leading-relaxed max-w-xl">
+                  We're always looking for passionate builders, creators and problem-solvers to join
+                  Gohyred and make a bigger impact together.
+                </p>
+              </div>
+
+              <div className="flex justify-center md:block md:flex-shrink-0">
+                <Link
+                  href="/join-the-team"
+                  className="group inline-flex items-center gap-2 px-7 py-3 rounded-full bg-primary text-white font-semibold text-sm shadow-lg shadow-primary/20 transition-all hover:opacity-90 hover:shadow-primary/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:ring-offset-2"
+                >
+                  Join Our Team
+                  <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-0.5" />
+                </Link>
+              </div>
+            </div>
+          </div>
+        </motion.div>
 
         {/* ── CTA Banner (compact) ── */}
         <motion.div variants={itemVariants} className="mt-16 mb-8">

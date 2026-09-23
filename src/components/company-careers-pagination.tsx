@@ -1,9 +1,7 @@
 'use client';
 
 import React from 'react';
-import { ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { cn } from '@/lib/utils';
+import { NumberedPagination } from '@/components/jobs/numbered-pagination';
 
 interface CompanyCareersPaginationProps {
   currentPage: number;
@@ -21,9 +19,10 @@ interface CompanyCareersPaginationProps {
 
 /**
  * Pagination control supporting BOTH modes:
- *  - Legacy total mode (totalPages/totalJobs provided) — unchanged behavior.
- *  - Keyset mode (hasNext provided): "Page N" with no total. The next button
- *    is driven purely by the API's hasNext flag, so no COUNT query is needed.
+ *  - Keyset mode (hasNext provided): premium numbered control rendering only
+ *    pages attested by cursor state (current, plus next when hasNext). No
+ *    COUNT query and no invented totals.
+ *  - Legacy total mode (totalPages/totalJobs provided): simple bar unchanged.
  */
 export function CompanyCareersPagination({
   currentPage,
@@ -37,71 +36,72 @@ export function CompanyCareersPagination({
 }: CompanyCareersPaginationProps) {
   const useKeysetMode = typeof hasNext === 'boolean';
 
+  // Legacy total mode needs a real total to render at all.
   if (!useKeysetMode && (!totalJobs || !totalPages || totalPages <= 0)) {
     return null;
   }
 
+  // ── Keyset mode → premium numbered control (cursor-state attested only) ──
+  if (useKeysetMode) {
+    return (
+      <NumberedPagination
+        currentPage={currentPage}
+        maxKnownPage={hasNext ? currentPage + 1 : currentPage}
+        hasNext={hasNext}
+        isLoading={isLoading}
+        onPageChange={onPageChange}
+        className={className}
+      />
+    );
+  }
+
+  // ── Legacy total mode (unchanged simple bar) ─────────────────────────────
   const isPrevDisabled = currentPage <= 1 || isLoading;
-  const isNextDisabled = useKeysetMode
-    ? (!hasNext || isLoading)
-    : (currentPage >= (totalPages ?? 1) || isLoading);
+  const isNextDisabled = currentPage >= (totalPages ?? 1) || isLoading;
 
   return (
     <div
-      className={cn(
-        "w-full my-8 p-4 sm:px-6 rounded-2xl border border-border/50 bg-card/30 backdrop-blur-sm shadow-sm transition-all",
-        className
-      )}
+      className={
+        'w-full my-6 px-4 py-2.5 rounded-xl border border-border/60 bg-card/40 shadow-sm ' +
+        (className ?? '')
+      }
     >
       <div className="grid grid-cols-3 items-center w-full gap-2">
-        {/* Left: Previous Button */}
         <div className="flex justify-start">
-          <Button
-            variant="outline"
-            size="sm"
+          <button
+            type="button"
             onClick={() => onPageChange(currentPage - 1)}
             disabled={isPrevDisabled}
-            className="rounded-xl h-9 px-3.5 sm:px-4 text-xs sm:text-sm font-medium border-border/60 hover:bg-accent/60 disabled:opacity-40 select-none touch-auto flex items-center gap-1 sm:gap-1.5 transition-colors"
+            className="rounded-lg h-8 px-3 text-xs font-medium border border-border/60 hover:bg-accent/60 disabled:opacity-40 select-none touch-auto flex items-center gap-1 transition-colors"
             aria-label="Previous page"
           >
-            <ChevronLeft className="w-4 h-4 shrink-0" />
             <span>Previous</span>
-          </Button>
+          </button>
         </div>
 
-        {/* Center: Page Indicator */}
         <div className="flex items-center justify-center text-center">
-          <p className="text-xs sm:text-sm font-semibold text-foreground tracking-tight select-none flex items-center gap-2">
-            {isLoading && <Loader2 className="w-3.5 h-3.5 animate-spin text-primary shrink-0" />}
-            {useKeysetMode ? (
-              <span>
-                Page <strong className="font-bold text-foreground">{currentPage}</strong>
-                {!hasNext && !isLoading && <span className="text-muted-foreground font-normal"> — end of results</span>}
-              </span>
-            ) : (
-              <span>
-                Page <strong className="font-bold text-foreground">{currentPage}</strong> of{' '}
-                <strong className="font-bold text-foreground">{totalPages}</strong>
-              </span>
-            )}
+          <p className="text-xs font-medium text-muted-foreground tracking-tight select-none flex items-center gap-1.5 whitespace-nowrap">
+            <span>
+              Page <strong className="font-semibold text-foreground">{currentPage}</strong> of{' '}
+              <strong className="font-semibold text-foreground">{totalPages}</strong>
+            </span>
           </p>
         </div>
 
-        {/* Right: Next Button */}
         <div className="flex justify-end">
-          <Button
-            variant="outline"
-            size="sm"
+          <button
+            type="button"
             onClick={() => onPageChange(currentPage + 1)}
             disabled={isNextDisabled}
-            className="rounded-xl h-9 px-3.5 sm:px-4 text-xs sm:text-sm font-medium border-border/60 hover:bg-accent/60 disabled:opacity-40 select-none touch-auto flex items-center gap-1 sm:gap-1.5 transition-colors"
+            className="rounded-lg h-8 px-3 text-xs font-medium border border-border/60 hover:bg-accent/60 disabled:opacity-40 select-none touch-auto flex items-center gap-1 transition-colors"
             aria-label="Next page"
           >
             <span>Next</span>
-            <ChevronRight className="w-4 h-4 shrink-0" />
-          </Button>
+          </button>
         </div>
       </div>
     </div>
   );
 }
+
+export default CompanyCareersPagination;

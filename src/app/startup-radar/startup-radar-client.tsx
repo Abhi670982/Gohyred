@@ -121,14 +121,15 @@ function matchesStartupSearch(startup: Startup, query: string): boolean {
 
 interface StartupRadarClientProps {
   initialStartups: Startup[];
+  initialViewMode?: 'map' | 'grid';
 }
 
-export default function StartupRadarClient({ initialStartups }: StartupRadarClientProps) {
+export default function StartupRadarClient({ initialStartups, initialViewMode = 'map' }: StartupRadarClientProps) {
   const [startups, setStartups] = useState<Startup[]>(initialStartups);
   const [loading, setLoading] = useState(initialStartups.length === 0);
   const [initialLoaded, setInitialLoaded] = useState(initialStartups.length > 0);
   const [error, setError] = useState<string | null>(null);
-  const [viewMode, setViewMode] = useState<'map' | 'grid'>('map');
+  const [viewMode, setViewMode] = useState<'map' | 'grid'>(initialViewMode);
   const [searchInput, setSearchInput] = useState('');
   const [activeSearch, setActiveSearch] = useState('');
   const [isSearching, setIsSearching] = useState(false);
@@ -159,6 +160,29 @@ export default function StartupRadarClient({ initialStartups }: StartupRadarClie
       setDesktopSidebarOpen((prev) => !prev);
     } else {
       setShowMobileList(true);
+    }
+  }, []);
+
+  const handleViewModeChange = useCallback((mode: 'map' | 'grid') => {
+    setViewMode(mode);
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      if (mode === 'grid') {
+        url.searchParams.set('view', 'grid');
+      } else {
+        url.searchParams.delete('view');
+      }
+      window.history.replaceState(null, '', url.pathname + (url.search ? url.search : ''));
+    }
+  }, []);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      const v = params.get('view');
+      if (v === 'grid' || v === 'map') {
+        setViewMode(v);
+      }
     }
   }, []);
 
@@ -539,7 +563,7 @@ export default function StartupRadarClient({ initialStartups }: StartupRadarClie
                   <button
                     key={mode}
                     type="button"
-                    onClick={() => setViewMode(mode)}
+                    onClick={() => handleViewModeChange(mode)}
                     aria-pressed={viewMode === mode}
                     title={mode === 'map' ? 'Map view' : 'Grid view'}
                     className={cn(
@@ -681,7 +705,7 @@ export default function StartupRadarClient({ initialStartups }: StartupRadarClie
                   <button
                     key={mode}
                     type="button"
-                    onClick={() => setViewMode(mode)}
+                    onClick={() => handleViewModeChange(mode)}
                     aria-pressed={viewMode === mode}
                     title={mode === 'map' ? 'Map view' : 'Grid view'}
                     className={cn(

@@ -5,6 +5,7 @@ import { motion } from 'framer-motion';
 import { ExternalLink } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { trackAdClick } from '@/lib/ad-tracker';
 
 export interface FindJobsPromotion {
   id: string;
@@ -22,6 +23,7 @@ export interface FindJobsPromotion {
 
 interface FindJobsPromotionCardProps {
   promotion: FindJobsPromotion;
+  slot?: 'JOBS_1' | 'JOBS_2' | string;
   index?: number;
   isPreview?: boolean;
   className?: string;
@@ -52,6 +54,7 @@ function getMonogram(name: string): string {
 
 export default function FindJobsPromotionCard({
   promotion,
+  slot,
   index = 0,
   isPreview = false,
   className,
@@ -64,120 +67,104 @@ export default function FindJobsPromotionCard({
       e.preventDefault();
       return;
     }
+    // Explicit slot prop takes strict priority; fallback normalizes slot name
+    const slotName =
+      slot ||
+      (promotion.slot === 'FIND_JOBS_2' || promotion.slot === 'JOBS_2'
+        ? 'JOBS_2'
+        : 'JOBS_1');
+
+    trackAdClick({
+      adId: promotion.id,
+      placement: 'JOBS',
+      slot: slotName,
+    });
     if (promotion.destinationUrl) {
       window.open(promotion.destinationUrl, '_blank', 'noopener,noreferrer');
     }
   };
 
   return (
-    <motion.div
+    <motion.aside
       initial={{ opacity: 0, y: 8 }}
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true, margin: '50px' }}
-      transition={{ duration: 0.25, delay: Math.min(index, 10) * 0.03, ease: 'easeOut' }}
-      whileHover={{ y: -2 }}
+      transition={{ duration: 0.2, delay: Math.min(index, 8) * 0.025, ease: 'easeOut' }}
       onClick={handleClick}
       role="region"
       aria-label={`Sponsored promotion by ${promotion.companyName}`}
       className={cn(
-        'card-premium group relative overflow-hidden rounded-2xl cursor-pointer select-none',
-        'border border-primary/20 dark:border-primary/25 bg-card/95 dark:bg-[#0c0f18]/95 backdrop-blur-md shadow-sm',
-        'hover:border-primary/40 dark:hover:border-primary/45 transition-all duration-200 flex flex-col justify-between',
+        'group relative rounded-xl overflow-hidden cursor-pointer select-none',
+        // Distinct premium purple/lilac sponsored treatment — must never be
+        // confused with an organic job card (which uses card-premium neutrals).
+        'border border-purple-500/25 dark:border-purple-400/25 bg-purple-50/60 dark:bg-purple-500/[0.07]',
+        'hover:border-purple-500/50 dark:hover:border-purple-400/45 hover:shadow-md',
+        'transition-[border-color,box-shadow] duration-200',
         className
       )}
-      style={{ transition: 'box-shadow 0.25s ease, border-color 0.25s ease, transform 0.25s ease' }}
     >
-      {/* Subtle brand glow on hover */}
+      {/* Decorative lilac orb — subtle brand identity, no layout impact */}
       <div
-        className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-500 rounded-2xl pointer-events-none"
-        style={{
-          background: 'radial-gradient(ellipse at top left, rgba(99, 102, 241, 0.08), transparent 70%)',
-        }}
+        aria-hidden="true"
+        className="pointer-events-none absolute -top-10 -right-10 w-32 h-32 rounded-full bg-purple-400/15 blur-2xl"
       />
 
-      <div className="p-5 relative z-10 flex flex-col h-full justify-between gap-4">
-        <div>
-          {/* Header Row: Logo + Brand Name / Headline + AD Badge */}
-          <div className="flex items-start justify-between gap-3 mb-3">
-            <div className="flex items-center gap-3 min-w-0">
-              {/* Brand Logo Container */}
-              <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-muted/60 dark:bg-white/5 border border-border/50 dark:border-white/10 flex items-center justify-center shrink-0 overflow-hidden shadow-inner">
-                {promotion.logoUrl ? (
-                  // Direct load from Cloudinary CDN
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={promotion.logoUrl}
-                    alt={`${promotion.companyName} logo`}
-                    className="w-full h-full object-contain p-1 rounded-xl"
-                    loading="lazy"
-                  />
-                ) : (
-                  <span className="text-xs sm:text-sm font-bold text-foreground">
-                    {getMonogram(promotion.companyName)}
-                  </span>
-                )}
-              </div>
-
-              {/* Brand Name & Headline */}
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  <h3
-                    className="font-bold text-sm sm:text-base text-foreground leading-tight group-hover:text-primary transition-colors truncate max-w-full"
-                    title={promotion.companyName}
-                  >
-                    {promotion.companyName}
-                  </h3>
-                </div>
-                {promotion.adTitle && (
-                  <p
-                    className="text-xs sm:text-sm text-muted-foreground line-clamp-1 mt-0.5"
-                    title={promotion.adTitle}
-                  >
-                    {promotion.adTitle}
-                  </p>
-                )}
-              </div>
-            </div>
-
-            {/* AD Badge */}
-            <div className="shrink-0 flex items-center gap-1.5">
-              {isPreview && (
-                <span className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30">
-                  Preview — Not Live
-                </span>
-              )}
-              <span className="inline-flex items-center justify-center px-2 py-0.5 rounded-md text-[10px] font-bold tracking-wider uppercase bg-primary/10 text-primary dark:bg-white/10 dark:text-gray-300 border border-primary/20 dark:border-white/15">
-                AD
-              </span>
-            </div>
-          </div>
-
-          {/* Promotional Description */}
-          <p className="text-xs sm:text-sm text-muted-foreground/90 dark:text-gray-300 leading-relaxed line-clamp-3">
-            {promotion.adDescription}
-          </p>
-        </div>
-
-        {/* Footer: Domain/Website + CTA Button */}
-        <div className="pt-3 border-t border-border/50 dark:border-white/10 flex items-center justify-between gap-3">
-          <div className="min-w-0 flex-1">
-            {domain && (
-              <span className="text-xs text-muted-foreground/80 font-mono truncate block max-w-[140px] sm:max-w-[200px]">
-                {domain}
+      <div className="p-3.5 sm:p-4 relative">
+        {/* Row 1: logo · brand/headline · Sponsored badge */}
+        <div className="flex items-start gap-3">
+          <div className="w-10 h-10 rounded-lg bg-white/80 dark:bg-white/10 border border-purple-500/20 dark:border-purple-400/20 flex items-center justify-center shrink-0 overflow-hidden">
+            {promotion.logoUrl ? (
+              // Direct load from Cloudinary CDN
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={promotion.logoUrl}
+                alt={`${promotion.companyName} logo`}
+                className="w-full h-full object-contain p-1"
+                loading="lazy"
+              />
+            ) : (
+              <span className="text-xs font-bold text-purple-700 dark:text-purple-300">
+                {getMonogram(promotion.companyName)}
               </span>
             )}
           </div>
 
+          <div className="min-w-0 flex-1">
+            <h3 className="text-[15px] font-semibold text-foreground leading-snug truncate group-hover:text-purple-700 dark:group-hover:text-purple-300 transition-colors" title={promotion.companyName}>
+              {promotion.companyName}
+            </h3>
+            {promotion.adTitle && (
+              <p className="text-xs text-muted-foreground line-clamp-1 mt-0.5" title={promotion.adTitle}>
+                {promotion.adTitle}
+              </p>
+            )}
+          </div>
+
+          <span className="inline-flex items-center justify-center px-2 h-5 rounded-full text-[9px] font-bold tracking-wider uppercase bg-purple-500/15 text-purple-700 dark:text-purple-300 border border-purple-500/30 shrink-0">
+            Sponsored
+          </span>
+        </div>
+
+        {/* Row 2: description · CTA — same compact rhythm as job cards */}
+        <div className="mt-3 flex items-center justify-between gap-3">
+          <p className="text-xs text-muted-foreground/90 dark:text-gray-300 leading-snug line-clamp-2 min-w-0">
+            {promotion.adDescription}
+          </p>
+
           <Button
             size="sm"
             onClick={handleClick}
-            className="h-8 px-3.5 sm:px-4 text-xs font-semibold rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground dark:text-white flex items-center gap-1.5 shadow-sm shrink-0 z-10 transition-transform active:scale-95"
+            className="h-7 px-3 text-xs font-semibold rounded-lg gradient-brand text-white border-0 flex items-center gap-1.5 shrink-0 shadow-sm transition-transform active:scale-95"
           >
             <span className="dark:text-white">{ctaLabel}</span>
-            <ExternalLink className="w-3.5 h-3.5 opacity-90 text-primary-foreground dark:text-white" />
+            <ExternalLink className="w-3 h-3 opacity-90 text-primary-foreground dark:text-white" />
           </Button>
         </div>
+
+        {domain && (
+          <span className="sr-only">{domain}</span>
+        )}
       </div>
-    </motion.div>
+    </motion.aside>
   );
 }

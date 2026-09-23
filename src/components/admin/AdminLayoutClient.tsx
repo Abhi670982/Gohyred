@@ -31,6 +31,7 @@ import {
   MapPin,
   Megaphone,
   UsersRound,
+  ClipboardList,
 } from "lucide-react";
 import { GohyredLogo } from "@/components/ui/gohyred-logo";
 
@@ -80,6 +81,7 @@ export default function AdminLayoutClient({ children, adminUser }: AdminLayoutCl
     { name: "Promotions & Ads", href: "/admin/advertising", icon: Megaphone },
     { name: "Users", href: "/admin/users", icon: Users },
     { name: "About Team", href: "/admin/about-team", icon: UsersRound },
+    { name: "Team Applications", href: "/admin/team-applications", icon: ClipboardList },
     { name: "Pro Waitlist", href: "/admin/waitlist", icon: Clock },
     { name: "Admins", href: "/admin/admins", icon: Shield },
     { name: "Jobs", href: "/admin/jobs", icon: Briefcase },

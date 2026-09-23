@@ -13,7 +13,7 @@
  * Never fail open.
  */
 
-import { auth } from "@clerk/nextjs/server";
+import { auth, currentUser } from "@clerk/nextjs/server";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "./prisma";
 import {
@@ -26,7 +26,7 @@ import {
 // Hardcoded list is the immutable backstop.
 // Dynamic list is loaded from DB settings and can be managed via admin UI.
 
-const ALLOWED_ADMIN_EMAILS = [
+export const ALLOWED_ADMIN_EMAILS = [
   "akchauhan1172@gmail.com",
   "abhishekchauhan1172@gmail.com",
   "thomasramesh449@gmail.com",
@@ -35,15 +35,15 @@ const ALLOWED_ADMIN_EMAILS = [
   "abhi@gmail.com",
 ];
 
-// ── Layer 2: existing verifyAdmin (UNCHANGED) ──────────────────────────────
+// ── Layer 2: existing verifyAdmin ──────────────────────────────────────────
 
 /**
  * Layer 2 check — confirms the Clerk session maps to an admin user with a
- * valid email in the allowlist.  Does NOT check MFA elevation.
+ * valid email in the allowlist. Does NOT check MFA elevation.
  *
  * Used by:
  *  - /admin/layout.tsx (combined with MFA check)
- *  - /api/admin/mfa/* routes (MFA routes need identity before elevation)
+ *  - /api/admin/* routes
  *  - requireAdminWithMfa() below
  *
  * Returns the admin user object or null.
@@ -54,27 +54,106 @@ export async function verifyAdmin() {
     return null;
   }
 
-  const user = await prisma.user.findUnique({
+  // Load dynamic emails list from database settings
+  let dbEmails: string[] = [];
+  try {
+    const globalSettings = await prisma.settings.findUnique({
+      where: { settingsId: "global" },
+    });
+    dbEmails = (globalSettings?.allowedAdminEmails as string[]) || [];
+  } catch (err) {
+    console.warn("[verifyAdmin] Failed to load global settings:", err);
+  }
+
+  const hardcodedEmails = ALLOWED_ADMIN_EMAILS.map((e) => e.trim().toLowerCase());
+  const normalizedDbEmails = dbEmails.map((e) => e.trim().toLowerCase());
+  const allAllowedEmails = new Set([...hardcodedEmails, ...normalizedDbEmails]);
+
+  // 1. Find user in PostgreSQL by clerkId
+  let user = await prisma.user.findUnique({
     where: { clerkId: userId },
   });
 
-  if (!user || user.role !== "admin" || !user.email) {
+  // 2. If user is not found by clerkId, attempt fallback by checking authenticated Clerk user's email
+  if (!user) {
+    try {
+      const clerkUser = await currentUser();
+      if (clerkUser && clerkUser.emailAddresses?.length) {
+        const userEmails = clerkUser.emailAddresses.map((e: { emailAddress: string }) => e.emailAddress.trim().toLowerCase());
+        const matchingAdminEmail = userEmails.find((email: string) => allAllowedEmails.has(email));
+
+        if (matchingAdminEmail) {
+          // Check if user already exists in DB by email
+          const existingUser = await prisma.user.findFirst({
+            where: { email: { equals: matchingAdminEmail, mode: "insensitive" } },
+          });
+
+          if (existingUser) {
+            user = await prisma.user.update({
+              where: { id: existingUser.id },
+              data: {
+                clerkId: userId,
+                role: "admin",
+                status: existingUser.status === "suspended" ? "active" : existingUser.status,
+                profileImage: existingUser.profileImage || clerkUser.imageUrl || "",
+                fullName: existingUser.fullName || `${clerkUser.firstName || ""} ${clerkUser.lastName || ""}`.trim() || "Admin",
+              },
+            });
+          } else {
+            const crypto = await import("crypto");
+            const generatedId = crypto.randomBytes(12).toString("hex");
+            user = await prisma.user.create({
+              data: {
+                id: generatedId,
+                clerkId: userId,
+                email: matchingAdminEmail,
+                fullName: `${clerkUser.firstName || ""} ${clerkUser.lastName || ""}`.trim() || "Admin",
+                profileImage: clerkUser.imageUrl || "",
+                role: "admin",
+                status: "active",
+              },
+            });
+
+            await prisma.profile.create({
+              data: {
+                user: { connect: { id: user.id } },
+                resumeText: "",
+                resumeSkillMode: "merge",
+                resumeCategory: "",
+                resumeSummary: "",
+              },
+            });
+          }
+        }
+      }
+    } catch (clerkErr) {
+      console.warn("[verifyAdmin] Failed to lookup Clerk user during admin verification:", clerkErr);
+    }
+  }
+
+  // 3. User must exist and have an email
+  if (!user || !user.email) {
     return null;
   }
 
-  // Load dynamic emails list from database settings
-  const globalSettings = await prisma.settings.findUnique({
-    where: { settingsId: "global" },
-  });
-  const dbEmails = (globalSettings?.allowedAdminEmails as string[]) || [];
+  const userEmailLower = user.email.trim().toLowerCase();
+  const isAllowlisted = allAllowedEmails.has(userEmailLower);
 
-  const emailLower = user.email.toLowerCase();
-  const isHardcoded = ALLOWED_ADMIN_EMAILS.includes(emailLower);
-  const isDynamic = dbEmails
-    .map((e: string) => e.toLowerCase())
-    .includes(emailLower);
+  // User must either have email in allowlist OR have role === "admin" in DB
+  if (!isAllowlisted && user.role?.toLowerCase() !== "admin") {
+    return null;
+  }
 
-  if (!isHardcoded && !isDynamic) {
+  // Auto-sync: if email is in allowlist but DB role was "jobseeker", elevate to "admin"
+  if (isAllowlisted && user.role?.toLowerCase() !== "admin") {
+    user = await prisma.user.update({
+      where: { id: user.id },
+      data: { role: "admin" },
+    });
+  }
+
+  // Suspended admin accounts are blocked
+  if (user.status === "suspended") {
     return null;
   }
 
