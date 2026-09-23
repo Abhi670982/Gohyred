@@ -1,14 +1,14 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { getRedisClient } from '@/lib/redis';
-import { extractGovtJobDates } from '@/lib/govt-jobs-utils';
+import { extractGovtJobDates, isGovtJobExpired } from '@/lib/govt-jobs-utils';
 
 const supabaseUrl = process.env.NEXT_PUBLIC_GOV_SUPABASE_URL || '';
 const supabaseServiceKey = process.env.GOV_SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_GOV_SUPABASE_ANON_KEY || '';
 const supabase = createClient(supabaseUrl, supabaseServiceKey);
 
 // In-memory fallback cache (prevents database hits when Redis is not configured or offline)
-const MEMORY_CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes
+const MEMORY_CACHE_TTL_MS = 30 * 60 * 1000; // 30 minutes
 const serverMemoryCache = new Map<string, { timestamp: number; data: any }>();
 
 function getFromMemory(key: string) {
@@ -46,8 +46,8 @@ export async function GET(request: Request) {
     const search = (searchParams.get('search') || '').trim();
     const category = (searchParams.get('category') || 'all').trim().toLowerCase();
     
-    // Construct Cache Key
-    const cacheKey = `govt_jobs:public:v2:cat:${category}:search:${search.toLowerCase()}`;
+    // Construct Cache Key (v4 with extended date priority)
+    const cacheKey = `govt_jobs:public:v4:cat:${category}:search:${search.toLowerCase()}`;
     const redis = getRedisClient();
 
     // 1. Try Redis Cache
@@ -104,13 +104,18 @@ export async function GET(request: Request) {
         created_at: j.created_at,
         startDate: dates.startDate,
         lastDate: dates.lastDate,
+        isExtended: dates.isExtended,
         organizations: j.organizations,
         sources: j.sources,
       };
     };
 
-    const allLatest = (jobs || []).filter((j: any) => j.sources?.name === 'Sarkari Result Latest Jobs').map(mapJob);
-    const allAdmissions = (jobs || []).filter((j: any) => j.sources?.name === 'Sarkari Result Admission').map(mapJob);
+    const allLatest = (jobs || [])
+      .filter((j: any) => j.sources?.name === 'Sarkari Result Latest Jobs' && !isGovtJobExpired(j))
+      .map(mapJob);
+    const allAdmissions = (jobs || [])
+      .filter((j: any) => j.sources?.name === 'Sarkari Result Admission' && !isGovtJobExpired(j))
+      .map(mapJob);
 
     // Apply category filter if specified
     const filteredLatest = category === 'all' 
@@ -136,10 +141,10 @@ export async function GET(request: Request) {
     // Store in In-Memory Cache
     setToMemory(cacheKey, resultData);
 
-    // Store in Redis Cache for 1 hour
+    // Store in Redis Cache for 24 hours
     if (redis) {
       try {
-        await redis.set(cacheKey, JSON.stringify(resultData), "EX", 3600);
+        await redis.set(cacheKey, JSON.stringify(resultData), "EX", 86400);
       } catch (redisErr) {
         console.warn('Redis write failed', redisErr);
       }

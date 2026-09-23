@@ -3,6 +3,7 @@ import { createClient } from '@supabase/supabase-js';
 import * as cheerio from 'cheerio';
 import { verifyAdmin } from '@/lib/admin-auth';
 import { getRedisClient } from '@/lib/redis';
+import { extractGovtJobDates, parseGovtDate, isGovtJobExpired } from '@/lib/govt-jobs-utils';
 
 const supabaseUrl = process.env.NEXT_PUBLIC_GOV_SUPABASE_URL || '';
 const supabaseServiceKey = process.env.GOV_SUPABASE_SERVICE_ROLE_KEY || '';
@@ -216,12 +217,35 @@ export async function POST(request: Request) {
       admissionSourceId = newSrc!.id;
     }
 
-    // 2. Delete Expired Jobs (where application_end < current date)
+    // 2. Delete Expired Jobs (where application_end < current date or lastDate in extracted_json < today)
     const today = new Date().toISOString().split('T')[0];
+    let totalDeleted = 0;
     const { count: deletedCount } = await supabaseAdmin
       .from('job_postings')
       .delete({ count: 'exact' })
       .lt('application_end', today);
+    totalDeleted += (deletedCount || 0);
+
+    // Also find any remaining published jobs whose extracted lastDate has expired
+    const { data: currentJobs } = await supabaseAdmin
+      .from('job_postings')
+      .select('id, application_start, application_end, extracted_json')
+      .eq('status', 'published');
+
+    if (currentJobs && currentJobs.length > 0) {
+      const expiredIds = currentJobs
+        .filter(j => isGovtJobExpired(j))
+        .map(j => j.id);
+
+      if (expiredIds.length > 0) {
+        // Delete in batches of 100
+        for (let i = 0; i < expiredIds.length; i += 100) {
+          const batch = expiredIds.slice(i, i + 100);
+          await supabaseAdmin.from('job_postings').delete().in('id', batch);
+          totalDeleted += batch.length;
+        }
+      }
+    }
 
     // 3. Crawl Sarkari Result
     const res = await fetch('https://www.sarkariresult.com/', {
@@ -570,6 +594,20 @@ export async function POST(request: Request) {
           .eq('title', job.title)
           .maybeSingle();
 
+        // Accurately compute applicationEnd from extracted_json
+        const extractedDates = extractGovtJobDates({ extracted_json });
+        if (extractedDates.lastDate) {
+          const parsed = parseGovtDate(extractedDates.lastDate);
+          if (parsed) {
+            applicationEnd = `${parsed.getFullYear()}-${String(parsed.getMonth() + 1).padStart(2, '0')}-${String(parsed.getDate()).padStart(2, '0')}`;
+          }
+        }
+
+        // Skip insertion if job/admission is already expired
+        if (isGovtJobExpired({ application_end: applicationEnd, extracted_json })) {
+          continue;
+        }
+
         if (!existingJobByHash && !existingJobByTitle) {
           // If no apply URL, it used to go to needs_review. 
           // Now we default to published so it always shows on the UI even if apply link is missing.
@@ -624,7 +662,7 @@ export async function POST(request: Request) {
       stats: {
         totalScraped: jobsToCrawl.length,
         newJobs: newJobsCount,
-        deletedExpired: deletedCount || 0,
+        deletedExpired: totalDeleted,
         missingApplyLinks: missingApplyLinkCount
       }
     });

@@ -2,7 +2,8 @@ import { Metadata } from 'next';
 import { Zap, Building2 } from 'lucide-react';
 import { createClient } from '@supabase/supabase-js';
 import { GovtJobsClient } from './jobs-client';
-import { extractGovtJobDates } from '@/lib/govt-jobs-utils';
+import { extractGovtJobDates, isGovtJobExpired } from '@/lib/govt-jobs-utils';
+import { getRedisClient } from '@/lib/redis';
 
 export const metadata: Metadata = {
   title: 'Government Jobs | Gohyred',
@@ -15,45 +16,108 @@ const supabaseUrl = process.env.NEXT_PUBLIC_GOV_SUPABASE_URL || '';
 const supabaseServiceKey = process.env.GOV_SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_GOV_SUPABASE_ANON_KEY || '';
 const supabase = createClient(supabaseUrl, supabaseServiceKey);
 
+const SSR_CACHE_KEY = 'govt_jobs:public:v4:ssr_initial_jobs';
+const MEMORY_CACHE_TTL_MS = 30 * 60 * 1000; // 30 minutes in-memory
+let ssrMemoryCache: { timestamp: number; latestJobs: any[]; admissions: any[] } | null = null;
+
 export default async function GovtJobsPage() {
   let initialLatestJobs: any[] = [];
   let initialAdmissions: any[] = [];
 
-  if (supabaseUrl) {
-    try {
-      const { data: jobs } = await supabase
-        .from('job_postings')
-        .select(`
-          id, 
-          title, 
-          created_at, 
-          application_start,
-          application_end,
-          extracted_json,
-          organizations (name, short_name, state),
-          sources (name)
-        `)
-        .eq('status', 'published')
-        .order('created_at', { ascending: false })
-        .limit(200);
+  // 1. Check server in-memory cache first (0 DB hits, 0 network)
+  if (ssrMemoryCache && Date.now() - ssrMemoryCache.timestamp < MEMORY_CACHE_TTL_MS) {
+    initialLatestJobs = ssrMemoryCache.latestJobs;
+    initialAdmissions = ssrMemoryCache.admissions;
+  } else {
+    // 2. Check Redis Cache (0 DB hits, shared across serverless instances)
+    const redis = getRedisClient();
+    let redisFound = false;
 
-      const mapJob = (j: any) => {
-        const dates = extractGovtJobDates(j);
-        return {
-          id: j.id,
-          title: j.title,
-          created_at: j.created_at,
-          startDate: dates.startDate,
-          lastDate: dates.lastDate,
-          organizations: j.organizations,
-          sources: j.sources,
+    if (redis) {
+      try {
+        const cached = await redis.get(SSR_CACHE_KEY);
+        if (cached) {
+          const parsed = JSON.parse(cached);
+          if (parsed && Array.isArray(parsed.latestJobs)) {
+            initialLatestJobs = parsed.latestJobs;
+            initialAdmissions = parsed.admissions || [];
+            ssrMemoryCache = {
+              timestamp: Date.now(),
+              latestJobs: initialLatestJobs,
+              admissions: initialAdmissions,
+            };
+            redisFound = true;
+          }
+        }
+      } catch (redisErr) {
+        console.warn('Redis read failed for GovtJobsPage SSR cache', redisErr);
+      }
+    }
+
+    // 3. Fallback to Supabase ONLY if not in cache (called at most once per day across users)
+    if (!redisFound && supabaseUrl) {
+      try {
+        const { data: jobs } = await supabase
+          .from('job_postings')
+          .select(`
+            id, 
+            title, 
+            created_at, 
+            application_start,
+            application_end,
+            extracted_json,
+            organizations (name, short_name, state),
+            sources (name)
+          `)
+          .eq('status', 'published')
+          .order('created_at', { ascending: false })
+          .limit(200);
+
+        const mapJob = (j: any) => {
+          const dates = extractGovtJobDates(j);
+          return {
+            id: j.id,
+            title: j.title,
+            created_at: j.created_at,
+            startDate: dates.startDate,
+            lastDate: dates.lastDate,
+            isExtended: dates.isExtended,
+            organizations: j.organizations,
+            sources: j.sources,
+          };
         };
-      };
 
-      initialLatestJobs = (jobs || []).filter((j: any) => j.sources?.name === 'Sarkari Result Latest Jobs').map(mapJob);
-      initialAdmissions = (jobs || []).filter((j: any) => j.sources?.name === 'Sarkari Result Admission').map(mapJob);
-    } catch (e) {
-      console.error('Failed to pre-fetch govt jobs on server', e);
+        initialLatestJobs = (jobs || [])
+          .filter((j: any) => j.sources?.name === 'Sarkari Result Latest Jobs' && !isGovtJobExpired(j))
+          .map(mapJob);
+
+        initialAdmissions = (jobs || [])
+          .filter((j: any) => j.sources?.name === 'Sarkari Result Admission' && !isGovtJobExpired(j))
+          .map(mapJob);
+
+        // Store in memory cache
+        ssrMemoryCache = {
+          timestamp: Date.now(),
+          latestJobs: initialLatestJobs,
+          admissions: initialAdmissions,
+        };
+
+        // Store in Redis with 24 hours TTL (86400s)
+        if (redis) {
+          try {
+            await redis.set(
+              SSR_CACHE_KEY,
+              JSON.stringify({ latestJobs: initialLatestJobs, admissions: initialAdmissions }),
+              'EX',
+              86400
+            );
+          } catch (redisErr) {
+            console.warn('Redis write failed for GovtJobsPage SSR cache', redisErr);
+          }
+        }
+      } catch (e) {
+        console.error('Failed to pre-fetch govt jobs on server', e);
+      }
     }
   }
 

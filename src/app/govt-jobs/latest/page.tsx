@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { ArrowLeft, Building2, Calendar, Clock } from 'lucide-react';
 import { govPublicClient } from '@/lib/supabase-gov/public';
-import { extractGovtJobDates } from '@/lib/govt-jobs-utils';
+import { extractGovtJobDates, isGovtJobExpired } from '@/lib/govt-jobs-utils';
 
 export const metadata: Metadata = {
   title: 'All Latest Jobs | Gohyred',
@@ -13,11 +13,13 @@ export const metadata: Metadata = {
 export const revalidate = 60;
 
 export default async function LatestJobsPage() {
-  const { data: items } = await govPublicClient
+  const { data: rawItems } = await govPublicClient
     .from('job_postings')
     .select('*')
     .ilike('source_hash', 'Latest Job-%')
     .order('created_at', { ascending: false });
+
+  const items = (rawItems || []).filter((item) => !isGovtJobExpired(item));
 
   return (
     <div className="min-h-screen bg-background pb-20">
@@ -61,6 +63,7 @@ export default async function LatestJobsPage() {
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-500/10 text-rose-700 dark:text-rose-400 border border-rose-500/20 font-medium">
                             <Clock className="w-3 h-3 text-rose-500" />
                             <span>Last: <span className="font-semibold text-foreground/90">{dates.lastDate}</span></span>
+                            {dates.isExtended && <span className="text-[10px] font-semibold text-amber-600 dark:text-amber-400 ml-1">(Ext.)</span>}
                           </span>
                         )}
                       </div>

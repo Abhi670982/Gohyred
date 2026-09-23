@@ -6,6 +6,7 @@ import { govPublicClient } from '@/lib/supabase-gov/public';
 import { Building2, Calendar, Users, ExternalLink, ArrowLeft, ShieldCheck, Share2 } from 'lucide-react';
 import { format } from 'date-fns';
 import { getRedisClient } from '@/lib/redis';
+import { extractGovtJobDates } from '@/lib/govt-jobs-utils';
 
 export const revalidate = 3600;
 
@@ -254,6 +255,9 @@ export default async function GovtJobDetailPage({ params }: Props) {
   // Sanitize all data to remove competitor brand names before rendering
   const safeJob = sanitizeGovData(job);
   const cleanTables = processJobTables(safeJob);
+  const dates = extractGovtJobDates(safeJob);
+  const displayStart = dates.startDate || (safeJob.application_start ? format(new Date(safeJob.application_start), 'MMM d, yyyy') : null);
+  const displayEnd = dates.lastDate || (safeJob.application_end ? format(new Date(safeJob.application_end), 'MMM d, yyyy') : null);
 
   return (
     <div className="min-h-screen bg-background">
@@ -289,16 +293,17 @@ export default async function GovtJobDetailPage({ params }: Props) {
                     <span className="text-foreground font-semibold mr-1">{safeJob.vacancies}</span> Vacancies
                   </div>
                 )}
-                {safeJob.application_start && (
+                {displayStart && (
                   <div className="flex items-center bg-background/60 backdrop-blur-sm px-3 py-1.5 rounded-full ring-1 ring-border shadow-sm">
                     <Calendar className="w-4 h-4 mr-2 text-primary" />
-                    Starts: <span className="text-foreground font-semibold ml-1">{format(new Date(safeJob.application_start), 'MMM d, yyyy')}</span>
+                    Starts: <span className="text-foreground font-semibold ml-1">{displayStart}</span>
                   </div>
                 )}
-                {safeJob.application_end && (
+                {displayEnd && (
                   <div className="flex items-center bg-background/60 backdrop-blur-sm px-3 py-1.5 rounded-full ring-1 ring-border shadow-sm">
-                    <Calendar className="w-4 h-4 mr-2 text-destructive" />
-                    Ends: <span className="text-foreground font-semibold ml-1">{format(new Date(safeJob.application_end), 'MMM d, yyyy')}</span>
+                    <Calendar className="w-4 h-4 mr-2 text-rose-500" />
+                    Ends: <span className="text-foreground font-semibold ml-1">{displayEnd}</span>
+                    {dates.isExtended && <span className="text-xs text-amber-600 dark:text-amber-400 font-semibold ml-1.5">(Extended)</span>}
                   </div>
                 )}
               </div>

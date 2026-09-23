@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { 
@@ -14,8 +14,11 @@ import {
   Landmark, 
   Briefcase, 
   Train,
-  X
+  X,
+  Loader2,
+  Sparkles
 } from 'lucide-react';
+import { isGovtJobExpired } from '@/lib/govt-jobs-utils';
 
 interface Job {
   id: string;
@@ -23,6 +26,7 @@ interface Job {
   created_at: string;
   startDate?: string | null;
   lastDate?: string | null;
+  isExtended?: boolean;
   organizations?: {
     name: string;
     short_name: string;
@@ -76,6 +80,50 @@ const CATEGORIES: CategoryConfig[] = [
   },
 ];
 
+const POPULAR_KEYWORDS = [
+  'UPSC Civil Services',
+  'UPSC NDA',
+  'UPSC CDS',
+  'UPSC Engineering Services',
+  'SSC CGL',
+  'SSC CHSL',
+  'SSC GD Constable',
+  'Railway RRB NTPC',
+  'Railway RRB Group D',
+  'Railway RRB JE',
+  'IBPS PO',
+  'IBPS Clerk',
+  'IBPS RRB',
+  'SBI Clerk',
+  'SBI PO',
+  'BPSC TRE Teacher',
+  'UPPSC Staff Nurse',
+  'UPSSSC PET',
+  'DSSSB Recruitment',
+  'NTA UGC NET',
+  'Air Force Agniveervayu',
+  'Indian Navy SSR MR',
+  'Police Constable',
+  'Admissions AIBE',
+  'IIT GATE',
+];
+
+function highlightMatch(text: string, query: string) {
+  if (!query.trim()) return <span>{text}</span>;
+  const index = text.toLowerCase().indexOf(query.toLowerCase().trim());
+  if (index === -1) return <span>{text}</span>;
+  const before = text.substring(0, index);
+  const match = text.substring(index, index + query.trim().length);
+  const after = text.substring(index + query.trim().length);
+  return (
+    <span>
+      {before}
+      <span className="font-bold text-primary underline underline-offset-2">{match}</span>
+      {after}
+    </span>
+  );
+}
+
 function matchesCategoryFilter(job: Job, category: CategoryId): boolean {
   if (category === 'all') return true;
   const t = job.title.toLowerCase();
@@ -101,11 +149,30 @@ export function GovtJobsClient({
   initialLatestJobs?: Job[];
   initialAdmissions?: Job[];
 }) {
-  const [search, setSearch] = useState('');
+  const [searchInput, setSearchInput] = useState('');
+  const [appliedSearch, setAppliedSearch] = useState('');
+  const [showSuggestions, setShowSuggestions] = useState(false);
+  const [highlightedIndex, setHighlightedIndex] = useState(-1);
+  const [isSearching, setIsSearching] = useState(false);
   const [activeCategory, setActiveCategory] = useState<CategoryId>('all');
   const [rawLatestJobs, setRawLatestJobs] = useState<Job[]>(initialLatestJobs);
   const [rawAdmissions, setRawAdmissions] = useState<Job[]>(initialAdmissions);
   const [loading, setLoading] = useState(false);
+
+  const searchContainerRef = useRef<HTMLDivElement>(null);
+  const clientCacheRef = useRef<Map<string, { latestJobs: Job[]; admissions: Job[] }>>(new Map());
+
+  // Close suggestions when clicking outside
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (searchContainerRef.current && !searchContainerRef.current.contains(e.target as Node)) {
+        setShowSuggestions(false);
+        setHighlightedIndex(-1);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
 
   // Only fetch from API if SSR did not provide initial jobs
   useEffect(() => {
@@ -130,24 +197,135 @@ export function GovtJobsClient({
     fetchJobs();
   }, [rawLatestJobs.length]);
 
-  // Instant client-side filtering for both Category AND Search text (0 API calls, 0 DB hits)
+  // Instant client-side suggestions generation (0 API calls, 0 DB hits)
+  const suggestions = useMemo(() => {
+    const q = searchInput.trim().toLowerCase();
+    if (q.length < 2) return [];
+
+    const matches: string[] = [];
+
+    // 1. Search in popular exam keywords
+    for (const kw of POPULAR_KEYWORDS) {
+      if (kw.toLowerCase().includes(q) && !matches.includes(kw)) {
+        matches.push(kw);
+      }
+    }
+
+    // 2. Search in current job titles
+    for (const j of initialLatestJobs) {
+      if (matches.length >= 8) break;
+      const t = j.title;
+      if (t.toLowerCase().includes(q)) {
+        const cleaned = t.length > 55 ? t.slice(0, 52) + '...' : t;
+        if (!matches.includes(cleaned)) {
+          matches.push(cleaned);
+        }
+      }
+    }
+
+    // 3. Search in organization names
+    for (const j of initialLatestJobs) {
+      if (matches.length >= 8) break;
+      const org = j.organizations?.name;
+      if (org && org.toLowerCase().includes(q) && !matches.includes(org)) {
+        matches.push(org);
+      }
+    }
+
+    return matches.slice(0, 6);
+  }, [searchInput, initialLatestJobs]);
+
+  // Execute Search logic with local cache and Redis-cached endpoint (Zero repeated DB hits)
+  const executeSearch = async (term: string) => {
+    const trimmed = term.trim();
+    setAppliedSearch(trimmed);
+    setShowSuggestions(false);
+    setHighlightedIndex(-1);
+
+    if (!trimmed) {
+      setRawLatestJobs(initialLatestJobs);
+      setRawAdmissions(initialAdmissions);
+      return;
+    }
+
+    const cacheKey = trimmed.toLowerCase();
+
+    // 1. In-browser memory cache (0 network requests, 0 DB calls)
+    if (clientCacheRef.current.has(cacheKey)) {
+      const cached = clientCacheRef.current.get(cacheKey)!;
+      setRawLatestJobs(cached.latestJobs);
+      setRawAdmissions(cached.admissions);
+      return;
+    }
+
+    // 2. Fetch from /api/govt-jobs (Redis-cached for 24h, zero repeated DB calls across all users)
+    setIsSearching(true);
+    try {
+      const res = await fetch(`/api/govt-jobs?search=${encodeURIComponent(trimmed)}`);
+      const data = await res.json();
+      if (data.success && data.data) {
+        const jobs = data.data.latestJobs || [];
+        const admissions = data.data.admissions || [];
+        clientCacheRef.current.set(cacheKey, { latestJobs: jobs, admissions });
+        setRawLatestJobs(jobs);
+        setRawAdmissions(admissions);
+      }
+    } catch (err) {
+      console.error('Search fetch error:', err);
+    } finally {
+      setIsSearching(false);
+    }
+  };
+
+  const handleClear = () => {
+    setSearchInput('');
+    executeSearch('');
+  };
+
+  const handleSearchSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    executeSearch(searchInput);
+  };
+
+  const handleSelectSuggestion = (item: string) => {
+    setSearchInput(item);
+    executeSearch(item);
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (!showSuggestions || suggestions.length === 0) return;
+
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setHighlightedIndex((prev) => (prev < suggestions.length - 1 ? prev + 1 : 0));
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setHighlightedIndex((prev) => (prev > 0 ? prev - 1 : suggestions.length - 1));
+    } else if (e.key === 'Enter') {
+      if (highlightedIndex >= 0 && suggestions[highlightedIndex]) {
+        e.preventDefault();
+        handleSelectSuggestion(suggestions[highlightedIndex]);
+      }
+    } else if (e.key === 'Escape') {
+      setShowSuggestions(false);
+      setHighlightedIndex(-1);
+    }
+  };
+
+  // Instant client-side filtering for Category (0 API calls, 0 DB hits)
   const filteredLatestJobs = useMemo(() => {
-    const q = search.trim().toLowerCase();
     return rawLatestJobs.filter(j => {
-      const matchCat = matchesCategoryFilter(j, activeCategory);
-      const matchSearch = !q || j.title.toLowerCase().includes(q) || (j.organizations?.name?.toLowerCase().includes(q) ?? false);
-      return matchCat && matchSearch;
+      if (isGovtJobExpired(j)) return false;
+      return matchesCategoryFilter(j, activeCategory);
     });
-  }, [rawLatestJobs, activeCategory, search]);
+  }, [rawLatestJobs, activeCategory]);
 
   const filteredAdmissions = useMemo(() => {
-    const q = search.trim().toLowerCase();
     return rawAdmissions.filter(j => {
-      const matchCat = matchesCategoryFilter(j, activeCategory);
-      const matchSearch = !q || j.title.toLowerCase().includes(q) || (j.organizations?.name?.toLowerCase().includes(q) ?? false);
-      return matchCat && matchSearch;
+      if (isGovtJobExpired(j)) return false;
+      return matchesCategoryFilter(j, activeCategory);
     });
-  }, [rawAdmissions, activeCategory, search]);
+  }, [rawAdmissions, activeCategory]);
 
   const handleCategoryClick = (catId: CategoryId) => {
     // If clicking already selected filter, toggle back to all
@@ -160,25 +338,81 @@ export function GovtJobsClient({
 
   return (
     <div className="w-full">
-      {/* Search Bar */}
-      <div className="max-w-xl mx-auto relative group mb-4">
-        <div className="absolute inset-y-0 left-4 flex items-center pointer-events-none">
-          <Search className="h-5 w-5 text-muted-foreground group-focus-within:text-primary transition-colors" />
-        </div>
-        <input 
-          type="text" 
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search for Exams, Admissions, or Organizations..." 
-          className="flex h-12 w-full rounded-2xl border border-input/80 bg-card/70 backdrop-blur-md px-4 py-2 pl-12 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 shadow-sm transition-all"
-        />
-        {search && (
-          <button 
-            onClick={() => setSearch('')}
-            className="absolute inset-y-0 right-4 flex items-center text-muted-foreground hover:text-foreground transition-colors"
+      {/* Search Bar Container */}
+      <div ref={searchContainerRef} className="max-w-xl mx-auto relative mb-4">
+        <form onSubmit={handleSearchSubmit} className="relative flex items-center">
+          <div className="absolute inset-y-0 left-4 flex items-center pointer-events-none">
+            <Search className="h-5 w-5 text-muted-foreground transition-colors" />
+          </div>
+
+          <input 
+            type="text" 
+            value={searchInput}
+            onChange={(e) => {
+              const val = e.target.value;
+              setSearchInput(val);
+              if (val.trim().length >= 2) {
+                setShowSuggestions(true);
+              } else {
+                setShowSuggestions(false);
+              }
+              if (!val.trim() && appliedSearch) {
+                executeSearch('');
+              }
+            }}
+            onFocus={() => {
+              if (searchInput.trim().length >= 2) setShowSuggestions(true);
+            }}
+            onKeyDown={handleKeyDown}
+            placeholder="Search for Exams, Admissions, or Organizations..." 
+            className="flex h-12 sm:h-13 w-full rounded-2xl border border-input/80 bg-card/70 backdrop-blur-md px-4 py-2 pl-12 pr-24 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 shadow-sm transition-all"
+          />
+
+          {/* Dedicated Search Action Button */}
+          <Button
+            type="submit"
+            disabled={isSearching}
+            className="absolute right-1.5 top-1.5 bottom-1.5 px-4 rounded-xl font-semibold text-xs sm:text-sm bg-primary hover:bg-primary/90 text-primary-foreground shadow-sm flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer"
           >
-            <X className="h-4 w-4" />
-          </button>
+            {isSearching ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Search className="w-3.5 h-3.5" />
+            )}
+            <span>Search</span>
+          </Button>
+        </form>
+
+        {/* Instant Client-side Suggestions Dropdown (Zero DB / Network Hits) */}
+        {showSuggestions && suggestions.length > 0 && (
+          <div className="absolute top-full left-0 right-0 mt-2 z-50 bg-card/95 backdrop-blur-xl border border-border/80 rounded-2xl shadow-xl overflow-hidden py-1.5 animate-in fade-in zoom-in-95 duration-150">
+            <div className="px-3.5 py-1.5 text-[11px] font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5 border-b border-border/40">
+              <Sparkles className="w-3 h-3 text-primary" />
+              <span>Suggested Searches</span>
+            </div>
+            <ul className="divide-y divide-border/30 max-h-64 overflow-y-auto">
+              {suggestions.map((item, idx) => (
+                <li
+                  key={idx}
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    handleSelectSuggestion(item);
+                  }}
+                  className={`px-3.5 py-2.5 flex items-center justify-between text-xs sm:text-sm cursor-pointer transition-colors ${
+                    highlightedIndex === idx
+                      ? 'bg-accent text-accent-foreground font-medium'
+                      : 'hover:bg-accent/60 text-foreground'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 truncate">
+                    <Search className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+                    <span className="truncate">{highlightMatch(item, searchInput)}</span>
+                  </div>
+                  <ChevronRight className="w-3.5 h-3.5 text-muted-foreground/60 shrink-0 ml-2" />
+                </li>
+              ))}
+            </ul>
+          </div>
         )}
       </div>
 
@@ -264,18 +498,30 @@ export function GovtJobsClient({
                   No {activeCategory !== 'all' ? activeCategory.toUpperCase() : ''} jobs found
                 </p>
                 <p className="text-xs max-w-sm text-muted-foreground">
-                  {search ? `No jobs matched "${search}". Try searching with different keywords.` : 'There are currently no active job postings under this category.'}
+                  {appliedSearch ? `No jobs matched "${appliedSearch}". Try searching with different keywords.` : 'There are currently no active job postings under this category.'}
                 </p>
-                {activeCategory !== 'all' && (
-                  <Button 
-                    variant="outline" 
-                    size="sm" 
-                    onClick={() => setActiveCategory('all')}
-                    className="mt-2 rounded-xl"
-                  >
-                    View All Jobs
-                  </Button>
-                )}
+                <div className="flex items-center gap-2 mt-2">
+                  {appliedSearch && (
+                    <Button 
+                      variant="default" 
+                      size="sm" 
+                      onClick={handleClear}
+                      className="rounded-xl"
+                    >
+                      Clear Search
+                    </Button>
+                  )}
+                  {activeCategory !== 'all' && (
+                    <Button 
+                      variant="outline" 
+                      size="sm" 
+                      onClick={() => setActiveCategory('all')}
+                      className="rounded-xl"
+                    >
+                      View All Jobs
+                    </Button>
+                  )}
+                </div>
               </div>
             ) : (
               filteredLatestJobs.slice(0, 50).map((item) => (
@@ -296,6 +542,7 @@ export function GovtJobsClient({
                         <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-rose-500/10 text-rose-700 dark:text-rose-400 border border-rose-500/20">
                           <Clock className="w-3 h-3 text-rose-500 shrink-0" />
                           <span>Last: <span className="font-semibold text-foreground/90">{item.lastDate}</span></span>
+                          {item.isExtended && <span className="text-[10px] font-semibold text-amber-600 dark:text-amber-400 ml-0.5">(Ext.)</span>}
                         </span>
                       )}
                       <ChevronRight className="w-4 h-4 opacity-0 group-hover:opacity-100 transition-opacity text-violet-500 shrink-0 hidden sm:block" />
@@ -360,6 +607,7 @@ export function GovtJobsClient({
                           <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-rose-500/10 text-rose-700 dark:text-rose-400 border border-rose-500/20">
                             <Clock className="w-3 h-3 text-rose-500 shrink-0" />
                             <span>Last: <span className="font-semibold text-foreground/90">{item.lastDate}</span></span>
+                            {item.isExtended && <span className="text-[10px] font-semibold text-amber-600 dark:text-amber-400 ml-0.5">(Ext.)</span>}
                           </span>
                         )}
                         <ChevronRight className="w-4 h-4 opacity-0 group-hover:opacity-100 transition-opacity text-emerald-500 shrink-0 hidden sm:block" />
