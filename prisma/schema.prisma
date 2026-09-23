@@ -92,6 +92,50 @@ model Company {
   @@map("companies")
 }
 
+/// ADDITIVE board registry for the ATS/source-driven Careers crawler V2.
+/// One row per (provider, boardId) — e.g. (greenhouse, "example-startup").
+/// Company Careers discovery is provider+boardId driven; a company name is
+/// NOT required to crawl a board (it is enriched from board metadata).
+model CareerBoard {
+  id                    String   @id @default(uuid())
+  /// ATS provider key: "greenhouse" (reference impl), "lever", "ashby", ...
+  provider              String
+  /// Provider-scoped board token/slug (e.g. Greenhouse board token).
+  boardId               String
+  /// Human/Careers board URL if known (e.g. https://boards.greenhouse.io/alpha).
+  boardUrl              String?
+  /// Enriched company name (from board metadata or registry seed). Optional.
+  companyName           String?
+  /// Company domain if known (board metadata / canonicalization).
+  companyDomain         String?
+  /// How this board entered the registry (REGISTRY_SEED | DB_SEED | MANUAL | PROVIDER_INDEX | ...).
+  discoveryMethod       String   @default("MANUAL")
+  /// Free-form provider metadata (board meta payload, website, category, ...).
+  providerMeta          Json?
+  firstDiscoveredAt     DateTime @default(now())
+  lastDiscoveredAt      DateTime?
+  lastAttemptedAt       DateTime?
+  lastSuccessfulCrawlAt DateTime?
+  /// Job count from the last FULL_SUCCESS crawl (content change signal).
+  lastJobCount          Int      @default(0)
+  /// Opaque change signal from the last crawl (e.g. newest job updated_at ISO).
+  lastContentSignal     String?
+  /// Next time this board is eligible for a crawl (incremental gating).
+  nextEligibleCrawlAt   DateTime?
+  lastCrawlStatus       String   @default("NEVER_RUN")
+  lastError             String?
+  consecutiveFailures   Int      @default(0)
+  isEnabled             Boolean  @default(true)
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  @@unique([provider, boardId])
+  @@index([provider, nextEligibleCrawlAt])
+  @@index([isEnabled, nextEligibleCrawlAt])
+  @@index([isEnabled, lastSuccessfulCrawlAt])
+  @@map("career_boards")
+}
+
 model Job {
   id               String             @id @default(uuid())
   title            String

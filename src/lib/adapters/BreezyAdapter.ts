@@ -1,5 +1,5 @@
 import { AbstractAdapter } from "./AbstractAdapter";
-import { BreezyAdapterOptions } from "./BaseAdapter";
+import { BreezyAdapterOptions, ATS_REQUEST_TIMEOUT_MS } from "./BaseAdapter";
 import { NormalizedJob, AdapterSource } from "../types/normalizedJob";
 import { parseJobLocation } from "../utils/parseLocation";
 import { parsePostedDate } from "../utils/parsePostedDate";
@@ -33,7 +33,7 @@ export class BreezyAdapter extends AbstractAdapter<BreezyAdapterOptions, RawBree
     const url = `https://` + options.slug + `.breezy.hr/json`;
     const res = await fetch(url, {
       headers: { Accept: "application/json", "User-Agent": "Gohyred-CrawlEngine/1.0" },
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(ATS_REQUEST_TIMEOUT_MS),
     });
 
     if (!res.ok) {
@@ -42,7 +42,7 @@ export class BreezyAdapter extends AbstractAdapter<BreezyAdapterOptions, RawBree
 
     const data = await res.json();
     if (!data || !Array.isArray(data)) {
-      return [];
+      throw new Error("Breezy API returned a malformed payload (expected a JSON array)");
     }
 
     return data;

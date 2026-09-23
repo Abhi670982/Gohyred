@@ -1,5 +1,5 @@
 import { AbstractAdapter } from "./AbstractAdapter";
-import { WorkdayAdapterOptions } from "./BaseAdapter";
+import { WorkdayAdapterOptions, ATS_REQUEST_TIMEOUT_MS } from "./BaseAdapter";
 import { NormalizedJob, AdapterSource } from "../types/normalizedJob";
 import { parseJobLocation } from "../utils/parseLocation";
 import { parsePostedDate } from "../utils/parsePostedDate";
@@ -34,7 +34,7 @@ export class WorkdayAdapter extends AbstractAdapter<WorkdayAdapterOptions, RawWo
         limit: 50,
         offset: 0,
       }),
-      signal: AbortSignal.timeout(6000),
+      signal: AbortSignal.timeout(ATS_REQUEST_TIMEOUT_MS),
     });
 
     if (!res.ok) {
@@ -43,7 +43,7 @@ export class WorkdayAdapter extends AbstractAdapter<WorkdayAdapterOptions, RawWo
 
     const data = await res.json();
     if (!data || !Array.isArray(data.jobPostings)) {
-      return [];
+      throw new Error("Workday API returned a malformed payload (expected { jobPostings: [...] })");
     }
 
     return data.jobPostings;

@@ -169,21 +169,36 @@ export async function fetchAshbyJobs(slug: string): Promise<RawATSJob[]> {
   }));
 }
 
-export async function fetchSmartRecruitersJobs(slug: string): Promise<RawATSJob[]> {
+/**
+ * SmartRecruiters fetch that also surfaces the health signal "reachable but
+ * incomplete" (a mid-board pagination failure or the SMART_RECRUITERS_MAX_JOBS
+ * cap). The careers adapter records such boards as `partial` — never FAILED
+ * (the board IS reachable) and never a plain SUCCESS/EMPTY (the result set is
+ * provably incomplete). Jobs already collected are still returned.
+ */
+export async function fetchSmartRecruitersJobsDetailed(slug: string): Promise<{ jobs: RawATSJob[]; partial: boolean }> {
   const adapter = AdapterRegistry.getAdapter<SmartRecruitersAdapter>("smartrecruiters");
   if (!adapter) throw new Error("SmartRecruiters adapter is not registered");
   const normalized = await adapter.fetchJobs({ slug, companyName: slug });
   assertAdapterHealthy(adapter, "SmartRecruiters");
-  return normalized.map(job => ({
-    sourceJobId: job.metadata?.sourceJobId || job.id,
-    title: job.title,
-    location: job.location.rawLocation || job.location.city || "Remote",
-    parsedLocation: parseIndiaLocation(job.location.rawLocation || ""),
-    url: job.applyUrl,
-    postedAt: job.postedAt ? job.postedAt.toISOString() : undefined,
-    dateConfidence: job.metadata?.dateConfidence || "unknown",
-    jobType: job.employmentType,
-  }));
+  return {
+    partial: Boolean(adapter.getHealthMetrics().partial),
+    jobs: normalized.map((job) => ({
+      sourceJobId: job.metadata?.sourceJobId || job.id,
+      title: job.title,
+      location: job.location.rawLocation || job.location.city || "Remote",
+      parsedLocation: parseIndiaLocation(job.location.rawLocation || ""),
+      url: job.applyUrl,
+      postedAt: job.postedAt ? job.postedAt.toISOString() : undefined,
+      dateConfidence: job.metadata?.dateConfidence || "unknown",
+      jobType: job.employmentType,
+    })),
+  };
+}
+
+export async function fetchSmartRecruitersJobs(slug: string): Promise<RawATSJob[]> {
+  const { jobs } = await fetchSmartRecruitersJobsDetailed(slug);
+  return jobs;
 }
 
 export async function fetchRecruiteeJobs(slug: string): Promise<RawATSJob[]> {

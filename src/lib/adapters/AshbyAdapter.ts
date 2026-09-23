@@ -1,5 +1,5 @@
 import { AbstractAdapter } from "./AbstractAdapter";
-import { AshbyAdapterOptions } from "./BaseAdapter";
+import { AshbyAdapterOptions, ATS_REQUEST_TIMEOUT_MS } from "./BaseAdapter";
 import { NormalizedJob, AdapterSource } from "../types/normalizedJob";
 import { parseJobLocation } from "../utils/parseLocation";
 import { parsePostedDate } from "../utils/parsePostedDate";
@@ -27,7 +27,7 @@ export class AshbyAdapter extends AbstractAdapter<AshbyAdapterOptions, RawAshbyJ
     const url = `https://api.ashbyhq.com/posting-api/job-board/${options.slug}`;
     const res = await fetch(url, {
       headers: { Accept: "application/json", "User-Agent": "Gohyred-CrawlEngine/1.0" },
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(ATS_REQUEST_TIMEOUT_MS),
     });
 
     if (!res.ok) {
@@ -36,7 +36,7 @@ export class AshbyAdapter extends AbstractAdapter<AshbyAdapterOptions, RawAshbyJ
 
     const data = await res.json();
     if (!data || !Array.isArray(data.jobs)) {
-      return [];
+      throw new Error("Ashby API returned a malformed payload (expected { jobs: [...] })");
     }
 
     return data.jobs;

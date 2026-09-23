@@ -541,6 +541,12 @@ export async function runSourceSync(
     const rejectedNoDate = 0;
     let rejectedTooOld = 0;
     let rejectedNoSkill = 0;
+    // Careers jobs missing mandatory identity fields (title/company) are rejected
+    // BEFORE any DB write but still counted — nothing silently passes through.
+    let rejectedByValidation = 0;
+    // Lost the create() race on a unique constraint (dedupeHash/sourceJobKey/
+    // fingerprint already present). The row is revived instead of double-counted.
+    let fingerprintConflicts = 0;
     let rawFetchedCount = 0;
     let indiaEligibleCount = 0;
     let normalizedCount = 0;
@@ -623,6 +629,15 @@ export async function runSourceSync(
         for (const item of dailyJobs) {
           try {
             const { unified } = item;
+
+            // Mandatory identity gate: a careers row without title AND company
+            // is unusable in the UI and in reconciliation — reject early and
+            // count it instead of letting it through to a DB write.
+            if (!unified || !unified.title || !unified.company) {
+              rejectedByValidation++;
+              continue;
+            }
+
             unified.applyUrl = sanitizeApplyUrl(unified.applyUrl, source);
             unified.sourceUrl = sanitizeApplyUrl(unified.sourceUrl, source) || "";
 
@@ -838,7 +853,54 @@ export async function runSourceSync(
               }
             } catch (dbErr: any) {
               if (dbErr.code === "P2002") {
-                console.log(`[Pipeline Duplicate Race Suppressed] Job with hash ${unified.dedupeHash} was inserted concurrently.`);
+                // Create() lost the race: a row with the same unique identity
+                // (dedupeHash/sourceJobKey/fingerprint) already exists. The OLD
+                // behavior swallowed the error and still ran successCount++,
+                // inflating telemetry while the row itself stayed stale. Now we
+                // find that row and revive it, then SKIP the success bookkeeping.
+                fingerprintConflicts++;
+                console.log(
+                  `[Pipeline Duplicate Race Suppressed] Job with hash ${unified.dedupeHash} was inserted concurrently — reviving existing row.`
+                );
+                try {
+                  const raceFingerprint = buildCanonicalFingerprint({
+                    company: unified.company,
+                    title: unified.title,
+                    location: unified.location,
+                    employmentType: unified.jobType,
+                  });
+                  const raceIdentity = buildJobIdentity({
+                    source,
+                    sourceJobId: unified.sourceJobId || unified.sourceId,
+                    sourceUrl: unified.sourceUrl,
+                    applyUrl: unified.applyUrl,
+                    company: unified.company,
+                    title: unified.title,
+                    location: unified.location,
+                    employmentType: unified.jobType,
+                  });
+                  const existing = await prisma.job.findFirst({
+                    where:
+                      raceIdentity.sourceJobKey && (await identityColumnsAvailable())
+                        ? { sourceJobKey: raceIdentity.sourceJobKey }
+                        : {
+                            OR: [{ dedupeHash: unified.dedupeHash }, { fingerprint: raceFingerprint }],
+                          },
+                    orderBy: [{ isActive: "desc" }, { fetchedAt: "desc" }],
+                  });
+                  if (existing) {
+                    await prisma.job.update({
+                      where: { id: existing.id },
+                      data: { fetchedAt: new Date(), isActive: true },
+                    });
+                    if (!existing.isActive) jobsReactivated++;
+                  }
+                } catch (reviveErr: any) {
+                  console.warn(`[Pipeline] P2002 revive failed (job safe):`, reviveErr?.message);
+                }
+                // The row is NOT newly inserted by this run — do not count it
+                // as a success or treat it as a freshly-relevant key.
+                continue;
               } else {
                 throw dbErr;
               }
@@ -1183,7 +1245,7 @@ export async function runSourceSync(
         jobsSkippedKnown: jobsUnchanged,
         duplicatesSkipped: duplicatesRemovedCount,
         jobsClosed: closedJobs,
-        jobsFailed: rejectedNoDate + rejectedTooOld + rejectedNoSkill,
+        jobsFailed: rejectedNoDate + rejectedTooOld + rejectedNoSkill + rejectedByValidation,
         providerRequests: rawFetchedCount,
         lastRunDurationMs: Date.now() - startTime,
       });
@@ -1255,13 +1317,17 @@ export async function runSourceSync(
       newInserted: jobsAdded,
       existingUpdated: jobsUpdated,
       existingUnchanged: jobsUnchanged,
+      existingReactivated: jobsReactivated,
       rejected: rejectedNoDate + rejectedTooOld + rejectedNoSkill,
+      rejectedByValidation,
+      fingerprintConflicts,
       duplicatesRemoved: duplicatesRemovedCount,
       ...(careersCompanyMetrics
         ? {
             companyAttempted: careersCompanyMetrics.attempted ?? 0,
             companySuccess: careersCompanyMetrics.success ?? 0,
             companyEmpty: careersCompanyMetrics.empty ?? 0,
+            companyPartial: careersCompanyMetrics.partial ?? 0,
             companyFailed: careersCompanyMetrics.failed ?? 0,
             companyBackoffSkipped: careersCompanyMetrics.backoffSkipped ?? 0,
             companyReconciled: Object.values(companyRunInfo).filter((c) => c.reconciled).length,

@@ -25,6 +25,14 @@ export type RecruiteeAdapterOptions = SlugAdapterOptions;
 export type WorkableAdapterOptions = SlugAdapterOptions;
 export type BreezyAdapterOptions = SlugAdapterOptions;
 
+/**
+ * Shared request timeout for ATS board fetches. 5s was too aggressive for
+ * slow-but-alive boards and forced them into the FAILED bucket ("timed out"
+ * would retry via fetchWithTransientRetry, but a single slow page could not).
+ * 20s keeps single-company stalls bounded without flapping health.
+ */
+export const ATS_REQUEST_TIMEOUT_MS = 20_000;
+
 export interface AdapterHealthMetrics {
   requestDurationMs: number;
   jobsFetched: number;
@@ -32,6 +40,13 @@ export interface AdapterHealthMetrics {
   jobsDiscarded: number;
   lastSuccessfulFetchAt?: Date;
   lastErrorMessage?: string;
+  /**
+   * True when the provider was REACHABLE but returned an incomplete result set
+   * (e.g. SmartRecruiters pagination stopped mid-board after an error, or the
+   * advertised totalFound could not be fully collected). Reachable-but-partial
+   * is a distinct outcome from empty/failed — see CompanyCrawlerCompanyOutcome.
+   */
+  partial?: boolean;
 }
 
 export interface BaseAdapter<TOptions extends BaseAdapterOptions = BaseAdapterOptions> {
