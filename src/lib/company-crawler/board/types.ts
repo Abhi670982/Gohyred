@@ -130,6 +130,10 @@ export interface BoardRunMetrics {
   boardsUnsupported: number;
   boardsBackoffSkipped: number;
   boardsSkippedFresh: number;
+  /** Distinct company names observed in normalized board jobs this run. */
+  discoveredCompanies: number;
+  /** Internal accumulator — distinct company names across boards this run. */
+  discoveredCompanyNames: Set<string>;
   rawFetched: number;
   newInserted: number;
   existingUpdated: number;

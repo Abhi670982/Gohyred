@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import {
   ArrowLeft, Building2, MapPin, Globe, Zap, ExternalLink, Check,
   Bookmark, BookmarkCheck, Loader2, MapPinOff, Clock, Briefcase,
@@ -100,6 +100,7 @@ function getLocationTypeIcon(type: string): string {
 
 export default function StartupDetailPage() {
   const params = useParams();
+  const router = useRouter();
   const slug = params.slug as string;
   const { isSignedIn, isLoaded, requireAuth } = useAuthGuard();
 
@@ -162,17 +163,12 @@ export default function StartupDetailPage() {
     }
   }, [isSignedIn, startup]);
 
-  useEffect(() => { fetchStartup(); }, [fetchStartup]);
+  // Parallel initial data load (both startup and jobs query by slug concurrently)
   useEffect(() => {
-    if (!loading && startup) {
-      if ((startup.activeJobCount || 0) > 0) {
-        fetchJobs();
-      } else {
-        setJobs([]);
-        setJobsLoading(false);
-      }
-    }
-  }, [loading, startup, fetchJobs]);
+    fetchStartup();
+    fetchJobs(1);
+  }, [fetchStartup, fetchJobs]);
+
   useEffect(() => { fetchSavedStatus(); }, [fetchSavedStatus]);
 
   /* ─── Save/Unsave ────────────────────────────────────────────────────── */
@@ -235,12 +231,19 @@ export default function StartupDetailPage() {
           <p className="text-sm text-muted-foreground mb-4">
             The startup you&apos;re looking for doesn&apos;t exist or has been removed.
           </p>
-          <Link href="/startup-radar">
-            <Button className="gradient-brand text-white rounded-xl gap-2">
-              <ArrowLeft className="w-4 h-4" />
-              Back to Startup Radar
-            </Button>
-          </Link>
+          <Button
+            onClick={() => {
+              if (typeof window !== 'undefined' && window.history.length > 1) {
+                router.back();
+              } else {
+                router.push('/startup-radar');
+              }
+            }}
+            className="gradient-brand text-white rounded-xl gap-2 cursor-pointer"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            Back to Startup Radar
+          </Button>
         </div>
       </main>
     );
@@ -252,12 +255,21 @@ export default function StartupDetailPage() {
       {/* Back Nav */}
       <div className="border-b border-border/60 bg-card/40 backdrop-blur-md sticky top-0 z-10">
         <div className="max-w-4xl mx-auto px-4 py-2.5">
-          <Link href="/startup-radar">
-            <Button variant="ghost" size="sm" className="h-7 px-2 rounded-lg text-xs gap-1.5 text-muted-foreground hover:text-foreground -ml-2">
-              <ArrowLeft className="w-3.5 h-3.5" />
-              Back to Startup Radar
-            </Button>
-          </Link>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              if (typeof window !== 'undefined' && window.history.length > 1) {
+                router.back();
+              } else {
+                router.push('/startup-radar');
+              }
+            }}
+            className="h-7 px-2 rounded-lg text-xs gap-1.5 text-muted-foreground hover:text-foreground -ml-2 cursor-pointer"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            Back to Startup Radar
+          </Button>
         </div>
       </div>
 
