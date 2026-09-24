@@ -61,6 +61,18 @@ export interface CompanyCrawlerLiveStatus {
   newJobs: number;
   updatedJobs: number;
   error: string | null;
+  /** Which crawler ran: DISCOVERY_BOARD_MODE (V2) or LEGACY_COMPANY_MODE. */
+  mode?: "LEGACY_COMPANY_MODE" | "DISCOVERY_BOARD_MODE";
+  /** Board-mode authoritative counters (absent/old values in legacy runs). */
+  boardsAttempted?: number;
+  boardsSuccess?: number;
+  boardsEmpty?: number;
+  boardsPartial?: number;
+  boardsFailed?: number;
+  boardsUnsupported?: number;
+  boardsSkippedFresh?: number;
+  boardsDiscovered?: number;
+  discoveredCompanies?: number;
   /**
    * Per-company outcome for THIS run. Only present for companies the crawl
    * actually reached or deliberately skipped; cleared with the live blob.
@@ -74,6 +86,7 @@ export interface CompanyCrawlerLiveRunMeta {
   triggeredBy: string;
   startedAt: Date | string;
   totalCompanies: number;
+  mode?: "LEGACY_COMPANY_MODE" | "DISCOVERY_BOARD_MODE";
 }
 
 export interface CompanyCrawlerLiveRunProgress {
@@ -82,6 +95,17 @@ export interface CompanyCrawlerLiveRunProgress {
   jobsFetched?: number;
   newJobs?: number;
   updatedJobs?: number;
+  mode?: "LEGACY_COMPANY_MODE" | "DISCOVERY_BOARD_MODE";
+  totalCompanies?: number;
+  boardsAttempted?: number;
+  boardsSuccess?: number;
+  boardsEmpty?: number;
+  boardsPartial?: number;
+  boardsFailed?: number;
+  boardsUnsupported?: number;
+  boardsSkippedFresh?: number;
+  boardsDiscovered?: number;
+  discoveredCompanies?: number;
 }
 
 export interface CompanyCrawlerLiveRunFinalization extends CompanyCrawlerLiveRunProgress {
@@ -137,6 +161,7 @@ export async function beginCompanyCrawlerLiveRun(meta: CompanyCrawlerLiveRunMeta
     newJobs: 0,
     updatedJobs: 0,
     error: null,
+    ...(meta.mode ? { mode: meta.mode } : {}),
   };
   await persistLiveStatus(activeRun);
 }

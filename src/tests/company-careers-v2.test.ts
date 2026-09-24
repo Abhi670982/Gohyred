@@ -191,11 +191,14 @@ async function runCompanyCareersV2Tests() {
   const savedMax = process.env.CAREERS_BOARD_MAX_JOBS;
   try {
     delete process.env.CAREERS_BOARD_CRAWLER_ENABLED;
-    assert.strictEqual(isBoardCrawlerEnabled(), false, "default OFF (legacy mode preserved)");
-    assert.strictEqual(getCareersCrawlerMode(), LEGACY_COMPANY_MODE);
+    assert.strictEqual(isBoardCrawlerEnabled(), true, "default ON (V2 board mode is the default)");
+    assert.strictEqual(getCareersCrawlerMode(), DISCOVERY_BOARD_MODE);
     process.env.CAREERS_BOARD_CRAWLER_ENABLED = "true";
     assert.strictEqual(isBoardCrawlerEnabled(), true);
     assert.strictEqual(getCareersCrawlerMode(), DISCOVERY_BOARD_MODE);
+    process.env.CAREERS_BOARD_CRAWLER_ENABLED = "false";
+    assert.strictEqual(isBoardCrawlerEnabled(), false, "explicit false opts back into legacy mode");
+    assert.strictEqual(getCareersCrawlerMode(), LEGACY_COMPANY_MODE);
 
     process.env.CAREERS_BOARD_CONCURRENCY = "50";
     assert.strictEqual(getBoardCrawlConcurrency(), 10, "concurrency clamped to max 10");

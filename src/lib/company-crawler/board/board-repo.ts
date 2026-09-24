@@ -143,6 +143,23 @@ export async function updateCareerBoardAfterRun(id: string, patch: BoardRunPatch
   });
 }
 
+/**
+ * Non-destructive passivation of a permanently invalid board: flips
+ * isEnabled=false and marks lastCrawlStatus=RETIRED so it is never attempted
+ * again. The row is kept (so discovery cannot recreate it) and job rows are
+ * untouched. Reversible via `addCareerBoard`/admin re-enable.
+ */
+export async function retireCareerBoard(id: string, reason: string | null): Promise<void> {
+  await prisma.careerBoard.update({
+    where: { id },
+    data: {
+      isEnabled: false,
+      lastCrawlStatus: "RETIRED",
+      ...(reason ? { lastError: `RETIRED: ${reason}` } : {}),
+    },
+  });
+}
+
 export interface BoardMetaPatch {
   companyName?: string | null;
   companyDomain?: string | null;
