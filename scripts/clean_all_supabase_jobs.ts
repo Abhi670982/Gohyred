@@ -3,8 +3,8 @@ import dotenv from 'dotenv';
 dotenv.config();
 
 const supabase = createClient(
-  process.env.NEXT_PUBLIC_GOV_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_GOV_SUPABASE_ANON_KEY!
+  process.env.NEXT_PUBLIC_GOV_SUPABASE_URL || 'https://owcruligtrkypwolpsgm.supabase.co',
+  process.env.GOV_SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_GOV_SUPABASE_ANON_KEY!
 );
 
 interface CleanTable {
@@ -16,9 +16,51 @@ interface CleanTable {
 
 function isJunkTable(rows: string[][]): boolean {
   if (!rows || rows.length === 0) return true;
-  const flatText = rows.map(r => r.join(' ')).join(' ').toLowerCase();
-  if (flatText.includes('name of post') && flatText.includes('post date')) return true;
-  if (rows.length <= 2 && (flatText.includes('apply online') || flatText.includes('official website') || flatText.includes('click here') || flatText.includes('useful important links') || flatText.includes('how to fill') || flatText.includes('telegram') || flatText.includes('whatsapp') || flatText.includes('download mobile app'))) return true;
+  const flatText = rows.map(r => Array.isArray(r) ? r.join(' ') : String(r)).join(' ').toLowerCase();
+
+  // Page header / short info junk
+  if (
+    flatText.includes('name of post') ||
+    flatText.includes('post date / update') ||
+    flatText.includes('post date') ||
+    flatText.includes('short information')
+  ) {
+    return true;
+  }
+
+  // Links, tools, and social junk tables
+  if (
+    flatText.includes('apply online') ||
+    flatText.includes('official website') ||
+    flatText.includes('download notification') ||
+    flatText.includes('click here') ||
+    flatText.includes('useful important links') ||
+    flatText.includes('how to fill') ||
+    flatText.includes('telegram') ||
+    flatText.includes('whatsapp') ||
+    flatText.includes('download mobile app') ||
+    flatText.includes('android app') ||
+    flatText.includes('remove background') ||
+    flatText.includes('pdf tool') ||
+    flatText.includes('resizer') ||
+    flatText.includes('photo resizer') ||
+    flatText.includes('tool portal')
+  ) {
+    return true;
+  }
+
+  // 1-2 row tables with action/link text
+  if (rows.length <= 2) {
+    if (
+      flatText.includes('registration') ||
+      flatText.includes('login') ||
+      flatText.includes('website') ||
+      flatText.includes('portal')
+    ) {
+      return true;
+    }
+  }
+
   return false;
 }
 

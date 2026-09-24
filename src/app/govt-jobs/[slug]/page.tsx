@@ -26,10 +26,10 @@ function sanitizeGovData(obj: any, keyName?: string): any {
     // Remove "Sarkari Result : " prefixes
     s = s.replace(/Sarkari Result®?\s*:\s*/gi, '');
     s = s.replace(/SarkariResult®?\s*:\s*/gi, '');
-    // Replace remaining references
-    s = s.replace(/SarkariResult\.com/gi, 'Gohyred.com');
-    s = s.replace(/Sarkari Result/gi, 'Gohyred');
-    s = s.replace(/SarkariResult/gi, 'Gohyred');
+    // Cleanly remove references to Sarkari Result / SarkariResult
+    s = s.replace(/Sarkari\s*Result®?\s*:?\s*/gi, '');
+    s = s.replace(/SarkariResult®?\s*:?\s*/gi, '');
+    s = s.replace(/SarkariResult\.com/gi, '');
     
     return s.trim();
   }
@@ -55,10 +55,97 @@ interface CleanTable {
 
 function isJunkTable(rows: string[][]): boolean {
   if (!rows || rows.length === 0) return true;
-  const flatText = rows.map(r => r.join(' ')).join(' ').toLowerCase();
-  if (flatText.includes('name of post') && flatText.includes('post date')) return true;
-  if (rows.length <= 2 && (flatText.includes('apply online') || flatText.includes('official website') || flatText.includes('click here') || flatText.includes('useful important links') || flatText.includes('how to fill') || flatText.includes('telegram') || flatText.includes('whatsapp') || flatText.includes('download mobile app'))) return true;
+  const flatText = rows.map(r => Array.isArray(r) ? r.join(' ') : String(r)).join(' ').toLowerCase();
+
+  // Page header / short info junk
+  if (
+    flatText.includes('name of post') ||
+    flatText.includes('post date / update') ||
+    flatText.includes('post date') ||
+    flatText.includes('short information')
+  ) {
+    return true;
+  }
+
+  // Links, tools, and social junk tables
+  if (
+    flatText.includes('apply online') ||
+    flatText.includes('official website') ||
+    flatText.includes('download notification') ||
+    flatText.includes('click here') ||
+    flatText.includes('useful important links') ||
+    flatText.includes('how to fill') ||
+    flatText.includes('telegram') ||
+    flatText.includes('whatsapp') ||
+    flatText.includes('download mobile app') ||
+    flatText.includes('android app') ||
+    flatText.includes('remove background') ||
+    flatText.includes('pdf tool') ||
+    flatText.includes('resizer') ||
+    flatText.includes('photo resizer') ||
+    flatText.includes('tool portal')
+  ) {
+    return true;
+  }
+
+  // 1-2 row tables with action/link text
+  if (rows.length <= 2) {
+    if (
+      flatText.includes('registration') ||
+      flatText.includes('login') ||
+      flatText.includes('website') ||
+      flatText.includes('portal')
+    ) {
+      return true;
+    }
+  }
+
   return false;
+}
+
+function isGenuineGovLink(link: any): boolean {
+  if (!link || !link.url || !link.label) return false;
+  const label = link.label.toLowerCase();
+  const url = link.url.toLowerCase();
+
+  // Junk URLs
+  if (
+    url.includes('youtube.com') ||
+    url.includes('t.me') ||
+    url.includes('telegram') ||
+    url.includes('whatsapp') ||
+    url.includes('itunes.apple.com') ||
+    url.includes('play.google.com') ||
+    url.includes('sarkariresultportal.com') ||
+    url.includes('sarkariresult.tools') ||
+    url.includes('tools.sarkariresult.com') ||
+    url.includes('sarkariresult.com/page/') ||
+    url.includes('sarkariresult.com')
+  ) {
+    return false;
+  }
+
+  // Junk Labels
+  if (
+    label.includes('pdf tool') ||
+    label.includes('remove background') ||
+    label.includes('resizer') ||
+    label.includes('photo') ||
+    label.includes('video') ||
+    label.includes('android app') ||
+    label.includes('apple') ||
+    label.includes('ios app') ||
+    label.includes('how to fill') ||
+    label.includes('join sarkari') ||
+    label.includes('telegram') ||
+    label.includes('whatsapp') ||
+    label.includes('mobile app') ||
+    label.includes('tool portal')
+  ) {
+    return false;
+  }
+
+  return true;
 }
 
 function sanitizeAndSplitTableRows(rawRows: string[][], defaultTitle?: string): CleanTable[] {
@@ -493,36 +580,43 @@ export default async function GovtJobDetailPage({ params }: Props) {
             </div>
 
             <div className="mt-8 flex flex-col sm:flex-row flex-wrap gap-4">
-              {safeJob.extracted_json && Array.isArray((safeJob.extracted_json as any).important_links) && (safeJob.extracted_json as any).important_links.length > 0 ? (
-                ((safeJob.extracted_json as any).important_links)
-                  .filter((link: any) => !link.label.toLowerCase().includes('android app'))
-                  .map((link: any, i: number) => {
-                  const labelLow = link.label.toLowerCase();
-                  const isPrimary = labelLow.includes('apply') || labelLow.includes('registration');
-                  const isAdmit = labelLow.includes('admit');
-                  const isResult = labelLow.includes('result');
-                  
-                  let btnClass = 'w-full rounded-xl font-semibold shadow-md';
-                  let btnVariant: any = isPrimary ? 'default' : 'secondary';
-                  
-                  if (isAdmit) {
-                    btnVariant = 'default';
-                    btnClass += ' bg-blue-600 hover:bg-blue-700 text-white border-0';
-                  } else if (isResult) {
-                    btnVariant = 'default';
-                    btnClass += ' bg-emerald-600 hover:bg-emerald-700 text-white border-0';
-                  }
+              {(() => {
+                const rawLinks = safeJob.extracted_json && Array.isArray((safeJob.extracted_json as any).important_links)
+                  ? (safeJob.extracted_json as any).important_links
+                  : [];
+                const verifiedLinks = rawLinks.filter(isGenuineGovLink);
 
-                  return (
-                    <a key={i} href={link.url} target="_blank" rel="noopener noreferrer" className="w-full sm:w-auto">
-                      <Button size="lg" variant={btnVariant} className={btnClass}>
-                        {link.label}
-                        <ExternalLink className="w-4 h-4 ml-2" />
-                      </Button>
-                    </a>
-                  )
-                })
-              ) : (
+                if (verifiedLinks.length > 0) {
+                  return verifiedLinks.map((link: any, i: number) => {
+                    const labelLow = link.label.toLowerCase();
+                    const isPrimary = labelLow.includes('apply') || labelLow.includes('registration');
+                    const isAdmit = labelLow.includes('admit');
+                    const isResult = labelLow.includes('result');
+                    
+                    let btnClass = 'w-full rounded-xl font-semibold shadow-md';
+                    let btnVariant: any = isPrimary ? 'default' : 'secondary';
+                    
+                    if (isAdmit) {
+                      btnVariant = 'default';
+                      btnClass += ' bg-blue-600 hover:bg-blue-700 text-white border-0';
+                    } else if (isResult) {
+                      btnVariant = 'default';
+                      btnClass += ' bg-emerald-600 hover:bg-emerald-700 text-white border-0';
+                    }
+
+                    return (
+                      <a key={i} href={link.url} target="_blank" rel="noopener noreferrer" className="w-full sm:w-auto">
+                        <Button size="lg" variant={btnVariant} className={btnClass}>
+                          {link.label}
+                          <ExternalLink className="w-4 h-4 ml-2" />
+                        </Button>
+                      </a>
+                    );
+                  });
+                }
+
+                return null;
+              })() || (
                 <>
                   {safeJob.apply_url ? (
                     <a href={safeJob.apply_url} target="_blank" rel="noopener noreferrer" className="w-full sm:w-auto">

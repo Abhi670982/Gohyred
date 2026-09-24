@@ -394,11 +394,9 @@ export async function POST(request: Request) {
             if (!s) return s;
             s = s.replace(/For the latest updates on.*?\(Since 2012\)\.?/gi, '');
             s = s.replace(/For the latest updates.*?visit sarkariresult.*?official website/gi, '');
-            s = s.replace(/Sarkari Result®?\s*:\s*/gi, '');
-            s = s.replace(/SarkariResult®?\s*:\s*/gi, '');
-            s = s.replace(/SarkariResult\.com/gi, 'Gohyred.com');
-            s = s.replace(/Sarkari Result/gi, 'Gohyred');
-            s = s.replace(/SarkariResult/gi, 'Gohyred');
+            s = s.replace(/Sarkari\s*Result®?\s*:?\s*/gi, '');
+            s = s.replace(/SarkariResult®?\s*:?\s*/gi, '');
+            s = s.replace(/SarkariResult\.com/gi, '');
             return s.trim();
         }
 
@@ -409,19 +407,50 @@ export async function POST(request: Request) {
 
         if (importantLinksTable.length) {
             importantLinksTable.find('tr').each((_, row) => {
-                const rowText = $d(row).text().trim().toLowerCase();
-                if (rowText.includes('useful important links') || rowText.includes('sarkari result android app') || rowText.includes('how to fill')) return;
-                
                 const cols = $d(row).find('td');
                 if (cols.length >= 2) {
-                    const label = $d(cols[0]).text().trim();
+                    const rawLabel = $d(cols[0]).text().trim();
+                    const cleanLabel = sanitizeText(rawLabel);
                     let url = $d(cols[cols.length-1]).find('a').attr('href');
                     
-                    if (label && url && !url.includes('youtube.com') && !url.includes('t.me') && !label.toLowerCase().includes('join sarkari') && !url.includes('sarkariresult.tools') && !url.includes('sarkariresult.com') && !label.toLowerCase().includes('resizer') && !label.toLowerCase().includes('photo') && !label.toLowerCase().includes('video') && !label.toLowerCase().includes('android app')) {
-                        extracted_json.important_links.push({ label, url });
-                        
-                        if (!applyUrl && (label.toLowerCase().includes('apply') || label.toLowerCase().includes('registration') || label.toLowerCase().includes('counselling') || label.toLowerCase().includes('form'))) {
-                            applyUrl = url;
+                    if (cleanLabel && url) {
+                        const labelLow = cleanLabel.toLowerCase();
+                        const urlLow = url.toLowerCase();
+
+                        // Block all tools, app stores, social media, and spam
+                        const isJunk = 
+                            urlLow.includes('youtube.com') ||
+                            urlLow.includes('t.me') ||
+                            urlLow.includes('telegram') ||
+                            urlLow.includes('whatsapp') ||
+                            urlLow.includes('itunes.apple.com') ||
+                            urlLow.includes('play.google.com') ||
+                            urlLow.includes('sarkariresultportal.com') ||
+                            urlLow.includes('sarkariresult.tools') ||
+                            urlLow.includes('tools.sarkariresult.com') ||
+                            urlLow.includes('sarkariresult.com/page/') ||
+                            urlLow.includes('sarkariresult.com') ||
+                            labelLow.includes('pdf tool') ||
+                            labelLow.includes('remove background') ||
+                            labelLow.includes('resizer') ||
+                            labelLow.includes('photo') ||
+                            labelLow.includes('video') ||
+                            labelLow.includes('android app') ||
+                            labelLow.includes('apple') ||
+                            labelLow.includes('ios app') ||
+                            labelLow.includes('how to fill') ||
+                            labelLow.includes('join sarkari') ||
+                            labelLow.includes('telegram') ||
+                            labelLow.includes('whatsapp') ||
+                            labelLow.includes('mobile app') ||
+                            labelLow.includes('tool portal');
+
+                        if (!isJunk) {
+                            extracted_json.important_links.push({ label: cleanLabel, url });
+                            
+                            if (!applyUrl && (labelLow.includes('apply') || labelLow.includes('registration') || labelLow.includes('counselling') || labelLow.includes('form'))) {
+                                applyUrl = url;
+                            }
                         }
                     }
                 }
@@ -456,6 +485,28 @@ export async function POST(request: Request) {
 
         // 3. Extract strict tables (Vacancy, Category, and all extra informative tables)
         $d('table').each((_, table) => {
+            const tableText = $d(table).text().toLowerCase();
+            // Skip page boilerplate, links tables, tool tables, or dates/fees summary tables
+            if (
+                tableText.includes('useful important links') ||
+                tableText.includes('apply online') ||
+                tableText.includes('download notification') ||
+                tableText.includes('official website') ||
+                tableText.includes('name of post') ||
+                tableText.includes('post date / update') ||
+                tableText.includes('short information') ||
+                tableText.includes('pdf tool') ||
+                tableText.includes('remove background') ||
+                tableText.includes('resizer') ||
+                tableText.includes('how to fill') ||
+                tableText.includes('telegram') ||
+                tableText.includes('whatsapp') ||
+                tableText.includes('android app') ||
+                tableText.includes('apple ios app')
+            ) {
+                return;
+            }
+
             let inVacancyTable = false;
             let inCategoryTable = false;
             let currentExtraTable: any = null;
