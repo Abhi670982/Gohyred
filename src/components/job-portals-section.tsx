@@ -1,21 +1,14 @@
 'use client';
 
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   RefreshCw, AlertTriangle,
-  SlidersHorizontal, X, Upload,
+  Upload,
   Activity, Clock, ChevronRight
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Input } from '@/components/ui/input';
-import { Checkbox } from '@/components/ui/checkbox';
-import { Label } from '@/components/ui/label';
-import { Separator } from '@/components/ui/separator';
-import {
-} from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
 import { trackGAEvent } from '@/lib/analytics';
 import PortalJobCard from '@/components/portal-job-card';
@@ -25,7 +18,6 @@ import { parsePostedDate } from '@/lib/parse-posted-date';
 import Link from 'next/link';
 import { JobsErrorBoundary } from '@/components/error-boundary';
 import NumberedPagination from '@/components/jobs/numbered-pagination';
-import JobsResultsColumn from '@/components/jobs/jobs-results-column';
 import FindJobsPromotionCard, { FindJobsPromotion } from '@/components/advertising/find-jobs-promotion-card';
 import FindJobsPromotionPlaceholder from '@/components/advertising/find-jobs-promotion-placeholder';
 import { UpgradeModal } from '@/components/pricing/UpgradeModal';
@@ -171,26 +163,6 @@ const PORTAL_TABS: PortalTab[] = [
   },
 ];
 
-const JOB_TYPES = [
-  { label: 'Full-time', value: 'full-time' },
-  { label: 'Part-time', value: 'part-time' },
-  { label: 'Contract', value: 'contract' },
-  { label: 'Internship', value: 'internship' },
-  { label: 'Freelance', value: 'freelance' }
-];
-
-const EXP_LEVELS = [
-  { label: 'Entry Level', value: 'entry' },
-  { label: 'Mid Level', value: 'mid' },
-  { label: 'Senior Level', value: 'senior' },
-  { label: 'Lead / Principal', value: 'lead' }
-];
-
-const DATE_POSTED = [
-  { label: 'Last 24 Hours', value: '24h' },
-  { label: 'Last 3 Days', value: '3d' },
-  { label: 'Last 7 Days', value: '7d' },
-];
 
 function PortalJobSkeleton() {
   return (
@@ -217,10 +189,17 @@ interface JobPortalsSectionProps {
   profileSkills?: string[];
   hasResume?: boolean;
   isLoggedOut?: boolean;
-  mobileFilters: boolean;
-  setMobileFilters: React.Dispatch<React.SetStateAction<boolean>>;
-  filtersCollapsed: boolean;
-  setFiltersCollapsed: React.Dispatch<React.SetStateAction<boolean>>;
+  /** ── Universal filter state (owned by the Find Jobs page) ────────────
+   *  ONE filter system is shared by both tabs; the page owns the state and
+   *  the Company Careers filter UI is the canonical spec. This tab only
+   *  consumes the state — switching tabs never resets it. */
+  selectedJobTypes: string[];
+  selectedExpLevels: string[];
+  remoteOnly: boolean;
+  datePosted: string;
+  selectedSkills: string[];
+  /** Page-level clear-all: resets the ONE shared filter state (not a local copy). */
+  onClearAllFilters: () => void;
   /** Pre-fetched user data from parent to avoid duplicate API calls. */
   initialUser?: any;
   initialSavedJobIds?: Set<string>;
@@ -294,10 +273,13 @@ export default function JobPortalsSection({
   profileSkills = [],
   hasResume = false,
   isLoggedOut = false,
-  mobileFilters,
-  setMobileFilters,
-  filtersCollapsed,
-  setFiltersCollapsed,
+  // Universal filter state (page-owned — see props doc above)
+  selectedJobTypes,
+  selectedExpLevels,
+  remoteOnly,
+  datePosted,
+  selectedSkills,
+  onClearAllFilters,
   initialUser,
   initialSavedJobIds,
   skillMatchActive = false,
@@ -391,51 +373,13 @@ export default function JobPortalsSection({
     }
   }, [currentPage]);
 
-  const [selectedJobType, setSelectedJobType] = useState<string>('');
-  const [selectedExpLevel, setSelectedExpLevel] = useState<string>('');
-  const [remoteOnly, setRemoteOnly] = useState(false);
-  const [datePosted, setDatePosted] = useState<string>('');
-  const [selectedSkills, setSelectedSkills] = useState<string[]>([]);
-  const [skillInput, setSkillInput] = useState<string>('');
-  const [mounted, setMounted] = useState(false);
-  useEffect(() => { setMounted(true); }, []);
 
-  const portalActiveFilterCount = useMemo(() => {
-    let count = 0;
-    if (selectedJobType) count++;
-    if (selectedExpLevel) count++;
-    if (datePosted) count++;
-    if (remoteOnly) count++;
-    if (selectedSkills.length > 0) count += selectedSkills.length;
-    return count;
-  }, [selectedJobType, selectedExpLevel, datePosted, remoteOnly, selectedSkills]);
 
-  useEffect(() => {
-    if (mobileFilters) {
-      document.documentElement.style.overflow = 'hidden';
-      document.body.style.overflow = 'hidden';
-      const mainEls = document.querySelectorAll('main');
-      mainEls.forEach(el => (el.style.overflow = 'hidden'));
-    } else {
-      document.documentElement.style.overflow = '';
-      document.body.style.overflow = '';
-      const mainEls = document.querySelectorAll('main');
-      mainEls.forEach(el => (el.style.overflow = ''));
-    }
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && mobileFilters) {
-        setMobileFilters(false);
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.documentElement.style.overflow = '';
-      document.body.style.overflow = '';
-      const mainEls = document.querySelectorAll('main');
-      mainEls.forEach(el => (el.style.overflow = ''));
-      window.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [mobileFilters, setMobileFilters]);
+  // NOTE: the old portals-local filter state (selectedJobType, selectedExpLevel,
+  // remoteOnly, datePosted, selectedSkills, skillInput) and its own
+  // portalActiveFilterCount were removed — this tab now consumes the ONE
+  // universal filter state owned by the Find Jobs page (Company Careers filter
+  // spec). See props docs for the exact shape.
 
   const lastFetchedKeys = useRef<Record<string, string>>({});
   const abortControllersRef = useRef<Record<string, AbortController | null>>({});
@@ -478,12 +422,11 @@ export default function JobPortalsSection({
     (keyword && keyword.trim()) ||
     (locationInput && locationInput.trim()) ||
     selectedSkills.length > 0 ||
-    skillInput.trim() ||
-    selectedJobType ||
-    selectedExpLevel ||
+    selectedJobTypes.length > 0 ||
+    selectedExpLevels.length > 0 ||
     remoteOnly ||
     datePosted
-  ), [keyword, locationInput, selectedSkills, skillInput, selectedJobType, selectedExpLevel, remoteOnly, datePosted]);
+  ), [keyword, locationInput, selectedSkills, selectedJobTypes, selectedExpLevels, remoteOnly, datePosted]);
 
   const canShowPortalJobs = true;
   const isRestricted = isLoggedOut;
@@ -516,8 +459,8 @@ export default function JobPortalsSection({
       return base.filter((job) =>
         matchesSidebarFilters(
           job,
-          selectedJobType ? [selectedJobType] : [],
-          selectedExpLevel ? [selectedExpLevel] : [],
+          selectedJobTypes,
+          selectedExpLevels,
           remoteOnly,
           datePosted,
           selectedSkills
@@ -531,7 +474,7 @@ export default function JobPortalsSection({
       return [];
     }
     return pagedJobs;
-  }, [canShowPortalJobs, isLoggedOut, portalJobs, selectedJobType, selectedExpLevel, remoteOnly, datePosted, selectedSkills, skillMatchActive, matchedPortalJobs, pagedJobs]);
+  }, [canShowPortalJobs, isLoggedOut, portalJobs, selectedJobTypes, selectedExpLevels, remoteOnly, datePosted, selectedSkills, skillMatchActive, matchedPortalJobs, pagedJobs]);
 
   // Keyset mode (audit): the server reports no totals — "Page N" + a
   // hasNext-driven Next button replace "Page N of M". No synthetic page cap:
@@ -550,14 +493,10 @@ export default function JobPortalsSection({
   // total) was removed — pagination is hasNext-driven, so no exact total is
   // displayed anymore.
 
+  // Clear-all operates on the ONE universal filter state owned by the page.
   const clearAllFilters = () => {
     trackGAEvent('job_filter', { filter_type: 'clear_all_portals', filter_value: 'true' });
-    setSelectedJobType('');
-    setSelectedExpLevel('');
-    setRemoteOnly(false);
-    setDatePosted('');
-    setSelectedSkills([]);
-    setSkillInput('');
+    onClearAllFilters();
   };
 
   const fetchSinglePortal = useCallback(async (
@@ -569,11 +508,12 @@ export default function JobPortalsSection({
     forceRefresh = false
   ) => {
     if (isRestricted && pageNum > 2) return;
-    const skillsQuery = selectedSkills.length > 0
-      ? selectedSkills.join(",")
-      : skillInput.trim();
-    const jobTypeStr = selectedJobType;
-    const expStr = selectedExpLevel;
+    const skillsQuery = selectedSkills.length > 0 ? selectedSkills.join(",") : '';
+    // Multi-select careers-style state → comma-joined params. The existing
+    // /api/portal-jobs contract already splits on commas for jobType,
+    // experienceLevel and skills — no API changes required.
+    const jobTypeStr = selectedJobTypes.join(',');
+    const expStr = selectedExpLevels.join(',');
     const datePostedStr = datePosted;
     const queryKey = `${kw}::${loc}::${skillsQuery}::${pageNum}::${jobTypeStr}::${expStr}::${remoteOnly}::${datePostedStr}`;
     const PORTAL_CACHE_PREFIX = 'gohyred_portal_cache_';
@@ -662,8 +602,8 @@ export default function JobPortalsSection({
 
     if (kw.trim()) params.append('keyword', kw.trim());
     if (skillsQuery) params.append('skills', skillsQuery);
-    if (selectedJobType) params.append('jobType', selectedJobType);
-    if (selectedExpLevel) params.append('experienceLevel', selectedExpLevel);
+    if (jobTypeStr) params.append('jobType', jobTypeStr);
+    if (expStr) params.append('experienceLevel', expStr);
     if (remoteOnly) params.append('remote', 'true');
     if (datePosted) params.append('datePosted', datePosted);
 
@@ -710,7 +650,7 @@ export default function JobPortalsSection({
     } finally {
       setPortalLoading(prev => ({ ...prev, [portal]: false }));
     }
-  }, [activePortal, selectedJobType, selectedExpLevel, remoteOnly, datePosted, selectedSkills, skillInput, isLoggedOut]);
+  }, [activePortal, selectedJobTypes, selectedExpLevels, remoteOnly, datePosted, selectedSkills, isLoggedOut]);
 
   const triggerFetch = useCallback((
     targetPortal: string,
@@ -748,20 +688,20 @@ export default function JobPortalsSection({
     // signature, skip it — issuing that request would OFFSET-skip into the
     // new result set and land wrong rows. The page-reset re-render triggers
     // the real page-1 fetch immediately after.
-    const skillsQuery = selectedSkills.length > 0 ? selectedSkills.join(',') : skillInput.trim();
-    const pendingFilterKey = `${keyword}::${effectiveLocation}::${skillsQuery}::${selectedJobType}::${selectedExpLevel}::${remoteOnly}::${datePosted}`;
+    const skillsQuery = selectedSkills.length > 0 ? selectedSkills.join(',') : '';
+    const pendingFilterKey = `${keyword}::${effectiveLocation}::${skillsQuery}::${selectedJobTypes.join(',')}::${selectedExpLevels.join(',')}::${remoteOnly}::${datePosted}`;
     if (currentPage > 1 && lastPortalFilterKeyRef.current[activePortal] !== undefined && lastPortalFilterKeyRef.current[activePortal] !== pendingFilterKey) {
       return;
     }
     triggerFetch(activePortal, keyword, effectiveLocation, false, currentPage);
-  }, [activePortal, keyword, effectiveLocation, currentPage, triggerFetch, skillMatchActive, matchedPortalJobs, selectedSkills, skillInput, selectedJobType, selectedExpLevel, remoteOnly, datePosted]);
+  }, [activePortal, keyword, effectiveLocation, currentPage, triggerFetch, skillMatchActive, matchedPortalJobs, selectedSkills, selectedJobTypes, selectedExpLevels, remoteOnly, datePosted]);
 
   // Any filter or query change starts a NEW result set: pagination must reset
   // to page 1 so the next fetch begins a fresh keyset walk (no reused cursor,
   // no OFFSET skip into unrelated rows).
   useEffect(() => {
     setCurrentPage(1);
-  }, [keyword, effectiveLocation, selectedJobType, selectedExpLevel, remoteOnly, datePosted, selectedSkills, skillInput]);
+  }, [keyword, effectiveLocation, selectedJobTypes, selectedExpLevels, remoteOnly, datePosted, selectedSkills]);
 
   useEffect(() => {
     const currentControllers = abortControllersRef.current;
@@ -812,277 +752,14 @@ export default function JobPortalsSection({
     return portalErrors[activePortal] || null;
   }, [portalErrors, activePortal]);
 
-  const renderPortalFilterFields = () => (
-    <>
-      {/* 1. Job Type */}
-      <div className="space-y-2.5">
-        <h4 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Job Type</h4>
-        <div className="space-y-2">
-          {JOB_TYPES.map(type => (
-            <div key={type.value} className="flex items-center gap-2.5">
-              <input
-                type="radio"
-                id={`portal-type-${type.value}`}
-                name="portalJobType"
-                checked={selectedJobType === type.value}
-                onChange={() => {
-                  const nextVal = selectedJobType === type.value ? '' : type.value;
-                  setSelectedJobType(nextVal);
-                  trackGAEvent('job_filter', { filter_type: 'job_type', filter_value: type.value });
-                }}
-                className="w-3.5 h-3.5 text-primary border-border focus:ring-primary cursor-pointer accent-primary"
-              />
-              <Label htmlFor={`portal-type-${type.value}`} className="text-xs font-medium cursor-pointer select-none text-foreground/90">
-                {type.label}
-              </Label>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      <Separator />
-
-      {/* 2. Experience Level */}
-      <div className="space-y-2.5">
-        <h4 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Experience Level</h4>
-        <div className="space-y-2">
-          {EXP_LEVELS.map(lvl => (
-            <div key={lvl.value} className="flex items-center gap-2.5">
-              <input
-                type="radio"
-                id={`portal-lvl-${lvl.value}`}
-                name="portalExpLevel"
-                checked={selectedExpLevel === lvl.value}
-                onChange={() => {
-                  const nextVal = selectedExpLevel === lvl.value ? '' : lvl.value;
-                  setSelectedExpLevel(nextVal);
-                  trackGAEvent('job_filter', { filter_type: 'experience_level', filter_value: lvl.value });
-                }}
-                className="w-3.5 h-3.5 text-primary border-border focus:ring-primary cursor-pointer accent-primary"
-              />
-              <Label htmlFor={`portal-lvl-${lvl.value}`} className="text-xs font-medium cursor-pointer select-none text-foreground/90">
-                {lvl.label}
-              </Label>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      <Separator />
-
-      {/* 3. Remote Only */}
-      <div className="flex items-center justify-between">
-        <div>
-          <Label htmlFor="portal-remote-toggle" className="text-xs font-medium cursor-pointer select-none text-foreground/90">Remote Only</Label>
-          <p className="text-[10px] text-muted-foreground mt-0.5">Show only work-from-home roles</p>
-        </div>
-        <Checkbox
-          id="portal-remote-toggle"
-          checked={remoteOnly}
-          onCheckedChange={() => {
-            const nextVal = !remoteOnly;
-            setRemoteOnly(nextVal);
-            trackGAEvent('job_filter', { filter_type: 'remote', filter_value: nextVal ? 'true' : 'false' });
-          }}
-          className="rounded-lg border-border"
-        />
-      </div>
-
-      <Separator />
-
-      {/* 4. Date Posted */}
-      <div className="space-y-2.5">
-        <h4 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Date Posted</h4>
-        <div className="space-y-2">
-          {DATE_POSTED.map(item => (
-            <div key={item.value} className="flex items-center gap-2.5">
-              <input
-                type="radio"
-                id={`portal-date-${item.value}`}
-                name="portalDatePosted"
-                checked={datePosted === item.value}
-                onChange={() => {
-                  setDatePosted(item.value);
-                  trackGAEvent('job_filter', { filter_type: 'date_posted', filter_value: item.value });
-                }}
-                className="w-3.5 h-3.5 text-primary border-border focus:ring-primary cursor-pointer accent-primary"
-              />
-              <Label htmlFor={`portal-date-${item.value}`} className="text-xs font-medium cursor-pointer select-none text-foreground/90">
-                {item.label}
-              </Label>
-            </div>
-          ))}
-          <div className="flex items-center gap-2.5">
-            <input
-              type="radio"
-              id="portal-date-all"
-              name="portalDatePosted"
-              checked={datePosted === ''}
-              onChange={() => {
-                setDatePosted('');
-                trackGAEvent('job_filter', { filter_type: 'date_posted', filter_value: 'any_time' });
-              }}
-              className="w-3.5 h-3.5 text-primary border-border focus:ring-primary cursor-pointer accent-primary"
-            />
-            <Label htmlFor="portal-date-all" className="text-xs font-medium cursor-pointer select-none text-foreground/90">
-              Any Time
-            </Label>
-          </div>
-        </div>
-      </div>
-
-      <Separator />
-
-      {/* 5. Filter by Skills */}
-      <div className="space-y-2.5">
-        <h4 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Filter by Skills</h4>
-        {selectedSkills.length > 0 && (
-          <div className="flex gap-1.5 flex-wrap mb-2">
-            {selectedSkills.map(skill => (
-              <span key={skill} className="inline-flex items-center gap-1 text-xs bg-secondary text-secondary-foreground rounded-full px-2.5 py-0.5 capitalize">
-                {skill}
-                <button
-                  onClick={() => setSelectedSkills(prev => prev.filter(s => s !== skill))}
-                  className="hover:text-foreground text-muted-foreground ml-0.5"
-                >
-                  <X className="w-3 h-3" />
-                </button>
-              </span>
-            ))}
-          </div>
-        )}
-        <Input
-          value={skillInput}
-          onChange={(e) => setSkillInput(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && skillInput.trim()) {
-              e.preventDefault();
-              const newSkill = skillInput.trim().toLowerCase();
-              if (!selectedSkills.includes(newSkill)) {
-                setSelectedSkills(prev => [...prev, newSkill]);
-              }
-              setSkillInput('');
-            }
-          }}
-          placeholder="Type skill (e.g. React)..."
-          className="h-10 text-xs rounded-xl border-border bg-background"
-        />
-      </div>
-    </>
-  );
-
   return (
-    <div className={cn("grid grid-cols-1 gap-5 items-start", !filtersCollapsed && "lg:grid-cols-[240px_1fr]")}>
-
-      {/* 1. Left Filtering Sidebar (Desktop Only) — height follows content */}
-      <aside className={cn(
-        "hidden lg:block card-premium rounded-xl p-4 space-y-5",
-        filtersCollapsed && "lg:hidden"
-      )}>
-        {renderPortalFilterFields()}
-        <Button onClick={clearAllFilters} variant="outline" className="w-full rounded-lg text-xs h-8 font-medium">
-          Reset All Filters
-        </Button>
-      </aside>
-
-      {/* ─── Mobile Filter Overlay (Portal to document.body) ────────────────── */}
-      {mounted && mobileFilters && createPortal(
-        <div className="fixed inset-0 z-[9999] bg-background flex flex-col animate-in fade-in-0 slide-in-from-bottom-3 duration-200 lg:hidden">
-          {/* Mobile Header (Sticky at top) */}
-          <div className="sticky top-0 z-20 flex items-center justify-between px-5 py-3.5 pt-[max(0.875rem,env(safe-area-inset-top))] border-b border-border/80 bg-background/95 backdrop-blur-md">
-            <div className="flex items-center gap-2">
-              <h3 className="font-bold text-base text-foreground">Filters</h3>
-              {portalActiveFilterCount > 0 && (
-                <span className="px-2 py-0.5 text-xs font-semibold rounded-full bg-primary/10 text-primary">
-                  {portalActiveFilterCount}
-                </span>
-              )}
-            </div>
-            <div className="flex items-center gap-2">
-              {portalActiveFilterCount > 0 && (
-                <button
-                  type="button"
-                  onClick={clearAllFilters}
-                  className="text-xs text-muted-foreground hover:text-foreground font-medium px-2 py-1 rounded-lg hover:bg-muted transition-colors cursor-pointer"
-                >
-                  Clear all
-                </button>
-              )}
-              <Button
-                size="icon"
-                variant="ghost"
-                onClick={() => setMobileFilters(false)}
-                className="h-9 w-9 rounded-full bg-muted/60 hover:bg-muted text-foreground flex items-center justify-center cursor-pointer transition-colors"
-                aria-label="Close filters"
-              >
-                <X className="w-5 h-5" />
-              </Button>
-            </div>
-          </div>
-
-          {/* Scrollable Filter Options */}
-          <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-6 overscroll-contain no-scrollbar">
-            {renderPortalFilterFields()}
-          </div>
-
-          {/* Mobile Sticky Footer */}
-          <div className="sticky bottom-0 z-20 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-border/80 bg-background/95 backdrop-blur-md flex items-center gap-3">
-            <Button
-              onClick={clearAllFilters}
-              variant="outline"
-              className="flex-1 rounded-xl text-xs h-11 font-medium"
-            >
-              Reset All
-            </Button>
-            <Button
-              onClick={() => setMobileFilters(false)}
-              className="flex-1 rounded-xl gradient-brand text-white text-xs h-11 font-semibold shadow-md"
-            >
-              Apply Filters
-            </Button>
-          </div>
-        </div>,
-        document.body
-      )}
-
-      {/* 2. Right Content feed — shared results geometry (identical to Careers) */}
-      <JobsResultsColumn>
-
-        {/* Toolbar row matching Careers. */}
-        <div className="flex items-center justify-between gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setMobileFilters(true)}
-            className="lg:hidden rounded-lg gap-1.5 h-8 text-xs relative"
-          >
-            <SlidersHorizontal className="w-3.5 h-3.5" />
-            <span>Filters</span>
-            {portalActiveFilterCount > 0 && (
-              <span className="ml-0.5 px-1.5 py-0.2 text-[10px] font-bold rounded-full bg-primary text-primary-foreground">
-                {portalActiveFilterCount}
-              </span>
-            )}
-          </Button>
-
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setFiltersCollapsed(!filtersCollapsed)}
-            className="hidden lg:flex rounded-lg gap-1.5 h-8 text-xs"
-          >
-            <SlidersHorizontal className="w-3.5 h-3.5" />
-            {filtersCollapsed ? 'Show Filters' : 'Hide Filters'}
-          </Button>
-
-          {!canShowPortalJobs && (
-            <p className="text-xs text-muted-foreground font-medium">
-              Upload your resume to see matched jobs
-            </p>
-          )}
-
-        </div>
-
+    <>
+      {/* ── Universal filter UI lives ONCE on the Find Jobs page ──
+          The desktop sidebar, mobile filter drawer and the Filters/Show-Hide
+          toolbar are rendered by the page and shared with the Company Careers
+          tab (Company Careers filter = canonical spec). This tab renders ONLY
+          its results feed; filter state arrives via props from the page.
+          The page also provides the shared JobsResultsColumn wrapper. */}
         {/* Portal source chips (label-only — no result-count badges).
             Mobile-only right-arrow affordance signals more portals →. */}
         <div className="relative flex-1 min-w-0">
@@ -1155,7 +832,7 @@ export default function JobPortalsSection({
               <div className="space-y-4">
                 <AnimatePresence mode="wait">
                   <motion.div
-                    key={`${activePortal}-${currentPage}-${selectedJobType}-${selectedExpLevel}-${remoteOnly}-${datePosted}-${selectedSkills.join(',')}`}
+                    key={`${activePortal}-${currentPage}-${selectedJobTypes.join(',')}-${selectedExpLevels.join(',')}-${remoteOnly}-${datePosted}-${selectedSkills.join(',')}`}
                     initial={{ opacity: 0, y: 8 }}
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, y: -8 }}
@@ -1327,10 +1004,8 @@ export default function JobPortalsSection({
             />
           )}
         </div>
-      </JobsResultsColumn>
-
       <UpgradeModal open={showUpgradeModal} onClose={() => setShowUpgradeModal(false)} />
       <AuthRequiredModal open={showAuthModal} onOpenChange={setShowAuthModal} />
-    </div>
+    </>
   );
 }

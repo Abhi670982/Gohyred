@@ -10,7 +10,7 @@ import {
   Target,
   AlertTriangle, Check,
   Building2, Globe,
-  ArrowRight, ArrowLeft, Upload, FileText, Loader2, RefreshCw, SearchX
+  ArrowLeft, Upload, Loader2, RefreshCw, SearchX
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -102,12 +102,6 @@ let searchDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 // On remount, we read this key and probe the module-scope in-memory cache
 // to restore Company Careers jobs BEFORE any fetch pipeline fires.
 const CAREERS_CACHE_KEY_SESSION = 'gohyred_careers_cache_key';
-
-// ── DEBUG: Cross-route cache diagnostics ─────────────────────────────────────
-// Temporary logging to trace exactly where cached jobs are lost on remount.
-// Remove all __CC_DEBUG__ lines after the bug is identified and fixed.
-const __CC_DEBUG = typeof window !== 'undefined';
-function __ccLog(...args: any[]) { if (__CC_DEBUG) console.log('%c[CC-CACHE]', 'color:#10b981;font-weight:bold', ...args); }
 
 /**
  * Build a stable, order-independent cache key for /api/jobs queries.
@@ -248,7 +242,7 @@ export default function JobsPage() {
   const [showResumeModal, setShowResumeModal] = useState(false);
   const [skillWarning, setSkillWarning] = useState(false);
   const [showSuccessToast, setShowSuccessToast] = useState(false);
-  const [toastMessage, setToastMessage] = useState('');
+  const [toastMessage] = useState('');
   const [showFeatureUnavailable, setShowFeatureUnavailable] = useState(false);
   const [matchPage, setMatchPage] = useState(1); // Client-side pagination for matched results
   const [matchedAllJobs, setMatchedAllJobs] = useState<any[]>([]); // ALL matched jobs from server-side /api/jobs/match
@@ -259,7 +253,7 @@ export default function JobsPage() {
   const [mounted, setMounted] = useState(false);
   useEffect(() => { setMounted(true); }, []);
 
-  const careersActiveFilterCount = useMemo(() => {
+  const activeFilterCount = useMemo(() => {
     let count = 0;
     count += selectedJobTypes.length;
     count += selectedExpLevels.length;
@@ -346,23 +340,7 @@ export default function JobsPage() {
   // PERFORMANCE (db/api efficiency audit): the mount-time portal count fetch
   // was removed. The "jobs across all sources" header is now the static
   // JOB_COVERAGE_LABEL — it must never trigger an API/DB round-trip.
-  const debounceTimerRef = useRef<NodeJS.Timeout | null>(null);
   const initialDataLoaded = useRef(false);
-  const __jobsPrevLen = useRef(jobs.length);
-
-  // DEBUG: Track every jobs state change to detect overwrites
-  useEffect(() => {
-    const prev = __jobsPrevLen.current;
-    const curr = jobs.length;
-    if (prev !== curr) {
-      __ccLog('JOBS STATE:', prev, '→', curr, 'jobs | loading:', loading, '| filterLoading:', filterLoading, '| staleRefresh:', staleRefresh);
-      if (curr === 0 && prev > 0) {
-        __ccLog('⚠️ JOBS WENT TO ZERO — possible overwrite!');
-        console.trace('[CC-CACHE] trace for jobs→0');
-      }
-    }
-    __jobsPrevLen.current = curr;
-  }, [jobs.length, loading, filterLoading, staleRefresh]);
 
   // AbortController to cancel stale in-flight requests when a newer one starts
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -372,7 +350,6 @@ export default function JobsPage() {
   //    cleared on browser refresh / tab close, so returning to this page does
   //    NOT hit the API again, while a hard refresh always refetches.
   const fetchFilteredJobs = async (searchParamsString: string, isManual = false, backgroundRefresh = false) => {
-    __ccLog('FETCH called | query:', searchParamsString, '| manual:', isManual, '| bg:', backgroundRefresh);
     // Keyset continuation (audit): a page>1 request WITHOUT a cursor cannot be
     // served — the API has no OFFSET. Deep links / restored sessions restart
     // the walk at page 1 so displayed rows always match the page label.
@@ -404,9 +381,7 @@ export default function JobsPage() {
     // 1) Cache hit within TTL → restore the previous results instantly, no API call.
     const cached = jobsMemoryCache.get(cacheKey);
     const cacheIsValid = cached && (Date.now() - cached.timestamp) < JOBS_CACHE_TTL;
-    __ccLog('FETCH key:', cacheKey, '| hit:', !!cached, '| valid:', cacheIsValid, '| age:', cached ? Date.now() - cached.timestamp : 'N/A', '| ttl:', JOBS_CACHE_TTL);
     if (cacheIsValid) {
-      __ccLog('FETCH → fresh cache hit, restoring', cached!.jobs?.length, 'jobs, returning early');
       // Restore the keyset cursor walk so further pagination continues from
       // the right rows (the cache key itself is cursor-stripped).
       if (cached!.cursorStack) careersCursorStackRef.current = [...cached!.cursorStack];
@@ -550,7 +525,6 @@ export default function JobsPage() {
                 sessionStorage.setItem('gohyred_careers_cursorStack', JSON.stringify(careersCursorStackRef.current));
                 sessionStorage.setItem('gohyred_careers_timestamp', String(Date.now()));
               } catch {}
-              __ccLog('STORE key:', cacheKey, '| jobs:', data.data?.length, '| total:', data.total, '| hasNext:', Boolean(data.hasNext), '| ts:', Date.now());
             }
           } else {
             jobsMemoryCache.delete(cacheKey);
@@ -709,7 +683,6 @@ export default function JobsPage() {
         let careersCacheRestoredStale = false;
         const storedCareersKey = (() => { try { return sessionStorage.getItem(CAREERS_CACHE_KEY_SESSION); } catch { return null; } })();
         let cached = jobsMemoryCache.get(canonicalCareersCacheKey);
-        __ccLog('REMOUNT canonicalKey:', canonicalCareersCacheKey, '| mapHit:', !!cached, '| mapSize:', jobsMemoryCache.size);
         // Full-reload remount: the module-scope map is empty (fresh JS context),
         // so an unchanged page-1 would be fetched again needlessly even though
         // we just persisted the identical query + keyset metadata to session.
@@ -731,14 +704,12 @@ export default function JobsPage() {
                   cursorStack: curStackRaw ? JSON.parse(curStackRaw) : [null],
                   timestamp: Number(sessionStorage.getItem('gohyred_careers_timestamp') || 0) || Date.now(),
                 };
-                __ccLog('REMOUNT → session-restored matching cache entry (module map empty)');
               }
             }
           } catch {}
         }
         if (cached) {
           const age = Date.now() - cached.timestamp;
-          __ccLog('REMOUNT cache age:', age, 'ms | ttl:', JOBS_CACHE_TTL, '| fresh:', age < JOBS_CACHE_TTL, '| jobs:', cached.jobs?.length);
           setJobs(cached.jobs || []);
           setTotalJobsCount(cached.total || 0);
           setTotalPages(cached.totalPages || 1);
@@ -747,17 +718,12 @@ export default function JobsPage() {
           // continues after this page's last row (no OFFSET exists).
           careersCursorStackRef.current = cached.cursorStack ? [...cached.cursorStack] : [null];
           setLoading(false);
-          __ccLog('REMOUNT → setJobs + setLoading(false) queued');
           if (age < JOBS_CACHE_TTL) {
             careersCacheRestoredFresh = true;
-            __ccLog('REMOUNT → FRESH, will skip fetch');
           } else {
             careersCacheRestoredStale = true;
             setStaleRefresh(true);
-            __ccLog('REMOUNT → STALE, will background refresh');
           }
-        } else {
-          __ccLog('REMOUNT → no stored careers key in sessionStorage or memoryMap');
         }
 
         // ── VERSION CHECK: Detect server-side crawler updates ───────────────
@@ -768,12 +734,10 @@ export default function JobsPage() {
             const serverVer = vRes.headers.get('X-Jobs-Version');
             const serverSrcVer = vRes.headers.get('X-Jobs-Source-Version');
             if (serverVer && lastKnownServerVersion && serverVer !== lastKnownServerVersion) {
-              __ccLog('REMOUNT → VERSION MISMATCH: cached=', lastKnownServerVersion, 'server=', serverVer, '→ invalidating cache');
               serverVersionMismatch = true;
               jobsMemoryCache.delete(canonicalCareersCacheKey);
               if (storedCareersKey) jobsMemoryCache.delete(storedCareersKey);
             } else if (serverSrcVer && lastKnownSourceVersion && serverSrcVer !== lastKnownSourceVersion) {
-              __ccLog('REMOUNT → SOURCE VERSION MISMATCH: cached=', lastKnownSourceVersion, 'server=', serverSrcVer, '→ invalidating cache');
               serverVersionMismatch = true;
               jobsMemoryCache.delete(canonicalCareersCacheKey);
               if (storedCareersKey) jobsMemoryCache.delete(storedCareersKey);
@@ -792,10 +756,8 @@ export default function JobsPage() {
         // careers fetch entirely (zero network cost, zero egress).
         let jobsFetchPromise: Promise<void>;
         if (serverVersionMismatch) {
-          __ccLog('REMOUNT → VERSION CHANGED, fetching fresh data');
           jobsFetchPromise = fetchFilteredJobs(canonicalCareersQuery, false);
         } else if (careersCacheRestoredFresh) {
-          __ccLog('REMOUNT → SKIP fetch (fresh cache)');
           jobsFetchPromise = Promise.resolve();
         } else if (careersCacheRestoredStale) {
           jobsFetchPromise = fetchFilteredJobs(canonicalCareersQuery, false, true);
@@ -839,7 +801,6 @@ export default function JobsPage() {
       } catch (err) {
         console.error("Error loading initial jobs data:", err);
       } finally {
-        __ccLog('LOADDATA finally → setLoading(false), setProfileLoading(false)');
         setLoading(false);
         setProfileLoading(false);
       }
@@ -982,11 +943,9 @@ export default function JobsPage() {
   //    Debounced by 200ms to batch rapid multi-filter changes into one request.
   const filterDebounceRef = useRef<NodeJS.Timeout | null>(null);
   useEffect(() => {
-    if (!initialDataLoaded.current) { __ccLog('FILTER_DEBOUNCE → skipped (initialDataLoaded=false)'); return; }
-    __ccLog('FILTER_DEBOUNCE → fired, will call handleFilterChange in 200ms');
+    if (!initialDataLoaded.current) return;
     if (filterDebounceRef.current) clearTimeout(filterDebounceRef.current);
     filterDebounceRef.current = setTimeout(() => {
-      __ccLog('FILTER_DEBOUNCE → timeout fired, calling handleFilterChange(1)');
       setCurrentPage(1);
       setFilterLoading(true);
       setStaleRefresh(false);
@@ -1212,7 +1171,6 @@ export default function JobsPage() {
     const cacheKnowsMore = entry.hasNext !== false;
     if (!cacheKnowsMore) return;
     if (jobsInFlight.has(key)) return;
-    __ccLog('HEAL → careers hasNext desync, refetching page', currentPage);
     fetchFilteredJobs(q, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTab, hasCareersNext, currentPage, loading, isSearching, isManualSearching, filterLoading, buildCurrentCareersQuery]);
@@ -1543,7 +1501,7 @@ export default function JobsPage() {
               </span>
             </button>
 
-            {/* Careers Tab */}
+            {/* Careers Tab (second) */}
             <button
               id="tab-company-careers"
               role="tab"
@@ -1611,43 +1569,37 @@ export default function JobsPage() {
           </div>
         </div>
 
-        {/* Company Careers Tab Content */}
-        {activeTab === 'careers' && (
-        <AnimatePresence mode="wait">
-            <motion.div
-              key="careers-tab"
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -12 }}
-              transition={{ duration: 0.25, ease: 'easeOut' }}
-            >
-              <div className={cn("grid grid-cols-1 gap-5 items-start", !filtersCollapsed && "lg:grid-cols-[240px_1fr]")}>
-                {/* 1. Left Filtering Sidebar (Desktop Only) — height follows content */}
-                <aside className={cn(
-                  "hidden lg:block card-premium rounded-xl p-4 space-y-5",
-                  filtersCollapsed && "lg:hidden"
-                )}>
-                  {renderCareersFilterFields()}
-                  <Button onClick={clearAll} variant="outline" className="w-full rounded-lg text-xs h-8">
-                    Reset All Filters
-                  </Button>
-                </aside>
+        {/* ─── Universal Filter layout — ONE filter system (Company Careers is
+            the canonical spec) shared by BOTH tabs. Filter state lives at page
+            level and is NEVER reset on tab switch: the active tab only decides
+            which results render below the shared toolbar. ── */}
+        <div className={cn("grid grid-cols-1 gap-5 items-start", !filtersCollapsed && "lg:grid-cols-[240px_1fr]")}>
+          {/* 1. Left Filtering Sidebar (Desktop Only) — height follows content */}
+          <aside className={cn(
+            "hidden lg:block card-premium rounded-xl p-4 space-y-5",
+            filtersCollapsed && "lg:hidden"
+          )}>
+            {renderCareersFilterFields()}
+            <Button onClick={clearAll} variant="outline" className="w-full rounded-lg text-xs h-8">
+              Reset All Filters
+            </Button>
+          </aside>
 
-                {/* Mobile Filter Overlay (Portal to document.body) */}
-                {mounted && mobileFilters && createPortal(
+          {/* Mobile Filter Overlay (Portal to document.body) — shared by both tabs */}
+          {mounted && mobileFilters && createPortal(
                   <div className="fixed inset-0 z-[9999] bg-background flex flex-col animate-in fade-in-0 slide-in-from-bottom-3 duration-200 lg:hidden">
                     {/* Mobile Header (Sticky at top) */}
                     <div className="sticky top-0 z-20 flex items-center justify-between px-5 py-3.5 pt-[max(0.875rem,env(safe-area-inset-top))] border-b border-border/80 bg-background/95 backdrop-blur-md">
                       <div className="flex items-center gap-2">
                         <h3 className="font-bold text-base text-foreground">Filters</h3>
-                        {careersActiveFilterCount > 0 && (
+                        {activeFilterCount > 0 && (
                           <span className="px-2 py-0.5 text-xs font-semibold rounded-full bg-primary/10 text-primary">
-                            {careersActiveFilterCount}
+                            {activeFilterCount}
                           </span>
                         )}
                       </div>
                       <div className="flex items-center gap-2">
-                        {careersActiveFilterCount > 0 && (
+                        {activeFilterCount > 0 && (
                           <button
                             type="button"
                             onClick={clearAll}
@@ -1708,9 +1660,9 @@ export default function JobsPage() {
                     >
                       <SlidersHorizontal className="w-3.5 h-3.5" />
                       <span>Filters</span>
-                      {careersActiveFilterCount > 0 && (
+                      {activeFilterCount > 0 && (
                         <span className="ml-0.5 px-1.5 py-0.2 text-[10px] font-bold rounded-full bg-primary text-primary-foreground">
-                          {careersActiveFilterCount}
+                          {activeFilterCount}
                         </span>
                       )}
                     </Button>
@@ -1742,7 +1694,17 @@ export default function JobsPage() {
                     </div>
                   </div>
 
-                  {/* Main Jobs Listing with Error Boundary */}
+                  {/* Main Jobs Listing — the active tab decides which results
+                      render; the shared filter system above is untouched. */}
+                  <AnimatePresence mode="wait">
+                    {activeTab === 'careers' ? (
+                    <motion.div
+                      key="careers-tab"
+                      initial={{ opacity: 0, y: 12 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -12 }}
+                      transition={{ duration: 0.25, ease: 'easeOut' }}
+                    >
                   <JobsErrorBoundary
                     fallback={
                       <div className="col-span-full flex flex-col items-center justify-center py-10 bg-destructive/10 text-destructive rounded-2xl border border-destructive/20 p-8 space-y-4">
@@ -1909,48 +1871,43 @@ export default function JobsPage() {
                       />
                     )
                   )}
+                    </motion.div>
+                    ) : (
+                    <motion.div
+                      key="portals-tab"
+                      initial={{ opacity: 0, y: 12 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -12 }}
+                      transition={{ duration: 0.25, ease: 'easeOut' }}
+                    >
+                      <JobPortalsSection
+                        keyword={queryInput}
+                        locationInput={locationInput}
+                        profileSkills={profile?.skills?.map((s: any) => (typeof s === 'string' ? s : s.name)) || []}
+                        hasResume={hasResume}
+                        isLoggedOut={isLoggedOut}
+                        selectedJobTypes={selectedJobTypes}
+                        selectedExpLevels={selectedExpLevels}
+                        remoteOnly={remoteOnly}
+                        datePosted={datePosted}
+                        selectedSkills={selectedSkills}
+                        onClearAllFilters={clearAll}
+                        initialUser={user}
+                        initialSavedJobIds={savedJobIds}
+                        skillMatchActive={skillMatchActive}
+                        userSkills={profile?.skills?.map((s: any) => (typeof s === 'string' ? s : s.name).toLowerCase()) || []}
+                        matchedPortalJobs={matchedPortalJobs}
+                        onClearSkillMatch={() => setSkillMatchActive(false)}
+                        onLimitReached={handleLimitReached}
+                        findJobsAds={findJobsAds}
+                        onOpenAdRequestForm={() => setAdRequestFormOpen(true)}
+                      />
+                    </motion.div>
+                    )}
+                  </AnimatePresence>
                 </JobsResultsColumn>
 
               </div>
-            </motion.div>
-          </AnimatePresence>
-        )} {/* end careers tab */}
-
-        {/* Job Portals Tab Content */}
-        {activeTab === 'portals' && (
-          <AnimatePresence mode="wait">
-            <motion.div
-              key="portals-tab"
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -12 }}
-              transition={{ duration: 0.25, ease: 'easeOut' }}
-            >
-              <JobsResultsColumn>
-              <JobPortalsSection
-                keyword={queryInput}
-                locationInput={locationInput}
-                profileSkills={profile?.skills?.map((s: any) => (typeof s === 'string' ? s : s.name)) || []}
-                hasResume={hasResume}
-                isLoggedOut={isLoggedOut}
-                mobileFilters={mobileFilters}
-                setMobileFilters={setMobileFilters}
-                filtersCollapsed={filtersCollapsed}
-                setFiltersCollapsed={setFiltersCollapsed}
-                initialUser={user}
-                initialSavedJobIds={savedJobIds}
-                skillMatchActive={skillMatchActive}
-                userSkills={profile?.skills?.map((s: any) => (typeof s === 'string' ? s : s.name).toLowerCase()) || []}
-                matchedPortalJobs={matchedPortalJobs}
-                onClearSkillMatch={() => setSkillMatchActive(false)}
-                onLimitReached={handleLimitReached}
-                findJobsAds={findJobsAds}
-                onOpenAdRequestForm={() => setAdRequestFormOpen(true)}
-              />
-              </JobsResultsColumn>
-            </motion.div>
-          </AnimatePresence>
-        )}
       </motion.main>
 
       {/* Feature Temporarily Unavailable Toast */}
