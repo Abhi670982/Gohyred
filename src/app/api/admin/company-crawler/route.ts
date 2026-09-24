@@ -255,6 +255,20 @@ export async function GET() {
             rejectedJobs: 0,
             skippedKnownJobs: 0,
             errorCount: live.failedCompanies,
+            mode: live.mode ?? null,
+            boards: live.boardsAttempted != null
+              ? {
+                  attempted: live.boardsAttempted,
+                  success: live.boardsSuccess ?? 0,
+                  empty: live.boardsEmpty ?? 0,
+                  partial: live.boardsPartial ?? 0,
+                  failed: live.boardsFailed ?? 0,
+                  unsupported: live.boardsUnsupported ?? 0,
+                  skippedFresh: live.boardsSkippedFresh ?? 0,
+                  discovered: live.boardsDiscovered ?? 0,
+                  discoveredCompanies: live.discoveredCompanies ?? 0,
+                }
+              : null,
           }
         : snapshot.run;
 
@@ -342,6 +356,7 @@ export async function GET() {
               triggeredBy: live.triggeredBy,
               startedAt: live.startedAt,
               updatedAt: live.updatedAt,
+              mode: live.mode ?? null,
               totalCompanies: live.totalCompanies,
               processedCompanies: live.processedCompanies,
               failedCompanies: live.failedCompanies,
@@ -354,6 +369,8 @@ export async function GET() {
         history: snapshot.history,
         companies: reportCompanies,
         summary: {
+          // Authoritative crawl mode of the last displayed run.
+          mode: run?.mode ?? (live?.mode ?? null),
           registryTotal: companies.length,
           enabled: reportCompanies.filter((c) => c.enabled).length,
           ...statusCounts,
@@ -361,6 +378,19 @@ export async function GET() {
           reconciledThisRun,
           skippedReconciliationThisRun,
           lastRunAt: run?.startedAt ?? null,
+          // Board-mode authoritative scope (V2). Present when the run was a
+          // DISCOVERY_BOARD_MODE run; the 90-company registry above is then a
+          // legacy reference list, NOT the crawl scope.
+          board: run?.mode === "DISCOVERY_BOARD_MODE"
+            ? {
+                attempted: run.totalSources,
+                successful: run.successfulSources,
+                failed: run.failedSources,
+                jobsFetched: run.jobsFetched,
+                newJobs: run.newJobs,
+                updatedJobs: run.updatedJobs,
+              }
+            : null,
         },
         // Explicitly labels the two scopes so the UI never conflates the
         // durable per-company state with this-run results.
@@ -370,9 +400,11 @@ export async function GET() {
           perRunCompanyResultsPersisted: false,
           note:
             "Per-company fields labelled `scope: current` are the CURRENT stored state. " +
-            "`runOutcome` / `reconciledThisRun` / `closedThisRun` describe the live or most " +
-            "recent run only; historical per-run per-company results are not persisted " +
-            "(would require a schema change).",
+            "In DISCOVERY_BOARD_MODE (V2) the authoritative run scope is summary.board " +
+            "(boards attempted/successful/failed + jobs); the merged 90-company registry " +
+            "below is a legacy reference list, not the crawl universe. `runOutcome` / " +
+            "`reconciledThisRun` / `closedThisRun` describe the live or most recent run " +
+            "only; historical per-run per-company results are not persisted.",
         },
       },
     });

@@ -9,15 +9,26 @@
 import { ATS_REQUEST_TIMEOUT_MS } from "../../adapters/BaseAdapter";
 
 /** Master feature flag: runs V2 source/board-driven mode INSTEAD of the legacy
- *  company-list pipeline inside runCompanyCareersCrawler. */
+ *  company-list pipeline inside runCompanyCareersCrawler.
+ *
+ *  V2 is the DEFAULT: Company Careers runs DISCOVERY_BOARD_MODE unless the flag
+ *  explicitly opts OUT (set to "false"). This ensures a missing env var never
+ *  silently falls back to the legacy 90-company pipeline. */
 export const CAREERS_BOARD_CRAWLER_ENABLED = "CAREERS_BOARD_CRAWLER_ENABLED";
 
 export const LEGACY_COMPANY_MODE = "LEGACY_COMPANY_MODE";
 export const DISCOVERY_BOARD_MODE = "DISCOVERY_BOARD_MODE";
 
+export type CareersCrawlerMode = typeof LEGACY_COMPANY_MODE | typeof DISCOVERY_BOARD_MODE;
+
 /** Which crawler mode is active under `runCompanyCareersCrawler`. */
-export function getCareersCrawlerMode(): "LEGACY_COMPANY_MODE" | "DISCOVERY_BOARD_MODE" {
-  return process.env[CAREERS_BOARD_CRAWLER_ENABLED] === "true" ? DISCOVERY_BOARD_MODE : LEGACY_COMPANY_MODE;
+export function getCareersCrawlerMode(): CareersCrawlerMode {
+  const raw = (process.env[CAREERS_BOARD_CRAWLER_ENABLED] ?? "").trim().toLowerCase();
+  if (raw === "false" || raw === "0" || raw === "no" || raw === "off") {
+    return LEGACY_COMPANY_MODE;
+  }
+  // Missing, "true", "1", etc. → V2 board/source-driven mode (default).
+  return DISCOVERY_BOARD_MODE;
 }
 
 export function isBoardCrawlerEnabled(): boolean {

@@ -82,6 +82,9 @@ jobs:
           APP_URL: ${{ secrets.APP_URL }}
           REDIS_URL: ${{ secrets.REDIS_URL }}
           CRAWLER_ENABLED: "true"
+          # Company Careers runs the V2 ATS/board crawler (DISCOVERY_BOARD_MODE).
+          # Explicit for the GH Actions runtime; V2 is also the default when unset.
+          CAREERS_BOARD_CRAWLER_ENABLED: "true"
           JOBSPY_PYTHON: ${{ github.workspace }}/.venv-jobspy/bin/python3
         run: |
           PIPELINES_ARG="${{ github.event.inputs.pipelines }}"

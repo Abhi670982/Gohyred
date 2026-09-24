@@ -16,7 +16,8 @@ export {
   parseRetryAfterSeconds,
   boundedBackoffMs,
 } from "./constants";
-export { runBoardCrawl, selectDueBoards, computeNextEligibleCrawlAt } from "./crawler";
+export type { CareersCrawlerMode } from "./constants";
+export { runBoardCrawl, crawlOneBoard, selectDueBoards, computeNextEligibleCrawlAt, shouldRetireBoard, isPermanentBoardNotFoundErrorMessage } from "./crawler";
 export {
   addCareerBoard,
   discoverCareerBoards,
