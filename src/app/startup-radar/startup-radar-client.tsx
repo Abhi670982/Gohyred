@@ -243,7 +243,7 @@ export default function StartupRadarClient({ initialStartups, initialViewMode = 
   const CACHE_KEY = 'jobfusion_startup_radar_v2';
   const ETAG_KEY = 'jobfusion_startup_radar_etag_v2';
 
-  const fetchStartups = useCallback(async (isBackground = false) => {
+  const fetchStartups = useCallback(async (isBackground = false, bypassEtag = false) => {
     if (abortControllerRef.current) {
       abortControllerRef.current.abort();
     }
@@ -259,15 +259,28 @@ export default function StartupRadarClient({ initialStartups, initialViewMode = 
       params.set('mode', 'dataset');
 
       // Check for stored ETag to allow 304 Not Modified (0 bytes egress)
+      // ISSUE 3 FIX: Only send ETag if usable cached dataset is actually present
       let storedEtag: string | null = null;
+      let cachedDataAvailable = startups.length > 0;
       try {
-        storedEtag = localStorage.getItem(ETAG_KEY);
+        if (!bypassEtag) {
+          storedEtag = localStorage.getItem(ETAG_KEY);
+          if (storedEtag && !cachedDataAvailable) {
+            const cachedRaw = localStorage.getItem(CACHE_KEY);
+            if (cachedRaw) {
+              const parsed = JSON.parse(cachedRaw);
+              if (Array.isArray(parsed?.data) && parsed.data.length > 0) {
+                cachedDataAvailable = true;
+              }
+            }
+          }
+        }
       } catch {
         // localStorage not accessible
       }
 
       const headers: Record<string, string> = {};
-      if (storedEtag) {
+      if (storedEtag && cachedDataAvailable) {
         headers['If-None-Match'] = storedEtag;
       }
 
@@ -281,6 +294,34 @@ export default function StartupRadarClient({ initialStartups, initialViewMode = 
       // HTTP 304 Not Modified: Cache is 100% fresh!
       // DO NOT call res.json() (body is empty). 0 bytes transferred.
       if (res.status === 304) {
+        // ISSUE 3 FIX: Ensure we have data in state or localStorage; recover if cache was desynced
+        let hasData = startups.length > 0;
+        if (!hasData) {
+          try {
+            const cached = localStorage.getItem(CACHE_KEY);
+            if (cached) {
+              const parsed = JSON.parse(cached);
+              if (Array.isArray(parsed?.data) && parsed.data.length > 0) {
+                setStartups(parsed.data);
+                setTotalCount(parsed.totalCount || parsed.data.length);
+                hasData = true;
+              }
+            }
+          } catch {
+            // ignore
+          }
+
+          // If 304 was received but there is no usable local dataset, recover by requesting full dataset without ETag
+          if (!hasData) {
+            try {
+              localStorage.removeItem(ETAG_KEY);
+            } catch {
+              // ignore
+            }
+            return fetchStartups(false, true);
+          }
+        }
+
         setInitialLoaded(true);
         return;
       }
