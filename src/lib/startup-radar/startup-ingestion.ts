@@ -26,6 +26,7 @@ import { getCanonicalCompanyDomain } from "./company-domains";
 import { isValidLogoUrl } from "./logo-resolver";
 import { invalidateStartupRadarCache } from "./cache";
 import { ensurePendingEnrichment } from "./location-registry";
+import { isDelhiNcrRelevantJob } from "./job-location";
 
 const DELHI_NCR_KEYWORDS = [
   "delhi",
@@ -318,62 +319,80 @@ async function doRefreshAllActiveJobCounts(): Promise<{ updated: number }> {
   const { getActiveJobWhereClause } = await import("@/lib/job-freshness");
   const activeJobClause = getActiveJobWhereClause();
 
-  // Get all active jobs grouped by normalizedCompany
+  // Get all active jobs with location fields to determine NCR relevance
   const activeJobs = await prisma.job.findMany({
     where: activeJobClause,
-    select: { normalizedCompany: true },
+    select: {
+      company: true,
+      normalizedCompany: true,
+      location: true,
+      city: true,
+      country: true,
+      isRemote: true,
+      locationType: true,
+    },
   });
 
-  // Build lookup: normalized company name → count of active jobs.
+  // Build lookup: normalized company name → count of active NCR-relevant jobs.
   // We normalize job company names the same way we normalize startup names
   // so the lookup is consistent.
   const jobCountByCompany = new Map<string, number>();
   for (const job of activeJobs) {
+    // Only count active jobs that are relevant to Delhi NCR Radar
+    if (!isDelhiNcrRelevantJob(job)) continue;
+
     // Use normalizeCompanyName to get the canonical key, matching how
     // discoverDelhiNcrCompanies() groups companies during ingestion.
-    const key = normalizeCompanyName(job.normalizedCompany);
+    const key = normalizeCompanyName(job.normalizedCompany) || normalizeCompanyName(job.company);
     if (key) {
       jobCountByCompany.set(key, (jobCountByCompany.get(key) || 0) + 1);
     }
   }
 
-  // Update all startups with precomputed counts
+  // Update startups with precomputed counts (only rows where count changed)
   let updated = 0;
   let offset = 0;
   const READ_BATCH = 500;
-  const UPDATE_BATCH = 100;
+  const UPDATE_BATCH = 25;
 
   while (true) {
     const startups = await prisma.startup.findMany({
       take: READ_BATCH,
       skip: offset,
-      select: { id: true, name: true },
+      select: { id: true, name: true, activeJobCount: true },
     });
 
     if (startups.length === 0) break;
 
-  // Apply updates in bounded non-interactive transactions instead of one
-  // round trip per startup. Same final counts, ~100x fewer DB round trips.
-  // The array form of $transaction sends all statements in ONE round trip
-  // (no 5s interactive-transaction timeout), so slow connections cannot
-  // abort the batch mid-way.
-  for (let i = 0; i < startups.length; i += UPDATE_BATCH) {
-    const chunk = startups.slice(i, i + UPDATE_BATCH);
-    const updates = chunk.map((startup) => {
-      // Use normalizeCompanyName to match the same canonical key used
-      // when building jobCountByCompany above.
+    const changed = startups.filter((startup) => {
       const nc = normalizeCompanyName(startup.name);
       const count = jobCountByCompany.get(nc) || 0;
-      return prisma.startup.update({
-        where: { id: startup.id },
-        data: { activeJobCount: count },
-      });
+      return startup.activeJobCount !== count;
     });
-    await prisma.$transaction(updates, { timeout: 30_000 });
-    updated += updates.length;
-  }
+
+    for (let i = 0; i < changed.length; i += UPDATE_BATCH) {
+      const chunk = changed.slice(i, i + UPDATE_BATCH);
+      await Promise.all(
+        chunk.map((startup) => {
+          const nc = normalizeCompanyName(startup.name);
+          const count = jobCountByCompany.get(nc) || 0;
+          return prisma.startup.update({
+            where: { id: startup.id },
+            data: { activeJobCount: count },
+          });
+        })
+      );
+      updated += chunk.length;
+    }
 
     offset += startups.length;
+  }
+
+  // Invalidate Startup Radar cache layers so fresh counts are served immediately
+  try {
+    await invalidateStartupRadarCache();
+  } catch (cacheErr: any) {
+    console.warn(`[Startup Radar] Cache invalidation after activeJobCount refresh failed: ${cacheErr?.message || cacheErr}`);
   }
 
   console.log(`[Startup Radar] Refreshed activeJobCount for ${updated} startups`);

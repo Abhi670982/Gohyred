@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { UserButton } from '@clerk/nextjs';
 import { useTheme } from 'next-themes';
 import {
-  Search, Map, LayoutGrid, X, Loader2, ChevronLeft, Building2, Rocket, SlidersHorizontal
+  Search, Map, LayoutGrid, X, Loader2, ChevronLeft, Building2, Rocket, SlidersHorizontal, Briefcase
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -165,26 +165,72 @@ export default function StartupRadarClient({ initialStartups, initialViewMode = 
 
   const handleViewModeChange = useCallback((mode: 'map' | 'grid') => {
     setViewMode(mode);
-    if (typeof window !== 'undefined') {
-      const url = new URL(window.location.href);
-      if (mode === 'grid') {
-        url.searchParams.set('view', 'grid');
-      } else {
-        url.searchParams.delete('view');
-      }
-      window.history.replaceState(null, '', url.pathname + (url.search ? url.search : ''));
-    }
   }, []);
 
+  // ─── Synchronize Filter State with URL Search Parameters ────────────────
+  const isInitialParamsReadRef = useRef(false);
+
+  // Read initial filter params on mount
   useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const params = new URLSearchParams(window.location.search);
-      const v = params.get('view');
-      if (v === 'grid' || v === 'map') {
-        setViewMode(v);
-      }
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+
+    const v = params.get('view');
+    if (v === 'grid' || v === 'map') {
+      setViewMode(v);
     }
+
+    const h = params.get('hiring');
+    if (h === 'hiring_now' || h === 'Hiring Now') {
+      setSelectedHiring('Hiring Now');
+    } else if (h === 'all' || h === 'All Startups') {
+      setSelectedHiring('All Startups');
+    }
+
+    const a = params.get('area');
+    if (a) setSelectedArea(a);
+
+    const st = params.get('stage');
+    if (st) setSelectedStage(st);
+
+    const sec = params.get('sector');
+    if (sec) setSelectedSector(sec);
+
+    const q = params.get('q') || params.get('search');
+    if (q) {
+      setSearchInput(q);
+      setActiveSearch(q);
+    }
+
+    isInitialParamsReadRef.current = true;
   }, []);
+
+  // Sync state changes to URL
+  useEffect(() => {
+    if (!isInitialParamsReadRef.current || typeof window === 'undefined') return;
+
+    const url = new URL(window.location.href);
+
+    if (viewMode === 'grid') url.searchParams.set('view', 'grid');
+    else url.searchParams.delete('view');
+
+    if (selectedHiring === 'Hiring Now') url.searchParams.set('hiring', 'hiring_now');
+    else url.searchParams.delete('hiring');
+
+    if (selectedArea && selectedArea !== 'All Areas') url.searchParams.set('area', selectedArea);
+    else url.searchParams.delete('area');
+
+    if (selectedStage && selectedStage !== 'All Stages') url.searchParams.set('stage', selectedStage);
+    else url.searchParams.delete('stage');
+
+    if (selectedSector && selectedSector !== 'All Sectors') url.searchParams.set('sector', selectedSector);
+    else url.searchParams.delete('sector');
+
+    if (activeSearch && activeSearch.trim()) url.searchParams.set('q', activeSearch.trim());
+    else url.searchParams.delete('q');
+
+    window.history.replaceState(null, '', url.pathname + (url.search ? url.search : ''));
+  }, [viewMode, selectedHiring, selectedArea, selectedStage, selectedSector, activeSearch]);
 
   const { theme, setTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
@@ -194,6 +240,8 @@ export default function StartupRadarClient({ initialStartups, initialViewMode = 
   const abortControllerRef = useRef<AbortController | null>(null);
 
   /* ─── Fetch & Local Cache (Instant Load on Refresh) ──────────────────── */
+  const CACHE_KEY = 'jobfusion_startup_radar_v2';
+  const ETAG_KEY = 'jobfusion_startup_radar_etag_v2';
 
   const fetchStartups = useCallback(async (isBackground = false) => {
     if (abortControllerRef.current) {
@@ -213,7 +261,7 @@ export default function StartupRadarClient({ initialStartups, initialViewMode = 
       // Check for stored ETag to allow 304 Not Modified (0 bytes egress)
       let storedEtag: string | null = null;
       try {
-        storedEtag = localStorage.getItem('jobfusion_startup_radar_etag');
+        storedEtag = localStorage.getItem(ETAG_KEY);
       } catch {
         // localStorage not accessible
       }
@@ -250,9 +298,9 @@ export default function StartupRadarClient({ initialStartups, initialViewMode = 
           const newEtag = res.headers.get('ETag');
           try {
             if (newEtag) {
-              localStorage.setItem('jobfusion_startup_radar_etag', newEtag);
+              localStorage.setItem(ETAG_KEY, newEtag);
             }
-            localStorage.setItem('jobfusion_startup_radar_v1', JSON.stringify({
+            localStorage.setItem(CACHE_KEY, JSON.stringify({
               data: data.data,
               totalCount: data.pagination.totalCount,
               timestamp: Date.now(),
@@ -293,7 +341,7 @@ export default function StartupRadarClient({ initialStartups, initialViewMode = 
 
     let hasCache = false;
     try {
-      const cached = localStorage.getItem('jobfusion_startup_radar_v1');
+      const cached = localStorage.getItem(CACHE_KEY);
       if (cached) {
         const parsed = JSON.parse(cached);
         if (Array.isArray(parsed?.data) && parsed.data.length > 0) {
@@ -474,9 +522,16 @@ export default function StartupRadarClient({ initialStartups, initialViewMode = 
     [filteredStartups]
   );
 
-  const totalRadarJobs = useMemo(
-    () => startups.reduce((sum, s) => sum + (s.activeJobCount || 0), 0),
-    [startups]
+  // Active jobs specifically belonging to the startups represented on the map
+  const mapJobsCount = useMemo(
+    () => mapReadyStartups.reduce((sum, s) => sum + (s.activeJobCount || 0), 0),
+    [mapReadyStartups]
+  );
+
+  // Active jobs specifically belonging to the startups present in the grid
+  const gridJobsCount = useMemo(
+    () => filteredStartups.reduce((sum, s) => sum + (s.activeJobCount || 0), 0),
+    [filteredStartups]
   );
 
   /* ─── Selection sync ────────────────────────────────────────────────────── */
@@ -507,17 +562,47 @@ export default function StartupRadarClient({ initialStartups, initialViewMode = 
 
           {/* ─── PHONE & TABLET (< lg) LAYOUT ─── */}
           <div className="flex flex-col gap-2 lg:hidden">
-            {/* Row 1: Title on Left, Submit on Right */}
+            {/* Row 1: Title & Live Indicator on Left, Submit & View Toggle on Right */}
             <div className="flex items-center justify-between gap-2 min-w-0">
-              <h1 className="text-[18px] sm:text-[20px] font-semibold shrink-0 whitespace-nowrap text-foreground dark:text-[#F5F7FA] tracking-tight pl-0.5 leading-none" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
-                Startup Radar
-              </h1>
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="relative flex h-2 w-2 shrink-0">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                  <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+                </span>
+                <h1 className="text-[17px] sm:text-[19px] font-bold shrink-0 whitespace-nowrap text-foreground dark:text-[#F5F7FA] tracking-tight leading-none" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
+                  Startup Radar
+                </h1>
+              </div>
 
               <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                {/* Mobile Map / Grid Toggle */}
+                <div className="flex items-center bg-muted/50 dark:bg-zinc-900/80 rounded-lg p-0.5 border border-border/60 dark:border-white/10 shrink-0">
+                  {(['map', 'grid'] as const).map(mode => (
+                    <button
+                      key={mode}
+                      type="button"
+                      onClick={() => handleViewModeChange(mode)}
+                      aria-pressed={viewMode === mode}
+                      title={mode === 'map' ? 'Map view' : 'Grid view'}
+                      className={cn(
+                        'flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium transition-all',
+                        'focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary/40',
+                        viewMode === mode
+                          ? 'bg-background dark:bg-zinc-800 text-primary dark:text-[#38bdf8] border border-border/60 dark:border-white/10 shadow-xs'
+                          : 'text-muted-foreground dark:text-[#D7DCE5] border border-transparent'
+                      )}
+                    >
+                      {mode === 'map' ? <Map className="w-3.5 h-3.5" /> : <LayoutGrid className="w-3.5 h-3.5" />}
+                      <span className="hidden sm:inline">{mode === 'map' ? 'Map' : 'Grid'}</span>
+                    </button>
+                  ))}
+                </div>
+
                 <Button
                   onClick={handleOpenSubmitModal}
                   size="sm"
-                  className="h-8 px-2.5 sm:px-3 rounded-lg text-xs font-semibold gap-1.5 gradient-brand text-white border-0 shadow-xs shrink-0 touch-auto"
+                  variant="outline"
+                  className="h-7.5 px-2.5 rounded-lg text-xs font-medium gap-1.5 border-primary/25 bg-primary/5 hover:bg-primary/10 text-primary dark:text-[#38bdf8] shrink-0 touch-auto"
                   title="Submit your startup"
                 >
                   <Rocket className="w-3.5 h-3.5" />
@@ -526,14 +611,14 @@ export default function StartupRadarClient({ initialStartups, initialViewMode = 
               </div>
             </div>
 
-            {/* Row 2: Search + Map/Grid toggle */}
+            {/* Row 2: Search + Location + Filters */}
             <div className="flex items-center gap-1.5 sm:gap-2 w-full min-w-0">
               <div className="relative flex-1 min-w-0">
                 <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground dark:text-[#D7DCE5] pointer-events-none" />
                 <Input
                   value={searchInput}
                   onChange={(e) => handleSearchChange(e.target.value)}
-                  placeholder="Search startups..."
+                  placeholder="Search startups, sectors..."
                   enableSuggestions={false}
                   className={cn(
                     "pl-8 h-8.5 rounded-lg bg-muted/40 dark:bg-zinc-900/60 border-border/60 dark:border-white/10 text-xs text-foreground dark:text-[#F5F7FA] placeholder:text-muted-foreground dark:placeholder:text-[#D7DCE5]/60 focus-visible:ring-1 focus-visible:ring-primary/30 w-full",
@@ -557,50 +642,24 @@ export default function StartupRadarClient({ initialStartups, initialViewMode = 
                 </div>
               </div>
 
-              {/* Mobile Map / Grid Toggle */}
-              <div className="flex items-center bg-muted/50 dark:bg-zinc-900/80 rounded-lg p-0.5 border border-border/60 dark:border-white/10 shrink-0">
-                {(['map', 'grid'] as const).map(mode => (
-                  <button
-                    key={mode}
-                    type="button"
-                    onClick={() => handleViewModeChange(mode)}
-                    aria-pressed={viewMode === mode}
-                    title={mode === 'map' ? 'Map view' : 'Grid view'}
-                    className={cn(
-                      'flex items-center gap-1 px-2 py-1.5 rounded-md text-[11px] font-medium transition-all',
-                      'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
-                      viewMode === mode
-                        ? 'bg-background dark:bg-zinc-800 text-primary dark:text-[#38bdf8] border border-border/60 dark:border-white/10 shadow-xs'
-                        : 'text-muted-foreground dark:text-[#D7DCE5] border border-transparent'
-                    )}
-                  >
-                    {mode === 'map' ? <Map className="w-3.5 h-3.5" /> : <LayoutGrid className="w-3.5 h-3.5" />}
-                    <span className="hidden sm:inline">{mode === 'map' ? 'Map' : 'Grid'}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Row 3: Hiring chips + Filters */}
-            <div className="flex items-center gap-1.5 sm:gap-2 w-full min-w-0">
-              {HIRING_FILTERS.map(opt => (
-                <button
-                  key={opt}
-                  type="button"
-                  onClick={() => handleFilterChange(setSelectedHiring, selectedHiring === opt ? HIRING_FILTERS[0] : opt)}
-                  className={cn(
-                    'h-8 px-3 rounded-lg text-xs font-medium border transition-all whitespace-nowrap cursor-pointer',
-                    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
-                    selectedHiring === opt
-                      ? 'bg-primary/10 text-primary dark:text-[#38bdf8] border-primary/30 shadow-xs font-semibold'
-                      : 'border-border/60 dark:border-white/10 bg-card/50 dark:bg-zinc-900/60 text-muted-foreground dark:text-[#F5F7FA] hover:border-border hover:text-foreground dark:hover:bg-white/5'
-                  )}
-                >
-                  {opt}
-                </button>
-              ))}
-
-              <div className="flex-1" />
+              {/* Hiring quick-toggle */}
+              <button
+                type="button"
+                onClick={() => handleFilterChange(setSelectedHiring, selectedHiring === 'Hiring Now' ? 'All Startups' : 'Hiring Now')}
+                className={cn(
+                  'h-8.5 px-2.5 rounded-lg text-xs font-medium border transition-all whitespace-nowrap cursor-pointer shrink-0 flex items-center gap-1.5',
+                  selectedHiring === 'Hiring Now'
+                    ? 'bg-primary/10 text-primary dark:text-[#38bdf8] border-primary/30 font-semibold'
+                    : 'border-border/60 dark:border-white/10 bg-card/50 dark:bg-zinc-900/60 text-muted-foreground dark:text-[#F5F7FA] hover:border-border hover:text-foreground'
+                )}
+              >
+                <span className={cn(
+                  "w-1.5 h-1.5 rounded-full transition-all",
+                  selectedHiring === 'Hiring Now' ? "bg-emerald-500 animate-pulse" : "bg-muted-foreground/40"
+                )} />
+                <span className="hidden sm:inline">Hiring Now</span>
+                <span className="sm:hidden">Hiring</span>
+              </button>
 
               {/* Filters Button (opens mobile filter drawer) */}
               <Button
@@ -611,7 +670,7 @@ export default function StartupRadarClient({ initialStartups, initialViewMode = 
                 aria-haspopup="dialog"
                 aria-expanded={isFiltersOpen}
                 aria-label={hasActiveFilters ? 'Filters (active)' : 'Filters'}
-                className="relative h-8 px-3 rounded-lg text-xs font-medium gap-1.5 border-border/70 dark:border-white/10 text-muted-foreground dark:text-[#F5F7FA] hover:text-foreground dark:hover:bg-white/5 shrink-0 touch-auto"
+                className="relative h-8.5 px-2.5 sm:px-3 rounded-lg text-xs font-medium gap-1.5 border-border/70 dark:border-white/10 text-muted-foreground dark:text-[#F5F7FA] hover:text-foreground dark:hover:bg-white/5 shrink-0 touch-auto"
                 title="Filter startups by area, sector and stage"
               >
                 <SlidersHorizontal className="w-3.5 h-3.5 text-primary" />
@@ -629,12 +688,20 @@ export default function StartupRadarClient({ initialStartups, initialViewMode = 
           </div>
 
           {/* ─── DESKTOP (>= lg) LAYOUT ─── */}
-          <div className="hidden lg:flex flex-col xl:flex-row xl:items-center gap-2.5 xl:gap-3 min-w-0">
+          <div className="hidden lg:flex items-center justify-between gap-3 min-w-0">
             {/* Primary filter cluster */}
-            <div className="flex items-center gap-1.5 lg:gap-2 min-w-0 flex-wrap">
-              <h1 className="text-lg xl:text-xl font-bold tracking-tight text-foreground dark:text-[#F5F7FA] truncate flex-shrink-0" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
-                Startup Radar
-              </h1>
+            <div className="flex items-center gap-2 lg:gap-2.5 min-w-0">
+              <div className="flex items-center gap-2 flex-shrink-0">
+                <span className="relative flex h-2 w-2">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                  <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+                </span>
+                <h1 className="text-base lg:text-lg font-bold tracking-tight text-foreground dark:text-[#F5F7FA] truncate" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
+                  Startup Radar
+                </h1>
+              </div>
+
+              <div className="w-px h-4 bg-border/60 dark:bg-white/10 mx-0.5 flex-shrink-0" />
 
               <StartupFilters
                 selectedArea={selectedArea}
@@ -657,14 +724,14 @@ export default function StartupRadarClient({ initialStartups, initialViewMode = 
             </div>
 
             {/* Actions cluster: Search + Submit + Map/Grid */}
-            <div className="flex items-center gap-1.5 lg:gap-2 xl:ml-auto min-w-0">
+            <div className="flex items-center gap-2 ml-auto min-w-0">
               {/* Search */}
-              <div className="relative flex-1 xl:w-60 xl:flex-none min-w-[150px]">
+              <div className="relative w-52 xl:w-64 flex-shrink-0">
                 <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground dark:text-[#D7DCE5] pointer-events-none" />
                 <Input
                   value={searchInput}
                   onChange={(e) => handleSearchChange(e.target.value)}
-                  placeholder="Search startups..."
+                  placeholder="Search startups, sectors..."
                   enableSuggestions={false}
                   className={cn(
                     "pl-8 h-8.5 rounded-lg bg-muted/40 dark:bg-zinc-900/60 border-border/60 dark:border-white/10 text-xs text-foreground dark:text-[#F5F7FA] placeholder:text-muted-foreground dark:placeholder:text-[#D7DCE5]/60 focus-visible:ring-1 focus-visible:ring-primary/30 transition-all w-full",
@@ -692,7 +759,8 @@ export default function StartupRadarClient({ initialStartups, initialViewMode = 
               <Button
                 onClick={handleOpenSubmitModal}
                 size="sm"
-                className="h-8.5 lg:h-9 px-3.5 rounded-lg text-xs font-semibold gap-1.5 flex-shrink-0 gradient-brand text-white border-0 shadow-xs hover:shadow transition-all"
+                variant="outline"
+                className="h-8.5 px-3 rounded-lg text-xs font-medium gap-1.5 flex-shrink-0 border-primary/25 bg-primary/5 hover:bg-primary/10 text-primary dark:text-[#38bdf8] transition-all"
                 title="Submit your startup to Startup Radar"
               >
                 <Rocket className="w-3.5 h-3.5" />
@@ -709,11 +777,11 @@ export default function StartupRadarClient({ initialStartups, initialViewMode = 
                     aria-pressed={viewMode === mode}
                     title={mode === 'map' ? 'Map view' : 'Grid view'}
                     className={cn(
-                      'flex items-center gap-1 px-2 py-1.5 rounded-md text-[11px] font-medium transition-all',
-                      'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
+                      'flex items-center gap-1 px-2.5 py-1.5 rounded-md text-[11px] font-medium transition-all cursor-pointer',
+                      'focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary/40',
                       viewMode === mode
-                        ? 'bg-background dark:bg-zinc-800 text-primary dark:text-[#38bdf8] border border-border/60 dark:border-white/10 shadow-xs'
-                        : 'text-muted-foreground dark:text-[#D7DCE5] border border-transparent'
+                        ? 'bg-background dark:bg-zinc-800 text-primary dark:text-[#38bdf8] border border-border/60 dark:border-white/10 shadow-xs font-semibold'
+                        : 'text-muted-foreground dark:text-[#D7DCE5] border border-transparent hover:text-foreground'
                     )}
                   >
                     {mode === 'map' ? <Map className="w-3.5 h-3.5" /> : <LayoutGrid className="w-3.5 h-3.5" />}
@@ -762,7 +830,7 @@ export default function StartupRadarClient({ initialStartups, initialViewMode = 
               viewMode={viewMode}
               showFilters={false}
               totalStartupsCount={filteredStartups.length}
-              totalJobsCount={totalRadarJobs}
+              totalJobsCount={mapJobsCount}
               onOpenList={handleOpenStartupList}
               loading={loading}
             />
@@ -771,6 +839,32 @@ export default function StartupRadarClient({ initialStartups, initialViewMode = 
           {/* Grid view */}
           {viewMode === 'grid' && !loading && filteredStartups.length > 0 && (
             <div className="h-full overflow-y-auto scrollbar-thin p-4">
+              {/* Grid View Status Bar */}
+              <div className="mb-3.5 flex items-center justify-between">
+                <div className="backdrop-blur-md bg-background/90 dark:bg-[#0B0F17]/90 px-3 py-1 text-xs border border-border/70 dark:border-white/10 rounded-xl shadow-xs inline-flex items-center gap-2 shrink-0 whitespace-nowrap h-7 sm:h-8">
+                  <div className="flex items-center gap-1 text-foreground dark:text-[#F5F7FA]">
+                    <span className="font-semibold tabular-nums">{filteredStartups.length}</span>
+                    <span className="text-muted-foreground dark:text-[#D7DCE5] font-normal hidden sm:inline">
+                      {filteredStartups.length === 1 ? 'startup in view' : 'startups in view'}
+                    </span>
+                    <span className="text-muted-foreground dark:text-[#D7DCE5] font-normal sm:hidden">in view</span>
+                  </div>
+
+                  <span className="w-1 h-1 rounded-full bg-border dark:bg-white/20" />
+
+                  <div className="flex items-center gap-1 text-foreground dark:text-[#F5F7FA]">
+                    <Briefcase className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-primary" />
+                    <span className="font-semibold tabular-nums">{gridJobsCount.toLocaleString()}</span>
+                    <span className="text-muted-foreground dark:text-[#D7DCE5] font-normal hidden sm:inline">
+                      {gridJobsCount === 1 ? 'active job' : 'active jobs'}
+                    </span>
+                    <span className="text-muted-foreground dark:text-[#D7DCE5] font-normal sm:hidden">
+                      {gridJobsCount === 1 ? 'job' : 'jobs'}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                 {filteredStartups.map(startup => (
                   <StartupCard
@@ -789,12 +883,12 @@ export default function StartupRadarClient({ initialStartups, initialViewMode = 
           {!desktopSidebarOpen && viewMode === 'map' && (
             <button
               onClick={() => setDesktopSidebarOpen(true)}
-              className="hidden lg:flex absolute top-3.5 right-14 z-[1000] items-center gap-2 px-3 py-1.5 rounded-xl backdrop-blur-md bg-background/95 dark:bg-slate-900/95 border border-border/80 shadow-md text-xs font-semibold text-foreground hover:bg-accent transition-all cursor-pointer pointer-events-auto"
-              title="Open Startup Results"
+              className="hidden lg:flex absolute top-3.5 right-14 z-[1000] items-center gap-2 px-3.5 py-1.5 rounded-xl backdrop-blur-md bg-background/90 dark:bg-[#0B0F17]/90 border border-border/70 dark:border-white/10 shadow-xs text-xs font-semibold text-foreground hover:bg-muted/70 transition-all cursor-pointer pointer-events-auto group"
+              title="Open full startup directory list"
             >
               <Building2 className="w-3.5 h-3.5 text-primary" />
-              <span>{loading && filteredStartups.length === 0 ? 'Startups' : `${filteredStartups.length} Startups`}</span>
-              <ChevronLeft className="w-3.5 h-3.5 text-muted-foreground" />
+              <span>Directory ({loading && filteredStartups.length === 0 ? '...' : filteredStartups.length.toLocaleString()})</span>
+              <ChevronLeft className="w-3.5 h-3.5 text-muted-foreground group-hover:-translate-x-0.5 transition-transform" />
             </button>
           )}
 

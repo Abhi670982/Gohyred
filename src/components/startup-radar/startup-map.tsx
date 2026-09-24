@@ -610,35 +610,57 @@ export default function StartupMap({
       <div ref={mapRef} className="w-full h-full" />
       <div className="absolute inset-0 z-[400] pointer-events-none shadow-[inset_0_0_24px_rgba(0,0,0,0.06)] dark:shadow-[inset_0_0_32px_rgba(0,0,0,0.4)]" />
 
-      <div className={cn('absolute left-2 sm:left-3 z-[1000] flex items-center gap-1 sm:gap-2 px-1 py-0.5 -my-0.5 transition-all duration-200 pointer-events-auto max-w-[calc(100%-16px)] sm:max-w-none overflow-x-auto overscroll-x-contain scrollbar-none', showFilters ? 'top-[145px] md:top-[115px]' : 'top-2 sm:top-3')}>
-        <div className="backdrop-blur-md bg-background/90 dark:bg-[#0B0F17]/90 px-2 sm:px-2.5 py-0.5 sm:py-1.5 text-[10px] sm:text-xs font-medium border border-border/80 dark:border-white/10 rounded-lg sm:rounded-xl shadow-xs flex items-center shrink-0 whitespace-nowrap h-6 sm:h-7">
-          <span className="text-foreground dark:text-[#F5F7FA] font-semibold tabular-nums">{startups.length}</span>
-          <span className="hidden sm:inline text-muted-foreground dark:text-[#D7DCE5] ml-1">startups on map</span>
-          <span className="sm:hidden text-muted-foreground dark:text-[#D7DCE5] ml-1">on map</span>
-        </div>
-        {totalJobsCount !== undefined && (
-          <div className="backdrop-blur-md bg-background/90 dark:bg-[#0B0F17]/90 px-2 sm:px-2.5 py-0.5 sm:py-1.5 text-[10px] sm:text-xs font-medium border border-border/80 dark:border-white/10 rounded-lg sm:rounded-xl shadow-xs flex items-center shrink-0 whitespace-nowrap h-6 sm:h-7">
-            <Briefcase className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-primary mr-1 shrink-0" />
-            <span className="text-foreground dark:text-[#F5F7FA] font-semibold tabular-nums">{totalJobsCount.toLocaleString()}</span>
-            <span className="text-muted-foreground dark:text-[#D7DCE5] ml-1">jobs</span>
+      {/* ─── Consolidated Map Status Overlay ─────────────────────────────── */}
+      <div className={cn(
+        'absolute left-2.5 sm:left-3.5 z-[1000] flex items-center gap-1.5 sm:gap-2 transition-all duration-200 pointer-events-auto max-w-[calc(100%-20px)] sm:max-w-none overflow-x-auto scrollbar-none',
+        showFilters ? 'top-[145px] md:top-[115px]' : 'top-2.5 sm:top-3.5'
+      )}>
+        <div className="backdrop-blur-md bg-background/90 dark:bg-[#0B0F17]/90 px-3 py-1 text-xs border border-border/70 dark:border-white/10 rounded-xl shadow-xs flex items-center gap-2 shrink-0 whitespace-nowrap h-7 sm:h-8">
+          <div className="flex items-center gap-1 text-foreground dark:text-[#F5F7FA]">
+            <span className="font-semibold tabular-nums">{startups.length}</span>
+            <span className="text-muted-foreground dark:text-[#D7DCE5] font-normal hidden sm:inline">
+              {startups.length === 1 ? 'startup in view' : 'startups in view'}
+            </span>
+            <span className="text-muted-foreground dark:text-[#D7DCE5] font-normal sm:hidden">in view</span>
           </div>
-        )}
-        <button
-          onClick={handleFocusDelhi}
-          className="backdrop-blur-md bg-background/90 dark:bg-[#0B0F17]/90 px-2 sm:px-2.5 py-0.5 sm:py-1.5 text-[10px] sm:text-xs font-medium text-primary dark:text-[#38bdf8] hover:bg-primary/10 transition-colors cursor-pointer border border-border/80 dark:border-white/10 rounded-lg sm:rounded-xl shadow-xs whitespace-nowrap shrink-0 h-6 sm:h-7 flex items-center"
-          title="Reset to Delhi NCR view"
-        >
-          📍 Delhi NCR
-        </button>
+
+          {totalJobsCount !== undefined && (
+            <>
+              <span className="w-1 h-1 rounded-full bg-border dark:bg-white/20" />
+              <div className="flex items-center gap-1 text-foreground dark:text-[#F5F7FA]">
+                <Briefcase className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-primary" />
+                <span className="font-semibold tabular-nums">{totalJobsCount.toLocaleString()}</span>
+                <span className="text-muted-foreground dark:text-[#D7DCE5] font-normal hidden sm:inline">
+                  {totalJobsCount === 1 ? 'active job' : 'active jobs'}
+                </span>
+                <span className="text-muted-foreground dark:text-[#D7DCE5] font-normal sm:hidden">
+                  {totalJobsCount === 1 ? 'job' : 'jobs'}
+                </span>
+              </div>
+            </>
+          )}
+
+          <span className="w-1 h-1 rounded-full bg-border dark:bg-white/20" />
+
+          <button
+            onClick={handleFocusDelhi}
+            className="text-[11px] font-medium text-primary dark:text-[#38bdf8] hover:underline transition-all cursor-pointer flex items-center gap-1"
+            title="Reset map view to Delhi NCR"
+          >
+            Reset View
+          </button>
+        </div>
+
+        {/* Mobile Directory Sheet Trigger */}
         {totalStartupsCount !== undefined && onOpenList && (
           <button
             onClick={onOpenList}
-            className="lg:hidden backdrop-blur-md gradient-brand text-white px-2 sm:px-3 py-0.5 sm:py-1.5 text-[10px] sm:text-xs font-semibold hover:opacity-95 active:scale-95 transition-all cursor-pointer rounded-lg sm:rounded-xl shadow-xs flex items-center gap-1 whitespace-nowrap shrink-0 border border-white/20 h-6 sm:h-7"
-            title="View all startups in directory"
+            className="lg:hidden backdrop-blur-md bg-background/90 dark:bg-[#0B0F17]/90 text-foreground dark:text-[#F5F7FA] px-2.5 py-1 text-xs font-semibold hover:bg-muted/70 transition-all cursor-pointer rounded-xl shadow-xs flex items-center gap-1.5 whitespace-nowrap shrink-0 border border-border/70 dark:border-white/10 h-7 sm:h-8"
+            title="View full startup directory list"
           >
-            <Building2 className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
-            <span className="tabular-nums">{totalStartupsCount.toLocaleString()} Startups</span>
-            <ChevronDown className="w-2.5 h-2.5 sm:w-3 sm:h-3 opacity-80" />
+            <Building2 className="w-3.5 h-3.5 text-primary" />
+            <span className="tabular-nums">Directory ({totalStartupsCount.toLocaleString()})</span>
+            <ChevronDown className="w-3 h-3 text-muted-foreground" />
           </button>
         )}
       </div>
