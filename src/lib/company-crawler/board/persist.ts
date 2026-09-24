@@ -2,12 +2,25 @@
  * Batch persistence for board crawls — NO per-row identity lookups (no N+1),
  * NO COUNT scans, NO full-table updates. Per board the work is:
  *
- *   1. ONE bounded identity lookup (sourceJobKey/dedupeHash/fingerprint IN).
- *   2. ONE bounded board-scoped lookup (sourceId startsWith board prefix) for
- *      reconciliation.
+ *   1. THREE bounded, chunked identity lookups (sourceJobKey/dedupeHash/
+ *      fingerprint IN) selecting ONLY the columns the diff planner needs —
+ *      `description` is the single content field projected, and it is the
+ *      minimum required for content-change detection (jobRowChanged). No
+ *      descriptionHtml / requirements / responsibilities / benefits / salary /
+ *      skills / scoring columns ever cross the boundary for identity checks.
+ *   2. ONE bounded board-scoped lookup (source='careers' AND sourceId startsWith
+ *      board prefix) for reconciliation, selecting ONLY { id, sourceId, isActive }
+ *      — closure planning never needs content.
  *   3. Pure diff planning in memory.
  *   4. Chunked createMany (skips genuine races) + grouped updateMany + ONE
  *      closure updateMany.
+ *
+ * Egress contract: the sourceJobKey and dedupeHash axes are constrained to
+ * source='careers' because both hash families embed the source prefix
+ * (`gohyred-job-id:careers:...` / `careers:company:boardId:rawId`) — identical
+ * semantics to an unconstrained lookup, while letting Postgres use the
+ * (source, sourceJobKey) compound index. The fingerprint axis stays
+ * source-agnostic on purpose: cross-source dedup relies on it.
  */
 
 import { Prisma, JobSourceCategory, JobType } from "@prisma/client";
@@ -24,7 +37,11 @@ export interface ExistingJobRow {
   sourceJobKey: string | null;
   dedupeHash: string | null;
   fingerprint: string | null;
-  canonicalUrlKey: string | null;
+  /**
+   * Not projected by the identity lookup — retained for fixture/typing
+   * compatibility. The diff planner never reads it from a stored row.
+   */
+  canonicalUrlKey?: string | null;
   title: string | null;
   company: string | null;
   location: string | null;
@@ -32,12 +49,44 @@ export interface ExistingJobRow {
   sourceUrl: string | null;
   postedAtDate: Date | null;
   description: string | null;
-  matchScore: number | null;
-  matchedSkill: string | null;
-  department: string | null;
-  skills: string[];
+  /** Not projected by the identity lookup (scoring/skills are never read). */
+  matchScore?: number | null;
+  matchedSkill?: string | null;
+  department?: string | null;
+  skills?: string[];
   isActive: boolean;
 }
+
+/**
+ * Minimum projection for batch diff planning. `description` is REQUIRED: the
+ * existing content-change detection (jobRowChanged) compares it to decide
+ * unchanged-vs-update — dropping it would force an update on every crawl and
+ * defeat the freshness-skip mechanism. Everything larger (descriptionHtml,
+ * requirements, responsibilities, benefits, salary*) is never projected.
+ */
+export const IDENTITY_SELECT = {
+  id: true,
+  source: true,
+  sourceId: true,
+  sourceJobKey: true,
+  dedupeHash: true,
+  fingerprint: true,
+  title: true,
+  company: true,
+  location: true,
+  applyUrl: true,
+  sourceUrl: true,
+  postedAtDate: true,
+  description: true,
+  isActive: true,
+} satisfies Prisma.JobSelect;
+
+/** Minimum projection for board-scoped reconciliation (closure planning). */
+export const RECONCILE_SELECT = {
+  id: true,
+  sourceId: true,
+  isActive: true,
+} satisfies Prisma.JobSelect;
 
 export interface BatchPlan {
   toCreate: BoardJobWrite[];
@@ -229,11 +278,49 @@ export function planBoardClosures(
   return ids;
 }
 
-/** Bounded identity lookup for candidate writes (chunked IN lists). */
-export async function fetchExistingIdentityRows(
-  writes: BoardJobWrite[],
-  chunkSize: number = BOARD_WRITE_CHUNK
-): Promise<ExistingJobRow[]> {
+export type IdentityLookupField = "sourceJobKey" | "dedupeHash" | "fingerprint";
+
+/**
+ * Careers-scoped source constraint per identity axis.
+ *
+ * - sourceJobKey / dedupeHash: BOTH hash families embed the source prefix
+ *   (`gohyred-job-id:careers:...` and `careers:company:boardId:rawId`), so a
+ *   non-careers row can never carry one of these values. Constraining to
+ *   source='careers' is therefore semantically identical to the unconstrained
+ *   lookup AND enables the `(source, sourceJobKey)` compound index — avoiding
+ *   a potential full-table scan for the sourceJobKey axis.
+ * - fingerprint: MUST stay source-agnostic. Cross-source dedup relies on it —
+ *   an ACTIVE portal/other-source row is a legitimate fingerprint owner that
+ *   vetoes a careers write.
+ */
+export function identityLookupSourceConstraint(field: IdentityLookupField): string | null {
+  return field === "fingerprint" ? null : "careers";
+}
+
+/** Board namespace of a source id, e.g. "greenhouse-acme-" for "greenhouse-acme-8206733". */
+export function boardSourceIdPrefix(provider: string, boardId: string): string {
+  return `${provider}-${boardId}-`;
+}
+
+/**
+ * Exact `job.findMany` WHERE for the board-scoped reconciliation scan.
+ * Index-backed (sourceId btree + source), bounded to the board's own rows —
+ * never a full-table scan, never cross-board.
+ */
+export function buildReconciliationWhere(
+  provider: string,
+  boardId: string
+): Prisma.JobWhereInput {
+  return {
+    source: "careers",
+    sourceId: { startsWith: boardSourceIdPrefix(provider, boardId) },
+  };
+}
+
+/** Collects the distinct identity values a batch lookup must probe. */
+export function collectIdentityLookupValues(
+  writes: readonly Pick<BoardJobWrite, "sourceJobKey" | "dedupeHash" | "fingerprint">[]
+): { keys: string[]; hashes: string[]; fingerprints: string[] } {
   const keys: string[] = [];
   const hashes: string[] = [];
   const fingerprints: string[] = [];
@@ -242,28 +329,33 @@ export async function fetchExistingIdentityRows(
     if (w.dedupeHash) hashes.push(w.dedupeHash);
     if (w.fingerprint) fingerprints.push(w.fingerprint);
   }
+  return { keys, hashes, fingerprints };
+}
 
-  const select = {
-    id: true,
-    source: true,
-    sourceId: true,
-    sourceJobKey: true,
-    dedupeHash: true,
-    fingerprint: true,
-    canonicalUrlKey: true,
-    title: true,
-    company: true,
-    location: true,
-    applyUrl: true,
-    sourceUrl: true,
-    postedAtDate: true,
-    description: true,
-    matchScore: true,
-    matchedSkill: true,
-    department: true,
-    skills: true,
-    isActive: true,
-  } satisfies Prisma.JobSelect;
+/**
+ * Number of `job.findMany` round trips a batch identity lookup issues for a
+ * given write set. Grows with write-chunks (BOARD_WRITE_CHUNK granularity),
+ * NOT per write — this is the formal no-N+1 bound.
+ */
+export function identityLookupQueryCount(
+  writes: readonly Pick<BoardJobWrite, "sourceJobKey" | "dedupeHash" | "fingerprint">[],
+  chunkSize: number = BOARD_WRITE_CHUNK
+): number {
+  const { keys, hashes, fingerprints } = collectIdentityLookupValues(writes);
+  return (
+    chunkIn(keys, chunkSize).length +
+    chunkIn(hashes, chunkSize).length +
+    chunkIn(fingerprints, chunkSize).length
+  );
+}
+
+/** Bounded identity lookup for candidate writes (chunked IN lists). */
+export async function fetchExistingIdentityRows(
+  writes: BoardJobWrite[],
+  chunkSize: number = BOARD_WRITE_CHUNK
+): Promise<ExistingJobRow[]> {
+  const select = IDENTITY_SELECT;
+  const { keys, hashes, fingerprints } = collectIdentityLookupValues(writes);
 
   const results: ExistingJobRow[] = [];
   const keyChunks = keys.length ? chunkIn(keys, chunkSize) : [];
@@ -284,11 +376,12 @@ export async function fetchExistingIdentityRows(
 
 async function orQuery(
   values: string[],
-  field: "sourceJobKey" | "dedupeHash" | "fingerprint",
+  field: IdentityLookupField,
   select: Prisma.JobSelect
 ): Promise<ExistingJobRow[]> {
+  const source = identityLookupSourceConstraint(field);
   return prisma.job.findMany({
-    where: { [field]: { in: values } },
+    where: { ...(source ? { source } : {}), [field]: { in: values } },
     select,
   });
 }
@@ -299,41 +392,23 @@ function chunkIn(values: string[], size: number): string[][] {
   return chunks;
 }
 
-/** Board-scoped rows for reconciliation (sourceId prefix — index-backed). */
+/**
+ * Board-scoped rows for reconciliation (sourceId prefix — index-backed).
+ * Selects ONLY { id, sourceId, isActive }: closure planning (planBoardClosures)
+ * reads nothing else, so no content/description is ever transferred here.
+ * Row count is bounded by the board's own rows (never a full-table scan); the
+ * transferred payload is ~3 tiny columns regardless of board history size.
+ */
 export async function fetchBoardRowsForReconciliation(
   board: Pick<CareerBoardRow, "provider" | "boardId">,
   chunkSize: number = BOARD_WRITE_CHUNK
 ): Promise<ExistingJobRow[]> {
-  const prefix = `${board.provider}-${board.boardId}-`;
-  const rows: ExistingJobRow[] = [];
-  // Safe, bounded: sourceId has a btree index and we only use prefix matches.
   const found = await prisma.job.findMany({
-    where: { source: "careers", sourceId: { startsWith: prefix } },
-    select: {
-      id: true,
-      source: true,
-      sourceId: true,
-      sourceJobKey: true,
-      dedupeHash: true,
-      fingerprint: true,
-      canonicalUrlKey: true,
-      title: true,
-      company: true,
-      location: true,
-      applyUrl: true,
-      sourceUrl: true,
-      postedAtDate: true,
-      description: true,
-      matchScore: true,
-      matchedSkill: true,
-      department: true,
-      skills: true,
-      isActive: true,
-    },
+    where: buildReconciliationWhere(board.provider, board.boardId),
+    select: RECONCILE_SELECT,
   });
-  rows.push(...found);
   void chunkSize;
-  return rows;
+  return found as ExistingJobRow[];
 }
 
 function experienceString(level: string | null): string {
