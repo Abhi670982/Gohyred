@@ -29,6 +29,7 @@ import { classifyCompany, clearClassificationCache } from "./company-classifier"
 import { getCanonicalCompanyDomain } from "./company-domains";
 import { invalidateStartupRadarCache } from "./cache";
 import { ensurePendingEnrichment } from "./location-registry";
+import { isDelhiNcrRelevantJob } from "./job-location";
 
 // ── Delhi NCR location detection ────────────────────────────────────────
 
@@ -270,12 +271,20 @@ export async function syncStartupsFromJobBatch(
       ...activeJobClause,
       normalizedCompany: { in: affectedNormalizedNames },
     },
-    select: { normalizedCompany: true },
+    select: {
+      normalizedCompany: true,
+      location: true,
+      city: true,
+      country: true,
+      isRemote: true,
+      locationType: true,
+    },
   });
 
-  // Build count map: normalizedCompany → count
+  // Build count map: normalizedCompany → count of active NCR-relevant jobs
   const jobCountByCompany = new Map<string, number>();
   for (const job of activeJobs) {
+    if (!isDelhiNcrRelevantJob(job)) continue;
     const nc = job.normalizedCompany;
     if (nc) {
       jobCountByCompany.set(nc, (jobCountByCompany.get(nc) || 0) + 1);
