@@ -49,12 +49,12 @@ export const companies: CompanySource[] = [
   { id: "databricks", company: "Databricks", careersUrl: "https://www.databricks.com/company/careers", atsType: "greenhouse", slug: "databricks", country: "IN", enabled: true, priority: "P0", category: "AI/Data" },
   { id: "elastic", company: "Elastic", careersUrl: "https://www.elastic.co/about/careers", atsType: "greenhouse", slug: "elastic", country: "IN", enabled: true, priority: "P0", category: "Search/Data" },
   { id: "gitlab", company: "GitLab", careersUrl: "https://about.gitlab.com/jobs/", atsType: "greenhouse", slug: "gitlab", country: "IN", enabled: true, priority: "P0", category: "Dev Tools" },
-  { id: "postman", company: "Postman", careersUrl: "https://www.postman.com/company/careers/", atsType: "greenhouse", slug: "postman", country: "IN", enabled: true, priority: "P0", category: "Dev Tools" },
+  { id: "postman", company: "Postman", careersUrl: "https://www.postman.com/company/careers/", atsType: "unknown", slug: "postman", country: "IN", enabled: true, priority: "P0", category: "Dev Tools" },
   { id: "zscaler", company: "Zscaler", careersUrl: "https://www.zscaler.com/careers", atsType: "greenhouse", slug: "zscaler", country: "IN", enabled: true, priority: "P0", category: "Security" },
   { id: "okta", company: "Okta", careersUrl: "https://www.okta.com/company/careers/", atsType: "greenhouse", slug: "okta", country: "IN", enabled: true, priority: "P0", category: "Identity" },
 
   // P1 - Verified Indian Tech Unicorns, High-Growth SaaS & Product Employers
-  { id: "phonepe", company: "PhonePe", careersUrl: "https://www.phonepe.com/careers/", atsType: "greenhouse", slug: "phonepe", country: "IN", enabled: true, priority: "P1", category: "Fintech/India" },
+  { id: "phonepe", company: "PhonePe", careersUrl: "https://www.phonepe.com/careers/", atsType: "unknown", slug: "phonepe", country: "IN", enabled: true, priority: "P1", category: "Fintech/India" },
   { id: "cred", company: "CRED", careersUrl: "https://careers.cred.club/", atsType: "lever", slug: "cred", country: "IN", enabled: true, priority: "P1", category: "Fintech/India" },
   { id: "meesho", company: "Meesho", careersUrl: "https://www.meesho.io/jobs", atsType: "lever", slug: "meesho", country: "IN", enabled: true, priority: "P1", category: "E-Commerce/India" },
   { id: "swiggy", company: "Swiggy", careersUrl: "https://careers.swiggy.com/", atsType: "smartrecruiters", slug: "swiggy", country: "IN", enabled: true, priority: "P1", category: "FoodTech/India" },
@@ -98,7 +98,7 @@ export const companies: CompanySource[] = [
   { id: "zeta", company: "Zeta", careersUrl: "https://zetaglobal.com/careers/", atsType: "greenhouse", slug: "zetaglobal", country: "IN", enabled: true, priority: "P1", category: "Fintech/SaaS" },
 
   // P2 - Verified High-Growth AI & Next-Gen Database Infrastructure Employers
-  { id: "clickhouse", company: "ClickHouse", careersUrl: "https://clickhouse.com/company/careers", atsType: "greenhouse", slug: "clickhouse", country: "IN", enabled: true, priority: "P2", category: "Databases" },
+  { id: "clickhouse", company: "ClickHouse", careersUrl: "https://clickhouse.com/company/careers", atsType: "unknown", slug: "clickhouse", country: "IN", enabled: true, priority: "P2", category: "Databases" },
   { id: "singlestore", company: "SingleStore", careersUrl: "https://www.singlestore.com/careers/", atsType: "greenhouse", slug: "singlestore", country: "IN", enabled: true, priority: "P2", category: "Databases" },
   { id: "cockroachlabs", company: "Cockroach Labs", careersUrl: "https://www.cockroachlabs.com/careers/", atsType: "greenhouse", slug: "cockroachlabs", country: "IN", enabled: true, priority: "P2", category: "Databases" },
   { id: "yugabyte", company: "Yugabyte", careersUrl: "https://www.yugabyte.com/careers/", atsType: "greenhouse", slug: "yugabyte", country: "IN", enabled: true, priority: "P2", category: "Databases" },

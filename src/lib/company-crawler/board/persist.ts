@@ -41,8 +41,8 @@ export interface ExistingJobRow {
 
 export interface BatchPlan {
   toCreate: BoardJobWrite[];
-  toUpdate: Array<{ id: string; write: BoardJobWrite }>;
-  toRevive: Array<{ id: string; write: BoardJobWrite }>;
+  toUpdate: Array<{ id: string; write: BoardJobWrite; rewriteIdentity?: boolean }>;
+  toRevive: Array<{ id: string; write: BoardJobWrite; rewriteIdentity?: boolean }>;
   unchanged: number;
   /** Rows skipped because an ACTIVE row already owns this fingerprint. */
   duplicatesRemoved: number;
@@ -59,16 +59,35 @@ function jobRowChanged(row: ExistingJobRow, write: BoardJobWrite): boolean {
   return false;
 }
 
+/** Board namespace of a source id, e.g. "greenhouse-stripe" from "greenhouse-stripe-8206733". */
+function boardPrefixOf(sourceId: string): string {
+  const i = sourceId.lastIndexOf("-");
+  return i > 0 ? sourceId.slice(0, i) : sourceId;
+}
+
 /**
  * Pure diff planner. `existingRows` = identity lookup rows for the candidate
  * writes (any source — fingerprint is a GLOBAL active-unique guarantee).
  *
- * Matching precedence: sourceJobKey → dedupeHash → fingerprint.
- *   - key/hash match             → row belongs to a careers crawl of this job → update
- *   - fingerprint match, careers → cross-board careers duplicate → reuse ONE row
- *   - fingerprint match, other   → portal/other-source duplicate → never touch it
- *   - inactive careers fingerprint → revive the stale careers row
- *   - otherwise                  → create
+ * Matching precedence: ACTIVE fingerprint owner → sourceJobKey → dedupeHash →
+ * fingerprint reuse/revive.
+ *   - fingerprint owned by another ACTIVE careers row → route to that CANONICAL
+ *     owner (never revive/update a second row onto that fingerprint)
+ *   - fingerprint owned by another ACTIVE non-careers row → portal/other-source
+ *     duplicate → never touch it
+ *   - active fingerprint owner, careers, content changed → content update (the
+ *     owner is the only row allowed to carry that fingerprint)
+ *   - key/hash match (no active fingerprint owner) → update/revive its own row
+ *   - inactive careers fingerprint → revive the stale careers row, but ONLY if
+ *     the fingerprint is not claimed by another row in this same plan
+ *   - otherwise → create, ALSO gated on in-plan fingerprint claims
+ *
+ * Canonical fingerprint ownership is enforced by tracking, per plan run, which
+ * row will end up ACTIVE with which fingerprint (`plannedFpOwners`). A row may
+ * become active with fingerprint F only when it is already the canonical owner
+ * of F, or F is currently unclaimed in the DB AND unclaimed by any other row
+ * in this plan. This guarantees the partial unique index
+ * (isActive=true AND fingerprint NOT NULL) can never be violated by the batch.
  */
 export function planBatchPersist(existingRows: ExistingJobRow[], writes: BoardJobWrite[]): BatchPlan {
   const byKey = new Map<string, ExistingJobRow>();
@@ -93,30 +112,44 @@ export function planBatchPersist(existingRows: ExistingJobRow[], writes: BoardJo
     duplicatesRemoved: 0,
   };
 
-  for (const write of writes) {
-    const keyRow = write.sourceJobKey ? byKey.get(write.sourceJobKey) : undefined;
-    const hashRow = write.dedupeHash ? byHash.get(write.dedupeHash) : undefined;
-    const primaryRow = keyRow ?? hashRow;
+  // Per-run ACTIVE fingerprint ownership: fingerprint -> rowId that will own it
+  // when this plan executes. "__CREATE__" marks a fingerprint claimed by a row
+  // that will be inserted (createMany). Any REVIVE/UPDATE that would stamp an
+  // already-claimed fingerprint is suppressed, so two rows can never end up
+  // ACTIVE with the same fingerprint in one plan.
+  const plannedFpOwners = new Map<string, string>();
+  const CREATE_TOKEN = "__CREATE__";
 
-    if (primaryRow) {
-      if (!primaryRow.isActive) {
-        plan.toRevive.push({ id: primaryRow.id, write });
-        continue;
-      }
-      if (jobRowChanged(primaryRow, write)) {
-        plan.toUpdate.push({ id: primaryRow.id, write });
-      } else {
-        plan.unchanged++;
-      }
-      continue;
+  const claimFp = (fp: string | null, ownerId: string): boolean => {
+    if (!fp) return true;
+    const existing = plannedFpOwners.get(fp);
+    if (existing === undefined) {
+      plannedFpOwners.set(fp, ownerId);
+      return true;
     }
+    return existing === ownerId;
+  };
 
-    const fpRows = write.fingerprint ? (byFingerprint.get(write.fingerprint) ?? []) : [];
+  for (const write of writes) {
+    const fp = write.fingerprint;
+    const fpRows = fp ? (byFingerprint.get(fp) ?? []) : [];
     const activeFp = fpRows.find((r) => r.isActive);
+
     if (activeFp) {
+      // Canonical fingerprint ownership takes precedence over key/hash matching:
+      // never give this fingerprint to a DIFFERENT row while an owner is live.
       if (activeFp.source === "careers") {
-        if (jobRowChanged(activeFp, write)) {
-          plan.toUpdate.push({ id: activeFp.id, write });
+        claimFp(fp, activeFp.id);
+        const changed = jobRowChanged(activeFp, write);
+        // Identity migration: adopt the write's identity ONLY when the write is
+        // the same board + a renumbered raw id (the owner would otherwise be
+        // closed by board reconciliation as "unseen"). Cross-board duplicates
+        // must NEVER steal identity — they get a content-only update instead.
+        const sameBoard = (activeFp.sourceId ?? "") !== "" && (write.sourceId ?? "") !== ""
+          && boardPrefixOf(activeFp.sourceId!) === boardPrefixOf(write.sourceId!);
+        const migrate = sameBoard && (activeFp.sourceId !== write.sourceId || activeFp.sourceJobKey !== write.sourceJobKey);
+        if (changed || migrate) {
+          plan.toUpdate.push({ id: activeFp.id, write, rewriteIdentity: sameBoard });
         } else {
           plan.unchanged++;
         }
@@ -127,13 +160,52 @@ export function planBatchPersist(existingRows: ExistingJobRow[], writes: BoardJo
       continue;
     }
 
-    const inactiveCareersFp = fpRows.find((r) => !r.isActive && r.source === "careers");
-    if (inactiveCareersFp) {
-      plan.toRevive.push({ id: inactiveCareersFp.id, write });
+    const keyRow = write.sourceJobKey ? byKey.get(write.sourceJobKey) : undefined;
+    const hashRow = write.dedupeHash ? byHash.get(write.dedupeHash) : undefined;
+    const primaryRow = keyRow ?? hashRow;
+
+    if (primaryRow) {
+      if (!primaryRow.isActive) {
+        // Revive only an UNCLAIMED fingerprint: no ACTIVE DB owner (checked
+        // above) and no other row in this plan claims it. Otherwise the write is
+        // a duplicate of the planned canonical owner.
+        if (claimFp(fp, primaryRow.id)) {
+          plan.toRevive.push({ id: primaryRow.id, write, rewriteIdentity: true });
+        } else {
+          plan.duplicatesRemoved++;
+        }
+        continue;
+      }
+      // Active key/hash match — the row's fingerprint may legitimately refresh
+      // to the write's value ONLY while that value is unclaimed. If another
+      // planned row owns it, keep identity untouched (content-only update).
+      if (!jobRowChanged(primaryRow, write)) {
+        plan.unchanged++;
+        continue;
+      }
+      const ownsFp = claimFp(fp, primaryRow.id);
+      plan.toUpdate.push({ id: primaryRow.id, write, rewriteIdentity: ownsFp });
       continue;
     }
 
-    plan.toCreate.push(write);
+    const inactiveCareersFp = fpRows.find((r) => !r.isActive && r.source === "careers");
+    if (inactiveCareersFp) {
+      if (claimFp(fp, inactiveCareersFp.id)) {
+        plan.toRevive.push({ id: inactiveCareersFp.id, write, rewriteIdentity: true });
+      } else {
+        plan.duplicatesRemoved++;
+      }
+      continue;
+    }
+
+    // Brand-new row. createMany skipDuplicates swallows genuine DB races, but
+    // NOT a fingerprint already claimed by another row in this same plan — so
+    // gate creates on the in-plan claim too (a unique token per create).
+    if (claimFp(fp, `${CREATE_TOKEN}#${plan.toCreate.length}`)) {
+      plan.toCreate.push(write);
+    } else {
+      plan.duplicatesRemoved++;
+    }
   }
 
   return plan;
@@ -334,8 +406,15 @@ function buildCreateData(write: BoardJobWrite, fetchedAt: Date): any {
  * never overwrite a claimed identity) nor stored scoring fields (matchScore,
  * matchedSkill, department, category, featured) so a content-only refresh
  * never corrupts per-row scoring state.
+ *
+ * Identity fields (fingerprint / sourceJobKey / canonicalUrlKey) are ONLY
+ * written when `rewriteIdentity` is true — i.e. the target row is the canonical
+ * owner (or is becoming one via revive / fingerprint adoption) and the identity
+ * value is actually changing per the existing identity rules. Content-only
+ * updates leave identity untouched so a collision with the partial unique
+ * index (created by another owner) is impossible.
  */
-function buildUpdateData(write: BoardJobWrite, fetchedAt: Date): any {
+function buildUpdateData(write: BoardJobWrite, fetchedAt: Date, rewriteIdentity: boolean): any {
   const classification = classifyEmploymentType({
     title: write.title,
     rawType: write.jobType,
@@ -343,7 +422,7 @@ function buildUpdateData(write: BoardJobWrite, fetchedAt: Date): any {
   });
   const targetPostedAtDate = write.postedAtDate;
 
-  return {
+  const data: Record<string, unknown> = {
     title: write.title,
     company: write.company,
     normalizedCompany: write.company.toLowerCase().trim(),
@@ -368,17 +447,26 @@ function buildUpdateData(write: BoardJobWrite, fetchedAt: Date): any {
     country: write.country,
     isRemote: write.isRemote,
     fetchedAt,
-    fingerprint: write.fingerprint,
-    sourceJobKey: write.sourceJobKey,
-    canonicalUrlKey: write.canonicalUrlKey,
     isActive: true,
   };
+  if (rewriteIdentity) {
+    data.fingerprint = write.fingerprint;
+    data.sourceJobKey = write.sourceJobKey;
+    data.canonicalUrlKey = write.canonicalUrlKey;
+  }
+  return data;
 }
 
 /**
  * Applies the planned batch. Creates are chunked createMany (skipDuplicates —
  * swallows only genuine races); updates are grouped updateMany (identical
  * payloads collapse → one statement per group); revives are folded in.
+ *
+ * Defensive invariant (in-memory, O(groups)): the plan must NEVER leave two
+ * DISTINCT rows ACTIVE with the same fingerprint. The planner enforces this by
+ * ownership-claim tracking; persistBoardPlan re-verifies it over the grouped
+ * payloads before executing, converting any planner mistake into an explicit
+ * error instead of a raw unique-constraint failure.
  */
 export async function persistBoardPlan(
   board: Pick<CareerBoardRow, "provider" | "boardId">,
@@ -392,6 +480,44 @@ export async function persistBoardPlan(
   // single updateMany statement (per-row `new Date()` would defeat grouping).
   const fetchedAt = new Date();
 
+  const all = [
+    ...plan.toUpdate.map((u) => ({ id: u.id, write: u.write, revive: false, rewriteIdentity: u.rewriteIdentity ?? true })),
+    ...plan.toRevive.map((u) => ({ id: u.id, write: u.write, revive: true, rewriteIdentity: u.rewriteIdentity ?? true })),
+  ];
+  const groups = new Map<string, { data: any; ids: string[]; revive: boolean }>();
+  for (const item of all) {
+    const data = buildUpdateData(item.write, fetchedAt, item.rewriteIdentity);
+    const key = JSON.stringify(data);
+    const group = groups.get(key);
+    if (group) {
+      group.ids.push(item.id);
+    } else {
+      groups.set(key, { data, ids: [item.id], revive: item.revive });
+    }
+  }
+
+  // In-memory invariant: one ACTIVE owner per fingerprint across every planned
+  // update/revive group (createMany rows are handled by skipDuplicates).
+  const ownersByFingerprint = new Map<string, Set<string>>();
+  for (const group of groups.values()) {
+    const fp = group.data.fingerprint;
+    if (!fp) continue;
+    let owners = ownersByFingerprint.get(fp);
+    if (!owners) {
+      owners = new Set();
+      ownersByFingerprint.set(fp, owners);
+    }
+    for (const id of group.ids) owners.add(id);
+  }
+  for (const [fp, owners] of ownersByFingerprint) {
+    if (owners.size > 1) {
+      throw new Error(
+        `Refusing to persist board batch: fingerprint ${fp} would be claimed by ${owners.size} rows (${[...owners].join(", ")}). ` +
+        "Canonical fingerprint ownership must be unique."
+      );
+    }
+  }
+
   for (let i = 0; i < plan.toCreate.length; i += BOARD_WRITE_CHUNK) {
     const chunk = plan.toCreate.slice(i, i + BOARD_WRITE_CHUNK).map((w) => buildCreateData(w, fetchedAt));
     if (chunk.length === 0) continue;
@@ -400,22 +526,6 @@ export async function persistBoardPlan(
       skipDuplicates: true,
     });
     created += res.count;
-  }
-
-  const all = [
-    ...plan.toUpdate.map((u) => ({ id: u.id, write: u.write, revive: false })),
-    ...plan.toRevive.map((u) => ({ id: u.id, write: u.write, revive: true })),
-  ];
-  const groups = new Map<string, { data: any; ids: string[]; revive: boolean }>();
-  for (const item of all) {
-    const data = buildUpdateData(item.write, fetchedAt);
-    const key = JSON.stringify(data);
-    const group = groups.get(key);
-    if (group) {
-      group.ids.push(item.id);
-    } else {
-      groups.set(key, { data, ids: [item.id], revive: item.revive });
-    }
   }
 
   for (const group of groups.values()) {

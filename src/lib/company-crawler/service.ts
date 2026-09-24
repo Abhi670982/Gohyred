@@ -1,6 +1,13 @@
 import { prisma } from "../prisma";
 import { runSourceSync } from "../pipeline";
-import { runBoardCrawl, isBoardCrawlerEnabled, type BoardCrawlOutcome } from "./board";
+import {
+  runBoardCrawl,
+  getCareersCrawlerMode,
+  type BoardCrawlOutcome,
+  type CareersCrawlerMode,
+  DISCOVERY_BOARD_MODE,
+  LEGACY_COMPANY_MODE,
+} from "./board";
 import { companies } from "../jobs/companySearchUrls";
 import {
   acquireCompanyCrawlerLock,
@@ -77,6 +84,120 @@ export function deriveCompanyCrawlRunStatus(input: {
 }
 
 /**
+ * Pure mode resolution for the Company Careers crawler. DECISION of record for
+ * "which crawler runs" — unit-testable without DB/Redis/network.
+ */
+export type CompanyCrawlExecution =
+  | { mode: typeof DISCOVERY_BOARD_MODE; executor: "runBoardCrawl" }
+  | { mode: typeof LEGACY_COMPANY_MODE; executor: "runSourceSync"; keyword: string };
+
+export function resolveCompanyCrawlExecution(keyword: string): CompanyCrawlExecution {
+  const mode = getCareersCrawlerMode();
+  return mode === DISCOVERY_BOARD_MODE
+    ? { mode, executor: "runBoardCrawl" }
+    : { mode, executor: "runSourceSync", keyword };
+}
+
+/**
+ * Pure run-summary mapping. Each crawler mode reports its OWN authoritative
+ * scope: board mode reports board/source metrics and NEVER derives its scope
+ * from the legacy 90-company registry (countEnabledCompanies). Legacy mode
+ * keeps the company vocabulary. Used for CrawlerRun/live-status/result
+ * telemetry below so the single mapping is regression-tested.
+ */
+export interface CompanyCrawlSummary {
+  mode: CareersCrawlerMode;
+  isBoardMode: boolean;
+  attempted: number;
+  success: number;
+  empty: number;
+  partial: number;
+  failed: number;
+  rateLimited: number;
+  backoffSkipped: number;
+  unsupported: number;
+  skippedFresh: number;
+  boardsDiscovered: number;
+  discoveredCompanies: number;
+  successfulSources: number;
+  failedSources: number;
+  totalSources: number;
+  rawFetched: number;
+  newInserted: number;
+  existingUpdated: number;
+  duplicateJobs: number;
+  rejected: number;
+  closedJobs: number;
+  reconcileSkipped: number;
+}
+
+export function summarizeCompanyCrawl(res: {
+  success: boolean;
+  count?: number;
+  error?: string | null;
+  metrics?: Record<string, any>;
+}, mode: CareersCrawlerMode): CompanyCrawlSummary {
+  const m: Record<string, any> = res.metrics || {};
+  const isBoardMode = mode === DISCOVERY_BOARD_MODE;
+  const num = (k: string): number => (typeof m[k] === "number" ? m[k] : 0);
+
+  if (isBoardMode) {
+    return {
+      mode,
+      isBoardMode,
+      attempted: num("boardsAttempted"),
+      success: num("boardsSuccess"),
+      empty: num("boardsEmpty"),
+      partial: num("boardsPartial"),
+      failed: num("boardsFailed"),
+      rateLimited: num("boardsRateLimited"),
+      backoffSkipped: num("boardsBackoffSkipped"),
+      unsupported: num("boardsUnsupported"),
+      skippedFresh: num("boardsSkippedFresh"),
+      boardsDiscovered: num("discoveredBoards"),
+      discoveredCompanies: num("discoveredCompanies"),
+      // Board mode scope = boards attempted; never the legacy registry count.
+      successfulSources: num("boardsSuccess") + num("boardsEmpty"),
+      failedSources: num("boardsFailed") + num("boardsRateLimited"),
+      totalSources: num("boardsAttempted"),
+      rawFetched: num("rawFetched"),
+      newInserted: num("newInserted"),
+      existingUpdated: num("existingUpdated"),
+      duplicateJobs: num("duplicatesRemoved"),
+      rejected: num("rejected"),
+      closedJobs: num("closedJobs"),
+      reconcileSkipped: num("reconcileSkipped"),
+    };
+  }
+
+  return {
+    mode,
+    isBoardMode: false,
+    attempted: num("companyAttempted"),
+    success: num("companySuccess"),
+    empty: num("companyEmpty"),
+    partial: num("companyPartial"),
+    failed: num("companyFailed"),
+    rateLimited: 0,
+    backoffSkipped: num("companyBackoffSkipped"),
+    unsupported: 0,
+    skippedFresh: 0,
+    boardsDiscovered: 0,
+    discoveredCompanies: 0,
+    successfulSources: num("companySuccess") + num("companyEmpty"),
+    failedSources: num("companyFailed"),
+    totalSources: m.totalSources ?? countEnabledCompanies(),
+    rawFetched: num("rawFetched"),
+    newInserted: num("newInserted"),
+    existingUpdated: num("existingUpdated"),
+    duplicateJobs: num("duplicatesRemoved"),
+    rejected: num("rejected"),
+    closedJobs: num("closedJobs"),
+    reconcileSkipped: num("reconcileSkipped"),
+  };
+}
+
+/**
  * Board-crawler outcomes → the legacy CompanyCrawlerCompanyOutcome vocabulary
  * used by the live-status blob (admin UI / API consumers).
  */
@@ -119,6 +240,11 @@ export async function runCompanyCareersCrawler(
   const keyword = options.keyword?.trim() || "software engineer";
   const startedAt = new Date();
   const startTime = Date.now();
+
+  // The mode must be explicit BEFORE any acquisition. Missing/undefined flag →
+  // DISCOVERY_BOARD_MODE (V2 is the default Company Careers crawler).
+  const execution = resolveCompanyCrawlExecution(keyword);
+  console.log(`[Company Crawler] Mode: ${execution.mode}`);
 
   // Reuse an admin pre-created run (RUNNING) or create a fresh one.
   const run =
@@ -174,6 +300,7 @@ export async function runCompanyCareersCrawler(
     triggeredBy,
     startedAt: crawlerRun.startedAt,
     totalCompanies: countEnabledCompanies(),
+    mode: execution.mode,
   });
 
   // Heartbeat the lock while a long crawl is in flight so a healthy run is
@@ -188,45 +315,29 @@ export async function runCompanyCareersCrawler(
 
   let errorMessage: string | null = null;
   try {
-    console.log(`[Company Crawler] Lock acquired (owner=${runId}). Starting shared pipeline sync...`);
+    console.log(`[Company Crawler] Lock acquired (owner=${runId}). Mode: ${execution.mode}`);
 
-    // MODE SWITCH: CAREERS_BOARD_CRAWLER_ENABLED=true runs the V2 ATS/source-
-    // driven board crawler; otherwise the legacy company-list pipeline runs.
-    // The two modes are mutually exclusive — never both in one run. Same lock,
-    // same CrawlerRun/live-status funnel, no new scheduler or infra.
-    const res = isBoardCrawlerEnabled()
-      ? await runBoardCrawl({ triggeredBy })
-      : await runSourceSync("careers", [keyword]);
+    // MODE DISPATCH: DISCOVERY_BOARD_MODE runs the V2 ATS/source-driven board
+    // crawler; LEGACY_COMPANY_MODE runs the original company-list pipeline
+    // (explicit opt-in only). The two modes are mutually exclusive — never
+    // both in one run. Same lock, same CrawlerRun/live-status funnel, no new
+    // scheduler or infra.
+    const res =
+      execution.executor === "runBoardCrawl"
+        ? await runBoardCrawl({ triggeredBy })
+        : await runSourceSync("careers", [execution.keyword]);
 
-    const m: Record<string, any> = res.metrics || {};
-
-    // Both modes surface the same telemetry shape; board mode reports through
-    // `boards*` counters + rate-limited, legacy via `company*` counters.
-    const isBoardMode = typeof m.boardsAttempted === "number";
-    const companyAttempted = isBoardMode
-      ? (m.boardsAttempted ?? 0)
-      : (m.companyAttempted ?? 0);
-    const companyFailed = isBoardMode
-      ? (m.boardsFailed ?? 0) + (m.boardsRateLimited ?? 0)
-      : (m.companyFailed ?? 0);
-    const companySuccess = isBoardMode
-      ? (m.boardsSuccess ?? 0) + (m.boardsEmpty ?? 0)
-      : (m.companySuccess ?? 0);
-    const companyEmpty = isBoardMode ? (m.boardsEmpty ?? 0) : (m.companyEmpty ?? 0);
-    const companyBackoff = isBoardMode
-      ? (m.boardsBackoffSkipped ?? 0)
-      : (m.companyBackoffSkipped ?? 0);
-    const companyPartial = isBoardMode ? (m.boardsPartial ?? 0) : (m.companyPartial ?? 0);
+    const s = summarizeCompanyCrawl(res, execution.mode);
 
     // Build the run-level per-source outcomes for the live status blob
     // (board mode maps V2 outcome codes into the legacy vocabulary).
     const companyOutcomes: Record<string, CompanyCrawlerCompanyRunInfo> = {};
-    const rawRunInfo = (m.companyRunInfo ?? {}) as Record<
+    const rawRunInfo = (res.metrics?.companyRunInfo ?? {}) as Record<
       string,
       { outcome?: unknown; reconciled?: boolean; closedJobs?: number; error?: string | null }
     >;
     for (const [id, info] of Object.entries(rawRunInfo)) {
-      if (isBoardMode) {
+      if (s.isBoardMode) {
         companyOutcomes[id] = {
           outcome: mapBoardOutcomeToCompanyOutcome(info.outcome as BoardCrawlOutcome),
           reconciled: Boolean(info.reconciled),
@@ -238,28 +349,25 @@ export async function runCompanyCareersCrawler(
       }
     }
 
-    const successfulSources = companySuccess + companyEmpty;
-    const failedSources = companyFailed;
-    const totalSources = countEnabledCompanies();
-    const newJobs = m.newInserted ?? 0;
-    const updatedJobs = m.existingUpdated ?? 0;
+    const newJobs = s.newInserted;
+    const updatedJobs = s.existingUpdated;
 
     // SUCCESS-with-0 is a valid outcome (all boards reachable but empty);
     // only a failed pipeline or all-attempted-failed run maps to FAILED.
     const status = deriveCompanyCrawlRunStatus({
       pipelineSuccess: res.success,
-      companyFailed,
-      companySuccess,
-      companyAttempted,
-      companyPartial,
+      companyFailed: s.failed,
+      companySuccess: s.success,
+      companyAttempted: s.attempted,
+      companyPartial: s.partial,
     });
 
     if (status === "FAILED" && !res.success) {
       errorMessage = res.error || "Pipeline sync failed";
     } else if (status === "FAILED") {
-      errorMessage = `All ${companyAttempted} attempted companies failed (${companyFailed} failed${companyPartial > 0 ? `, ${companyPartial} partial` : ""}). No trustworthy jobs fetched.`;
+      errorMessage = `All ${s.attempted} attempted ${s.isBoardMode ? "boards" : "companies"} failed (${s.failed} failed${s.partial > 0 ? `, ${s.partial} partial` : ""}). No trustworthy jobs fetched.`;
     } else if (status === "PARTIAL_SUCCESS") {
-      errorMessage = `${companyFailed} of ${companyAttempted} attempted companies failed to fetch.${companyPartial > 0 ? ` ${companyPartial} more returned incomplete boards.` : ""}`;
+      errorMessage = `${s.failed} of ${s.attempted} attempted ${s.isBoardMode ? "boards" : "companies"} failed to fetch.${s.partial > 0 ? ` ${s.partial} more returned incomplete boards.` : ""}`;
     }
 
     await finalizeRun(
@@ -268,33 +376,53 @@ export async function runCompanyCareersCrawler(
       Date.now() - startTime,
       {
         kickedOff: true,
-        jobsFetched: m.rawFetched ?? res.count ?? 0,
+        jobsFetched: s.rawFetched || res.count || 0,
         newJobs,
         updatedJobs,
-        duplicateJobs: m.duplicatesRemoved ?? 0,
-        rejectedJobs: m.rejected ?? 0,
-        skippedKnownJobs: m.existingUnchanged ?? 0,
-        successfulSources,
-        failedSources,
-        totalSources,
+        duplicateJobs: s.duplicateJobs,
+        rejectedJobs: s.rejected,
+        skippedKnownJobs: res.metrics?.existingUnchanged ?? 0,
+        successfulSources: s.successfulSources,
+        failedSources: s.failedSources,
+        totalSources: s.totalSources,
         error: errorMessage,
-        errorCount: failedSources,
+        errorCount: s.failedSources,
       }
     );
 
+    const scopeLabel = s.isBoardMode
+      ? `boards discovered=${s.boardsDiscovered} attempted=${s.attempted} success=${s.success} empty=${s.empty} partial=${s.partial} failed=${s.failed} rate-limited=${s.rateLimited} unsupported=${s.unsupported} fresh-skipped=${s.skippedFresh}`
+      : `companies success=${s.success} empty=${s.empty} failed=${s.failed} partial=${s.partial} (${s.backoffSkipped} backoff-skipped)`;
     console.log(
-      `[Company Crawler] Run ${runId} finished: status=${status}, rawFetched=${m.rawFetched ?? res.count}, new=${newJobs}, updated=${updatedJobs}, companies success=${successfulSources} failed=${failedSources} partial=${companyPartial} (${companyBackoff} backoff-skipped)`
+      `[Company Crawler] Run ${runId} finished: mode=${execution.mode} status=${status}, rawFetched=${s.rawFetched || res.count}, new=${newJobs}, updated=${updatedJobs}, ${scopeLabel}`
     );
+    if (s.isBoardMode) {
+      console.log(
+        `[Company Crawler] Board run scope: companies discovered=${s.discoveredCompanies}, reconciled=${rawRunInfo ? Object.values(rawRunInfo).filter((i) => i.reconciled).length : 0}, closed jobs=${s.closedJobs}, reconcile-skipped=${s.reconcileSkipped}, httpRequests=${res.metrics?.httpRequests ?? 0}, retries=${res.metrics?.retries ?? 0}`
+      );
+    }
 
     // Publish the terminal live status (admin poller flips to the durable DB
-    // report once the run is no longer RUNNING).
+    // report once the run is no longer RUNNING). Board mode overrides the
+    // transient 90-company placeholders with authoritative board metrics.
     await finalizeCompanyCrawlerLiveRun({
       status: status as Exclude<CompanyCrawlerRunStatus, "RUNNING">,
-      jobsFetched: m.rawFetched ?? res.count ?? 0,
+      mode: execution.mode,
+      jobsFetched: s.rawFetched || res.count || 0,
       newJobs,
       updatedJobs,
-      processedCompanies: companyAttempted,
-      failedCompanies: companyFailed,
+      processedCompanies: s.attempted,
+      failedCompanies: s.failedSources,
+      totalCompanies: s.totalSources,
+      boardsAttempted: s.attempted,
+      boardsSuccess: s.success,
+      boardsEmpty: s.empty,
+      boardsPartial: s.partial,
+      boardsFailed: s.failed + s.rateLimited,
+      boardsUnsupported: s.unsupported,
+      boardsSkippedFresh: s.skippedFresh,
+      boardsDiscovered: s.boardsDiscovered,
+      discoveredCompanies: s.discoveredCompanies,
       error: errorMessage,
       companyOutcomes,
     });
@@ -303,25 +431,25 @@ export async function runCompanyCareersCrawler(
       runId,
       status,
       triggeredBy,
-      m.rawFetched ?? res.count ?? 0,
+      s.rawFetched || res.count || 0,
       newJobs,
       updatedJobs,
-      successfulSources,
-      failedSources,
-      totalSources,
+      s.successfulSources,
+      s.failedSources,
+      s.totalSources,
       errorMessage,
       startTime,
       {
-        companyFailed,
-        companySuccess,
-        companyEmpty,
-        companyBackoffSkipped: companyBackoff,
-        companyPartial,
+        companyFailed: s.failed + s.rateLimited,
+        companySuccess: s.success,
+        companyEmpty: s.empty,
+        companyBackoffSkipped: s.backoffSkipped,
+        companyPartial: s.partial,
       }
     );
   } catch (err: any) {
     errorMessage = err?.message || "Company careers crawl crashed";
-    console.error(`[Company Crawler] Run ${runId} crashed:`, errorMessage);
+    console.error(`[Company Crawler] Run ${runId} crashed (mode=${execution.mode}):`, errorMessage);
     await finalizeRun(runId, "FAILED", Date.now() - startTime, {
       kickedOff: true,
       error: errorMessage,
@@ -329,11 +457,12 @@ export async function runCompanyCareersCrawler(
     });
     await finalizeCompanyCrawlerLiveRun({
       status: "FAILED",
+      mode: execution.mode,
       processedCompanies: 0,
       failedCompanies: 1,
       error: errorMessage,
     });
-    return buildResult(runId, "FAILED", triggeredBy, 0, 0, 0, 0, 1, countEnabledCompanies(), errorMessage, startTime);
+    return buildResult(runId, "FAILED", triggeredBy, 0, 0, 0, 0, 1, execution.mode === DISCOVERY_BOARD_MODE ? 0 : countEnabledCompanies(), errorMessage, startTime);
   } finally {
     clearInterval(heartbeat);
     await releaseCompanyCrawlerLock(runId);

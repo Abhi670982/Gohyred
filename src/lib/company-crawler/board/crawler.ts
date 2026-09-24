@@ -20,6 +20,7 @@ import { classifyCompanyError } from "../errors";
 import { discoverCareerBoards } from "./discovery";
 import {
   getCareerBoardsForCrawl,
+  retireCareerBoard,
   updateCareerBoardAfterRun,
   updateCareerBoardMeta,
 } from "./board-repo";
@@ -82,6 +83,8 @@ export function emptyMetrics(): BoardRunMetrics {
     boardsUnsupported: 0,
     boardsBackoffSkipped: 0,
     boardsSkippedFresh: 0,
+    discoveredCompanies: 0,
+    discoveredCompanyNames: new Set<string>(),
     rawFetched: 0,
     newInserted: 0,
     existingUpdated: 0,
@@ -165,6 +168,35 @@ function outcomeFromFetch(
   return { outcome: "EMPTY", errorMessage: null };
 }
 
+/**
+ * "Board identity does not exist" error family — a 404/410 from the provider
+ * means the seeded/registered boardId will never resolve again (renamed,
+ * deactivated, or never public). Every other failure class is transient and
+ * keeps the bounded retry/backoff path.
+ */
+export function isPermanentBoardNotFoundErrorMessage(
+  message: string | null | undefined
+): boolean {
+  return typeof message === "string" && /^HTTP (404|410)$/.test(message.trim());
+}
+
+/**
+ * Auto-retire decision for permanently invalid boards. Uses the PRE-increment
+ * consecutive failure count: the first permanent 404 stays on backoff (guards
+ * against one-off provider glitches/renames); a second consecutive 404
+ * retires the board so it stops being attempted forever.
+ */
+export function shouldRetireBoard(
+  outcome: BoardCrawlOutcome,
+  errorMessage: string | null | undefined,
+  consecutiveFailuresBeforeRun: number,
+  threshold = 2
+): boolean {
+  if (outcome !== "FAILED") return false;
+  if (!isPermanentBoardNotFoundErrorMessage(errorMessage)) return false;
+  return consecutiveFailuresBeforeRun + 1 >= threshold;
+}
+
 function bumpMetrics(metrics: BoardRunMetrics, outcome: BoardCrawlOutcome): void {
   if (outcome === "FULL_SUCCESS") metrics.boardsSuccess++;
   else if (outcome === "EMPTY") metrics.boardsEmpty++;
@@ -178,7 +210,7 @@ function boardKey(board: CareerBoardRow): string {
   return `${board.provider}/${board.boardId}`;
 }
 
-async function crawlOneBoard(
+export async function crawlOneBoard(
   board: CareerBoardRow,
   now: Date,
   metrics: BoardRunMetrics,
@@ -237,7 +269,14 @@ async function crawlOneBoard(
       lastError: errorMessage,
       consecutiveFailures: board.consecutiveFailures + 1,
     });
+    if (shouldRetireBoard(outcome, errorMessage, board.consecutiveFailures)) {
+      await retireCareerBoard(board.id, errorMessage);
+      console.error(`[Board Crawler] Retired ${key} — permanently invalid board (${errorMessage}); disabled.`);
+    }
     bumpMetrics(metrics, outcome);
+    if (outcome === "FAILED" || outcome === "RATE_LIMITED") {
+      console.error(`[Board Crawler] Fetch failed for ${key} (${board.boardUrl ?? "no boardUrl"}): ${errorMessage}`);
+    }
     metrics.companyRunInfo[key] = { outcome, reconciled: false, closedJobs: 0, error: errorMessage };
     return;
   }
@@ -261,6 +300,7 @@ async function crawlOneBoard(
       }
       seenHashes.add(write.dedupeHash);
       writes.push(write);
+      if (write.company) metrics.discoveredCompanyNames.add(write.company);
     } catch (err: any) {
       metrics.rejected++;
       console.warn(`[Board Crawler] Normalize failed for ${board.boardId}: ${err?.message}`);
@@ -410,6 +450,7 @@ export async function runBoardCrawl(options?: BoardCrawlOptions): Promise<BoardC
   metrics.durationMs = Date.now() - startedAt;
   metrics.httpRequests = counters.httpRequests;
   metrics.retries = counters.retries;
+  metrics.discoveredCompanies = metrics.discoveredCompanyNames.size;
 
   const fatal = metrics.boardsFailed + metrics.boardsRateLimited;
   const success = fatal === 0;
