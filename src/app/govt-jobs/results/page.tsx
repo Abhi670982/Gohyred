@@ -12,10 +12,13 @@ export const metadata: Metadata = {
 export const revalidate = 60;
 
 export default async function ResultsPage() {
+  const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+
   const { data: items } = await govPublicClient
     .from('job_postings')
     .select('*')
     .ilike('source_hash', 'Result-%')
+    .gte('created_at', thirtyDaysAgo)
     .order('created_at', { ascending: false });
 
   return (

@@ -2,8 +2,20 @@ import { Metadata } from 'next';
 import { Zap, Building2 } from 'lucide-react';
 import { createClient } from '@supabase/supabase-js';
 import { GovtJobsClient } from './jobs-client';
-import { extractGovtJobDates, isGovtJobExpired } from '@/lib/govt-jobs-utils';
+import { 
+  extractGovtJobDates, 
+  isGovtJobExpired, 
+  getGovtJobApplyUrl, 
+  getGovtJobNotificationUrl, 
+  getGovtJobOfficialUrl,
+  getGovtJobOrganization,
+  sanitizeGovData,
+  enrichGovtJob
+} from '@/lib/govt-jobs-utils';
 import { getRedisClient } from '@/lib/redis';
+
+import { cookies } from 'next/headers';
+import { GovtJobsLang } from '@/lib/govt-jobs-i18n';
 
 export const metadata: Metadata = {
   title: 'Government Jobs | Gohyred',
@@ -16,11 +28,15 @@ const supabaseUrl = process.env.NEXT_PUBLIC_GOV_SUPABASE_URL || '';
 const supabaseServiceKey = process.env.GOV_SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_GOV_SUPABASE_ANON_KEY || '';
 const supabase = createClient(supabaseUrl, supabaseServiceKey);
 
-const SSR_CACHE_KEY = 'govt_jobs:public:v4:ssr_initial_jobs';
+const SSR_CACHE_KEY = 'govt_jobs:public:v6:ssr_initial_jobs';
 const MEMORY_CACHE_TTL_MS = 30 * 60 * 1000; // 30 minutes in-memory
 let ssrMemoryCache: { timestamp: number; latestJobs: any[]; admissions: any[] } | null = null;
 
 export default async function GovtJobsPage() {
+  const cookieStore = await cookies();
+  const cookieLang = cookieStore.get('govt_jobs_lang')?.value;
+  const initialLang: GovtJobsLang = (cookieLang === 'hi' || cookieLang === 'en') ? (cookieLang as GovtJobsLang) : 'en';
+
   let initialLatestJobs: any[] = [];
   let initialAdmissions: any[] = [];
 
@@ -62,9 +78,16 @@ export default async function GovtJobsPage() {
           .select(`
             id, 
             title, 
+            slug,
             created_at, 
             application_start,
             application_end,
+            apply_url,
+            official_url,
+            notification_url,
+            total_vacancies,
+            fee,
+            eligibility,
             extracted_json,
             organizations (name, short_name, state),
             sources (name)
@@ -73,27 +96,13 @@ export default async function GovtJobsPage() {
           .order('created_at', { ascending: false })
           .limit(200);
 
-        const mapJob = (j: any) => {
-          const dates = extractGovtJobDates(j);
-          return {
-            id: j.id,
-            title: j.title,
-            created_at: j.created_at,
-            startDate: dates.startDate,
-            lastDate: dates.lastDate,
-            isExtended: dates.isExtended,
-            organizations: j.organizations,
-            sources: j.sources,
-          };
-        };
-
         initialLatestJobs = (jobs || [])
-          .filter((j: any) => j.sources?.name === 'Sarkari Result Latest Jobs' && !isGovtJobExpired(j))
-          .map(mapJob);
+          .filter((j: any) => j.sources?.name === 'Sarkari Result Latest Jobs')
+          .map(enrichGovtJob);
 
         initialAdmissions = (jobs || [])
-          .filter((j: any) => j.sources?.name === 'Sarkari Result Admission' && !isGovtJobExpired(j))
-          .map(mapJob);
+          .filter((j: any) => j.sources?.name === 'Sarkari Result Admission')
+          .map(enrichGovtJob);
 
         // Store in memory cache
         ssrMemoryCache = {
@@ -156,6 +165,7 @@ export default async function GovtJobsPage() {
           <GovtJobsClient 
             initialLatestJobs={initialLatestJobs}
             initialAdmissions={initialAdmissions}
+            initialLang={initialLang}
           />
         )}
       </main>

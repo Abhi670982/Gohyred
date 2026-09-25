@@ -49,6 +49,36 @@ async function cleanExpired() {
     }
   }
 
+  // 30-Day Retention Cleanup for Results and Admit Cards
+  const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+  console.log(`Cleaning up Results and Admit Cards older than 30 days (before ${thirtyDaysAgo})...`);
+
+  const { data: delResults, error: resDelErr } = await supabase
+    .from('job_postings')
+    .delete()
+    .ilike('source_hash', 'Result-%')
+    .lt('created_at', thirtyDaysAgo)
+    .select('id');
+
+  if (resDelErr) {
+    console.error('Error cleaning Results:', resDelErr);
+  } else if (delResults) {
+    console.log(`Deleted ${delResults.length} Results older than 30 days.`);
+  }
+
+  const { data: delAdmits, error: admDelErr } = await supabase
+    .from('job_postings')
+    .delete()
+    .ilike('source_hash', 'Admit Card-%')
+    .lt('created_at', thirtyDaysAgo)
+    .select('id');
+
+  if (admDelErr) {
+    console.error('Error cleaning Admit Cards:', admDelErr);
+  } else if (delAdmits) {
+    console.log(`Deleted ${delAdmits.length} Admit Cards older than 30 days.`);
+  }
+
   // Clear Redis Cache
   const redis = getRedisClient();
   if (redis) {

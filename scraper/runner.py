@@ -103,6 +103,16 @@ def run_all_sources():
                 supabase.table('job_postings').update(payload).eq('source_hash', job['source_hash']).execute()
                 updated_jobs_count += 1
 
+        # Auto-delete Results and Admit Cards older than 30 days
+        import datetime
+        thirty_days_ago = (datetime.datetime.utcnow() - datetime.timedelta(days=30)).isoformat()
+        try:
+            supabase.table('job_postings').delete().ilike('source_hash', 'Result-%').lt('created_at', thirty_days_ago).execute()
+            supabase.table('job_postings').delete().ilike('source_hash', 'Admit Card-%').lt('created_at', thirty_days_ago).execute()
+            logger.info("Cleaned up Results and Admit Cards older than 30 days.")
+        except Exception as cleanup_err:
+            logger.warning(f"Error during 30-day cleanup: {cleanup_err}")
+
         logger.info(f"Scraper Run Completed. Added {new_jobs_count} new jobs. Updated {updated_jobs_count} existing jobs.")
             
     except Exception as e:

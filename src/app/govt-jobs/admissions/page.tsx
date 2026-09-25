@@ -1,9 +1,12 @@
 import { Metadata } from 'next';
 import Link from 'next/link';
+import { cookies } from 'next/headers';
 import { Button } from '@/components/ui/button';
-import { ArrowLeft, GraduationCap, Calendar, Clock } from 'lucide-react';
+import { ArrowLeft, GraduationCap, Search } from 'lucide-react';
 import { govPublicClient } from '@/lib/supabase-gov/public';
-import { extractGovtJobDates, isGovtJobExpired } from '@/lib/govt-jobs-utils';
+import { enrichGovtJob, isGovtJobExpired } from '@/lib/govt-jobs-utils';
+import { GovtJobCard } from '@/components/govt-jobs/govt-job-card';
+import { GovtJobsLang } from '@/lib/govt-jobs-i18n';
 
 export const metadata: Metadata = {
   title: 'All Admissions | Gohyred',
@@ -13,33 +16,45 @@ export const metadata: Metadata = {
 export const revalidate = 60;
 
 export default async function AdmissionsPage() {
+  const cookieStore = await cookies();
+  const cookieLang = cookieStore.get('govt_jobs_lang')?.value;
+  const lang: GovtJobsLang = (cookieLang === 'hi' || cookieLang === 'en') ? (cookieLang as GovtJobsLang) : 'en';
+
   const { data: rawItems } = await govPublicClient
     .from('job_postings')
     .select(`
       id,
       title,
+      slug,
       created_at,
       application_start,
       application_end,
+      apply_url,
+      official_url,
+      notification_url,
+      total_vacancies,
+      fee,
+      eligibility,
       extracted_json,
+      organizations (name, short_name, state),
       sources (name)
     `)
     .eq('status', 'published')
-    .order('created_at', { ascending: false });
+    .order('created_at', { ascending: false })
+    .limit(100);
 
-  const items = (rawItems || []).filter(
-    (item: any) =>
-      item.sources?.name === 'Sarkari Result Admission' && !isGovtJobExpired(item)
-  );
+  const items = (rawItems || [])
+    .filter((item: any) => item.sources?.name === 'Sarkari Result Admission' && !isGovtJobExpired(item))
+    .map(enrichGovtJob);
 
   return (
     <div className="min-h-screen bg-background pb-20">
-      <div className="bg-primary/5 py-12 border-b border-border/40">
-        <div className="max-w-4xl mx-auto px-4 sm:px-6">
+      <div className="bg-primary/5 py-10 md:py-12 border-b border-border/40">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6">
           <Link href="/govt-jobs">
-            <Button variant="ghost" className="mb-6 -ml-4 text-muted-foreground hover:text-foreground">
+            <Button variant="ghost" className="mb-4 -ml-3 text-muted-foreground hover:text-foreground cursor-pointer">
               <ArrowLeft className="w-4 h-4 mr-2" />
-              Back to Home
+              {lang === 'hi' ? 'मुख्य पृष्ठ पर वापस जाएँ' : 'Back to Govt Jobs'}
             </Button>
           </Link>
           <div className="flex items-center gap-4">
@@ -47,50 +62,41 @@ export default async function AdmissionsPage() {
               <GraduationCap className="w-8 h-8 text-emerald-600 dark:text-emerald-400" />
             </div>
             <div>
-              <h1 className="text-3xl md:text-4xl font-extrabold text-foreground">All Admissions</h1>
-              <p className="text-sm text-muted-foreground mt-1">National entrance examinations, counselling & admissions</p>
+              <div className="flex items-center gap-3">
+                <h1 className="text-2xl md:text-4xl font-extrabold text-foreground">
+                  {lang === 'hi' ? 'सभी प्रवेश एवं काउंसलिंग' : 'All Admissions & Counselling'}
+                </h1>
+              </div>
+              <p className="text-sm text-muted-foreground mt-1">
+                {lang === 'hi'
+                  ? 'राष्ट्रीय प्रवेश परीक्षाएं, विश्वविद्यालय काउंसलिंग एवं दाखिला सूचना'
+                  : 'National entrance examinations, counselling & university admissions'}
+              </p>
             </div>
           </div>
         </div>
       </div>
 
-      <main className="max-w-4xl mx-auto px-4 sm:px-6 py-12">
-        <div className="bg-card border border-border rounded-2xl shadow-sm overflow-hidden">
-          <ul className="divide-y divide-border/50">
-            {items?.map((item: any) => {
-              const dates = extractGovtJobDates(item);
-              return (
-                <li key={item.id} className="group">
-                  <Link href={`/govt-jobs/${item.id}`} className="block p-5 hover:bg-accent/50 transition-colors">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <h3 className="text-base font-semibold text-foreground group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors flex-1">
-                        {item.title}
-                      </h3>
-                      <div className="flex items-center gap-2 text-xs shrink-0 flex-wrap">
-                        {dates.startDate && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20 font-medium">
-                            <Calendar className="w-3 h-3 text-emerald-500" />
-                            <span>Start: <span className="font-semibold text-foreground/90">{dates.startDate}</span></span>
-                          </span>
-                        )}
-                        {dates.lastDate && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-500/10 text-rose-700 dark:text-rose-400 border border-rose-500/20 font-medium">
-                            <Clock className="w-3 h-3 text-rose-500" />
-                            <span>Last: <span className="font-semibold text-foreground/90">{dates.lastDate}</span></span>
-                            {dates.isExtended && <span className="text-[10px] font-semibold text-amber-600 dark:text-amber-400 ml-1">(Ext.)</span>}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
-          {(!items || items.length === 0) && (
-            <p className="p-8 text-center text-muted-foreground">No active admissions found.</p>
-          )}
-        </div>
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-10">
+        {items.length === 0 ? (
+          <div className="p-12 text-center text-muted-foreground bg-card rounded-2xl border border-border/50 flex flex-col items-center justify-center gap-3">
+            <Search className="w-8 h-8 text-muted-foreground/60" />
+            <p className="font-medium text-foreground">
+              {lang === 'hi' ? 'कोई प्रवेश सूचना उपलब्ध नहीं है' : 'No active admissions found'}
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {items.map((job) => (
+              <GovtJobCard
+                key={job.id}
+                job={job}
+                jobType="admission"
+                lang={lang}
+              />
+            ))}
+          </div>
+        )}
       </main>
     </div>
   );

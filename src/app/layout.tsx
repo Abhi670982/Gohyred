@@ -111,28 +111,32 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" data-scroll-behavior="smooth" suppressHydrationWarning>
-      <head>
+      <head suppressHydrationWarning>
         {/* Google favicon API is lazy-loaded so only dns-prefetch needed. */}
         <link rel="dns-prefetch" href="https://www.google.com" />
-        {/* Schema.org WebSite & Organization structured data */}
-        <script
-          type="application/ld+json"
-          dangerouslySetInnerHTML={{
-            __html: JSON.stringify(websiteAndOrgJsonLd).replace(/</g, '\\u003c'),
-          }}
-        />
         {/* Google AdSense publisher script — native <script> in <head> is required
             for crawler verification. next/script with beforeInteractive in the App Router
             only emits a preload link + __next_s queue entry, NOT an actual <script src>
             in the initial HTML. Google's AdSense crawler cannot execute JS, so it must
             see the real <script> tag in the server-rendered HTML. */}
         <script
+          id="google-adsense"
           async
           src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-9271137770748399"
           crossOrigin="anonymous"
+          suppressHydrationWarning
         />
       </head>
       <body className={`${inter.variable} ${plusJakarta.variable} font-sans antialiased overflow-x-hidden`} suppressHydrationWarning>
+        {/* Schema.org WebSite & Organization structured data — placed in <body> to prevent third-party AdSense head script injections from conflicting with React hydration */}
+        <script
+          id="schema-org-structured-data"
+          type="application/ld+json"
+          suppressHydrationWarning
+          dangerouslySetInnerHTML={{
+            __html: JSON.stringify(websiteAndOrgJsonLd).replace(/</g, '\\u003c'),
+          }}
+        />
         {/* Global Dark Mode Background */}
         <div className="fixed inset-0 z-[-50] pointer-events-none hidden dark:block" style={{
           backgroundColor: '#000000'

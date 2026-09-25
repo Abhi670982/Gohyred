@@ -247,6 +247,23 @@ export async function POST(request: Request) {
       }
     }
 
+    // 2b. Automatically Delete Results & Admit Cards older than 30 days (Strict 30-day retention)
+    const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+
+    const { count: deletedResultsCount } = await supabaseAdmin
+      .from('job_postings')
+      .delete({ count: 'exact' })
+      .ilike('source_hash', 'Result-%')
+      .lt('created_at', thirtyDaysAgo);
+    totalDeleted += (deletedResultsCount || 0);
+
+    const { count: deletedAdmitCardsCount } = await supabaseAdmin
+      .from('job_postings')
+      .delete({ count: 'exact' })
+      .ilike('source_hash', 'Admit Card-%')
+      .lt('created_at', thirtyDaysAgo);
+    totalDeleted += (deletedAdmitCardsCount || 0);
+
     // 3. Crawl Sarkari Result
     const res = await fetch('https://www.sarkariresult.com/', {
       headers: {
