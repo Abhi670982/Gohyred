@@ -1,0 +1,18 @@
+# Database Connection
+# Local development default: mongodb://localhost:27017/jobfusion
+# FOR PRODUCTION: Configure a managed cloud database string (e.g. MongoDB Atlas) in your hosting dashboard.
+MONGODB_URI=mongodb+srv://sudhanshukr388_db_user:himanshu123456789@cluster0.dcbcfnb.mongodb.net/jobfusion?retryWrites=true&w=majority
+
+# Cloudinary Integration Keys (from test-signed-fetch.js)
+CLOUDINARY_CLOUD_NAME=dkfntwkrl
+CLOUDINARY_API_KEY=922823992164851
+CLOUDINARY_API_SECRET=IVLFUnvf6hFCvfXfeHJJT6sStdM
+
+# Clerk Authentication (Please paste your actual Clerk keys here)
+NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=pk_test_bW9kZXJuLXdlYXNlbC03NS5jbGVyay5hY2NvdW50cy5kZXYk
+CLERK_SECRET_KEY=sk_test_RsCq6qbkcXDcMkV1AbsDMOYkqEyoTV72rMWksOvf8Z
+
+# Admin Dashboard Access — Clerk User IDs allowed to view /admin/dashboard
+ADMIN_USER_IDS=user_3G2DncaXi12ZESHq8Q17OrEtDBz,user_3G2Dnh2KuI7DcWuppdcyj7SIXkv,user_3G2Dnnj4DtiaL2cOJWBwjdEU9MX,user_3FIr5gLCJTJJ330oP0NyXMkMMnQ,user_3FBQDRXx96eG18yFe0KLRGUIi3h,user_3F0HlETEngANaPmDcrNFSDjyNuN,user_3Et0DRI4QE7NevNtPqPrPUv1cfD
+
+# Database & Prisma

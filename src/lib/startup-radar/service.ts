@@ -85,13 +85,16 @@ async function buildPublicEntries(rows: Array<Record<string, any>>): Promise<Sta
 }
 
 export async function rebuildPublicDataset(): Promise<Startup[]> {
-  // Fetch verified startups, crawler-discovered startups, imported startups, or startups with verified registry locations
+  // Fetch verified startups, crawler-discovered startups, imported startups, or startups with verified registry locations (excluding soft-deleted)
   const startups = await prisma.startup.findMany({
     where: {
+      isDeleted: false,
       OR: [
         { verified: true },
         { dataSource: "crawler" },
         { dataSource: "imported" },
+        { dataSource: "discovery" },
+        { dataSource: "manual" },
         { locations: { some: { isRadarEligible: true } } },
       ],
     },
@@ -99,9 +102,10 @@ export async function rebuildPublicDataset(): Promise<Startup[]> {
     select: PUBLIC_STARTUP_SELECT,
   });
 
-  // If no verified startups, fallback to all startups
+  // If no verified startups, fallback to all non-deleted startups
   if (startups.length === 0) {
     const fallback = await prisma.startup.findMany({
+      where: { isDeleted: false },
       orderBy: { createdAt: "desc" },
       select: PUBLIC_STARTUP_SELECT,
     });

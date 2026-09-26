@@ -18,11 +18,12 @@ import {
   failEnrichment,
   succeedEnrichment,
   type EnrichmentCandidate,
+  type DiscoveredOffice,
 } from "./location-registry";
 import { AUTO_ENRICHMENT_MAX_ATTEMPTS } from "./admin-location-validation";
 import { discoverCompanyOffices } from "./website-discovery";
 import { invalidateStartupRadarCache } from "./cache";
-import { canonicalNcrCity, isRadarEligiblePrecision } from "./address";
+import { canonicalNcrCity, isRadarEligiblePrecision, parseAddressComponents } from "./address";
 import { classifyLocationPrecision } from "./address";
 import { getRedisClient } from "../redis";
 import { prisma } from "../prisma";
@@ -152,17 +153,9 @@ export async function enrichLocationForCompany(
     const discovery = await discoverCompanyOffices(name, website || null, careerSiteUrls || null);
 
     if (discovery.offices.length === 0) {
-      // ── Google Places fallback (primary enrichment source) ─────────────
-      // Called when website discovery yields no addresses. Google Places is
-      // the most reliable source for finding a company's physical office —
-      // it works even for JS-rendered or bot-protected websites.
-      // Only called when GOOGLE_PLACES_API_KEY is configured.
-      // HIGH confidence (≥80) → auto-stored and Radar-eligible if in NCR.
-      // MEDIUM confidence (60–79) → stored with lower confidence, flagged
-      //   for Admin Review via adminState=NEEDS_ADMIN_REVIEW, not auto-Radar.
       const startup = await prisma.startup.findUnique({
         where: { id: startupId },
-        select: { city: true },
+        select: { city: true, area: true, location: true },
       }).catch(() => null);
       const knownCity = startup?.city ?? city ?? null;
 
@@ -181,15 +174,8 @@ export async function enrichLocationForCompany(
           };
         } else {
           // MEDIUM confidence — store the location but flag for admin review
-          // so a human can confirm before the marker goes live.
           const office = googleCandidateToOffice(gPlace, knownCity);
-          // succeedEnrichment persists the location with isRadarEligible
-          // computed from precision + coords + NCR bounds — the confidence
-          // score doesn't override that gate, so MEDIUM results that pass
-          // all quality gates will still get markers; those that don't will
-          // remain stored but ineligible and surface in the admin queue.
           const summary = await succeedEnrichment(startupId, [office], discovery.website);
-          // Flag for admin review if still no marker (medium confidence + no eligible loc)
           if (summary.radarEligible === 0) {
             await prisma.startupLocationEnrichment
               .update({ where: { startupId }, data: { adminState: "NEEDS_ADMIN_REVIEW" } })
@@ -204,7 +190,36 @@ export async function enrichLocationForCompany(
         }
       }
 
-      // No Google Places result either — standard failure path
+      // ── Existing address fallback (Startup.area / Startup.location) ────
+      // If website discovery and Google Places return 0 offices, check if the
+      // startup record already carries a genuine physical address in area/location.
+      const existingArea = candidate.area ?? startup?.area;
+      const existingLocation = candidate.location ?? startup?.location;
+      const addressCandidate = existingArea || existingLocation;
+
+      if (addressCandidate) {
+        const parsed = parseAddressComponents(addressCandidate);
+        if (parsed && parsed.isStreetLevel) {
+          const office: DiscoveredOffice = {
+            streetAddress: parsed.streetAddress || addressCandidate,
+            address: addressCandidate,
+            city: parsed.city ?? knownCity,
+            region: parsed.region,
+            postalCode: parsed.postalCode,
+            country: parsed.country,
+            source: "IMPORTED",
+          };
+          const summary = await succeedEnrichment(startupId, [office], discovery.website);
+          return {
+            status: "success",
+            website: discovery.website,
+            locationsFound: summary.locationsStored,
+            radarEligible: summary.radarEligible,
+          };
+        }
+      }
+
+      // No Google Places or existing physical address either — standard failure path
       const detail = discovery.errors[discovery.errors.length - 1] || "No office address found.";
       await failEnrichment(startupId, "no_verified_address", detail);
       return { status: "failed", website: discovery.website, locationsFound: 0, radarEligible: 0 };
@@ -225,7 +240,48 @@ export async function enrichLocationForCompany(
   }
 }
 
+/**
+ * Enrich location for an individual startup on-demand (e.g. admin UI quick action).
+ */
+export async function enrichSingleStartup(startupId: string): Promise<EnrichCompanyResult & { details?: any }> {
+  const startup = await prisma.startup.findUnique({
+    where: { id: startupId },
+    select: { id: true, name: true, city: true, website: true, domain: true, area: true, location: true },
+  });
+
+  if (!startup) {
+    throw new Error(`Startup not found: ${startupId}`);
+  }
+
+  const { getCareerSiteUrlsByCompany } = await import("./location-registry");
+  const careerByStartup = await getCareerSiteUrlsByCompany([startup.name]);
+
+  const candidate: EnrichmentCandidate = {
+    startupId: startup.id,
+    name: startup.name,
+    city: startup.city,
+    website: startup.website || startup.domain,
+    careerSiteUrls: careerByStartup.get(startup.name) || [],
+    area: startup.area,
+    location: startup.location,
+  };
+
+  const result = await enrichLocationForCompany(candidate);
+  const updatedLocations = await prisma.startupLocation.findMany({
+    where: { startupId },
+    orderBy: { createdAt: "desc" },
+  });
+
+  return {
+    ...result,
+    details: {
+      locations: updatedLocations,
+    },
+  };
+}
+
 // ── Bounded mapLimit (mirrors website-discovery helper) ───────────────────
+
 
 async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
   const results: R[] = new Array(items.length);

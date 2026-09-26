@@ -95,9 +95,68 @@ export default function AdminStartupLocations() {
 
   const [toast, setToast] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
 
+  // ── Auto-enrichment modal state ──
+  const [enrichModalOpen, setEnrichModalOpen] = useState(false);
+  const [enrichBatchSize, setEnrichBatchSize] = useState(20);
+  const [enrichMaxCompanies, setEnrichMaxCompanies] = useState(20);
+  const [enrichDryRun, setEnrichDryRun] = useState(false);
+  const [enrichRunning, setEnrichRunning] = useState(false);
+  const [enrichResult, setEnrichResult] = useState<any>(null);
+
   const showToast = (kind: 'success' | 'error', text: string) => {
     setToast({ kind, text });
     setTimeout(() => setToast(null), 5000);
+  };
+
+  const handleRunEnrichment = async () => {
+    setEnrichRunning(true);
+    setEnrichResult(null);
+    try {
+      const res = await fetch('/api/admin/startup-locations/enrich', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          batchSize: enrichBatchSize,
+          maxCompanies: enrichMaxCompanies,
+          dryRun: enrichDryRun,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || 'Enrichment failed');
+      }
+      setEnrichResult(data.data);
+      showToast('success', data.message || 'Enrichment run finished');
+      if (!enrichDryRun) {
+        refresh();
+      }
+    } catch (err: any) {
+      showToast('error', err.message || 'Enrichment failed');
+    } finally {
+      setEnrichRunning(false);
+    }
+  };
+
+  const handleEnrichSingle = async (startupId: string) => {
+    setSaving(true);
+    try {
+      const res = await fetch('/api/admin/startup-locations/enrich', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ startupId }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || 'Auto-discovery could not find physical office.');
+      }
+      showToast('success', data.message || 'Startup location enriched successfully!');
+      refresh();
+      closeReview();
+    } catch (err: any) {
+      showToast('error', err.message || 'Auto-enrichment failed');
+    } finally {
+      setSaving(false);
+    }
   };
 
   // ── Search debounce ────────────────────────────────────────────────────
@@ -105,6 +164,7 @@ export default function AdminStartupLocations() {
     const t = setTimeout(() => setDebouncedSearch(search.trim()), 350);
     return () => clearTimeout(t);
   }, [search]);
+
 
   // ── Queue fetch ────────────────────────────────────────────────────────
   const fetchPage = useCallback(async (cursor: string | null) => {
@@ -288,14 +348,24 @@ export default function AdminStartupLocations() {
             Companies with no verified map marker. Enter a physical address or place a pin to add them to Startup Radar.
           </p>
         </div>
-        <button
-          onClick={refresh}
-          className="p-1.5 rounded-xl border border-border bg-card text-muted-foreground hover:text-foreground hover:bg-muted transition-all"
-          title="Refresh"
-        >
-          <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => setEnrichModalOpen(true)}
+            className="px-3 py-1.5 rounded-xl border border-indigo-500/30 bg-indigo-500/10 text-indigo-400 hover:bg-indigo-500/20 text-xs font-semibold flex items-center gap-1.5 transition-all shadow-sm"
+          >
+            <Navigation className="w-3.5 h-3.5 text-indigo-400" />
+            Auto-Enrich Queue
+          </button>
+          <button
+            onClick={refresh}
+            className="p-1.5 rounded-xl border border-border bg-card text-muted-foreground hover:text-foreground hover:bg-muted transition-all"
+            title="Refresh"
+          >
+            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+          </button>
+        </div>
       </div>
+
 
       {/* Controls */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 bg-card/60 border border-border/60 px-3 py-2 rounded-xl">
@@ -575,27 +645,40 @@ export default function AdminStartupLocations() {
 
               {/* Action footer */}
               <div className="px-5 py-3 border-t border-border/60 flex items-center justify-between gap-2 flex-shrink-0">
-                {/* Left: pin toggle */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    const next = !pinMode;
-                    setPinMode(next);
-                    if (!next) {
-                      setManualPin(null);
-                      setLatInput('');
-                      setLngInput('');
-                    }
-                  }}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all ${
-                    pinMode
-                      ? 'bg-indigo-500/20 text-indigo-300 border-indigo-500/40'
-                      : 'bg-transparent text-muted-foreground border-border hover:bg-muted hover:text-foreground'
-                  }`}
-                >
-                  <Navigation className="w-3.5 h-3.5" />
-                  {pinMode ? 'Hide map' : 'Place pin'}
-                </button>
+                {/* Left: pin toggle + auto-enrich */}
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = !pinMode;
+                      setPinMode(next);
+                      if (!next) {
+                        setManualPin(null);
+                        setLatInput('');
+                        setLngInput('');
+                      }
+                    }}
+                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all ${
+                      pinMode
+                        ? 'bg-indigo-500/20 text-indigo-300 border-indigo-500/40'
+                        : 'bg-transparent text-muted-foreground border-border hover:bg-muted hover:text-foreground'
+                    }`}
+                  >
+                    <Navigation className="w-3.5 h-3.5" />
+                    {pinMode ? 'Hide map' : 'Place pin'}
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => selected && handleEnrichSingle(selected.startupId)}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border border-indigo-500/30 bg-indigo-500/10 text-indigo-400 hover:bg-indigo-500/20 transition-all disabled:opacity-50"
+                    title="Attempt automated discovery and verification"
+                  >
+                    <Globe className="w-3.5 h-3.5" />
+                    Auto-Enrich
+                  </button>
+                </div>
 
                 {/* Right: cancel + primary action */}
                 <div className="flex items-center gap-2">
@@ -691,6 +774,164 @@ export default function AdminStartupLocations() {
           </div>
         )}
       </AnimatePresence>
+
+      {/* ── Auto-Enrichment Batch Modal ────────────────────────────────────── */}
+      <AnimatePresence>
+        {enrichModalOpen && (
+          <div className="fixed inset-0 z-[100001] flex items-center justify-center p-4 bg-background/80 backdrop-blur-md">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.96 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.96 }}
+              className="bg-card border border-border rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4 text-xs"
+            >
+              <div className="flex items-center justify-between border-b border-border/60 pb-3">
+                <div className="flex items-center gap-2 text-indigo-400">
+                  <Navigation className="w-5 h-5" />
+                  <h3 className="text-base font-bold text-foreground">Automated Location Enrichment</h3>
+                </div>
+                <button
+                  onClick={() => {
+                    setEnrichModalOpen(false);
+                    setEnrichResult(null);
+                  }}
+                  className="p-1 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <p className="text-xs text-muted-foreground">
+                Discovers official company websites, extracts physical office addresses via JSON-LD and contact pages, and resolves verified coordinates using the cached geocoder pipeline.
+              </p>
+
+              <div className="space-y-4">
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="text-[11px] uppercase tracking-wider text-muted-foreground font-semibold block mb-1">
+                      Batch Ingestion Limit
+                    </label>
+                    <select
+                      value={enrichMaxCompanies}
+                      onChange={(e) => setEnrichMaxCompanies(parseInt(e.target.value, 10))}
+                      disabled={enrichRunning}
+                      className="w-full px-3 py-2 rounded-lg bg-background border border-border text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary/50"
+                    >
+                      <option value={10}>10 Startups (Fast)</option>
+                      <option value={20}>20 Startups (Standard)</option>
+                      <option value={50}>50 Startups (Extended)</option>
+                      <option value={100}>100 Startups (Maximum)</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="text-[11px] uppercase tracking-wider text-muted-foreground font-semibold block mb-1">
+                      Execution Mode
+                    </label>
+                    <div className="flex items-center gap-2 h-9 px-3 rounded-lg bg-background border border-border">
+                      <input
+                        type="checkbox"
+                        id="enrich-dry-run-check"
+                        checked={enrichDryRun}
+                        onChange={(e) => setEnrichDryRun(e.target.checked)}
+                        disabled={enrichRunning}
+                        className="rounded border-border text-primary focus:ring-0"
+                      />
+                      <label htmlFor="enrich-dry-run-check" className="text-xs text-foreground font-medium cursor-pointer">
+                        Dry Run (Simulation)
+                      </label>
+                    </div>
+                  </div>
+                </div>
+
+                {enrichDryRun && (
+                  <p className="text-[11px] text-amber-400/90 bg-amber-500/10 border border-amber-500/20 rounded-lg p-2.5">
+                    <strong>Dry Run Enabled:</strong> Simulates website contact discovery without modifying database records or calling geocoders.
+                  </p>
+                )}
+
+                {enrichResult && (
+                  <div className="bg-background border border-border/80 rounded-xl p-4 space-y-3">
+                    <div className="flex items-center justify-between border-b border-border/60 pb-2">
+                      <span className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                        <CheckCircle className="w-4 h-4 text-emerald-400" />
+                        Enrichment Results ({enrichResult.dryRun ? 'Dry Run' : 'Completed'})
+                      </span>
+                      {enrichResult.durationMs && (
+                        <span className="text-[11px] font-mono text-muted-foreground">
+                          {enrichResult.durationMs}ms
+                        </span>
+                      )}
+                    </div>
+
+                    {enrichResult.dryRun ? (
+                      <div className="text-xs space-y-1">
+                        <p className="text-muted-foreground">Analyzed: <strong className="text-foreground">{enrichResult.analyzed}</strong> startups</p>
+                        <div className="max-h-40 overflow-y-auto space-y-1.5 pt-1">
+                          {enrichResult.rows?.map((r: any, idx: number) => (
+                            <div key={idx} className="bg-muted/40 p-2 rounded-lg text-[11px] flex items-center justify-between">
+                              <span className="font-semibold">{r.name}</span>
+                              <span className="text-muted-foreground">{r.officesFound} offices ({r.ncrCityOffices} NCR)</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-3 gap-2 text-xs">
+                        <div className="bg-muted/40 rounded-lg p-2.5 border border-border/40">
+                          <span className="text-[10px] text-muted-foreground block uppercase font-medium">Claimed</span>
+                          <span className="text-sm font-bold text-foreground font-mono">{enrichResult.claimed || 0}</span>
+                        </div>
+                        <div className="bg-muted/40 rounded-lg p-2.5 border border-border/40">
+                          <span className="text-[10px] text-muted-foreground block uppercase font-medium">Succeeded</span>
+                          <span className="text-sm font-bold text-emerald-400 font-mono">{enrichResult.succeeded || 0}</span>
+                        </div>
+                        <div className="bg-muted/40 rounded-lg p-2.5 border border-border/40">
+                          <span className="text-[10px] text-muted-foreground block uppercase font-medium">Radar Eligible</span>
+                          <span className="text-sm font-bold text-indigo-400 font-mono">{enrichResult.radarEligibleLocations || 0}</span>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <div className="flex justify-end gap-2 pt-3 border-t border-border/60">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEnrichModalOpen(false);
+                    setEnrichResult(null);
+                  }}
+                  disabled={enrichRunning}
+                  className="px-3.5 py-1.5 rounded-lg border border-border bg-card hover:bg-muted text-xs text-foreground font-medium"
+                >
+                  Close
+                </button>
+                <button
+                  type="button"
+                  onClick={handleRunEnrichment}
+                  disabled={enrichRunning}
+                  className="px-4 py-1.5 rounded-lg bg-primary hover:bg-primary/90 text-xs text-primary-foreground font-semibold flex items-center gap-1.5 shadow"
+                >
+                  {enrichRunning ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      Enriching Locations…
+                    </>
+                  ) : (
+                    <>
+                      <Navigation className="w-3.5 h-3.5" />
+                      {enrichDryRun ? 'Simulate Enrichment' : 'Run Location Enrichment'}
+                    </>
+                  )}
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
+

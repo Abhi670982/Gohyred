@@ -254,116 +254,123 @@ export default function StartupRadarClient({ initialStartups, initialViewMode = 
       setLoading(true);
     }
     setError(null);
-    try {
-      const params = new URLSearchParams();
-      params.set('mode', 'dataset');
 
-      // Check for stored ETag to allow 304 Not Modified (0 bytes egress)
-      // ISSUE 3 FIX: Only send ETag if usable cached dataset is actually present
-      let storedEtag: string | null = null;
-      let cachedDataAvailable = startups.length > 0;
+    async function executeFetch(background: boolean, bypass: boolean): Promise<void> {
       try {
-        if (!bypassEtag) {
-          storedEtag = localStorage.getItem(ETAG_KEY);
-          if (storedEtag && !cachedDataAvailable) {
-            const cachedRaw = localStorage.getItem(CACHE_KEY);
-            if (cachedRaw) {
-              const parsed = JSON.parse(cachedRaw);
-              if (Array.isArray(parsed?.data) && parsed.data.length > 0) {
-                cachedDataAvailable = true;
+        const params = new URLSearchParams();
+        params.set('mode', 'dataset');
+
+        // Check for stored ETag to allow 304 Not Modified (0 bytes egress)
+        // ISSUE 3 FIX: Only send ETag if usable cached dataset is actually present
+        let storedEtag: string | null = null;
+        let cachedDataAvailable = startups.length > 0;
+        try {
+          if (!bypass) {
+            storedEtag = localStorage.getItem(ETAG_KEY);
+            if (storedEtag && !cachedDataAvailable) {
+              const cachedRaw = localStorage.getItem(CACHE_KEY);
+              if (cachedRaw) {
+                const parsed = JSON.parse(cachedRaw);
+                if (Array.isArray(parsed?.data) && parsed.data.length > 0) {
+                  cachedDataAvailable = true;
+                }
               }
             }
           }
+        } catch {
+          // localStorage not accessible
         }
-      } catch {
-        // localStorage not accessible
-      }
 
-      const headers: Record<string, string> = {};
-      if (storedEtag && cachedDataAvailable) {
-        headers['If-None-Match'] = storedEtag;
-      }
+        const headers: Record<string, string> = {};
+        if (storedEtag && cachedDataAvailable) {
+          headers['If-None-Match'] = storedEtag;
+        }
 
-      const res = await fetch(`/api/map/startups?${params}`, {
-        signal: controller.signal,
-        headers,
-      });
+        const res = await fetch(`/api/map/startups?${params}`, {
+          signal: controller.signal,
+          headers,
+        });
 
-      if (controller.signal.aborted) return;
+        if (controller.signal.aborted) return;
 
-      // HTTP 304 Not Modified: Cache is 100% fresh!
-      // DO NOT call res.json() (body is empty). 0 bytes transferred.
-      if (res.status === 304) {
-        // ISSUE 3 FIX: Ensure we have data in state or localStorage; recover if cache was desynced
-        let hasData = startups.length > 0;
-        if (!hasData) {
-          try {
-            const cached = localStorage.getItem(CACHE_KEY);
-            if (cached) {
-              const parsed = JSON.parse(cached);
-              if (Array.isArray(parsed?.data) && parsed.data.length > 0) {
-                setStartups(parsed.data);
-                setTotalCount(parsed.totalCount || parsed.data.length);
-                hasData = true;
-              }
-            }
-          } catch {
-            // ignore
-          }
-
-          // If 304 was received but there is no usable local dataset, recover by requesting full dataset without ETag
+        // HTTP 304 Not Modified: Cache is 100% fresh!
+        // DO NOT call res.json() (body is empty). 0 bytes transferred.
+        if (res.status === 304) {
+          // ISSUE 3 FIX: Ensure we have data in state or localStorage; recover if cache was desynced
+          let hasData = startups.length > 0;
           if (!hasData) {
             try {
-              localStorage.removeItem(ETAG_KEY);
+              const cached = localStorage.getItem(CACHE_KEY);
+              if (cached) {
+                const parsed = JSON.parse(cached);
+                if (Array.isArray(parsed?.data) && parsed.data.length > 0) {
+                  setStartups(parsed.data);
+                  setTotalCount(parsed.totalCount || parsed.data.length);
+                  hasData = true;
+                }
+              }
             } catch {
               // ignore
             }
-            return fetchStartups(false, true);
+
+            // If 304 was received but there is no usable local dataset, recover by requesting full dataset without ETag
+            if (!hasData) {
+              try {
+                localStorage.removeItem(ETAG_KEY);
+              } catch {
+                // ignore
+              }
+              return executeFetch(false, true);
+            }
           }
+
+          setInitialLoaded(true);
+          return;
         }
 
-        setInitialLoaded(true);
-        return;
-      }
+        if (res.ok) {
+          const data: ApiResponse = await res.json();
+          if (controller.signal.aborted) return;
 
-      if (res.ok) {
-        const data: ApiResponse = await res.json();
-        if (controller.signal.aborted) return;
+          if (data.success && Array.isArray(data.data)) {
+            setStartups(data.data);
+            setTotalCount(data.pagination.totalCount);
+            setInitialLoaded(true);
 
-        if (data.success && Array.isArray(data.data)) {
-          setStartups(data.data);
-          setTotalCount(data.pagination.totalCount);
-          setInitialLoaded(true);
-
-          // Save fresh data & ETag in localStorage
-          const newEtag = res.headers.get('ETag');
-          try {
-            if (newEtag) {
-              localStorage.setItem(ETAG_KEY, newEtag);
+            // Save fresh data & ETag in localStorage
+            const newEtag = res.headers.get('ETag');
+            try {
+              if (newEtag) {
+                localStorage.setItem(ETAG_KEY, newEtag);
+              }
+              localStorage.setItem(CACHE_KEY, JSON.stringify({
+                data: data.data,
+                totalCount: data.pagination.totalCount,
+                timestamp: Date.now(),
+              }));
+            } catch {
+              // localStorage disabled / quota
             }
-            localStorage.setItem(CACHE_KEY, JSON.stringify({
-              data: data.data,
-              totalCount: data.pagination.totalCount,
-              timestamp: Date.now(),
-            }));
-          } catch {
-            // localStorage disabled / quota
+          } else {
+            if (!background && startups.length === 0) {
+              setError(data.error || 'Failed to load startups');
+            }
           }
         } else {
-          if (!isBackground && startups.length === 0) {
-            setError(data.error || 'Failed to load startups');
+          if (!background && startups.length === 0) {
+            setError('Failed to load startups');
           }
         }
-      } else {
-        if (!isBackground && startups.length === 0) {
-          setError('Failed to load startups');
+      } catch (err: any) {
+        if (err?.name === 'AbortError' || controller.signal.aborted) return;
+        if (!background && startups.length === 0) {
+          setError('Unable to load Startup Radar. Please try again.');
         }
       }
-    } catch (err: any) {
-      if (err?.name === 'AbortError' || controller.signal.aborted) return;
-      if (!isBackground && startups.length === 0) {
-        setError('Unable to load Startup Radar. Please try again.');
-      }
+    }
+
+    try {
+      await executeFetch(isBackground, bypassEtag);
     } finally {
       if (!controller.signal.aborted) {
         setLoading(false);
@@ -377,6 +384,17 @@ export default function StartupRadarClient({ initialStartups, initialViewMode = 
       setTotalCount(initialStartups.length);
       setInitialLoaded(true);
       setLoading(false);
+      try {
+        localStorage.setItem(CACHE_KEY, JSON.stringify({
+          data: initialStartups,
+          totalCount: initialStartups.length,
+          timestamp: Date.now(),
+        }));
+      } catch {
+        // ignore
+      }
+      // Revalidate in background to guarantee freshness
+      fetchStartups(true);
       return;
     }
 
