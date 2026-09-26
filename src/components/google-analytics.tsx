@@ -7,7 +7,7 @@ export default function ConditionalGoogleAnalytics() {
   const pathname = usePathname();
   
   // Do not load Google Analytics on admin routes
-  const isAdminRoute = pathname?.startsWith('/admin') || pathname?.startsWith('/api/admin');
+  const isAdminRoute = pathname?.startsWith('/admin-console') || pathname?.startsWith('/admin-mfa') || pathname?.startsWith('/api/admin');
   
   if (isAdminRoute) {
     return null;

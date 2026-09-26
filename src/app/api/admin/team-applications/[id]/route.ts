@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { verifyAdmin } from "@/lib/admin-auth";
+import { requireAdminWithMfa } from "@/lib/admin-auth";
 import { safeErrorResponse } from "@/lib/security";
 import {
   sanitizeText,
@@ -15,12 +15,10 @@ type Params = { params: Promise<{ id: string }> };
 
 // GET /api/admin/team-applications/[id]
 // Admin-only. Full detail for a single application (includes resume reference).
-export async function GET(_req: NextRequest, { params }: Params) {
+export async function GET(req: NextRequest, { params }: Params) {
   try {
-    const admin = await verifyAdmin();
-    if (!admin) {
-      return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
-    }
+    const { admin: admin, errorResponse } = await requireAdminWithMfa(req);
+    if (errorResponse) return errorResponse;
 
     const { id } = await params;
     const application = await prisma.teamApplication.findUnique({
@@ -64,10 +62,8 @@ export async function GET(_req: NextRequest, { params }: Params) {
 // The candidate's submitted data is immutable once stored.
 export async function PATCH(req: NextRequest, { params }: Params) {
   try {
-    const admin = await verifyAdmin();
-    if (!admin) {
-      return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
-    }
+    const { admin: admin, errorResponse } = await requireAdminWithMfa(req);
+    if (errorResponse) return errorResponse;
 
     const { id } = await params;
     const body = await req.json().catch(() => null);

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { verifyAdmin } from "@/lib/admin-auth";
+import { requireAdminWithMfa } from "@/lib/admin-auth";
 import { safeErrorResponse } from "@/lib/security";
 import cloudinary from "@/lib/cloudinary";
 import { TEAM_PHOTO_MIME_TYPES, TEAM_PHOTO_MAX_BYTES } from "@/lib/about-team-validation";
@@ -11,10 +11,8 @@ export const dynamic = "force-dynamic";
 // Pattern mirrors /api/admin/promotions/upload-logo.
 export async function POST(req: NextRequest) {
   try {
-    const admin = await verifyAdmin();
-    if (!admin) {
-      return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
-    }
+    const { admin: admin, errorResponse } = await requireAdminWithMfa(req);
+    if (errorResponse) return errorResponse;
 
     const formData = await req.formData();
     const file = formData.get("file") as File | null;

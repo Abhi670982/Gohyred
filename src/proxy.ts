@@ -72,7 +72,13 @@ const isProtectedRoute = createRouteMatcher([
   "/settings(.*)",
   "/onboarding(.*)",
   "/saved-jobs(.*)",
-  "/admin(.*)",
+  // Canonical admin UI namespace + the MFA challenge pages.
+  // NOTE: bare "/admin" is intentionally NOT protected: it has no route and
+  // falls through to a hard 404 (never redirects to MFA, never leaks that an
+  // admin area exists). Authorization happens in admin-console/layout.tsx and
+  // the /api/admin/* route handlers — never in this edge layer.
+  "/admin-console(.*)",
+  "/admin-mfa(.*)",
   "/test-upload(.*)",
   "/jobs/saved(.*)",
   "/resume/analyzer(.*)",

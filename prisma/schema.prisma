@@ -37,6 +37,8 @@ model User {
   userJobs             UserJob[]
   usages               UserUsage[]
   adminMfaSessions     AdminMfaSession[]
+  adminMfaCredential   AdminMfaCredential?
+  adminMfaRecoveryCodes AdminMfaRecoveryCode[]
 
   @@index([createdAt(sort: Desc)])
   @@index([role])
@@ -1128,6 +1130,56 @@ model AdminMfaSession {
   @@index([expiresAt])
   @@index([userId, revokedAt, expiresAt])
   @@map("admin_mfa_sessions")
+}
+
+// ─── Admin MFA Credential (TOTP authenticator enrollment) ─────────────────
+// One credential per admin. The TOTP secret is encrypted at rest with
+// AES-256-GCM using ADMIN_MFA_ENCRYPTION_KEY (32 bytes, base64/hex) — the
+// plaintext secret is never stored and never leaves the enrollment response.
+model AdminMfaCredential {
+  id               String    @id @default(uuid())
+  userId           String    @unique
+  /// AES-256-GCM encrypted base32 TOTP secret ("iv:tag:ciphertext" hex parts)
+  encryptedSecret  String
+  /// Algorithm parameters recorded for future migrations
+  algorithm        String    @default("SHA1")
+  digits           Int       @default(6)
+  periodSeconds    Int       @default(30)
+  skewTolerance    Int       @default(1)
+  /// Enrollment lifecycle: PENDING (awaiting first confirmed code), ACTIVE
+  pending          Boolean   @default(true)
+  /// Last successfully used TOTP counter (RFC 6238 §5.2 replay protection)
+  lastUsedCounter  Int?
+  /// Auditable lifecycle stamps
+  confirmedAt      DateTime?
+  disabledAt       DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  recoveryCodes    AdminMfaRecoveryCode[]
+
+  @@index([userId, pending])
+  @@map("admin_mfa_credentials")
+}
+
+// ─── Admin MFA Recovery Codes ──────────────────────────────────────────────
+// Single-use fallback codes generated at enrollment. Only the SHA-256 hash is
+// stored — a raw code is shown exactly once in the enrollment response and is
+// never persisted or logged.
+model AdminMfaRecoveryCode {
+  id          String    @id @default(uuid())
+  userId      String
+  /// SHA-256 hex of the raw recovery code
+  codeHash    String    @unique
+  usedAt      DateTime?
+  createdAt   DateTime  @default(now())
+
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  credential  AdminMfaCredential @relation(fields: [userId], references: [userId], onDelete: Cascade, map: "admin_mfa_recovery_codes_userId_fkey1")
+
+  @@index([userId, usedAt])
+  @@map("admin_mfa_recovery_codes")
 }
 
 // ─── Startup Radar ─────────────────────────────────────────────────────────

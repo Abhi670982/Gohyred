@@ -182,7 +182,7 @@ export default function AddJobPage() {
     <div className="space-y-6 max-w-4xl pb-16 animate-fade-in">
       {/* Back link */}
       <button
-        onClick={() => window.location.href = "/admin/jobs"}
+        onClick={() => window.location.href = "/admin-console/jobs"}
         className="flex items-center gap-1.5 text-xs text-[#a1a1aa] hover:text-[#f4f4f5] transition-colors group touch-auto"
       >
         <ArrowLeft className="w-4 h-4 group-hover:-translate-x-0.5 transition-transform" />
@@ -641,7 +641,7 @@ export default function AddJobPage() {
           <div className="flex items-center gap-3">
             <button
               type="button"
-              onClick={() => window.location.href = "/admin/jobs"}
+              onClick={() => window.location.href = "/admin-console/jobs"}
               disabled={loading}
               className="px-4 py-2.5 rounded-xl text-xs font-semibold border border-[#27272a] text-[#a1a1aa] hover:bg-[#27272a]/50 transition-all touch-auto"
             >

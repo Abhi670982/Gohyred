@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { verifyAdmin } from "@/lib/admin-auth";
+import { requireAdminWithMfa } from "@/lib/admin-auth";
 import { PromotionSlot } from "@prisma/client";
 
 export const dynamic = "force-dynamic";
@@ -19,10 +19,8 @@ const VALID_SLOTS: PromotionSlot[] = [
 // GET /api/admin/promotions - Fetch all promotion slots & their active/draft promotions
 export async function GET(req: NextRequest) {
   try {
-    const admin = await verifyAdmin();
-    if (!admin) {
-      return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
-    }
+    const { admin: admin, errorResponse } = await requireAdminWithMfa(req);
+    if (errorResponse) return errorResponse;
 
     // Single query with selective fields to minimize Supabase egress
     const promotions = await prisma.advertisingRequest.findMany({
@@ -130,10 +128,8 @@ function parseSafeDate(dateInput: any, fallbackDate: Date): Date {
 // POST /api/admin/promotions - Create a new promotion as DRAFT
 export async function POST(req: NextRequest) {
   try {
-    const admin = await verifyAdmin();
-    if (!admin) {
-      return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
-    }
+    const { admin: admin, errorResponse } = await requireAdminWithMfa(req);
+    if (errorResponse) return errorResponse;
 
     const body = await req.json();
     const {

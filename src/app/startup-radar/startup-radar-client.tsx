@@ -243,6 +243,12 @@ export default function StartupRadarClient({ initialStartups, initialViewMode = 
   const CACHE_KEY = 'jobfusion_startup_radar_v2';
   const ETAG_KEY = 'jobfusion_startup_radar_etag_v2';
 
+  // Latest-ref indirection so fetchStartups can re-invoke itself (304-recovery
+  // path below) without a self-referential useCallback, which the React
+  // Compiler lint rules reject. Behavior is unchanged: the ref always points
+  // at the newest fetchStartups instance (same deps) before anything calls it.
+  const fetchStartupsRef = useRef<(isBackground?: boolean, bypassEtag?: boolean) => Promise<void> | undefined>(undefined);
+
   const fetchStartups = useCallback(async (isBackground = false, bypassEtag = false) => {
     if (abortControllerRef.current) {
       abortControllerRef.current.abort();
@@ -318,7 +324,7 @@ export default function StartupRadarClient({ initialStartups, initialViewMode = 
             } catch {
               // ignore
             }
-            return fetchStartups(false, true);
+            return fetchStartupsRef.current?.(false, true);
           }
         }
 
@@ -370,6 +376,12 @@ export default function StartupRadarClient({ initialStartups, initialViewMode = 
       }
     }
   }, [startups.length]);
+
+  // Populate the latest-ref BEFORE the initial-fetch effect below so the
+  // recursion target is always ready (effects run in declaration order).
+  useEffect(() => {
+    fetchStartupsRef.current = fetchStartups;
+  }, [fetchStartups]);
 
   useEffect(() => {
     if (initialStartups && initialStartups.length > 0) {
