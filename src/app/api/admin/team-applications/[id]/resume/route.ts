@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { verifyAdmin } from "@/lib/admin-auth";
+import { requireAdminWithMfa } from "@/lib/admin-auth";
 import { safeErrorResponse } from "@/lib/security";
 import { isValidApplicationId, streamResumeResponse } from "@/lib/team-application-resume";
 
@@ -10,10 +10,8 @@ type Params = { params: Promise<{ id: string }> };
 
 export async function GET(req: NextRequest, { params }: Params) {
   try {
-    const admin = await verifyAdmin();
-    if (!admin) {
-      return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
-    }
+    const { admin: admin, errorResponse } = await requireAdminWithMfa(req);
+    if (errorResponse) return errorResponse;
 
     const { id } = await params;
     if (!isValidApplicationId(id)) {

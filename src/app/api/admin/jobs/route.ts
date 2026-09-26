@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { verifyAdmin } from "@/lib/admin-auth";
+import { requireAdminWithMfa } from "@/lib/admin-auth";
 import { safeErrorResponse } from "@/lib/security";
 import { prisma } from "@/lib/prisma";
 import { Prisma, Job, JobType, LocationType } from "@prisma/client";
@@ -56,10 +56,8 @@ function mapJob(job: any) {
 
 export async function GET(req: NextRequest) {
   try {
-    const admin = await verifyAdmin();
-    if (!admin) {
-      return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 403 });
-    }
+    const { admin: admin, errorResponse } = await requireAdminWithMfa(req);
+    if (errorResponse) return errorResponse;
 
     const { searchParams } = new URL(req.url);
     const query = searchParams.get("q") || "";
@@ -182,10 +180,8 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    const admin = await verifyAdmin();
-    if (!admin) {
-      return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 403 });
-    }
+    const { admin: admin, errorResponse } = await requireAdminWithMfa(req);
+    if (errorResponse) return errorResponse;
 
     const body = await req.json();
 

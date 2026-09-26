@@ -177,20 +177,20 @@ export default function AdminDashboard() {
   }
 
   const kpis = [
-    { title: "Total Users", icon: Users, data: stats?.totalUsers, href: "/admin/users", color: "text-blue-400" },
-    { title: "Active Users", icon: Eye, data: stats?.activeUsers, href: "/admin/users", color: "text-emerald-400" },
-    { title: "New Users Today", icon: Calendar, data: stats?.newUsersToday, href: "/admin/users", color: "text-indigo-400" },
-    { title: "Total Jobs", icon: Briefcase, data: stats?.totalJobs, href: "/admin/jobs", color: "text-violet-400" },
-    { title: "Premium Users", icon: Crown, data: stats?.premiumUsers, href: "/admin/users", color: "text-amber-400" },
-    { title: "Free Users", icon: Users, data: stats?.freeUsers, href: "/admin/users", color: "text-slate-400" },
-    { title: "Today's AI Requests", icon: Zap, data: stats?.todayAIRequests, href: "/admin/analytics", color: "text-blue-400" },
-    { title: "Total AI Requests", icon: Database, data: stats?.totalAIRequests, href: "/admin/analytics", color: "text-indigo-400" },
-    { title: "Resume Uploads", icon: FileText, data: stats?.resumeUploads, href: "/admin/resume-ai", color: "text-purple-400" },
-    { title: "Total Applications", icon: Send, data: stats?.totalApplications, href: "/admin/analytics", color: "text-pink-400" },
-    { title: "Saved Jobs", icon: Star, data: stats?.savedJobs, href: "/admin/analytics", color: "text-rose-400" },
-    { title: "Pending Reports", icon: AlertTriangle, data: stats?.pendingReports, href: "/admin/reports", color: "text-orange-400" },
-    { title: "Startup Submissions", icon: Building2, data: stats?.pendingStartupSubmissions, href: "/admin/startup-submissions", color: "text-amber-400" },
-    { title: "System Health", icon: Heart, data: stats?.systemHealth, href: "/admin/dashboard", color: "text-teal-400" },
+    { title: "Total Users", icon: Users, data: stats?.totalUsers, href: "/admin-console/users", color: "text-blue-400" },
+    { title: "Active Users", icon: Eye, data: stats?.activeUsers, href: "/admin-console/users", color: "text-emerald-400" },
+    { title: "New Users Today", icon: Calendar, data: stats?.newUsersToday, href: "/admin-console/users", color: "text-indigo-400" },
+    { title: "Total Jobs", icon: Briefcase, data: stats?.totalJobs, href: "/admin-console/jobs", color: "text-violet-400" },
+    { title: "Premium Users", icon: Crown, data: stats?.premiumUsers, href: "/admin-console/users", color: "text-amber-400" },
+    { title: "Free Users", icon: Users, data: stats?.freeUsers, href: "/admin-console/users", color: "text-slate-400" },
+    { title: "Today's AI Requests", icon: Zap, data: stats?.todayAIRequests, href: "/admin-console/analytics", color: "text-blue-400" },
+    { title: "Total AI Requests", icon: Database, data: stats?.totalAIRequests, href: "/admin-console/analytics", color: "text-indigo-400" },
+    { title: "Resume Uploads", icon: FileText, data: stats?.resumeUploads, href: "/admin-console/resume-ai", color: "text-purple-400" },
+    { title: "Total Applications", icon: Send, data: stats?.totalApplications, href: "/admin-console/analytics", color: "text-pink-400" },
+    { title: "Saved Jobs", icon: Star, data: stats?.savedJobs, href: "/admin-console/analytics", color: "text-rose-400" },
+    { title: "Pending Reports", icon: AlertTriangle, data: stats?.pendingReports, href: "/admin-console/reports", color: "text-orange-400" },
+    { title: "Startup Submissions", icon: Building2, data: stats?.pendingStartupSubmissions, href: "/admin-console/startup-submissions", color: "text-amber-400" },
+    { title: "System Health", icon: Heart, data: stats?.systemHealth, href: "/admin-console/dashboard", color: "text-teal-400" },
   ];
 
   return (
@@ -298,7 +298,7 @@ export default function AdminDashboard() {
                   <p className="text-xl font-bold text-[#f4f4f5] tabular-nums">₹{revenue.monthly.toLocaleString()}</p>
                 </div>
               </div>
-              <Link href="/admin/billing" className="text-xs font-semibold text-emerald-400 hover:text-emerald-300 flex items-center gap-1">
+              <Link href="/admin-console/billing" className="text-xs font-semibold text-emerald-400 hover:text-emerald-300 flex items-center gap-1">
                 View billing <ArrowRight className="w-3 h-3" />
               </Link>
             </div>
@@ -324,7 +324,7 @@ export default function AdminDashboard() {
             <h3 className="text-xs font-bold text-[#71717a] uppercase tracking-wider flex items-center gap-2">
               <Clock className="w-3.5 h-3.5 text-indigo-400" /> Recent Activity Feed
             </h3>
-            <Link href="/admin/activity-logs" className="text-[10px] font-bold text-indigo-400 hover:text-indigo-300 flex items-center gap-1">
+            <Link href="/admin-console/activity-logs" className="text-[10px] font-bold text-indigo-400 hover:text-indigo-300 flex items-center gap-1">
               View all logs <ArrowRight className="w-3 h-3" />
             </Link>
           </div>

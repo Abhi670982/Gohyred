@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { verifyAdmin } from "@/lib/admin-auth";
+import { requireAdminWithMfa } from "@/lib/admin-auth";
 import { safeErrorResponse } from "@/lib/security";
 import { prisma } from "@/lib/prisma";
 import { enqueueCrawlJob } from "@/lib/queue";
@@ -122,12 +122,10 @@ async function readDbSnapshotCached(): Promise<DbSnapshot> {
  * worker executes runCompanyCareersCrawler, which honors the distributed
  * lock — so an admin run never competes with the scheduled run.
  */
-export async function POST() {
+export async function POST(req: NextRequest) {
   try {
-    const adminUser = await verifyAdmin();
-    if (!adminUser) {
-      return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 403 });
-    }
+    const { admin: adminUser, errorResponse } = await requireAdminWithMfa(req);
+    if (errorResponse) return errorResponse;
 
     // Reclaim stale RUNNING careers runs from a crashed worker (lock-based).
     await reclaimStaleCompanyCrawlerRuns().catch(() => {});
@@ -222,12 +220,10 @@ export async function POST() {
  * telemetry (status, job count, error + category) comes from the existing
  * `companies` table, merged with the static 90-company registry.
  */
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
-    const adminUser = await verifyAdmin();
-    if (!adminUser) {
-      return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 403 });
-    }
+    const { admin: adminUser, errorResponse } = await requireAdminWithMfa(req);
+    if (errorResponse) return errorResponse;
 
     const snapshot = await readDbSnapshotCached();
     const live = await readLiveStatusCached();

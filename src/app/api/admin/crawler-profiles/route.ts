@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { verifyAdmin } from "@/lib/admin-auth";
+import { requireAdminWithMfa } from "@/lib/admin-auth";
 import { safeErrorResponse } from "@/lib/security";
 import {
   loadCrawlerProfiles,
@@ -29,12 +29,10 @@ function isValidProfile(p: unknown): p is CrawlerProfile {
  * GET /api/admin/crawler-profiles
  * List profiles with current/next-in-rotation markers.
  */
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
-    const adminUser = await verifyAdmin();
-    if (!adminUser) {
-      return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 403 });
-    }
+    const { admin: adminUser, errorResponse } = await requireAdminWithMfa(req);
+    if (errorResponse) return errorResponse;
 
     const stored = await loadCrawlerProfiles();
     const todays = await selectTodaysProfile().catch(() => null);
@@ -62,10 +60,8 @@ export async function GET() {
  */
 export async function POST(req: NextRequest) {
   try {
-    const adminUser = await verifyAdmin();
-    if (!adminUser) {
-      return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 403 });
-    }
+    const { admin: adminUser, errorResponse } = await requireAdminWithMfa(req);
+    if (errorResponse) return errorResponse;
 
     let body: { profiles?: unknown };
     try {
