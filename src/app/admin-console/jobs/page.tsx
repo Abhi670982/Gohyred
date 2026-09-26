@@ -172,7 +172,7 @@ export default function AdminJobs() {
           <p className="text-xs text-[#a1a1aa] mt-1">Review active unified vacancies, run scraper pipelines, or clean listings.</p>
         </div>
         <button
-          onClick={() => window.location.href = "/admin/jobs/add"}
+          onClick={() => window.location.href = "/admin-console/jobs/add"}
           className="flex items-center gap-1.5 px-4 py-2 bg-indigo-500 hover:bg-indigo-600 text-white text-xs font-bold rounded-xl shadow-md shadow-indigo-500/10 transition-all touch-auto"
         >
           <Plus className="w-4 h-4" />

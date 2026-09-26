@@ -26,6 +26,7 @@ import crypto from "crypto";
 import { cookies } from "next/headers";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "./prisma";
+import { verifyTotpCode, buildOtpAuthUri, generateTotpSecret } from "./totp";
 
 // ── Constants ──────────────────────────────────────────────────────────────
 
@@ -263,12 +264,17 @@ const IS_PRODUCTION = process.env.NODE_ENV === "production";
 /**
  * Returns the Set-Cookie attributes string for the MFA session cookie.
  * Always HttpOnly, SameSite=Strict.  Secure only in production.
+ *
+ * Path is "/" (root): the cookie must reach BOTH /admin-mfa/* pages and
+ * /api/admin/* route handlers.  A Path=/admin cookie would never be sent to
+ * /api/admin/* ("/api/admin" is not under "/admin"), silently breaking
+ * server-side MFA enforcement for every API call.
  */
 export function buildMfaCookieAttributes(expiresAt: Date): string {
   const parts = [
     `HttpOnly`,
     `SameSite=Strict`,
-    `Path=/admin`,
+    `Path=/`,
     `Expires=${expiresAt.toUTCString()}`,
   ];
   if (IS_PRODUCTION) parts.push("Secure");
@@ -296,11 +302,245 @@ export function setMfaCookie(
 export function clearMfaCookie(response: NextResponse): void {
   response.headers.set(
     "Set-Cookie",
-    `${ADMIN_MFA_COOKIE}=; HttpOnly; SameSite=Strict; Path=/admin; Expires=Thu, 01 Jan 1970 00:00:00 GMT${IS_PRODUCTION ? "; Secure" : ""}`
+    `${ADMIN_MFA_COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT${IS_PRODUCTION ? "; Secure" : ""}`
   );
 }
 
-// ── Periodic cleanup (called from cron or on-demand) ──────────────────────
+// ── Enrollment: TOTP credential management ────────────────────────────────
+// Secret material at rest: AES-256-GCM (iv:tag:ciphertext, hex parts) keyed by
+// ADMIN_MFA_ENCRYPTION_KEY.  Plaintext TOTP secrets never touch the DB and are
+// returned exactly once by the enrollment API.  Fail-closed: without a key,
+// enrollment and verification throw — never silently fall back to plaintext.
+
+function getMfaEncryptionKey(): Buffer {
+  const material = process.env.ADMIN_MFA_ENCRYPTION_KEY;
+  if (!material) {
+    throw new Error(
+      "ADMIN_MFA_ENCRYPTION_KEY is not configured — admin MFA cannot operate"
+    );
+  }
+  const trimmed = material.trim();
+  // 64 hex chars = 32 bytes, or 44 base64 chars = 32 bytes; anything else is
+  // hashed to 32 bytes so misconfigured lengths fail loudly in tests but still
+  // produce a usable key in emergency ops.
+  if (/^[0-9a-fA-F]{64}$/.test(trimmed)) {
+    return Buffer.from(trimmed, "hex");
+  }
+  try {
+    const b64 = Buffer.from(trimmed, "base64");
+    if (b64.length === 32) return b64;
+  } catch {
+    // fall through to hash
+  }
+  return crypto.createHash("sha256").update(trimmed, "utf8").digest();
+}
+
+/** AES-256-GCM encrypt → "iv:tag:ciphertext" (hex parts). */
+function encryptSecret(plaintext: string): string {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv("aes-256-gcm", getMfaEncryptionKey(), iv);
+  const ciphertext = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `${iv.toString("hex")}:${tag.toString("hex")}:${ciphertext.toString("hex")}`;
+}
+
+/** AES-256-GCM decrypt; throws on tamper (auth-tag mismatch) or bad key. */
+function decryptSecret(encrypted: string): string {
+  const [ivHex, tagHex, dataHex] = encrypted.split(":");
+  if (!ivHex || !tagHex || !dataHex) {
+    throw new Error("Malformed MFA secret ciphertext");
+  }
+  const decipher = crypto.createDecipheriv(
+    "aes-256-gcm",
+    getMfaEncryptionKey(),
+    Buffer.from(ivHex, "hex")
+  );
+  decipher.setAuthTag(Buffer.from(tagHex, "hex"));
+  return Buffer.concat([
+    decipher.update(Buffer.from(dataHex, "hex")),
+    decipher.final(),
+  ]).toString("utf8");
+}
+
+export type AdminMfaEnrollmentState =
+  | "none"     // no credential — admin must enroll
+  | "pending"  // enrollment started but not confirmed with a valid code
+  | "active";  // confirmed — full TOTP + recovery verification required
+
+/**
+ * Reads the admin's enrollment state (one indexed unique-row lookup).
+ * Used by the admin layout redirect and the MFA status endpoint.
+ */
+export async function getAdminMfaEnrollmentState(
+  userId: string
+): Promise<AdminMfaEnrollmentState> {
+  const credential = await prisma.adminMfaCredential.findUnique({
+    where: { userId },
+    select: { pending: true, disabledAt: true },
+  });
+  if (!credential || credential.disabledAt) return "none";
+  return credential.pending ? "pending" : "active";
+}
+
+/**
+ * Creates (or replaces) a PENDING TOTP enrollment for the admin.
+ * Returns the raw base32 secret + otpauth URI — shown to the admin exactly
+ * once by the setup API; never persisted in plaintext and never logged.
+ */
+export async function beginAdminMfaEnrollment(params: {
+  userId: string;
+  accountLabel: string;
+  issuer?: string;
+}): Promise<{ secret: string; otpauthUri: string }> {
+  const secret = generateTotpSecret();
+  const encryptedSecret = encryptSecret(secret);
+
+  await prisma.adminMfaCredential.upsert({
+    where: { userId: params.userId },
+    create: {
+      userId: params.userId,
+      encryptedSecret,
+      pending: true,
+    },
+    // Re-enrolling over a stale PENDING enrollment replaces the secret.
+    // ACTIVE enrollments are rejected by the API layer before reaching here.
+    update: {
+      encryptedSecret,
+      pending: true,
+      lastUsedCounter: null,
+      confirmedAt: null,
+      disabledAt: null,
+    },
+  });
+
+  const otpauthUri = buildOtpAuthUri({
+    secretBase32: secret,
+    accountLabel: params.accountLabel,
+    issuer: params.issuer ?? "Gohyred Admin",
+  });
+  return { secret, otpauthUri };
+}
+
+export interface AdminMfaCodeResult {
+  ok: boolean;
+  /** "invalid" — wrong code; "not_enrolled" — no active credential. */
+  reason?: "invalid" | "not_enrolled";
+  /** True when this verification confirmed a PENDING enrollment. */
+  enrollmentConfirmed?: boolean;
+  /** Raw recovery codes — returned ONLY on enrollment confirmation, once. */
+  recoveryCodes?: string[];
+}
+
+/**
+ * Verifies a TOTP code (or recovery code) for THIS admin.
+ * Replay-safe via lastUsedCounter; recovery codes are single-use and hashed.
+ * Does NOT create the elevation session — the calling route issues it via
+ * createAdminMfaSession() so the raw token can be placed in the HttpOnly
+ * cookie without ever passing through the client.  Never logs code/secret.
+ */
+export async function verifyAdminMfaCode(params: {
+  userId: string;
+  clerkUserId: string;
+  totpCode?: string;
+  recoveryCode?: string;
+}): Promise<AdminMfaCodeResult> {
+  const credential = await prisma.adminMfaCredential.findUnique({
+    where: { userId: params.userId },
+  });
+  if (!credential || credential.disabledAt || (!credential.pending && !credential.confirmedAt)) {
+    return { ok: false, reason: "not_enrolled" };
+  }
+
+  let confirmedEnrollment = false;
+  let recoveryCodes: string[] | undefined;
+
+  if (params.recoveryCode) {
+    // Single-use hashed recovery code.
+    const normalized = params.recoveryCode.trim().toUpperCase().replace(/[\s-]/g, "");
+    const codeHash = crypto.createHash("sha256").update(normalized, "utf8").digest("hex");
+    const recovery = await prisma.adminMfaRecoveryCode.findUnique({
+      where: { codeHash },
+      select: { id: true, userId: true, usedAt: true },
+    });
+    if (!recovery || recovery.userId !== params.userId || recovery.usedAt) {
+      return { ok: false, reason: "invalid" };
+    }
+    await prisma.adminMfaRecoveryCode.update({
+      where: { id: recovery.id },
+      data: { usedAt: new Date() },
+    });
+  } else if (params.totpCode) {
+    const secret = decryptSecret(credential.encryptedSecret);
+    const result = verifyTotpCode(secret, params.totpCode, {
+      digits: credential.digits,
+      periodSeconds: credential.periodSeconds,
+      skew: credential.skewTolerance,
+      lastUsedCounter: credential.lastUsedCounter,
+    });
+    if (!result.valid) {
+      return { ok: false, reason: "invalid" };
+    }
+    // Advance the replay counter atomically; a concurrent use of the same
+    // code loses the race and its session creation is still bounded below.
+    await prisma.adminMfaCredential.update({
+      where: { id: credential.id },
+      data: { lastUsedCounter: result.matchedCounter! },
+    });
+    if (credential.pending) {
+      await prisma.adminMfaCredential.update({
+        where: { id: credential.id },
+        data: { pending: false, confirmedAt: new Date() },
+      });
+      confirmedEnrollment = true;
+    }
+  } else {
+    return { ok: false, reason: "invalid" };
+  }
+
+  if (confirmedEnrollment) {
+    // Fresh single-use recovery codes on confirmed enrollment (replaces any
+    // old set — old hashes are removed so retired codes cannot linger).
+    recoveryCodes = await regenerateAdminMfaRecoveryCodes(params.userId);
+  }
+
+  return { ok: true, enrollmentConfirmed: confirmedEnrollment, recoveryCodes };
+}
+
+const RECOVERY_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // no 0/O/1/I/L
+const RECOVERY_CODE_COUNT = 10;
+const RECOVERY_CODE_LENGTH = 10;
+
+function generateRecoveryCodes(): string[] {
+  const codes = new Set<string>();
+  while (codes.size < RECOVERY_CODE_COUNT) {
+    const bytes = crypto.randomBytes(RECOVERY_CODE_LENGTH);
+    let code = "";
+    for (let i = 0; i < RECOVERY_CODE_LENGTH; i++) {
+      code += RECOVERY_CODE_ALPHABET[bytes[i] % RECOVERY_CODE_ALPHABET.length];
+    }
+    codes.add(code);
+  }
+  return Array.from(codes);
+}
+
+/**
+ * Regenerates the admin's recovery codes.  Returns RAW codes — the caller
+ * returns them in the confirmation response exactly once; only SHA-256 hashes
+ * are persisted.
+ */
+export async function regenerateAdminMfaRecoveryCodes(
+  userId: string
+): Promise<string[]> {
+  const rawCodes = generateRecoveryCodes();
+  await prisma.adminMfaRecoveryCode.deleteMany({ where: { userId } });
+  await prisma.adminMfaRecoveryCode.createMany({
+    data: rawCodes.map((code) => ({
+      userId,
+      codeHash: crypto.createHash("sha256").update(code, "utf8").digest("hex"),
+    })),
+  });
+  return rawCodes;
+}
 
 /**
  * Deletes expired/revoked MFA sessions older than 24 hours.

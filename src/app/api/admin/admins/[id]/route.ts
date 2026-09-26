@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { verifyAdmin } from "@/lib/admin-auth";
+import { requireAdminWithStepUp } from "@/lib/admin-auth";
 import { prisma } from "@/lib/prisma";
 import { logAdminAction } from "@/lib/audit-logger";
 import { User } from "@prisma/client";
@@ -28,10 +28,9 @@ export async function PATCH(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const admin = await verifyAdmin();
-    if (!admin) {
-      return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 403 });
-    }
+    const stepUp = await requireAdminWithStepUp(req);
+    if (stepUp.errorResponse) return stepUp.errorResponse;
+    const admin = stepUp.admin;
 
     const resolvedParams = await params;
     const adminId = resolvedParams.id;
@@ -96,10 +95,10 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const admin = await verifyAdmin();
-    if (!admin) {
-      return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 403 });
-    }
+    // High-risk action (demote admin): Layer 2 + 3 + step-up window.
+    const stepUp = await requireAdminWithStepUp(req);
+    if (stepUp.errorResponse) return stepUp.errorResponse;
+    const admin = stepUp.admin;
 
     const resolvedParams = await params;
     const adminId = resolvedParams.id;

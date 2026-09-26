@@ -42,7 +42,7 @@ export const ALLOWED_ADMIN_EMAILS = [
  * valid email in the allowlist. Does NOT check MFA elevation.
  *
  * Used by:
- *  - /admin/layout.tsx (combined with MFA check)
+ *  - /admin-console/layout.tsx (combined with MFA check)
  *  - /api/admin/* routes
  *  - requireAdminWithMfa() below
  *
@@ -173,7 +173,8 @@ export async function verifyAdmin() {
 export type AdminWithMfaResult =
   | {
       admin: NonNullable<Awaited<ReturnType<typeof verifyAdmin>>>;
-      mfaSession: { id: string; expiresAt: Date; lastActivityAt: Date; mfaMethod: string; createdAt: Date };
+      /** Null only when ADMIN_MFA_ENFORCEMENT=false skips elevation for an unenrolled admin. */
+      mfaSession: { id: string; expiresAt: Date; lastActivityAt: Date; mfaMethod: string; createdAt: Date } | null;
       errorResponse: null;
     }
   | { admin: null; mfaSession: null; errorResponse: NextResponse };
@@ -207,6 +208,17 @@ export async function requireAdminWithMfa(
         { status: 403 }
       ),
     };
+  }
+
+  // Staged rollout switch (fail-closed): when explicitly "false", admins who
+  // have not enrolled yet pass through, but ANY admin with a confirmed MFA
+  // credential must present a valid elevation session.  Never fail open for
+  // enrolled admins.
+  if (process.env.ADMIN_MFA_ENFORCEMENT === "false") {
+    const { getAdminMfaEnrollmentState } = await import("./admin-mfa");
+    if ((await getAdminMfaEnrollmentState(admin.id)) === "none") {
+      return { admin, mfaSession: null, errorResponse: null };
+    }
   }
 
   // Layer 3
@@ -280,6 +292,52 @@ export async function verifyAdminPageAccess(): Promise<AdminMfaPageResult> {
   return { admin, mfaVerified: true };
 }
 
+// ── MFA enrollment state for gating the admin layout ──────────────────────
+
+export type AdminMfaGateStatus =
+  /** Fully verified: admin + confirmed MFA credential + valid elevation. */
+  | { gate: "granted"; admin: NonNullable<Awaited<ReturnType<typeof verifyAdmin>>> }
+  /** Valid admin who must enroll (no confirmed credential). */
+  | { gate: "enroll"; admin: NonNullable<Awaited<ReturnType<typeof verifyAdmin>>> }
+  /** Enrolled (or enrollment pending) but elevation missing/expired/stale. */
+  | { gate: "verify"; admin: NonNullable<Awaited<ReturnType<typeof verifyAdmin>>>; reason: string }
+  /** Not an admin at all. */
+  | { gate: "denied" };
+
+/**
+ * Centralized server-side gate for admin pages (layout).
+ * Single chokepoint: /admin-console/* pages and every /api/admin/* route share the
+ * same elevation requirement, so an attacker cannot bypass the UI check by
+ * calling APIs directly (APIs call requireAdminWithMfa — same table).
+ */
+export async function getAdminMfaGateStatus(): Promise<AdminMfaGateStatus> {
+  const admin = await verifyAdmin();
+  if (!admin) {
+    return { gate: "denied" };
+  }
+
+  const { getAdminMfaEnrollmentState } = await import("./admin-mfa");
+  const enrollment = await getAdminMfaEnrollmentState(admin.id);
+  if (enrollment === "none") {
+    // Staged rollout switch (fail-closed): only when explicitly "false" may
+    // unenrolled admins skip MFA; enrolled/pending admins always gate.
+    if (process.env.ADMIN_MFA_ENFORCEMENT === "false") {
+      return { gate: "granted", admin };
+    }
+    return { gate: "enroll", admin };
+  }
+
+  const mfaResult = await verifyAdminMfaSessionFromCookies();
+  if (!mfaResult.valid) {
+    return { gate: "verify", admin, reason: mfaResult.reason };
+  }
+  if (mfaResult.session.userId !== admin.id) {
+    return { gate: "verify", admin, reason: "session_mismatch" };
+  }
+
+  return { gate: "granted", admin };
+}
+
 // ── Layer 4: Step-up for sensitive actions (Route Handlers) ───────────────
 
 export type StepUpResult =
@@ -300,7 +358,7 @@ export type StepUpResult =
  *  - POST /api/admin/settings     (change platform settings)
  *
  * If the step-up window has expired the client should redirect to
- * /admin/verify-mfa?stepup=1 to re-verify before retrying.
+ * /admin-mfa/verify?stepup=1 to re-verify before retrying.
  */
 export async function requireAdminWithStepUp(
   req: NextRequest

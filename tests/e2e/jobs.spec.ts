@@ -26,7 +26,11 @@ test.describe('Jobs', () => {
     const searchInput = page.getByPlaceholder('Role, title, or company...');
     await expect(searchInput).toBeEnabled();
     await searchInput.fill('developer');
-    await page.getByRole('button', { name: 'Search' }).click();
+    // Both a mobile and a desktop Search button exist, and after the input is
+    // filled a "Clear search" button mounts too — its accessible name contains
+    // "Search" as a substring, so exact matching is required to click only
+    // the real Search button.
+    await page.getByRole('button', { name: 'Search', exact: true }).click();
 
     // The card list re-renders after the search request completes.
     await expect(page.locator('.card-premium h3').first()).toBeVisible({ timeout: 30_000 });

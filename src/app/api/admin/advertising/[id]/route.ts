@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { verifyAdmin } from "@/lib/admin-auth";
+import { requireAdminWithMfa } from "@/lib/admin-auth";
 import { invalidateAdCache } from "@/lib/ad-cache";
 
 export const dynamic = "force-dynamic";
@@ -11,10 +11,8 @@ export async function PATCH(
 ) {
   const { id } = await params;
   try {
-    const admin = await verifyAdmin();
-    if (!admin) {
-      return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
-    }
+    const { admin: admin, errorResponse } = await requireAdminWithMfa(req);
+    if (errorResponse) return errorResponse;
 
     const body = await req.json();
     const { action, adminNotes } = body;

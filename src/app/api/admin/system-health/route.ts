@@ -1,16 +1,14 @@
-import { NextResponse } from "next/server";
-import { verifyAdmin } from "@/lib/admin-auth";
+import { NextRequest, NextResponse } from "next/server";
+import { requireAdminWithMfa } from "@/lib/admin-auth";
 import { prisma } from "@/lib/prisma";
 import { getGeminiApiKey } from "@/lib/gemini";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
-    const admin = await verifyAdmin();
-    if (!admin) {
-      return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 403 });
-    }
+    const { admin: admin, errorResponse } = await requireAdminWithMfa(req);
+    if (errorResponse) return errorResponse;
 
     const health: Record<string, { status: "healthy" | "warning" | "offline"; message: string }> = {};
 

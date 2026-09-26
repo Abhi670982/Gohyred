@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { verifyAdmin } from "@/lib/admin-auth";
+import { requireAdminWithMfa } from "@/lib/admin-auth";
 import cloudinary from "@/lib/cloudinary";
 
 export const dynamic = "force-dynamic";
@@ -10,10 +10,8 @@ const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5 MB
 // POST /api/admin/promotions/upload-logo
 export async function POST(req: NextRequest) {
   try {
-    const admin = await verifyAdmin();
-    if (!admin) {
-      return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
-    }
+    const { admin: admin, errorResponse } = await requireAdminWithMfa(req);
+    if (errorResponse) return errorResponse;
 
     const formData = await req.formData();
     const file = formData.get("file") as File | null;

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { verifyAdmin } from "@/lib/admin-auth";
+import { requireAdminWithMfa, requireAdminWithStepUp } from "@/lib/admin-auth";
 import { prisma } from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
 import { safeErrorResponse } from "@/lib/security";
@@ -23,10 +23,8 @@ function mapUser(u: any) {
 
 export async function GET(req: NextRequest) {
   try {
-    const adminUser = await verifyAdmin();
-    if (!adminUser) {
-      return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 403 });
-    }
+    const { admin: adminUser, errorResponse } = await requireAdminWithMfa(req);
+    if (errorResponse) return errorResponse;
 
     const { searchParams } = new URL(req.url);
     const search = searchParams.get("search");
@@ -55,10 +53,10 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    const adminUser = await verifyAdmin();
-    if (!adminUser) {
-      return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 403 });
-    }
+    // High-risk action (promote to admin): Layer 2 + 3 + step-up window.
+    const stepUp = await requireAdminWithStepUp(req);
+    if (stepUp.errorResponse) return stepUp.errorResponse;
+    const adminUser = stepUp.admin;
 
     const body = await req.json();
     const { email } = body;
