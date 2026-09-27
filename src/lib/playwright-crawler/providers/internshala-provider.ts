@@ -10,14 +10,24 @@ import type {
  * Internshala Playwright Provider
  *
  * Scrapes job/internship listings from internshala.com.
- * URL pattern: https://internshala.com/jobs/search?keyword={query}&location={location}&page={page}
  *
- * Actual DOM structure (verified via live testing):
- *   div.individual_internship.logged_out_jd_summary  — card container
- *     a[href*="/job/detail/"]  — title + link
+ * ROOT CAUSE (fixed): Internshala completely ignores query-string parameters
+ * like ?keyword=... or ?location=... — the site only honours keyword and
+ * location when they are embedded in the URL PATH as slugs:
+ *
+ *   Keyword only  : /internships/keywords-{keyword-slug}/
+ *   Keyword + loc : /internships/keywords-{keyword-slug}-in-{location-slug}/
+ *   Pagination    : /internships/keywords-{keyword-slug}-in-{location-slug}/page-{N}/
+ *
+ * The old code was sending ?keyword=... which Internshala silently ignored,
+ * causing the site to return its full unfiltered listing every time.
+ *
+ * DOM structure for listing cards:
+ *   div.individual_internship  — card container (works for both jobs & internships)
+ *     a[href*="/job/detail/"], a[href*="/internship/detail/"]  — title + link
  *     p.locations > span > a  — location
- *     div.row-1-item > span.desktop  — salary
- *     div.about_job > div.text  — description
+ *     div.row-1-item > span.desktop  — salary/stipend
+ *     div.about_job > div.text  — description snippet
  */
 export class InternshalaProvider extends BasePlaywrightProvider {
   readonly source = "internshala" as const;
@@ -26,13 +36,32 @@ export class InternshalaProvider extends BasePlaywrightProvider {
   readonly timeoutMs = 30000;
 
   protected buildPageUrl(params: ProviderFetchParams, pageNum: number): string {
-    const query = encodeURIComponent(params.query);
-    const loc = encodeURIComponent(params.location);
+    // Convert keyword to a URL-safe slug (spaces -> hyphens, lowercase)
+    const keywordSlug = params.query
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "");
+
+    // Build location slug only when a meaningful location is provided
+    const rawLocation = (params.location || "").trim();
+    const locationSlug = rawLocation
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "");
+
+    // Internshala recognises location as part of the path:
+    //   /internships/keywords-{kw}/                (no location)
+    //   /internships/keywords-{kw}-in-{loc}/       (with location)
+    const basePath = locationSlug
+      ? `/internships/keywords-${keywordSlug}-in-${locationSlug}/`
+      : `/internships/keywords-${keywordSlug}/`;
+
     if (pageNum === 1) {
-      return `https://internshala.com/jobs/search?keyword=${query}&location=${loc}`;
+      return `https://internshala.com${basePath}`;
     }
-    // Internshala uses path-based pagination: /jobs/page-N/
-    return `https://internshala.com/jobs/page-${pageNum}/?keyword=${query}&location=${loc}`;
+    // Internshala pagination: append page-N/ inside the base path
+    return `https://internshala.com${basePath}page-${pageNum}/`;
   }
 
   protected async fetchPage(
@@ -42,10 +71,10 @@ export class InternshalaProvider extends BasePlaywrightProvider {
   ): Promise<ProviderPageResult> {
     const jobs: NormalizedJob[] = [];
 
-    // Verified selector: actual Internshala job card containers
-    const jobCards = await page.$$(
-      "div.individual_internship.logged_out_jd_summary"
-    );
+    // Internshala uses div.individual_internship for both jobs and internships.
+    // The logged_out_jd_summary subclass may be absent on some pages, so we
+    // use the broader parent selector to maximise card coverage.
+    const jobCards = await page.$$("div.individual_internship");
 
     if (jobCards.length === 0) {
       return { jobs: [], hasNextPage: false, totalResultsOnPage: 0 };
@@ -53,10 +82,10 @@ export class InternshalaProvider extends BasePlaywrightProvider {
 
     for (const card of jobCards) {
       try {
-        // Title and job URL — both from the same anchor
+        // Title and job URL — anchor links to /job/detail/ or /internship/detail/
         const titleLink = await card
           .$eval(
-            'a[href*="/job/detail/"]',
+            'a[href*="/job/detail/"], a[href*="/internship/detail/"]',
             (el: any) => ({
               text: el.textContent?.trim() || "",
               href: el.getAttribute("href") || "",
@@ -69,7 +98,7 @@ export class InternshalaProvider extends BasePlaywrightProvider {
 
         if (!title) continue;
 
-        // Company name — extract from card's full text (2nd line after title)
+        // Company name — extract from card's full text (2nd non-empty line after title)
         const cardText = await card.innerText().catch(() => "");
         const lines = cardText
           .split("\n")
@@ -81,23 +110,23 @@ export class InternshalaProvider extends BasePlaywrightProvider {
 
         if (!company) continue;
 
-        // Location — from verified selector
+        // Location — from verified selector; fall back to params.location
         const location = await card
           .$eval(
-            "p.locations span a",
+            "p.locations span a, .location_link, #location_names",
             (el: any) => el.textContent?.trim() || null
           )
           .catch(() => null);
 
-        // Salary — from the desktop span
+        // Salary / Stipend — desktop label
         const salary = await card
           .$eval(
-            "div.row-1-item .desktop",
+            "div.row-1-item .desktop, .stipend, .salary",
             (el: any) => el.textContent?.trim() || null
           )
           .catch(() => null);
 
-        // Description — from about_job text
+        // Description snippet
         const description = await card
           .$eval(
             "div.about_job .text",
@@ -105,7 +134,7 @@ export class InternshalaProvider extends BasePlaywrightProvider {
           )
           .catch(() => "");
 
-        // Posted date — from detail-row-2 or status-success
+        // Posted date
         const postedDate = await card
           .$eval(
             "div.detail-row-2-container, div.status-success",
@@ -113,10 +142,10 @@ export class InternshalaProvider extends BasePlaywrightProvider {
           )
           .catch(() => null);
 
-        // External ID — extract from URL pattern /job/detail/...-at-...-XXXXXXXXXX
+        // External ID — extract numeric ID from URL tail
         let externalId: string | null = null;
         if (jobUrl) {
-          const match = jobUrl.match(/(\d{8,})$/);
+          const match = jobUrl.match(/(\d{6,})(?:\/|$)/);
           if (match) externalId = match[1];
         }
 
@@ -124,7 +153,6 @@ export class InternshalaProvider extends BasePlaywrightProvider {
           ? jobUrl
           : `https://internshala.com${jobUrl}`;
 
-        // Internshala is primarily internships
         const isInternship =
           title.toLowerCase().includes("intern") ||
           fullUrl.includes("/internship/");
@@ -132,7 +160,7 @@ export class InternshalaProvider extends BasePlaywrightProvider {
         jobs.push({
           title,
           company,
-          location,
+          location: location || params.location || null,
           description: description || `${title} at ${company}`,
           jobUrl: fullUrl,
           source: "internshala",
@@ -143,13 +171,13 @@ export class InternshalaProvider extends BasePlaywrightProvider {
           remoteType: this.isRemote(location, title),
         });
       } catch {
-        // Skip unparseable cards
+        // Skip unparseable cards silently
       }
     }
 
-    // Check for next page — Internshala uses a.next_page or pagination_block links
+    // Check for next page — Internshala uses a.next_page anchor
     const hasNextPage = await page
-      .$("a.next_page, a[href*='page-']")
+      .$("a.next_page")
       .then((el) => el !== null)
       .catch(() => false);
 
