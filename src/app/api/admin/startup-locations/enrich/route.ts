@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { verifyAdmin } from "@/lib/admin-auth";
+import { requireAdminWithMfa } from "@/lib/admin-auth";
 import { safeErrorResponse } from "@/lib/security";
 import {
   drainLocationEnrichment,
@@ -20,10 +20,8 @@ export const dynamic = "force-dynamic";
  */
 export async function POST(req: NextRequest) {
   try {
-    const admin = await verifyAdmin();
-    if (!admin) {
-      return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 403 });
-    }
+    const { admin, errorResponse } = await requireAdminWithMfa(req);
+    if (errorResponse) return errorResponse;
 
     let body: any = {};
     try {

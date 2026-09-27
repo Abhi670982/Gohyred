@@ -263,8 +263,8 @@ export async function syncStartupsFromJobBatch(
   const affectedNormalizedNames = startupCompanies.map(([, c]) => c.normalizedName);
 
   // Get all active jobs for these companies in one query
-  const { getActiveJobWhereClause } = await import("@/lib/job-freshness");
-  const activeJobClause = getActiveJobWhereClause();
+  const { getStartupRadarActiveJobWhereClause } = await import("@/lib/startup-radar/job-freshness");
+  const activeJobClause = getStartupRadarActiveJobWhereClause();
 
   const activeJobs = await prisma.job.findMany({
     where: {

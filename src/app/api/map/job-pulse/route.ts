@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getActiveJobWhereClause } from "@/lib/job-freshness";
+import { getStartupRadarActiveJobWhereClause } from "@/lib/startup-radar/job-freshness";
 
 export const dynamic = "force-dynamic";
 
@@ -12,6 +12,7 @@ const PULSE_TTL_MS = 5 * 60 * 1000;
  * GET /api/map/job-pulse
  *
  * Returns recent active jobs from Delhi NCR startups, sorted latest-first.
+ * Enforces the 21-day Startup Radar freshness requirement (FRESH-01).
  * Uses normalizedCompany for startup matching (indexed, no LIKE).
  * Light in-memory cache to avoid repeated heavy queries.
  */
@@ -59,7 +60,7 @@ export async function GET(req: NextRequest) {
     }
 
     // Get recent active jobs (limited to 300)
-    const activeJobClause = getActiveJobWhereClause();
+    const activeJobClause = getStartupRadarActiveJobWhereClause();
     const recentJobs = await prisma.job.findMany({
       where: activeJobClause,
       orderBy: { postedAtDate: { sort: "desc", nulls: "last" } },

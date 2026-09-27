@@ -1,14 +1,19 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getActiveJobWhereClause } from "@/lib/job-freshness";
+import { getStartupRadarActiveJobWhereClause } from "@/lib/startup-radar/job-freshness";
 import { isDelhiNcrRelevantJob } from "@/lib/startup-radar/job-location";
+import { normalizeCompanyName } from "@/lib/startup-radar/company-normalizer";
 
 export const dynamic = "force-dynamic";
+
+/** Hard safety limit to prevent unbounded memory allocation per company */
+const MAX_CANDIDATE_JOBS = 200;
 
 /**
  * GET /api/map/startups/[slug]/jobs
  *
- * Returns paginated active jobs for a specific startup filtered by Delhi NCR relevance.
+ * Returns paginated active jobs for a specific startup filtered by Delhi NCR relevance
+ * and the 21-day Startup Radar freshness requirement (FRESH-01).
  * Uses indexed normalizedCompany field for fast matching and shared isDelhiNcrRelevantJob classifier.
  */
 export async function GET(
@@ -41,12 +46,11 @@ export async function GET(
     }
 
     // Match against canonical normalized company, raw lowercase, and exact company name
-    const { normalizeCompanyName } = await import("@/lib/startup-radar/company-normalizer");
     const rawLower = startup.name.toLowerCase().trim();
     const normalizedCanonical = normalizeCompanyName(startup.name);
     const companyKeys = Array.from(new Set([rawLower, normalizedCanonical].filter(Boolean)));
 
-    const activeJobClause = getActiveJobWhereClause();
+    const activeJobClause = getStartupRadarActiveJobWhereClause();
     const where = {
       AND: [
         activeJobClause,
@@ -55,8 +59,6 @@ export async function GET(
             { normalizedCompany: { in: companyKeys } },
             { normalizedCompany: { equals: normalizedCanonical, mode: "insensitive" as const } },
             { company: { equals: startup.name.trim(), mode: "insensitive" as const } },
-            { company: { contains: startup.name.trim(), mode: "insensitive" as const } },
-            { company: { contains: normalizedCanonical, mode: "insensitive" as const } },
           ],
         },
       ],
@@ -65,6 +67,7 @@ export async function GET(
     const allCompanyJobs = await prisma.job.findMany({
       where,
       orderBy: { postedAtDate: { sort: "desc", nulls: "last" } },
+      take: MAX_CANDIDATE_JOBS,
       select: {
         id: true,
         title: true,
@@ -93,7 +96,6 @@ export async function GET(
         salaryMax: true,
         salaryCurrency: true,
         salaryPeriod: true,
-        description: true,
       },
     });
 

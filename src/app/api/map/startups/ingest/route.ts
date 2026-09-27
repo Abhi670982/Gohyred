@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { verifyAdmin } from "@/lib/admin-auth";
+import { requireAdminWithMfa } from "@/lib/admin-auth";
 import { ingestStartupsFromJobs } from "@/lib/startup-radar/startup-ingestion";
 
 export const dynamic = "force-dynamic";
@@ -10,14 +10,11 @@ export const dynamic = "force-dynamic";
  * Admin-only: Triggers startup ingestion from existing GoHyred job data.
  * Safe, non-destructive: does NOT modify existing jobs or startups.
  */
-export async function POST(_req: NextRequest) {
+export async function POST(req: NextRequest) {
   try {
-    const admin = await verifyAdmin();
-    if (!admin) {
-      return NextResponse.json(
-        { success: false, error: "Unauthorized" },
-        { status: 403 }
-      );
+    const { errorResponse } = await requireAdminWithMfa(req);
+    if (errorResponse) {
+      return errorResponse;
     }
 
     // ingestStartupsFromJobs invalidates the Startup Radar cache on success.
