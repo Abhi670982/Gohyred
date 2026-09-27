@@ -73,13 +73,19 @@ export async function POST(req: NextRequest) {
       },
     });
 
-    console.log(`[Cleanup Cron] Complete. Soft-expired ${softExpired.count} jobs (${MAX_JOB_AGE_DAYS}-day canonical rule). Hard-deleted ${deletedJobs.count} jobs and ${deletedUserJobs.count} user associations (30-day rule).`);
+    // Step 4: Prune expired/revoked admin MFA elevation sessions older than
+    // 24 hours (keeps admin_mfa_sessions lean; see src/lib/admin-mfa.ts).
+    const { pruneExpiredMfaSessions } = await import("@/lib/admin-mfa");
+    const prunedMfaSessions = await pruneExpiredMfaSessions();
+
+    console.log(`[Cleanup Cron] Complete. Soft-expired ${softExpired.count} jobs (${MAX_JOB_AGE_DAYS}-day canonical rule). Hard-deleted ${deletedJobs.count} jobs and ${deletedUserJobs.count} user associations (30-day rule). Pruned ${prunedMfaSessions} MFA sessions.`);
 
     return NextResponse.json({
       success: true,
       softExpiredCanonicalCount: softExpired.count,
       hardDeleted30DaysUserJobsCount: deletedUserJobs.count,
       hardDeleted30DaysJobsCount: deletedJobs.count,
+      prunedMfaSessions: prunedMfaSessions,
       executedAt: now.toISOString(),
     });
   } catch (error: any) {

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse, after } from "next/server";
-import { verifyAdmin } from "@/lib/admin-auth";
+import { requireAdminWithMfa } from "@/lib/admin-auth";
 import { safeErrorResponse } from "@/lib/security";
 import { prisma } from "@/lib/prisma";
 import { getActiveJobWhereClause } from "@/lib/job-freshness";
@@ -22,7 +22,7 @@ let cachedResponse: any = null;
 let cacheTimestamp = 0;
 const CACHE_TTL_MS = 10_000; // 10 seconds
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
     // Serve from cache if fresh (< 10s old) — avoids re-executing ~35 DB queries
     // on every 15-second poll. Cache is per-process (serverless), so stale
@@ -32,10 +32,8 @@ export async function GET() {
       return NextResponse.json(cachedResponse);
     }
 
-    const adminUser = await verifyAdmin();
-    if (!adminUser) {
-      return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 403 });
-    }
+    const { admin: adminUser, errorResponse } = await requireAdminWithMfa(req);
+    if (errorResponse) return errorResponse;
 
     const { startOfDay, endOfDay } = getTodayDateBounds();
 
@@ -457,10 +455,8 @@ export async function GET() {
  */
 export async function POST(req: NextRequest) {
   try {
-    const adminUser = await verifyAdmin();
-    if (!adminUser) {
-      return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 403 });
-    }
+    const { admin: adminUser, errorResponse } = await requireAdminWithMfa(req);
+    if (errorResponse) return errorResponse;
 
     let targetSource: string | null = null;
     try {

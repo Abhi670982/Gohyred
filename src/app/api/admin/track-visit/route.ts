@@ -16,6 +16,8 @@ export async function POST(req: NextRequest) {
     if (
       path.startsWith("/api/") ||
       path.startsWith("/_next/") ||
+      path.startsWith("/admin-console/") ||
+      path.startsWith("/admin-mfa/") ||
       path.startsWith("/admin/") ||
       path.includes("favicon")
     ) {

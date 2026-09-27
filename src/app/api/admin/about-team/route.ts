@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { verifyAdmin } from "@/lib/admin-auth";
+import { requireAdminWithMfa } from "@/lib/admin-auth";
 import { safeErrorResponse } from "@/lib/security";
 import { revalidateTeamCache } from "@/lib/about-team";
 import {
@@ -15,12 +15,10 @@ import {
 export const dynamic = "force-dynamic";
 
 // GET /api/admin/about-team — list all team members (admin view, includes inactive)
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
-    const admin = await verifyAdmin();
-    if (!admin) {
-      return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
-    }
+    const { admin: admin, errorResponse } = await requireAdminWithMfa(req);
+    if (errorResponse) return errorResponse;
 
     const members = await prisma.aboutTeamMember.findMany({
       orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
@@ -51,10 +49,8 @@ export async function GET() {
 // POST /api/admin/about-team — create a team member
 export async function POST(req: NextRequest) {
   try {
-    const admin = await verifyAdmin();
-    if (!admin) {
-      return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
-    }
+    const { admin: admin, errorResponse } = await requireAdminWithMfa(req);
+    if (errorResponse) return errorResponse;
 
     const body = await req.json().catch(() => null);
     if (!body || typeof body !== "object") {

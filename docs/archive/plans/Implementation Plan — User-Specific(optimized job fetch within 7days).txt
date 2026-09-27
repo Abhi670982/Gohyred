@@ -1,0 +1,1117 @@
+Implementation Plan — User-Specific Job Crawl Caching & 7-Day Retention
+1. Overview
+
+Optimize the existing job-fetching pipeline to reduce unnecessary crawling and improve response speed while keeping job results fresh and isolated per user.
+
+The system will use a user-specific crawl state to determine how much job data needs to be fetched.
+
+Expected behavior
+
+First successful job search by a user on a given day:
+
+Fetch jobs posted within the last 7 days
+        ↓
+Filter jobs using user's extracted skills
+        ↓
+Normalize + deduplicate jobs
+        ↓
+Store jobs in shared Job collection
+        ↓
+Create user-specific UserJob associations
+        ↓
+Update user's crawl state
+        ↓
+Return user's jobs sorted newest → oldest
+
+Subsequent searches by the same user on the same day:
+
+Check user's last successful crawl time
+        ↓
+Fetch only new/recent jobs since last crawl
+with a small overlap window
+        ↓
+Normalize + deduplicate
+        ↓
+Upsert jobs
+        ↓
+Create/update UserJob associations
+        ↓
+Update crawl state
+        ↓
+Load all user's valid jobs from last 7 days
+        ↓
+Sort newest → oldest
+
+Each user's crawl state must remain completely independent.
+
+2. Goals
+
+The implementation must:
+
+Reduce repeated full 7-day crawls.
+Keep job listings fresh.
+Store fetched jobs for reuse.
+Keep personalized job visibility isolated per user.
+Prevent duplicate jobs.
+Return jobs in newest-to-oldest order.
+Automatically remove or stop serving jobs older than 7 days.
+Handle multiple users independently.
+Avoid updating crawl state when crawling fails.
+Prevent duplicate crawls caused by simultaneous requests.
+3. Database Architecture
+
+Use three main collections/models for this feature.
+
+3.1 Job
+
+Store the actual normalized job information.
+
+Jobs themselves can be shared globally because the same real-world job may match multiple users.
+
+Example:
+
+interface Job {
+  _id: ObjectId;
+
+  externalJobId?: string;
+
+  source: string;
+  sourceJobId?: string;
+
+  title: string;
+  company: string;
+  location?: string;
+
+  description?: string;
+  requiredSkills?: string[];
+
+  applyUrl: string;
+
+  postedAt: Date;
+  fetchedAt: Date;
+
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+Do NOT use userId directly on the shared Job document for determining visibility.
+
+A single job can belong to multiple users through UserJob.
+
+3.2 UserJob
+
+Create a user-specific association between a user and a job.
+
+Example:
+
+interface UserJob {
+  _id: ObjectId;
+
+  userId: ObjectId;
+  jobId: ObjectId;
+
+  matchedSkills?: string[];
+  matchScore?: number;
+
+  discoveredAt: Date;
+
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+Create a unique compound index:
+
+{ userId: 1, jobId: 1 }
+
+with:
+
+unique: true
+
+This prevents the same job from being associated with the same user multiple times.
+
+Important security rule
+
+All job queries shown to a user must start from the authenticated user's UserJob records.
+
+Never return all records directly from the global Job collection.
+
+3.3 UserCrawlState
+
+Track crawling independently for every user.
+
+Example:
+
+interface UserCrawlState {
+  _id: ObjectId;
+
+  userId: ObjectId;
+
+  lastSuccessfulCrawlAt: Date | null;
+
+  crawlStatus?: "idle" | "running";
+
+  crawlStartedAt?: Date;
+
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+Create a unique index:
+
+{ userId: 1 }
+
+This ensures each user has only one crawl-state record.
+
+4. User Authentication
+
+The job-fetch API must require authentication.
+
+Example:
+
+GET /api/jobs
+
+The backend must identify the current user from the existing authentication system.
+
+For example:
+
+const userId = authenticatedUser.id;
+
+Never accept the user's ID directly from a frontend query parameter such as:
+
+/api/jobs?userId=123
+
+The user ID must come from the authenticated session/token.
+
+This prevents User A from requesting User B's cached job results.
+
+5. First Search of the Day Logic
+
+When a user opens the Find Jobs page or triggers job search:
+
+const crawlState = await UserCrawlState.findOne({
+  userId
+});
+
+Determine whether the user has completed a successful crawl during the current calendar day.
+
+Use a consistent timezone strategy.
+
+Prefer either:
+
+UTC day boundaries
+
+or a timezone explicitly stored for the user.
+
+Do not rely blindly on the server's local timezone.
+
+If:
+
+crawlState does not exist
+
+OR:
+
+lastSuccessfulCrawlAt is not today
+
+then treat the request as the user's first search of the day.
+
+Set:
+
+crawlFrom = now - 7 days
+
+Run the crawler:
+
+fetch jobs posted after crawlFrom
+
+Then:
+
+Crawler
+   ↓
+Normalize jobs
+   ↓
+Validate postedAt
+   ↓
+Skill/domain relevance filtering
+   ↓
+Deduplicate
+   ↓
+Upsert Job
+   ↓
+Upsert UserJob
+
+After the crawl completes successfully:
+
+lastSuccessfulCrawlAt = new Date();
+
+5.1 Freshness-First Progressive Crawl Strategy
+
+The objective of the user's first successful crawl of the day is not simply to fetch every available job from the previous seven days. Instead, the crawler should prioritize the newest job postings and progressively expand the search window only when additional relevant jobs are required.
+
+This approach ensures users receive the freshest opportunities first while reducing unnecessary crawling of older postings.
+
+Guiding Principle
+
+The crawler should always attempt to satisfy the user's job search using the most recent postings before expanding into older time periods.
+
+The search order should therefore be:
+
+Last 24 Hours
+      │
+      ▼
+Day 2 (24–48 Hours)
+      │
+      ▼
+Day 3 (48–72 Hours)
+      │
+      ▼
+Day 4 (72–96 Hours)
+      │
+      ▼
+Day 5 (96–120 Hours)
+      │
+      ▼
+Day 6 (120–144 Hours)
+      │
+      ▼
+Day 7 (144–168 Hours)
+
+Instead of immediately crawling the entire seven-day window, the pipeline should progressively search each daily window while continuously evaluating how many relevant jobs have already been collected.
+
+Progressive Crawl Algorithm
+
+For the first successful crawl of the day, the pipeline should execute the following process:
+
+Start First Crawl
+       │
+       ▼
+Fetch jobs posted within Last 24 Hours
+       │
+       ▼
+Normalize Jobs
+       │
+       ▼
+Validate postedAt
+       │
+       ▼
+Skill & Domain Matching
+       │
+       ▼
+Relevance Scoring
+       │
+       ▼
+Persist Relevant Jobs
+       │
+       ▼
+Enough Relevant Jobs?
+       │
+       ├──── Yes ─────► Stop Expanding
+       │
+       └──── No
+              │
+              ▼
+Expand to Day 2
+              │
+              ▼
+Repeat Processing Pipeline
+              │
+              ▼
+Expand to Day 3
+              │
+              ▼
+...
+              │
+              ▼
+Continue Until Day 7
+
+Every newly expanded window must pass through the complete normalization, validation, relevance filtering, deduplication, and persistence pipeline before additional expansion occurs.
+
+Daily Crawl Windows
+
+The crawler should evaluate each time window independently.
+
+Stage	Crawl Window
+Stage 1	Last 24 Hours
+Stage 2	24–48 Hours
+Stage 3	48–72 Hours
+Stage 4	72–96 Hours
+Stage 5	96–120 Hours
+Stage 6	120–144 Hours
+Stage 7	144–168 Hours
+
+Each stage should only process jobs whose postedAt timestamp falls within its corresponding window.
+
+This prevents repeatedly reprocessing the same historical jobs during the progressive expansion.
+
+Processing Pipeline for Every Window
+
+Every daily window should execute the exact same processing pipeline.
+
+Fetch Jobs
+      │
+      ▼
+Normalize
+      │
+      ▼
+Validate postedAt
+      │
+      ▼
+Domain Classification
+      │
+      ▼
+Skill Matching
+      │
+      ▼
+Relevance Scoring
+      │
+      ▼
+Remove Irrelevant Jobs
+      │
+      ▼
+Deduplicate
+      │
+      ▼
+Upsert Job
+      │
+      ▼
+Upsert UserJob
+
+This guarantees consistent quality regardless of which daily window produced the job.
+
+Early Termination
+
+The crawler is not required to process all seven daily windows.
+
+Instead, it should stop expanding when one of the following conditions is satisfied:
+
+A configurable minimum number of relevant jobs has been collected.
+All seven daily windows have been processed.
+External job sources report no additional jobs.
+Crawl limits such as request budgets, execution time, or API quotas have been reached.
+
+For example:
+
+Last 24 Hours
+       │
+       ▼
+18 Relevant Jobs
+
+↓
+
+Day 2
+
+↓
+
+14 Relevant Jobs
+
+↓
+
+Total = 32
+
+↓
+
+Target = 30
+
+↓
+
+Stop Crawling
+
+Once the configured target has been reached, searching older postings provides diminishing value and unnecessarily increases crawl time.
+
+Configurable Crawl Target
+
+The minimum number of relevant jobs required before stopping should be configurable rather than hardcoded.
+
+Example:
+
+MIN_RELEVANT_JOB_TARGET = 30;
+
+or
+
+MIN_RELEVANT_JOB_TARGET = 50;
+
+The crawler should continue expanding into older daily windows until either:
+
+relevantJobs >= MIN_RELEVANT_JOB_TARGET, or
+the complete seven-day search window has been exhausted.
+Integration with Existing Architecture
+
+This progressive crawl strategy only changes how the first crawl determines its search boundaries.
+
+The remainder of the architecture remains unchanged.
+
+For every relevant job discovered during each expansion stage, the system should continue to:
+
+Normalize the job.
+Validate the posting date.
+Apply domain classification and skill matching.
+Remove irrelevant jobs.
+Deduplicate using the global Job collection.
+Upsert the Job document.
+Upsert the corresponding UserJob association.
+Continue expanding only if additional relevant jobs are required.
+
+After the crawl finishes successfully, lastSuccessfulCrawlAt should be updated exactly as described in the following sections.
+
+Small changes to existing sections
+
+To keep the implementation consistent, I'd also make these two small edits elsewhere in your plan:
+
+Section 5 (First Search of the Day Logic)
+
+Replace:
+
+Set:
+
+crawlFrom = now - 7 days
+
+with:
+
+Initialize the crawl using the Freshness-First Progressive Crawl Strategy described in Section 5.1. The crawler should begin with the last 24 hours and progressively expand through each daily window until either sufficient relevant jobs have been collected or the complete seven-day window has been processed.
+
+Section 16 (Recommended API Flow)
+
+Replace:
+
+First today
+       │
+Last 7 days
+
+with:
+
+First today
+       │
+Freshness-First Progressive Crawl
+(24h → Day 2 → Day 3 → ... → Day 7)
+
+This integrates the new behavior cleanly into your existing implementation plan without requiring changes to the rest of the architecture.
+
+
+6. Subsequent Search on the Same Day
+
+If:
+
+lastSuccessfulCrawlAt is today
+
+do not crawl the full previous 7 days again.
+
+Use incremental crawling.
+
+Recommended:
+
+crawlFrom =
+lastSuccessfulCrawlAt - overlapWindow
+
+For example:
+
+overlapWindow = 1 hour
+
+Example:
+
+First crawl:
+
+10:00 AM
+
+Second search:
+
+6:00 PM
+
+Next crawl window:
+
+9:00 AM → 6:00 PM
+
+The overlap helps catch jobs that were posted earlier but indexed or returned by the source later.
+
+Deduplication ensures the overlap does not create duplicate jobs.
+
+If the existing crawler APIs cannot reliably support an arbitrary crawlFrom timestamp, use the simpler fallback:
+
+crawlFrom = now - 24 hours
+
+Therefore:
+
+if (firstSearchToday) {
+  crawlFrom = sevenDaysAgo;
+} else {
+  crawlFrom = supportsIncrementalCrawl
+    ? lastSuccessfulCrawlAt - overlapWindow
+    : twentyFourHoursAgo;
+}
+7. Job Crawling Pipeline
+
+Update the existing pipeline so it accepts a crawl window.
+
+Example:
+
+fetchJobs({
+  skills,
+  crawlFrom,
+  crawlTo: new Date()
+});
+
+Each adapter should receive the date boundary where possible.
+
+Example:
+
+Pipeline
+    │
+    ├── CareersAdapter
+    ├── LinkedInAdapter
+    ├── IndeedAdapter
+    ├── InternshalaAdapter
+    └── Other Sources
+
+Adapters should return normalized jobs.
+
+Example:
+
+interface NormalizedJob {
+  externalJobId?: string;
+  source: string;
+  title: string;
+  company: string;
+  location?: string;
+  description?: string;
+  applyUrl: string;
+  postedAt: Date;
+}
+
+After receiving jobs, enforce the crawl window again in the backend:
+
+jobs.filter(job =>
+  job.postedAt >= crawlFrom &&
+  job.postedAt <= now
+);
+
+Do not trust every external source to correctly apply date filtering.
+
+8. Job Relevance Filtering
+
+Continue using the existing skill-based job matching logic.
+
+The order should preferably be:
+
+Fetch raw jobs
+        ↓
+Normalize
+        ↓
+Date validation
+        ↓
+Domain classification
+        ↓
+Skill matching
+        ↓
+Relevance scoring
+        ↓
+Remove irrelevant jobs
+        ↓
+Persist valid jobs
+
+Only jobs that meet the required relevance criteria should create a UserJob association.
+
+For example:
+
+const match = weightedSkillMatcher(
+  userSkills,
+  job
+);
+
+if (!match.isRelevant) {
+  continue;
+}
+
+Then save:
+
+{
+  userId,
+  jobId,
+  matchedSkills: match.matchedSkills,
+  matchScore: match.score
+}
+9. Job Deduplication
+
+Because incremental crawling intentionally uses overlapping time windows, strong deduplication is required.
+
+Preferred unique identifier:
+
+source + externalJobId
+
+If the source does not provide a stable ID, use a normalized fallback fingerprint based on fields such as:
+
+source
+company
+title
+location
+applyUrl
+
+For example:
+
+jobFingerprint = hash(
+  normalizedSource +
+  normalizedCompany +
+  normalizedTitle +
+  normalizedLocation +
+  normalizedApplyUrl
+);
+
+Create an appropriate unique index.
+
+Then use:
+
+updateOne(
+  uniqueJobFilter,
+  { $set: jobData },
+  { upsert: true }
+);
+
+This ensures repeated crawling does not create duplicate job documents.
+
+10. User-Specific Job Association
+
+After upserting the global Job document:
+
+const job = await upsertJob(normalizedJob);
+
+Create the user association:
+
+await UserJob.updateOne(
+  {
+    userId,
+    jobId: job._id
+  },
+  {
+    $set: {
+      matchedSkills,
+      matchScore
+    },
+    $setOnInsert: {
+      discoveredAt: new Date()
+    }
+  },
+  {
+    upsert: true
+  }
+);
+
+This ensures:
+
+User A
+   ↓
+UserJob A1
+UserJob A2
+UserJob A3
+
+User B
+   ↓
+UserJob B1
+UserJob B2
+
+Even if both users match the same global job:
+
+             Job X
+             /   \
+            /     \
+     UserJob A   UserJob B
+         |           |
+      User A       User B
+
+The underlying job is stored once while personalization remains isolated.
+
+11. Returning Jobs to the User
+
+After crawling finishes, query all valid jobs associated with the current user.
+
+Conceptually:
+
+UserJob.find({
+  userId
+})
+.populate({
+  path: "jobId",
+  match: {
+    postedAt: {
+      $gte: sevenDaysAgo
+    }
+  }
+});
+
+Remove null populated jobs if necessary.
+
+A MongoDB aggregation may be more efficient at scale.
+
+The final results must be sorted by:
+
+postedAt: -1
+
+The response should therefore look like:
+
+Newest job
+↓
+2 hours ago
+↓
+8 hours ago
+↓
+1 day ago
+↓
+3 days ago
+↓
+5 days ago
+↓
+7 days ago
+
+The user should receive a merged result consisting of:
+
+New jobs fetched during current crawl
++
+Previously stored valid jobs
+
+Do not manually merge two arrays if unnecessary.
+
+The database should be the source of truth after the crawl:
+
+Crawl
+↓
+Persist
+↓
+Query user's complete 7-day result set
+↓
+Sort
+↓
+Return
+
+This naturally produces the merged result.
+
+12. Crawl State Update
+
+Only update:
+
+lastSuccessfulCrawlAt
+
+after the crawl has completed successfully.
+
+Correct:
+
+Start crawl
+↓
+Fetch
+↓
+Normalize
+↓
+Filter
+↓
+Persist
+↓
+Success
+↓
+Update lastSuccessfulCrawlAt
+
+Incorrect:
+
+Update lastSuccessfulCrawlAt
+↓
+Start crawl
+↓
+Crawler fails
+
+If the crawler fails before completion, keep the previous successful crawl timestamp.
+
+This allows the next request to retry the missing time range.
+
+13. Concurrent Request Protection
+
+A user may trigger multiple requests simultaneously by:
+
+Refreshing the page.
+Opening multiple tabs.
+Clicking Find Jobs repeatedly.
+
+Without protection, this could start multiple crawlers for the same user.
+
+Use the crawl state as a lightweight lock.
+
+Before crawling:
+
+UserCrawlState
+crawlStatus = running
+crawlStartedAt = now
+
+If another request arrives while:
+
+crawlStatus = running
+
+do not start another crawl.
+
+Instead either:
+
+Return currently cached jobs
+
+or:
+
+Wait/poll for existing crawl
+
+For your current architecture, returning cached jobs is simpler.
+
+After successful or failed crawling:
+
+crawlStatus = idle
+
+Also implement a stale-lock timeout.
+
+For example:
+
+if crawlStatus === running
+and crawlStartedAt < now - 10 minutes
+
+consider the previous lock stale and allow a new crawl.
+
+This prevents a crashed process from permanently blocking the user.
+
+14. Job Expiration
+
+Jobs older than 7 days must never appear in API responses.
+
+Always enforce:
+
+postedAt >= sevenDaysAgo
+
+when retrieving user jobs.
+
+This provides immediate correctness even if database cleanup has not yet run.
+
+15. Automatic Database Cleanup
+
+Create a scheduled cleanup task.
+
+Recommended frequency:
+
+Every 6–24 hours
+
+The cleanup should:
+
+Step 1
+
+Delete UserJob associations pointing to jobs older than 7 days.
+
+Step 2
+
+Delete global Job documents where:
+
+postedAt < now - 7 days
+
+and the job is no longer referenced by any UserJob.
+
+If the platform has a strict global rule that no job older than 7 days is ever needed anywhere, directly deleting all jobs older than 7 days is acceptable.
+
+Do not depend only on cleanup for API correctness.
+
+Always apply the 7-day filter when reading jobs.
+
+16. Recommended API Flow
+
+The final API flow should be:
+
+GET /api/jobs
+       │
+       ▼
+Authenticate request
+       │
+       ▼
+Get userId
+       │
+       ▼
+Load user's extracted skills
+       │
+       ▼
+Load UserCrawlState
+       │
+       ▼
+Check crawl lock
+       │
+       ├── Crawl already running
+       │        ↓
+       │   Return cached valid jobs
+       │
+       ▼
+Determine first search today
+       │
+       ├──────────────┐
+       │              │
+       ▼              ▼
+First today       Already crawled
+       │              │
+Last 7 days       Incremental window
+       │              │
+       └──────┬───────┘
+              ▼
+       Acquire crawl lock
+              │
+              ▼
+         Run pipeline
+              │
+              ▼
+        Normalize jobs
+              │
+              ▼
+        Validate dates
+              │
+              ▼
+       Relevance filtering
+              │
+              ▼
+        Deduplicate jobs
+              │
+              ▼
+          Upsert Job
+              │
+              ▼
+        Upsert UserJob
+              │
+              ▼
+      Update successful crawl
+              │
+              ▼
+        Release crawl lock
+              │
+              ▼
+     Query current user's jobs
+              │
+              ▼
+      Filter <= 7 days old
+              │
+              ▼
+       Sort postedAt DESC
+              │
+              ▼
+         Return response
+17. Error Handling
+
+If one individual adapter fails but others succeed, decide whether the pipeline supports partial success.
+
+Recommended approach:
+
+CareersAdapter      ✓
+LinkedInAdapter     ✓
+IndeedAdapter       ✗
+OtherAdapter        ✓
+
+Store successful results, but be careful when advancing the global lastSuccessfulCrawlAt.
+
+A better future architecture is to maintain crawl timestamps per user and per source:
+
+UserCrawlState {
+  userId,
+
+  sources: {
+    careers: {
+      lastSuccessfulCrawlAt
+    },
+
+    linkedin: {
+      lastSuccessfulCrawlAt
+    },
+
+    indeed: {
+      lastSuccessfulCrawlAt
+    }
+  }
+}
+
+For the initial implementation, a single user-level timestamp is simpler. In that case, only advance it when the overall crawl is considered successfully complete according to your pipeline's success policy.
+
+18. Indexes
+
+Add indexes for performance.
+
+Job
+{ postedAt: -1 }
+
+and a unique deduplication index such as:
+
+{ source: 1, externalJobId: 1 }
+UserJob
+{ userId: 1, jobId: 1 }
+
+Unique.
+
+Also consider:
+
+{ userId: 1, createdAt: -1 }
+UserCrawlState
+{ userId: 1 }
+
+Unique.
+
+These indexes become important as the number of users and jobs grows.
+
+19. Example Scenario
+Monday 10:00 AM — User A
+No successful crawl today
+
+→ Crawl last 7 days
+→ Find 120 jobs
+→ 45 pass relevance filtering
+→ Store/upsert jobs
+→ Create 45 UserJob associations
+→ Update User A crawl state
+→ Return 45 jobs
+Monday 6:00 PM — User A
+Already crawled today
+
+→ Incremental crawl from ~9 AM
+→ Find 20 jobs
+→ 6 relevant
+→ 4 are already stored
+→ 2 are new
+→ Upsert everything
+→ Return User A's complete valid job set
+→ Sorted newest → oldest
+Monday 6:05 PM — User B
+User B has no successful crawl today
+
+→ User B is treated independently
+→ Crawl last 7 days
+→ Filter using User B's skills
+→ Create User B's UserJob associations
+→ Update User B's crawl state
+→ Return only User B's matched jobs
+
+User A's crawl state must have no effect on User B.
+
+20. Suggested Implementation Order
+Create UserJob model.
+Create UserCrawlState model.
+Add required indexes to Job.
+Ensure authentication provides a trusted userId.
+Modify the pipeline to accept crawlFrom and crawlTo.
+Add first-search-of-day detection.
+Add incremental crawl logic with overlap.
+Add backend date validation.
+Integrate existing skill/domain relevance matcher.
+Add global Job upsert and deduplication.
+Add UserJob upsert.
+Add user-isolated job retrieval.
+Sort final results by postedAt DESC.
+Add 7-day filtering at query time.
+Update crawl state only after successful processing.
+Add per-user crawl locking and stale-lock recovery.
+Add scheduled cleanup for expired UserJob/Job data.
+Add logging and metrics.
+Add unit and integration tests.
+Test multi-user isolation and concurrent requests.
+21. Acceptance Criteria
+
+The implementation is complete when:
+
+User A's first search of the day can crawl up to 7 days of jobs.
+User A's later searches use an incremental/24-hour crawl instead of another full 7-day crawl.
+User B is treated independently from User A.
+User B cannot access User A's UserJob associations.
+Jobs are matched using each user's own extracted skills.
+Previously stored valid jobs appear alongside newly fetched jobs.
+Results are sorted newest to oldest using the actual postedAt date.
+Duplicate jobs are not created during overlapping crawls.
+Jobs older than 7 days never appear in API responses.
+Expired database records are automatically cleaned up.
+Failed crawls do not incorrectly advance lastSuccessfulCrawlAt.
+Multiple simultaneous requests from one user do not trigger duplicate crawls.
+User identity always comes from authentication, never a client-provided userId.
+
+Recommended MVP scope: implement the shared Job + user-specific UserJob + UserCrawlState architecture with a 7-day first crawl and lastSuccessfulCrawlAt + 1-hour overlap for repeat crawls. This gives you the crawl reduction you want now, while leaving room to add shared source/domain-level crawl caching later when the platform has enough users that User A and User B independently crawling similar sources becomes the next major cost bottleneck.

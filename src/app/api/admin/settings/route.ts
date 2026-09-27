@@ -1,17 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
-import { verifyAdmin } from "@/lib/admin-auth";
+import { requireAdminWithMfa, requireAdminWithStepUp } from "@/lib/admin-auth";
 import { prisma } from "@/lib/prisma";
 import { safeErrorResponse } from "@/lib/security";
 import { revalidateTag } from "next/cache";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
-    const admin = await verifyAdmin();
-    if (!admin) {
-      return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 403 });
-    }
+    const { admin: admin, errorResponse } = await requireAdminWithMfa(req);
+    if (errorResponse) return errorResponse;
 
     let settings = await prisma.settings.findUnique({
       where: { settingsId: "global" }
@@ -63,10 +61,10 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
-    const admin = await verifyAdmin();
-    if (!admin) {
-      return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 403 });
-    }
+    // High-risk action (platform settings): Layer 2 + 3 + step-up window.
+    const stepUp = await requireAdminWithStepUp(req);
+    if (stepUp.errorResponse) return stepUp.errorResponse;
+    const admin = stepUp.admin;
 
     const body = await req.json();
 

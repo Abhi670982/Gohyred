@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { verifyAdmin } from "@/lib/admin-auth";
+import { requireAdminWithMfa } from "@/lib/admin-auth";
 import { prisma } from "@/lib/prisma";
 import { AdminNotification } from "@prisma/client";
 import { safeErrorResponse } from "@/lib/security";
@@ -21,12 +21,10 @@ function mapNotif(n: AdminNotification | null) {
   };
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
-    const admin = await verifyAdmin();
-    if (!admin) {
-      return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 403 });
-    }
+    const { admin: admin, errorResponse } = await requireAdminWithMfa(req);
+    if (errorResponse) return errorResponse;
 
     const pgNotifications = await prisma.adminNotification.findMany({
       orderBy: { timestamp: "desc" },
@@ -44,10 +42,8 @@ export async function GET() {
 
 export async function PATCH(req: NextRequest) {
   try {
-    const admin = await verifyAdmin();
-    if (!admin) {
-      return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 403 });
-    }
+    const { admin: admin, errorResponse } = await requireAdminWithMfa(req);
+    if (errorResponse) return errorResponse;
 
     const body = await req.json();
     const { notificationId, all } = body;

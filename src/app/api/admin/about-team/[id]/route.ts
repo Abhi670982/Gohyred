@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { verifyAdmin } from "@/lib/admin-auth";
+import { requireAdminWithMfa } from "@/lib/admin-auth";
 import { safeErrorResponse } from "@/lib/security";
 import { revalidateTeamCache } from "@/lib/about-team";
 import {
@@ -19,10 +19,8 @@ type RouteContext = { params: Promise<{ id: string }> };
 // Shared handler for PATCH and PUT (partial update of a team member)
 async function updateMember(req: NextRequest, ctx: RouteContext) {
   try {
-    const admin = await verifyAdmin();
-    if (!admin) {
-      return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
-    }
+    const { admin: admin, errorResponse } = await requireAdminWithMfa(req);
+    if (errorResponse) return errorResponse;
 
     const { id } = await ctx.params;
     if (!id || typeof id !== "string" || id.length > 64) {
@@ -129,12 +127,10 @@ export async function PUT(req: NextRequest, ctx: RouteContext) {
 }
 
 // DELETE /api/admin/about-team/[id] — remove a team member
-export async function DELETE(_req: NextRequest, ctx: RouteContext) {
+export async function DELETE(req: NextRequest, ctx: RouteContext) {
   try {
-    const admin = await verifyAdmin();
-    if (!admin) {
-      return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
-    }
+    const { admin: admin, errorResponse } = await requireAdminWithMfa(req);
+    if (errorResponse) return errorResponse;
 
     const { id } = await ctx.params;
     if (!id || typeof id !== "string" || id.length > 64) {

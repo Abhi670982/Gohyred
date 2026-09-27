@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { verifyAdmin } from "@/lib/admin-auth";
+import { requireAdminWithMfa } from "@/lib/admin-auth";
 import { safeErrorResponse } from "@/lib/security";
 import { validatePagination } from "@/lib/api-validators";
 import { isTeamApplicationStatus } from "@/lib/team-application-validation";
@@ -13,10 +13,8 @@ export const dynamic = "force-dynamic";
 // authenticated resume route is used instead.
 export async function GET(req: NextRequest) {
   try {
-    const admin = await verifyAdmin();
-    if (!admin) {
-      return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
-    }
+    const { admin: admin, errorResponse } = await requireAdminWithMfa(req);
+    if (errorResponse) return errorResponse;
 
     const { searchParams } = req.nextUrl;
     const statusRaw = searchParams.get("status") || "";

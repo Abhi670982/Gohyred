@@ -45,11 +45,12 @@ export async function GET(
         verified: true,
         dataSource: true,
         activeJobCount: true,
+        isDeleted: true,
         createdAt: true,
       },
     });
 
-    if (!startup) {
+    if (!startup || startup.isDeleted) {
       return NextResponse.json(
         { success: false, error: "Startup not found" },
         { status: 404 }

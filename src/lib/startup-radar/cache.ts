@@ -156,6 +156,13 @@ export async function invalidateStartupRadarCache(): Promise<void> {
   } catch (err: any) {
     console.warn("[Startup Radar Cache] Redis invalidate error:", err?.message || err);
   }
+
+  try {
+    const { revalidatePath } = await import("next/cache");
+    revalidatePath("/startup-radar");
+  } catch {
+    // Ignore when running outside Next.js request context (e.g. standalone scripts)
+  }
 }
 
 /**
@@ -244,7 +251,7 @@ async function rebuildWithProtection<T>(rebuildFn: () => Promise<T>): Promise<T 
       console.log(`[Startup Radar Cache] Rebuild complete in ${elapsed}ms`);
       return data;
     } catch (err: any) {
-      console.error("[Startup Radar Cache] Rebuild failed:", err?.message || err);
+      console.error("[Startup Radar Cache] Rebuild failed:", err);
       // Return stale cache if available
       const stale = await getCachedPublicStartups<T>();
       return stale;
