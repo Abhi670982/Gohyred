@@ -122,16 +122,19 @@ export async function POST(req: NextRequest) {
     return response;
   } catch (error: unknown) {
     // Controlled, diagnosable failure for environment problems (missing key,
-    // missing MFA tables).  No secret material is ever included; the reason
-    // stays server-side in the existing error log.
+    // missing MFA tables).  No secret material is ever included; `reason` is a
+    // coarse, non-invertible discriminator that names WHICH environment fault
+    // applies, and is only ever returned to a caller that already passed
+    // Layer-2 admin authorization.
     if (error instanceof MfaConfigurationError) {
-      console.error("[MFA Verify] Configuration error:", error.message);
+      console.error("[MFA Verify] Configuration error:", error.problem, error.message);
       return NextResponse.json(
         {
           success: false,
           error:
             "Two-step verification is not available in this environment. Contact an administrator.",
           code: "MFA_CONFIG_ERROR",
+          reason: error.problem,
         },
         { status: 503 }
       );

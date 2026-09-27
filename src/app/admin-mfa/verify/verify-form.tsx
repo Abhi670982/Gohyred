@@ -34,6 +34,18 @@ export default function MfaVerifyForm({ adminName }: { adminName: string }) {
           router.replace("/admin-mfa/setup");
           return;
         }
+        // A 503 is a SERVER misconfiguration (missing/wrong
+        // ADMIN_MFA_ENCRYPTION_KEY, or the MFA migration is not applied to the
+        // deployed database). It is NOT a wrong code — saying so would send
+        // the admin to re-type a perfectly valid Authenticator code forever.
+        // Keyed on the status code as well as the discriminator so a 503 can
+        // never fall through and be mislabelled as a bad code.
+        if (res.status === 503 || data.code === "MFA_CONFIG_ERROR") {
+          setError(
+            "Two-step verification is not configured on this server. Your code may be correct — contact the site administrator."
+          );
+          return;
+        }
         setError(
           res.status === 429
             ? `Too many attempts. Retry in ${data.retryAfter ?? 60}s.`

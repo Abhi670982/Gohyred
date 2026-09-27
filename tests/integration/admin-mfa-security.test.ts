@@ -20,6 +20,12 @@
  *      are conditional writes that reject concurrent double-use losers
  *  13. Verify route keeps auth-before-MFA order and maps config errors to a
  *      controlled 503 (source-level regression contract)
+ *  14. Strict key-format parsing: 64-hex / 32-byte base64 accepted, everything
+ *      else ENCRYPTION_KEY_MALFORMED, and "malformed value" kept distinct from
+ *      "different key" (regression for the silent sha256 key-derivation
+ *      fallback that made the production 503 undiagnosable)
+ *  15. Status endpoint is admin-gated, read-only, leak-free, and cannot 500 on
+ *      a malformed key
  */
 
 import crypto from "crypto";
@@ -36,6 +42,7 @@ import {
   MfaConfigurationError,
   throwIfMissingMfaSchema,
   decryptSecret,
+  parseMfaEncryptionKey,
 } from "@/lib/admin-mfa";
 
 function assert(condition: boolean, message: string) {
@@ -379,6 +386,258 @@ function readRepoFile(relPath: string): string {
   return fs.readFileSync(path.join(process.cwd(), relPath), "utf8");
 }
 
+/** Whitespace-tolerant block extraction for source-level contract assertions. */
+function sliceBetween(source: string, start: RegExp, end: RegExp): string {
+  const startMatch = start.exec(source);
+  if (!startMatch) return "";
+  // Slice from the START of the match so the anchor text itself (e.g. the
+  // "encryptionKeyConfigured:" key in an object literal) stays inside the block.
+  const rest = source.slice(startMatch.index);
+  const endMatch = end.exec(rest.slice(startMatch[0].length - startMatch[0].length));
+  return endMatch
+    ? rest.slice(0, startMatch[0].length + endMatch.index)
+    : rest;
+}
+
+// ── 14. Strict key-format parsing (incident root-cause regression) ───────────
+//
+// Regression guard for the defect that made the production 503 undiagnosable:
+// getMfaEncryptionKey() ended in an unconditional sha256(trimmed) fallback, so
+// ANY string became a "valid" 32-byte AES key.  A value pasted with quotes or
+// with the `ADMIN_MFA_ENCRYPTION_KEY=` prefix therefore produced no error at
+// all; it failed later at the GCM auth tag and was indistinguishable from a
+// genuinely rotated key.  Parsing must now be strict and must keep
+// "malformed value" and "different key" as separate, separately-actionable
+// problems.
+function runStrictKeyParsing() {
+  const key32 = Buffer.alloc(32, 7);
+
+  // Accepted: 64 hex characters (the documented `randomBytes(32).toString("hex")`).
+  const hex = key32.toString("hex");
+  const fromHex = parseMfaEncryptionKey(hex);
+  assert(fromHex.format === "hex64", "64 hex chars must be accepted as hex64");
+  assert(fromHex.decodedLength === 32, "hex64 must decode to 32 bytes");
+  assert(fromHex.key.equals(key32), "hex64 must decode to the exact bytes");
+
+  // Accepted: base64 that decodes to exactly 32 bytes, padded and unpadded.
+  const b64 = key32.toString("base64"); // 44 chars, one '=' pad
+  const fromB64 = parseMfaEncryptionKey(b64);
+  assert(fromB64.format === "base64_32", "44-char base64 must be accepted as base64_32");
+  assert(fromB64.key.equals(key32), "base64 must decode to the exact bytes");
+  assert(
+    parseMfaEncryptionKey(key32.toString("base64url")).key.equals(key32) ||
+      parseMfaEncryptionKey(b64.replace(/=+$/, "")).key.equals(key32),
+    "unpadded base64 of a 32-byte key must decode identically"
+  );
+
+  // Surrounding whitespace from a dashboard paste is tolerated (not malformed).
+  assert(
+    parseMfaEncryptionKey(`  ${hex}\n`).key.equals(key32),
+    "surrounding whitespace must be trimmed, not rejected"
+  );
+
+  // Rejected as MALFORMED — each of these previously became a silent key.
+  const malformed: Array<[string, string]> = [
+    [`"${hex}"`, "double-quoted paste"],
+    [`'${hex}'`, "single-quoted paste"],
+    [`ADMIN_MFA_ENCRYPTION_KEY=${hex}`, "value pasted with the variable name prefix"],
+    [hex.slice(0, 63), "63 hex chars (truncated)"],
+    [`${hex}0`, "65 hex chars (trailing junk)"],
+    [`${hex.slice(0, 63)}g`, "64 chars containing a non-hex character"],
+    [hex.replace(/../, "  "), "embedded whitespace"],
+    ["not-a-key", "arbitrary passphrase"],
+    [Buffer.alloc(16, 1).toString("hex"), "16-byte key (too short)"],
+  ];
+  for (const [value, label] of malformed) {
+    let problem: string | null = null;
+    try {
+      parseMfaEncryptionKey(value);
+    } catch (e) {
+      assert(e instanceof MfaConfigurationError, `${label} must throw MfaConfigurationError`);
+      problem = e.problem;
+      assert(
+        !(e as Error).message.includes(hex),
+        `${label}: error message must not echo key material`
+      );
+    }
+    assert(
+      problem === "ENCRYPTION_KEY_MALFORMED",
+      `${label} must be classified ENCRYPTION_KEY_MALFORMED (got ${problem})`
+    );
+  }
+
+  // Absent/blank stays a *different* problem from malformed — an operator must
+  // be able to tell "variable never reached the runtime" from "variable is junk".
+  for (const blank of [undefined, "", "   "]) {
+    let problem: string | null = null;
+    try {
+      parseMfaEncryptionKey(blank);
+    } catch (e) {
+      problem = e instanceof MfaConfigurationError ? e.problem : null;
+    }
+    assert(
+      problem === "ENCRYPTION_KEY_MISSING",
+      `absent/blank key must be ENCRYPTION_KEY_MISSING (got ${problem})`
+    );
+  }
+
+  // A DIFFERENT but well-formed 64-hex key must parse cleanly and then fail at
+  // decryption as ENCRYPTION_KEY_MISMATCH — the discrimination the silent
+  // fallback destroyed.
+  const ciphertext = encryptWithKey("GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", key32);
+  const originalKey = process.env.ADMIN_MFA_ENCRYPTION_KEY;
+  try {
+    process.env.ADMIN_MFA_ENCRYPTION_KEY = Buffer.alloc(32, 9).toString("hex");
+    assert(
+      parseMfaEncryptionKey(process.env.ADMIN_MFA_ENCRYPTION_KEY).format === "hex64",
+      "a different well-formed key must still parse as hex64"
+    );
+    let mismatch: string | null = null;
+    try {
+      decryptSecret(ciphertext);
+    } catch (e) {
+      mismatch = e instanceof MfaConfigurationError ? e.problem : null;
+    }
+    assert(
+      mismatch === "ENCRYPTION_KEY_MISMATCH",
+      `a wrong-but-valid key must be ENCRYPTION_KEY_MISMATCH, not MALFORMED (got ${mismatch})`
+    );
+
+    // …and the same value with a stray quote must be MALFORMED, NOT mismatch.
+    process.env.ADMIN_MFA_ENCRYPTION_KEY = `"${Buffer.alloc(32, 9).toString("hex")}"`;
+    let quoted: string | null = null;
+    try {
+      decryptSecret(ciphertext);
+    } catch (e) {
+      quoted = e instanceof MfaConfigurationError ? e.problem : null;
+    }
+    assert(
+      quoted === "ENCRYPTION_KEY_MALFORMED",
+      `a quoted paste must be ENCRYPTION_KEY_MALFORMED, not silently mismatched (got ${quoted})`
+    );
+
+    // The correct key still round-trips — the fix must not break the happy path.
+    process.env.ADMIN_MFA_ENCRYPTION_KEY = hex;
+    assert(
+      decryptSecret(ciphertext) === "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ",
+      "correct key must still decrypt the existing secret"
+    );
+  } finally {
+    if (originalKey === undefined) delete process.env.ADMIN_MFA_ENCRYPTION_KEY;
+    else process.env.ADMIN_MFA_ENCRYPTION_KEY = originalKey;
+  }
+
+  // The silent fallback must not come back.
+  const lib = readRepoFile("src/lib/admin-mfa.ts");
+  assert(
+    !lib.includes('createHash("sha256").update(trimmed'),
+    "the silent sha256(trimmed) key-derivation fallback must not be reintroduced"
+  );
+
+  console.log("✓ Strict key parsing: hex64 + base64_32 accepted; malformed rejected as MALFORMED (not MISMATCH)");
+}
+
+// ── 15. Status endpoint: admin-gated, read-only, leak-free ──────────────────
+function runStatusEndpointSafety() {
+  const route = readRepoFile("src/app/api/admin/mfa/status/route.ts");
+  const lib = readRepoFile("src/lib/admin-mfa.ts");
+
+  // Admin-gated at the route layer.
+  assert(route.includes("verifyAdmin()"), "status route must require verifyAdmin()");
+  assert(
+    route.indexOf("verifyAdmin()") < route.indexOf("getMfaConfigurationDiagnostics("),
+    "admin authorization must run before any diagnostic query"
+  );
+  assert(route.includes("status: 403"), "status route must 403 non-admins");
+
+  // Read-only: no writes to any MFA table.
+  for (const forbidden of [
+    "adminMfaCredential.create",
+    "adminMfaCredential.update",
+    "adminMfaCredential.upsert",
+    "adminMfaCredential.delete",
+    "adminMfaSession.create",
+    "adminMfaSession.update",
+    "adminMfaRecoveryCode.create",
+    "adminMfaRecoveryCode.update",
+    "adminMfaRecoveryCode.delete",
+    "regenerateAdminMfaRecoveryCodes",
+  ]) {
+    assert(
+      !route.includes(forbidden) && !lib.includes(`export function ${forbidden}`),
+      `status diagnostics must stay read-only (found ${forbidden})`
+    );
+  }
+
+  // The diagnostics payload exposes only the declared safe fields.  Matching is
+  // whitespace-tolerant so CRLF checkouts do not silently produce an empty block.
+  const diagnosticsBlock = sliceBetween(
+    lib,
+    /export interface MfaConfigurationDiagnostics\s*\{/,
+    /\n\}/
+  );
+  assert(diagnosticsBlock.length > 0, "MfaConfigurationDiagnostics interface not found");
+  for (const field of [
+    "encryptionKeyConfigured",
+    "encryptionKeyFingerprint",
+    "encryptionKeyFormat",
+    "encryptionKeyDecodedLength",
+    "schemaAvailable",
+    "enrollmentDecryptable",
+    "enrollmentState",
+    "problem",
+  ]) {
+    assert(
+      diagnosticsBlock.includes(field),
+      `diagnostics must declare ${field}`
+    );
+  }
+  // The literal returned object must set every safe field (not just declare it).
+  const returnBlock = sliceBetween(
+    lib,
+    /return\s*\{\s*\n\s*encryptionKeyConfigured:/,
+    /\n\s*\};/
+  );
+  for (const field of [
+    "encryptionKeyConfigured",
+    "encryptionKeyFingerprint",
+    "encryptionKeyFormat",
+    "encryptionKeyDecodedLength",
+    "schemaAvailable",
+    "enrollmentDecryptable",
+    "enrollmentState",
+    "problem",
+  ]) {
+    assert(
+      new RegExp(`\\b${field}\\b`).test(returnBlock),
+      `diagnostics return object must set ${field}`
+    );
+  }
+  // Never the secret, the ciphertext, or the raw key.
+  for (const leak of ["encryptedSecret", "secretBase32", "rawToken", "recoveryCodes", "tokenHash"]) {
+    assert(
+      !returnBlock.includes(leak),
+      `diagnostics payload must not include ${leak}`
+    );
+  }
+  assert(
+    !route.includes("console.log") && !route.includes("console.error"),
+    "status route must not log anything (avoids leaking detail into function logs)"
+  );
+
+  // A malformed key must be REPORTED, not thrown out of the endpoint as a 500.
+  assert(
+    lib.includes("let keyProblem: MfaConfigurationProblem | null = null;"),
+    "key parsing inside diagnostics must be guarded so a bad value cannot 500 the endpoint"
+  );
+  assert(
+    /else if \(keyProblem\)\s*\{\s*\n\s*problem = keyProblem;/.test(lib),
+    "diagnostics must surface a malformed key as its own problem"
+  );
+
+  console.log("✓ Status endpoint: admin-gated, read-only, leak-free, malformed-safe");
+}
+
 function runAll() {
   console.log("=== Running Admin MFA Security Test Suite ===\n");
   runRfcVectors();
@@ -392,6 +651,8 @@ function runAll() {
   runEnvironmentErrorClassification();
   runReplayRaceGuards();
   runVerifyRouteContract();
+  runStrictKeyParsing();
+  runStatusEndpointSafety();
   console.log("\n✅ ALL ADMIN MFA SECURITY TESTS PASSED\n");
 }
 
