@@ -13,7 +13,9 @@ import {
   Eye,
   Edit,
   Loader2,
-  Link as LinkIcon
+  Link as LinkIcon,
+  ChevronLeft,
+  ChevronRight
 } from "lucide-react";
 import Link from "next/link";
 import { toast } from "sonner";
@@ -45,11 +47,13 @@ export default function AdminGovtJobsPage() {
   const [totalCount, setTotalCount] = useState(0);
   const [isCrawling, setIsCrawling] = useState(false);
   const [activeTab, setActiveTab] = useState<"all" | "latest" | "admission">("all");
+  const [page, setPage] = useState(1);
+  const limit = 40;
 
   const fetchJobs = async () => {
     try {
       setLoading(true);
-      const res = await fetch(`/api/admin/govt-jobs?search=${search}&status=${statusFilter}`);
+      const res = await fetch(`/api/admin/govt-jobs?search=${search}&status=${statusFilter}&page=${page}&limit=${limit}`);
       const data = await res.json();
       if (data.success) {
         setJobs(data.data);
@@ -65,11 +69,15 @@ export default function AdminGovtJobsPage() {
   };
 
   useEffect(() => {
+    setPage(1); // Reset page on search or filter change
+  }, [search, statusFilter]);
+
+  useEffect(() => {
     const timer = setTimeout(() => {
       fetchJobs();
     }, 500);
     return () => clearTimeout(timer);
-  }, [search, statusFilter]);
+  }, [search, statusFilter, page]);
 
   const handleCrawl = async () => {
     if (!confirm("Run SarkariResult crawler now? This may take a minute.")) return;
@@ -342,6 +350,33 @@ export default function AdminGovtJobsPage() {
             </tbody>
           </table>
         </div>
+        
+        {totalCount > 0 && (
+          <div className="flex items-center justify-between px-4 py-3 border-t border-zinc-800 bg-zinc-900/50">
+            <div className="text-sm text-zinc-400">
+              Showing <span className="font-medium text-white">{((page - 1) * limit) + 1}</span> to{" "}
+              <span className="font-medium text-white">{Math.min(page * limit, totalCount)}</span> of{" "}
+              <span className="font-medium text-white">{totalCount}</span> jobs
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                disabled={page === 1}
+                className="p-2 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 disabled:opacity-50 disabled:cursor-not-allowed transition-colors border border-zinc-800"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <div className="text-sm font-medium text-zinc-300 px-2">Page {page}</div>
+              <button
+                onClick={() => setPage((p) => p + 1)}
+                disabled={page * limit >= totalCount}
+                className="p-2 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 disabled:opacity-50 disabled:cursor-not-allowed transition-colors border border-zinc-800"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

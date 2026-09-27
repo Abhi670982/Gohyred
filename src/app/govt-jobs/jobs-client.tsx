@@ -4,20 +4,20 @@ import React, { useState, useEffect, useMemo, useRef, Suspense, useCallback } fr
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Button } from '@/components/ui/button';
-import { 
-  Building2, 
-  Search, 
-  GraduationCap, 
-  ChevronRight, 
+import {
+  Building2,
+  Search,
+  GraduationCap,
+  ChevronRight,
   ChevronLeft,
-  Calendar, 
-  Clock, 
-  Layers, 
-  Landmark, 
-  Briefcase, 
-  Train, 
-  X, 
-  Loader2, 
+  Calendar,
+  Clock,
+  Layers,
+  Landmark,
+  Briefcase,
+  Train,
+  X,
+  Loader2,
   Sparkles,
   SlidersHorizontal,
   ChevronDown,
@@ -25,22 +25,23 @@ import {
   RotateCcw,
   AlertCircle
 } from 'lucide-react';
-import { 
-  GovtJobItem, 
-  enrichGovtJob 
+import {
+  GovtJobItem,
+  enrichGovtJob
 } from '@/lib/govt-jobs-utils';
 import { GovtJobCard } from '@/components/govt-jobs/govt-job-card';
-import { 
-  GovtJobsFilterPanel, 
-  GovtJobFilterChips, 
-  GovtJobFilterState, 
-  EMPTY_GOVT_JOB_FILTERS, 
-  getActiveFilterCount 
+import { NumberedPagination } from '@/components/jobs/numbered-pagination';
+import {
+  GovtJobsFilterPanel,
+  GovtJobFilterChips,
+  GovtJobFilterState,
+  EMPTY_GOVT_JOB_FILTERS,
+  getActiveFilterCount
 } from '@/components/govt-jobs/govt-jobs-filter-panel';
 import { GovtJobLanguageToggle } from '@/components/govt-jobs/govt-job-language-toggle';
-import { 
-  GovtJobsLang, 
-  GOVT_I18N 
+import {
+  GovtJobsLang,
+  GOVT_I18N
 } from '@/lib/govt-jobs-i18n';
 
 type CategoryId = 'all' | 'upsc' | 'ssc' | 'rrb';
@@ -148,7 +149,7 @@ function GovtJobsClientInner({
   // 1. Initial State from URL query parameters (or empty defaults)
   const [searchInput, setSearchInput] = useState(() => searchParams.get('q') || searchParams.get('search') || '');
   const [appliedSearch, setAppliedSearch] = useState(() => searchParams.get('q') || searchParams.get('search') || '');
-  
+
   const [activeCategory, setActiveCategory] = useState<CategoryId>(() => {
     const cat = searchParams.get('category') as CategoryId;
     return cat && ['all', 'upsc', 'ssc', 'rrb'].includes(cat) ? cat : 'all';
@@ -187,18 +188,21 @@ function GovtJobsClientInner({
 
   // Pagination & limit state (fetch all available items to allow smooth in-place expand)
   const [page, setPage] = useState(1);
-  const [limit] = useState(200);
-  const [totalPages, setTotalPages] = useState(1);
+  const [limit] = useState(INITIAL_JOB_LIMIT);
+  const [totalPages, setTotalPages] = useState(() => Math.max(1, Math.ceil(initialLatestJobs.length / INITIAL_JOB_LIMIT)));
   const [totalLatestCount, setTotalLatestCount] = useState(() => initialLatestJobs.length);
 
   // Result jobs
-  const [latestJobs, setLatestJobs] = useState<GovtJobItem[]>(() => initialLatestJobs.map(enrichGovtJob));
-  const [admissions, setAdmissions] = useState<GovtJobItem[]>(() => initialAdmissions.map(enrichGovtJob));
+  const [latestJobs, setLatestJobs] = useState<GovtJobItem[]>(() => initialLatestJobs);
+  const [admissions, setAdmissions] = useState<GovtJobItem[]>(() => initialAdmissions);
 
   const displayedJobs = useMemo(() => {
-    if (isExpanded) return latestJobs;
-    return latestJobs.slice(0, INITIAL_JOB_LIMIT);
-  }, [latestJobs, isExpanded]);
+    if (latestJobs.length > limit) {
+      const startIndex = (page - 1) * limit;
+      return latestJobs.slice(startIndex, startIndex + limit);
+    }
+    return latestJobs;
+  }, [latestJobs, page, limit]);
 
   const displayedAdmissions = useMemo(() => {
     if (isAdmissionsExpanded) return admissions;
@@ -215,7 +219,7 @@ function GovtJobsClientInner({
       try {
         const local = localStorage.getItem('govt_jobs_lang') as GovtJobsLang;
         if (local === 'hi' || local === 'en') return local;
-      } catch {}
+      } catch { }
     }
     return 'en';
   });
@@ -226,7 +230,7 @@ function GovtJobsClientInner({
     try {
       localStorage.setItem('govt_jobs_lang', newLang);
       document.cookie = `govt_jobs_lang=${newLang}; path=/; max-age=31536000; SameSite=Lax`;
-    } catch {}
+    } catch { }
   };
 
   const t = GOVT_I18N[lang];
@@ -338,9 +342,11 @@ function GovtJobsClientInner({
       if (filtersToApply.status) qp.set('status', filtersToApply.status);
       qp.set('page', targetPage.toString());
       qp.set('limit', limit.toString());
+      qp.set('bust', Date.now().toString());
 
       const res = await fetch(`/api/govt-jobs?${qp.toString()}`, {
         signal: controller.signal,
+        cache: 'no-store'
       });
 
       if (!res.ok) {
@@ -386,7 +392,7 @@ function GovtJobsClientInner({
 
   // Initial fetch only if URL had pre-existing filters or SSR did not provide initial jobs
   useEffect(() => {
-    const hasUrlParams = 
+    const hasUrlParams =
       Boolean(searchParams.get('state')) ||
       Boolean(searchParams.get('minAge')) ||
       Boolean(searchParams.get('maxAge')) ||
@@ -398,10 +404,10 @@ function GovtJobsClientInner({
     if (!hasUrlParams && initialLatestJobs.length > 0) {
       const defaultKey = getClientCacheKey(EMPTY_GOVT_JOB_FILTERS, 'all', '', 1);
       clientCacheRef.current.set(defaultKey, {
-        latestJobs: initialLatestJobs.map(enrichGovtJob),
-        admissions: initialAdmissions.map(enrichGovtJob),
+        latestJobs: initialLatestJobs,
+        admissions: initialAdmissions,
         total: initialLatestJobs.length,
-        totalPages: 1,
+        totalPages: Math.max(1, Math.ceil(initialLatestJobs.length / INITIAL_JOB_LIMIT)),
         page: 1,
       });
     }
@@ -559,8 +565,8 @@ function GovtJobsClientInner({
               <Search className="h-4.5 w-4.5 sm:h-5 sm:w-5 text-muted-foreground transition-colors" />
             </div>
 
-            <input 
-              type="text" 
+            <input
+              type="text"
               value={searchInput}
               onChange={(e) => {
                 const val = e.target.value;
@@ -578,7 +584,7 @@ function GovtJobsClientInner({
                 if (searchInput.trim().length >= 2) setShowSuggestions(true);
               }}
               onKeyDown={handleKeyDown}
-              placeholder={t.searchPlaceholder} 
+              placeholder={t.searchPlaceholder}
               className="flex h-12 sm:h-13 w-full rounded-2xl border border-input/80 bg-card/70 backdrop-blur-md px-4 py-2 pl-10.5 sm:pl-12 pr-24 sm:pr-28 text-sm sm:text-[15px] ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 shadow-sm transition-all"
             />
 
@@ -612,11 +618,10 @@ function GovtJobsClientInner({
                       e.preventDefault();
                       handleSelectSuggestion(item);
                     }}
-                    className={`px-3.5 py-2.5 flex items-center justify-between text-xs sm:text-sm cursor-pointer transition-colors ${
-                      highlightedIndex === idx
+                    className={`px-3.5 py-2.5 flex items-center justify-between text-xs sm:text-sm cursor-pointer transition-colors ${highlightedIndex === idx
                         ? 'bg-accent text-accent-foreground font-medium'
                         : 'hover:bg-accent/60 text-foreground'
-                    }`}
+                      }`}
                   >
                     <div className="flex items-center gap-2.5 truncate">
                       <Search className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
@@ -646,22 +651,20 @@ function GovtJobsClientInner({
           <Button
             type="button"
             onClick={() => setIsFilterOpen((prev) => !prev)}
-            className={`h-8.5 sm:h-9 px-3 sm:px-3.5 rounded-xl font-medium text-xs sm:text-[13px] border shadow-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer select-none active:scale-95 ${
-              isFilterOpen || activeFilterCount > 0
+            className={`h-8.5 sm:h-9 px-3 sm:px-3.5 rounded-xl font-medium text-xs sm:text-[13px] border shadow-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer select-none active:scale-95 ${isFilterOpen || activeFilterCount > 0
                 ? "bg-primary text-primary-foreground border-primary shadow-xs ring-2 ring-primary/25"
                 : "bg-card hover:bg-accent/80 text-foreground border-border/80"
-            }`}
+              }`}
             aria-expanded={isFilterOpen}
             aria-label="Toggle government job filters"
           >
             <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
             <span>{t.filtersButton}</span>
             {activeFilterCount > 0 ? (
-              <span className={`inline-flex items-center justify-center px-1.5 py-0.2 text-[10px] font-bold rounded-full leading-none ${
-                isFilterOpen || activeFilterCount > 0
+              <span className={`inline-flex items-center justify-center px-1.5 py-0.2 text-[10px] font-bold rounded-full leading-none ${isFilterOpen || activeFilterCount > 0
                   ? "bg-primary-foreground text-primary"
                   : "bg-primary text-primary-foreground"
-              }`}>
+                }`}>
                 {activeFilterCount}
               </span>
             ) : isFilterOpen ? (
@@ -693,16 +696,14 @@ function GovtJobsClientInner({
             <button
               key={cat.id}
               onClick={() => handleCategoryClick(cat.id)}
-              className={`group relative inline-flex items-center gap-1.5 h-8.5 sm:h-9 px-3 sm:px-3.5 rounded-xl text-xs sm:text-[13px] font-medium transition-all duration-200 cursor-pointer border shadow-xs select-none active:scale-95 ${
-                isActive
+              className={`group relative inline-flex items-center gap-1.5 h-8.5 sm:h-9 px-3 sm:px-3.5 rounded-xl text-xs sm:text-[13px] font-medium transition-all duration-200 cursor-pointer border shadow-xs select-none active:scale-95 ${isActive
                   ? cat.activeClasses
                   : 'bg-card hover:bg-accent/80 text-muted-foreground hover:text-foreground border-border/70 hover:border-border'
-              }`}
+                }`}
               title={categoryDesc}
             >
-              <Icon className={`w-3.5 h-3.5 transition-transform group-hover:scale-105 ${
-                isActive ? cat.iconActiveClasses : 'text-muted-foreground/80 group-hover:text-foreground'
-              }`} />
+              <Icon className={`w-3.5 h-3.5 transition-transform group-hover:scale-105 ${isActive ? cat.iconActiveClasses : 'text-muted-foreground/80 group-hover:text-foreground'
+                }`} />
               <span>{categoryLabel}</span>
             </button>
           );
@@ -729,12 +730,12 @@ function GovtJobsClientInner({
           <div className="flex items-center gap-2 text-foreground font-medium">
             <span className="w-2 h-2 rounded-full bg-primary animate-pulse" />
             <span>
-              {lang === 'hi' 
+              {lang === 'hi'
                 ? `${activeCategory.toUpperCase()} ${activeCategory === 'rrb' ? '(रेलवे भर्ती)' : activeCategory === 'ssc' ? '(कर्मचारी चयन)' : '(सिविल सेवा)'} की रिक्तियां`
                 : `Showing ${activeCategory.toUpperCase()} ${activeCategory === 'rrb' ? '(Railways)' : activeCategory === 'ssc' ? '(Staff Selection)' : '(Civil Services)'} vacancies`}
             </span>
           </div>
-          <button 
+          <button
             onClick={() => handleCategoryClick(activeCategory)}
             className="text-xs font-semibold text-muted-foreground hover:text-foreground flex items-center gap-1.5 px-3 py-1 rounded-lg bg-background/60 hover:bg-background border border-border/50 shadow-xs transition-colors cursor-pointer"
           >
@@ -765,7 +766,7 @@ function GovtJobsClientInner({
 
       {/* Stacked Layout for Latest Jobs and Admissions */}
       <div className="flex flex-col gap-12 w-full max-w-7xl mx-auto">
-        
+
         {/* Latest Jobs Section */}
         <section id="latest-jobs-section" className="flex flex-col scroll-mt-24">
           <div className="flex items-center justify-between mb-6">
@@ -781,17 +782,17 @@ function GovtJobsClientInner({
                 </div>
                 <p className="text-xs text-muted-foreground">
                   {lang === 'hi'
-                    ? (activeCategory === 'all' 
-                        ? 'सभी सरकारी विभागों से सत्यापित भर्ती अधिसूचनाएँ' 
-                        : `${activeCategory.toUpperCase()} के लिए नवीनतम अधिसूचनाएँ`)
-                    : (activeCategory === 'all' 
-                        ? 'Verified recruitment notifications across all government departments' 
-                        : `Showing latest notifications for ${activeCategory.toUpperCase()}`)}
+                    ? (activeCategory === 'all'
+                      ? 'सभी सरकारी विभागों से सत्यापित भर्ती अधिसूचनाएँ'
+                      : `${activeCategory.toUpperCase()} के लिए नवीनतम अधिसूचनाएँ`)
+                    : (activeCategory === 'all'
+                      ? 'Verified recruitment notifications across all government departments'
+                      : `Showing latest notifications for ${activeCategory.toUpperCase()}`)}
                 </p>
               </div>
             </div>
           </div>
-          
+
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {loading ? (
               Array.from({ length: 6 }).map((_, i) => (
@@ -826,18 +827,18 @@ function GovtJobsClientInner({
                   {lang === 'hi' ? 'फ़िल्टर्स बदलकर पुनः प्रयास करें।' : 'Try changing or clearing your filters.'}
                 </p>
                 <div className="flex items-center gap-2 mt-2">
-                  <Button 
-                    variant="default" 
-                    size="sm" 
+                  <Button
+                    variant="default"
+                    size="sm"
                     onClick={handleClearAll}
                     className="rounded-xl px-4 cursor-pointer bg-primary hover:bg-primary/90 text-primary-foreground"
                   >
                     {t.clearAll}
                   </Button>
                   {activeCategory !== 'all' && (
-                    <Button 
-                      variant="outline" 
-                      size="sm" 
+                    <Button
+                      variant="outline"
+                      size="sm"
                       onClick={() => handleCategoryClick('all')}
                       className="rounded-xl cursor-pointer"
                     >
@@ -857,46 +858,17 @@ function GovtJobsClientInner({
               ))
             )}
           </div>
-          
-          {/* View All / View Less Controls for Latest Jobs */}
-          {!loading && latestJobs.length > INITIAL_JOB_LIMIT && (
-            <div className="mt-8 flex items-center justify-center">
-              {!isExpanded ? (
-                <Button
-                  type="button"
-                  onClick={() => setIsExpanded(true)}
-                  variant="outline"
-                  size="lg"
-                  className="rounded-2xl px-8 py-5 text-sm font-semibold border-violet-500/30 hover:border-violet-500 hover:bg-violet-500/10 text-foreground dark:text-violet-300 shadow-xs hover:shadow-md transition-all duration-200 flex items-center gap-2.5 cursor-pointer active:scale-95 group"
-                >
-                  <Building2 className="w-4 h-4 text-violet-500 group-hover:scale-110 transition-transform" />
-                  <span>
-                    {lang === 'hi'
-                      ? 'सभी नौकरियाँ देखें'
-                      : 'View All Jobs'}
-                  </span>
-                  <ChevronDown className="w-4 h-4 text-muted-foreground group-hover:text-foreground group-hover:translate-y-0.5 transition-all" />
-                </Button>
-              ) : (
-                <Button
-                  type="button"
-                  onClick={() => {
-                    setIsExpanded(false);
-                    const el = document.getElementById('latest-jobs-section');
-                    if (el) el.scrollIntoView({ behavior: 'smooth' });
-                  }}
-                  variant="ghost"
-                  size="sm"
-                  className="rounded-xl text-xs font-semibold text-muted-foreground hover:text-foreground flex items-center gap-1.5 cursor-pointer"
-                >
-                  <ChevronUp className="w-3.5 h-3.5" />
-                  <span>
-                    {lang === 'hi'
-                      ? 'कम दिखाएं'
-                      : 'View Less'}
-                  </span>
-                </Button>
-              )}
+
+          {/* Pagination Controls for Latest Jobs */}
+          {totalPages > 1 && (
+            <div className="mt-8">
+              <NumberedPagination
+                currentPage={page}
+                maxKnownPage={totalPages}
+                hasNext={page < totalPages}
+                isLoading={loading}
+                onPageChange={handlePageChange}
+              />
             </div>
           )}
         </section>
@@ -921,7 +893,7 @@ function GovtJobsClientInner({
                 </p>
               </div>
             </div>
-            
+
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
               {loading ? (
                 Array.from({ length: 3 }).map((_, i) => (
@@ -959,17 +931,14 @@ function GovtJobsClientInner({
                 ))
               )}
             </div>
-            
+
             {/* View All / View Less Controls for Admissions */}
             {!loading && admissions.length > INITIAL_ADMISSIONS_LIMIT && (
               <div className="mt-8 flex items-center justify-center">
                 {!isAdmissionsExpanded ? (
-                  <Button
-                    type="button"
-                    onClick={() => setIsAdmissionsExpanded(true)}
-                    variant="outline"
-                    size="lg"
-                    className="rounded-2xl px-8 py-5 text-sm font-semibold border-emerald-500/30 hover:border-emerald-500 hover:bg-emerald-500/10 text-foreground dark:text-emerald-300 shadow-xs hover:shadow-md transition-all duration-200 flex items-center gap-2.5 cursor-pointer active:scale-95 group"
+                  <Link
+                    href={`/govt-jobs/all${typeof window !== 'undefined' ? window.location.search : ''}&type=admission`}
+                    className="rounded-xl px-6 py-2.5 text-sm font-semibold border border-emerald-500/30 hover:border-emerald-500 bg-transparent hover:bg-emerald-500/10 text-foreground dark:text-emerald-300 shadow-xs hover:shadow-sm transition-all duration-200 flex items-center gap-2.5 cursor-pointer active:scale-95 group"
                   >
                     <GraduationCap className="w-4 h-4 text-emerald-500 group-hover:scale-110 transition-transform" />
                     <span>
@@ -977,8 +946,8 @@ function GovtJobsClientInner({
                         ? 'सभी प्रवेश देखें'
                         : 'View All Admissions'}
                     </span>
-                    <ChevronDown className="w-4 h-4 text-muted-foreground group-hover:text-foreground group-hover:translate-y-0.5 transition-all" />
-                  </Button>
+                    <ChevronRight className="w-4 h-4 text-muted-foreground group-hover:text-foreground group-hover:translate-x-0.5 transition-all" />
+                  </Link>
                 ) : (
                   <Button
                     type="button"

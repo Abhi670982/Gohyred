@@ -74,7 +74,7 @@ export function extractGovtJobDates(job: {
   if (typeof jsonObj === 'string') {
     try {
       jsonObj = JSON.parse(jsonObj);
-    } catch {}
+    } catch { }
   }
 
   const datesList = jsonObj?.dates || [];
@@ -82,23 +82,32 @@ export function extractGovtJobDates(job: {
     for (const item of datesList) {
       if (typeof item !== 'string') continue;
       const lower = item.toLowerCase();
-
-      // Start date check: look for begin / start / open / commence
+      // Start date check: look for online registration begin/start/open keywords
       if (
         !rawStart &&
         (lower.includes('begin') ||
           lower.includes('start') ||
           lower.includes('open') ||
           lower.includes('starting') ||
-          lower.includes('commence')) &&
+          lower.includes('commence') ||
+          lower.includes('apply online')) &&
         !lower.includes('exam') &&
         !lower.includes('admit') &&
         !lower.includes('result') &&
-        !lower.includes('training')
+        !lower.includes('training') &&
+        !lower.includes('notification') // notification date is NOT the application start
       ) {
-        const parts = item.split(/[:\-–]/);
-        if (parts.length > 1) {
-          rawStart = parts.slice(1).join(':').trim();
+        const match = item.match(/[:\-–]\s*(\d{1,2}[\/\-]\d{1,2}[\/\-]\d{4}.*)/)
+        if (match) {
+          rawStart = match[1].trim();
+        } else {
+          const parts = item.split(':');
+          if (parts.length > 1) {
+            rawStart = parts.slice(1).join(':').trim();
+          } else {
+            const dashParts = item.split(/[-\u2013\u2014]\s+/);
+            if (dashParts.length > 1) rawStart = dashParts.slice(1).join('-').trim();
+          }
         }
       }
 
@@ -120,6 +129,8 @@ export function extractGovtJobDates(job: {
         lower.includes('last date to apply') ||
         lower.includes('last date for registration') ||
         lower.includes('last date online') ||
+        lower.includes('last date for receipt') ||
+        lower.includes('last date of receipt') ||
         lower.includes('closing date') ||
         lower.includes('end date') ||
         lower.includes('last date with late') ||
@@ -130,12 +141,27 @@ export function extractGovtJobDates(job: {
           !lower.includes('admit') &&
           !lower.includes('result') &&
           !lower.includes('answer key') &&
+          !lower.includes('walk-in') &&
+          !lower.includes('walkin') &&
+          !lower.includes('interview') &&
           !lower.includes('re-exam'));
 
       if (isApplicationLastDate) {
-        const parts = item.split(/[:\-–]/);
-        if (parts.length > 1) {
-          const val = parts.slice(1).join(':').trim();
+        let val = '';
+        const match = item.match(/[:\-–]\s*(\d{1,2}[\/\-]\d{1,2}[\/\-]\d{4}.*)/);
+        if (match) {
+          val = match[1].trim();
+        } else {
+          const parts = item.split(':');
+          if (parts.length > 1) {
+            val = parts.slice(1).join(':').trim();
+          } else {
+            const dashParts = item.split(/[-\u2013\u2014]\s+/);
+            if (dashParts.length > 1) val = dashParts.slice(1).join('-').trim();
+          }
+        }
+
+        if (val) {
           const parsed = parseGovtDate(val);
           if (isExtended) {
             // Track extended date: keep the latest valid date among extended entries
@@ -362,6 +388,7 @@ export const GOVT_ORGANIZATIONS = [
   'SSC',
   'IBPS',
   'RRB',
+  'RRC',
   'BPSC',
   'State PSC',
   'Police',
@@ -370,6 +397,21 @@ export const GOVT_ORGANIZATIONS = [
   'Railway',
   'Defence',
   'Other',
+  // Central Government
+  'SBI', 'RBI', 'LIC', 'NIA', 'NTA', 'EPFO', 'ESIC', 'FCI',
+  'CRPF', 'BSF', 'CISF', 'ITBP', 'SSB', 'Assam Rifles', 'Indian Coast Guard',
+  'NDA', 'DGMI', 'DRDO', 'ISRO', 'DAE', 'BARC', 'NIC', 'CBSE', 'KVS', 'NVS',
+  'NHAI', 'AAI', 'NABARD', 'SIDBI', 'SEBI', 'PFRDA', 'CCI', 'TRAI', 'CERC',
+  // State PSCs
+  'APPSC', 'APSC', 'CGPSC', 'GPSC', 'HPSC', 'HPPSC', 'JPSC', 'JKPSC', 'KPSC',
+  'Kerala PSC', 'MPPSC', 'MPSC', 'Manipur PSC', 'Mizoram PSC', 'NPSC', 'OPSC',
+  'PPSC', 'RPSC', 'SPSC', 'TNPSC', 'TSPSC', 'TPSC', 'UPPSC', 'UKPSC', 'WBPSC',
+  // State Subordinate / SSC
+  'BSSC', 'BTSC', 'UPSSSC', 'RSMSSB', 'MPESB', 'GSSSB', 'HSSC', 'JSSC', 'OSSC',
+  'OSSSC', 'WBSSC', 'WBMSC', 'KEA', 'TNUSRB', 'TRB', 'TSLPRB', 'TREIRB',
+  'CG Vyapam', 'Goa SSC', 'HPSSC', 'JKSSB', 'PSSSB', 'UKSSSC', 'TRBT',
+  // Police & Teaching Specific
+  'UPPRPB', 'CSBC', 'BPSSC', 'WBPRB', 'NCTE', 'CTET'
 ] as const;
 
 export type GovtOrganization = typeof GOVT_ORGANIZATIONS[number];
@@ -565,6 +607,14 @@ export function extractGovtJobOrgMatches(job: any): string[] {
     orgs.push('Other');
   }
 
+  // Inject exact parsed organization if it exists in the main list
+  const exactOrg = getGovtJobOrganization(job);
+  if (exactOrg && (GOVT_ORGANIZATIONS as readonly string[]).includes(exactOrg as any)) {
+    if (!orgs.includes(exactOrg)) {
+      orgs.push(exactOrg);
+    }
+  }
+
   return Array.from(new Set(orgs));
 }
 
@@ -652,6 +702,15 @@ export function enrichGovtJob(job: any): GovtJobItem {
   const jobTypes = extractGovtJobTypes(safeJob);
   const status = extractGovtJobStatus(safeJob);
 
+  let parsedExtractedJson = safeJob.extracted_json;
+  if (typeof parsedExtractedJson === 'string') {
+    try {
+      parsedExtractedJson = JSON.parse(parsedExtractedJson);
+    } catch {
+      parsedExtractedJson = null;
+    }
+  }
+
   return {
     id: safeJob.id,
     title: safeJob.title,
@@ -661,13 +720,13 @@ export function enrichGovtJob(job: any): GovtJobItem {
     lastDate: dates.lastDate,
     applicationStartDate: dates.startDate,
     isExtended: dates.isExtended,
-    applyUrl: safeJob.applyUrl || getGovtJobApplyUrl(safeJob),
-    officialUrl: safeJob.officialUrl || (safeJob as any).official_url || getGovtJobOfficialUrl(safeJob),
-    notificationUrl: safeJob.notificationUrl || (safeJob as any).notification_url || getGovtJobNotificationUrl(safeJob),
-    vacancies: safeJob.vacancies || safeJob.total_vacancies || safeJob.extracted_json?.total_vacancies || null,
-    fee: safeJob.fee || safeJob.extracted_json?.fee || null,
-    eligibility: safeJob.eligibility || safeJob.extracted_json?.eligibility || null,
-    extracted_json: safeJob.extracted_json || null,
+    applyUrl: getGovtJobApplyUrl(safeJob),
+    officialUrl: getGovtJobOfficialUrl(safeJob),
+    notificationUrl: getGovtJobNotificationUrl(safeJob),
+    vacancies: safeJob.vacancies || safeJob.total_vacancies || parsedExtractedJson?.total_vacancies || null,
+    fee: safeJob.fee || parsedExtractedJson?.fee || null,
+    eligibility: safeJob.eligibility || parsedExtractedJson?.eligibility || null,
+    extracted_json: parsedExtractedJson || null,
     organizationName: orgName,
     organizations: (safeJob.organizations?.name?.toLowerCase() === 'gohyred') ? null : safeJob.organizations,
     sources: safeJob.sources,
@@ -698,9 +757,100 @@ const KNOWN_ORGS: { pattern: RegExp; name: string }[] = [
   { pattern: /\bUPSC\b/i, name: 'UPSC' },
   { pattern: /\bSSC\b/i, name: 'SSC' },
   { pattern: /\bIBPS\b/i, name: 'IBPS' },
-  { pattern: /\b(Railway|RRB|RRC)\b/i, name: 'Railway / RRB' },
+  { pattern: /\b(Railway|RRB)\b/i, name: 'RRB' },
+  { pattern: /\bRRC\b/i, name: 'RRC' },
   { pattern: /\bSBI\b/i, name: 'SBI' },
   { pattern: /\bRBI\b/i, name: 'RBI' },
+  { pattern: /\bLIC\b/i, name: 'LIC' },
+  { pattern: /\bNIA\b/i, name: 'NIA' },
+  { pattern: /\bNTA\b/i, name: 'NTA' },
+  { pattern: /\bEPFO\b/i, name: 'EPFO' },
+  { pattern: /\bESIC\b/i, name: 'ESIC' },
+  { pattern: /\bFCI\b/i, name: 'FCI' },
+  { pattern: /\bCRPF\b/i, name: 'CRPF' },
+  { pattern: /\bBSF\b/i, name: 'BSF' },
+  { pattern: /\bCISF\b/i, name: 'CISF' },
+  { pattern: /\bITBP\b/i, name: 'ITBP' },
+  { pattern: /\bSSB\b/i, name: 'SSB' },
+  { pattern: /\bAssam Rifles\b/i, name: 'Assam Rifles' },
+  { pattern: /\bIndian Coast Guard|Coast Guard\b/i, name: 'Indian Coast Guard' },
+  { pattern: /\bNDA\b/i, name: 'NDA' },
+  { pattern: /\bDGMI\b/i, name: 'DGMI' },
+  { pattern: /\bDRDO\b/i, name: 'DRDO' },
+  { pattern: /\bISRO\b/i, name: 'ISRO' },
+  { pattern: /\bDAE\b/i, name: 'DAE' },
+  { pattern: /\bBARC\b/i, name: 'BARC' },
+  { pattern: /\bNIC\b/i, name: 'NIC' },
+  { pattern: /\bCBSE\b/i, name: 'CBSE' },
+  { pattern: /\bKVS\b/i, name: 'KVS' },
+  { pattern: /\bNVS\b/i, name: 'NVS' },
+  { pattern: /\bNHAI\b/i, name: 'NHAI' },
+  { pattern: /\bAAI\b/i, name: 'AAI' },
+  { pattern: /\bNABARD\b/i, name: 'NABARD' },
+  { pattern: /\bSIDBI\b/i, name: 'SIDBI' },
+  { pattern: /\bSEBI\b/i, name: 'SEBI' },
+  { pattern: /\bPFRDA\b/i, name: 'PFRDA' },
+  { pattern: /\bCCI\b/i, name: 'CCI' },
+  { pattern: /\bTRAI\b/i, name: 'TRAI' },
+  { pattern: /\bCERC\b/i, name: 'CERC' },
+  { pattern: /\bAPPSC\b/i, name: 'APPSC' },
+  { pattern: /\bAPSC\b/i, name: 'APSC' },
+  { pattern: /\bBPSC\b/i, name: 'BPSC' },
+  { pattern: /\bCGPSC\b/i, name: 'CGPSC' },
+  { pattern: /\bGPSC\b/i, name: 'GPSC' },
+  { pattern: /\bHPSC\b/i, name: 'HPSC' },
+  { pattern: /\bHPPSC\b/i, name: 'HPPSC' },
+  { pattern: /\bJPSC\b/i, name: 'JPSC' },
+  { pattern: /\bJKPSC\b/i, name: 'JKPSC' },
+  { pattern: /\bKPSC\b/i, name: 'KPSC' },
+  { pattern: /\bKerala PSC\b/i, name: 'Kerala PSC' },
+  { pattern: /\bMPPSC\b/i, name: 'MPPSC' },
+  { pattern: /\bMPSC\b/i, name: 'MPSC' },
+  { pattern: /\bManipur PSC\b/i, name: 'Manipur PSC' },
+  { pattern: /\bMizoram PSC\b/i, name: 'Mizoram PSC' },
+  { pattern: /\bNPSC\b/i, name: 'NPSC' },
+  { pattern: /\bOPSC\b/i, name: 'OPSC' },
+  { pattern: /\bPPSC\b/i, name: 'PPSC' },
+  { pattern: /\bRPSC\b/i, name: 'RPSC' },
+  { pattern: /\bSPSC\b/i, name: 'SPSC' },
+  { pattern: /\bTNPSC\b/i, name: 'TNPSC' },
+  { pattern: /\bTSPSC\b/i, name: 'TSPSC' },
+  { pattern: /\bTPSC\b/i, name: 'TPSC' },
+  { pattern: /\bUPPSC\b/i, name: 'UPPSC' },
+  { pattern: /\bUKPSC\b/i, name: 'UKPSC' },
+  { pattern: /\bWBPSC\b/i, name: 'WBPSC' },
+  { pattern: /\bBSSC\b/i, name: 'BSSC' },
+  { pattern: /\bBTSC\b/i, name: 'BTSC' },
+  { pattern: /\bUPSSSC\b/i, name: 'UPSSSC' },
+  { pattern: /\bRSMSSB|RSSB\b/i, name: 'RSMSSB' },
+  { pattern: /\bMPESB|Vyapam\b/i, name: 'MPESB' },
+  { pattern: /\bGSSSB\b/i, name: 'GSSSB' },
+  { pattern: /\bHSSC\b/i, name: 'HSSC' },
+  { pattern: /\bJSSC\b/i, name: 'JSSC' },
+  { pattern: /\bOSSC\b/i, name: 'OSSC' },
+  { pattern: /\bOSSSC\b/i, name: 'OSSSC' },
+  { pattern: /\bWBSSC\b/i, name: 'WBSSC' },
+  { pattern: /\bWBMSC\b/i, name: 'WBMSC' },
+  { pattern: /\bKEA\b/i, name: 'KEA' },
+  { pattern: /\bTNUSRB\b/i, name: 'TNUSRB' },
+  { pattern: /\bTRB\b/i, name: 'TRB' },
+  { pattern: /\bTSLPRB\b/i, name: 'TSLPRB' },
+  { pattern: /\bTREIRB\b/i, name: 'TREIRB' },
+  { pattern: /\bCG Vyapam\b/i, name: 'CG Vyapam' },
+  { pattern: /\bGoa SSC\b/i, name: 'Goa SSC' },
+  { pattern: /\bHPSSC\b/i, name: 'HPSSC' },
+  { pattern: /\bJKSSB\b/i, name: 'JKSSB' },
+  { pattern: /\bPSSSB\b/i, name: 'PSSSB' },
+  { pattern: /\bUKSSSC\b/i, name: 'UKSSSC' },
+  { pattern: /\bTRBT\b/i, name: 'TRBT' },
+  { pattern: /\bUPPRPB\b/i, name: 'UPPRPB' },
+  { pattern: /\bCSBC\b/i, name: 'CSBC' },
+  { pattern: /\bBPSSC\b/i, name: 'BPSSC' },
+  { pattern: /\bWBPRB\b/i, name: 'WBPRB' },
+  { pattern: /\bNCTE\b/i, name: 'NCTE' },
+  { pattern: /\bCTET\b/i, name: 'CTET' },
+
+  // Other known banks/organizations fallback
   { pattern: /\bBank of India|BOI\b/i, name: 'Bank of India' },
   { pattern: /\bBank of Baroda|BOB\b/i, name: 'Bank of Baroda' },
   { pattern: /\bPunjab National Bank|PNB\b/i, name: 'PNB' },
@@ -708,46 +858,14 @@ const KNOWN_ORGS: { pattern: RegExp; name: string }[] = [
   { pattern: /\bIndian Overseas Bank|IOB\b/i, name: 'Indian Overseas Bank' },
   { pattern: /\bCentral Bank of India|CBI\b/i, name: 'Central Bank of India' },
   { pattern: /\bUnion Bank\b/i, name: 'Union Bank of India' },
-  { pattern: /\bNABARD\b/i, name: 'NABARD' },
-  { pattern: /\bSEBI\b/i, name: 'SEBI' },
-  { pattern: /\bLIC\b/i, name: 'LIC of India' },
-  { pattern: /\bBPSC\b/i, name: 'BPSC' },
-  { pattern: /\bUPPSC\b/i, name: 'UPPSC' },
-  { pattern: /\bUPSSSC\b/i, name: 'UPSSSC' },
-  { pattern: /\bDSSSB\b/i, name: 'DSSSB' },
-  { pattern: /\bJSSC\b/i, name: 'JSSC' },
-  { pattern: /\bJPSC\b/i, name: 'JPSC' },
-  { pattern: /\bMPPSC\b/i, name: 'MPPSC' },
-  { pattern: /\bRPSC\b/i, name: 'RPSC' },
-  { pattern: /\bUKPSC\b/i, name: 'UKPSC' },
-  { pattern: /\bHPSC\b/i, name: 'HPSC' },
-  { pattern: /\bOPSC\b/i, name: 'OPSC' },
-  { pattern: /\bWBPSC\b/i, name: 'WBPSC' },
-  { pattern: /\bMPSC\b/i, name: 'MPSC' },
-  { pattern: /\bTSPSC\b/i, name: 'TSPSC' },
-  { pattern: /\bAPPSC\b/i, name: 'APPSC' },
-  { pattern: /\bKPSC\b/i, name: 'KPSC' },
-  { pattern: /\bTNPSC\b/i, name: 'TNPSC' },
-  { pattern: /\bGPSC\b/i, name: 'GPSC' },
-  { pattern: /\bNTA\b/i, name: 'NTA' },
   { pattern: /\bIndian Air Force|Air Force|Airmen|Agniveervayu\b/i, name: 'Indian Air Force' },
   { pattern: /\bIndian Navy|Navy SSR|Navy MR\b/i, name: 'Indian Navy' },
   { pattern: /\bIndian Army|Army Agniveer|Army Rally\b/i, name: 'Indian Army' },
-  { pattern: /\bCoast Guard\b/i, name: 'Indian Coast Guard' },
-  { pattern: /\bITBP\b/i, name: 'ITBP' },
-  { pattern: /\bCRPF\b/i, name: 'CRPF' },
-  { pattern: /\bBSF\b/i, name: 'BSF' },
-  { pattern: /\bCISF\b/i, name: 'CISF' },
-  { pattern: /\bSSB\b/i, name: 'SSB' },
-  { pattern: /\bAssam Rifles\b/i, name: 'Assam Rifles' },
   { pattern: /\bDelhi High Court\b/i, name: 'Delhi High Court' },
   { pattern: /\bAllahabad High Court\b/i, name: 'Allahabad High Court' },
   { pattern: /\bPatna High Court\b/i, name: 'Patna High Court' },
   { pattern: /\bHigh Court\b/i, name: 'High Court' },
   { pattern: /\bSupreme Court\b/i, name: 'Supreme Court' },
-  { pattern: /\bDRDO\b/i, name: 'DRDO' },
-  { pattern: /\bISRO\b/i, name: 'ISRO' },
-  { pattern: /\bBARC\b/i, name: 'BARC' },
   { pattern: /\bBEL\b/i, name: 'BEL' },
   { pattern: /\bBHEL\b/i, name: 'BHEL' },
   { pattern: /\bGAIL\b/i, name: 'GAIL' },
@@ -765,19 +883,10 @@ const KNOWN_ORGS: { pattern: RegExp; name: string }[] = [
   { pattern: /\bRajasthan Police\b/i, name: 'Rajasthan Police' },
   { pattern: /\bHaryana Police\b/i, name: 'Haryana Police' },
   { pattern: /\bNBEMS\b|\bNAT Board\b|\bNBE\b/i, name: 'NBEMS' },
-  { pattern: /\bCBSE\b/i, name: 'CBSE' },
   { pattern: /\bICAR\b/i, name: 'ICAR' },
   { pattern: /\bCSIR\b/i, name: 'CSIR' },
   { pattern: /\bBSNL\b/i, name: 'BSNL' },
-  { pattern: /\bESIC\b/i, name: 'ESIC' },
-  { pattern: /\bEPFO\b/i, name: 'EPFO' },
-  { pattern: /\bFSSAI\b/i, name: 'FSSAI' },
-  { pattern: /\bSIDBI\b/i, name: 'SIDBI' },
   { pattern: /\bNHM\b/i, name: 'NHM' },
-  { pattern: /\bOSSSC\b/i, name: 'OSSSC' },
-  { pattern: /\bHSSC\b/i, name: 'HSSC' },
-  { pattern: /\bRSMSSB\b/i, name: 'RSMSSB' },
-  { pattern: /\bUKSSSC\b/i, name: 'UKSSSC' },
 ];
 
 /**
@@ -844,14 +953,16 @@ export function getGovtJobApplyUrl(job: {
 }): string | null {
   const direct = job?.applyUrl || job?.apply_url;
   if (direct && typeof direct === 'string' && direct.startsWith('http')) {
-    return direct.trim();
+    if (!direct.includes('sarkariresult.com') && !direct.includes('freejobalert.com') && !direct.includes('youtube.com') && !direct.includes('t.me')) {
+      return direct.trim();
+    }
   }
 
   let jsonObj = job?.extracted_json;
   if (typeof jsonObj === 'string') {
     try {
       jsonObj = JSON.parse(jsonObj);
-    } catch {}
+    } catch { }
   }
 
   const links = jsonObj?.important_links;
@@ -861,7 +972,7 @@ export function getGovtJobApplyUrl(job: {
       const url = l.url.toLowerCase();
       const label = (l.label || '').toLowerCase();
       if (!url.startsWith('http')) return false;
-      if (url.includes('youtube.com') || url.includes('t.me') || url.includes('telegram') || url.includes('whatsapp') || url.includes('sarkariresult.com')) {
+      if (url.includes('youtube.com') || url.includes('t.me') || url.includes('telegram') || url.includes('whatsapp') || url.includes('sarkariresult.com') || url.includes('freejobalert.com')) {
         return false;
       }
       return (
@@ -888,14 +999,16 @@ export function getGovtJobNotificationUrl(job: {
 }): string | null {
   const direct = job?.notificationUrl || job?.notification_url;
   if (direct && typeof direct === 'string' && direct.startsWith('http')) {
-    return direct.trim();
+    if (!direct.includes('sarkariresult.com') && !direct.includes('freejobalert.com') && !direct.includes('youtube.com') && !direct.includes('t.me')) {
+      return direct.trim();
+    }
   }
 
   let jsonObj = job?.extracted_json;
   if (typeof jsonObj === 'string') {
     try {
       jsonObj = JSON.parse(jsonObj);
-    } catch {}
+    } catch { }
   }
 
   const links = jsonObj?.important_links;
@@ -905,7 +1018,7 @@ export function getGovtJobNotificationUrl(job: {
       const url = l.url.toLowerCase();
       const label = (l.label || '').toLowerCase();
       if (!url.startsWith('http')) return false;
-      if (url.includes('youtube.com') || url.includes('t.me') || url.includes('telegram') || url.includes('whatsapp') || url.includes('sarkariresult.com')) {
+      if (url.includes('youtube.com') || url.includes('t.me') || url.includes('telegram') || url.includes('whatsapp') || url.includes('sarkariresult.com') || url.includes('freejobalert.com')) {
         return false;
       }
       return (
@@ -932,7 +1045,7 @@ export function getGovtJobOfficialUrl(job: {
 }): string | null {
   const direct = job?.officialUrl || job?.official_url;
   if (direct && typeof direct === 'string' && direct.startsWith('http')) {
-    if (!direct.includes('sarkariresult.com') && !direct.includes('t.me') && !direct.includes('youtube.com')) {
+    if (!direct.includes('sarkariresult.com') && !direct.includes('freejobalert.com') && !direct.includes('t.me') && !direct.includes('youtube.com')) {
       return direct.trim();
     }
   }
@@ -941,7 +1054,7 @@ export function getGovtJobOfficialUrl(job: {
   if (typeof jsonObj === 'string') {
     try {
       jsonObj = JSON.parse(jsonObj);
-    } catch {}
+    } catch { }
   }
 
   const links = jsonObj?.important_links;
@@ -956,7 +1069,8 @@ export function getGovtJobOfficialUrl(job: {
         url.includes('t.me') ||
         url.includes('telegram') ||
         url.includes('whatsapp') ||
-        url.includes('sarkariresult.com')
+        url.includes('sarkariresult.com') ||
+        url.includes('freejobalert.com')
       ) {
         return false;
       }
@@ -1018,7 +1132,7 @@ export function sanitizeGovData(obj: any, keyName?: string): any {
     if (obj.startsWith('http://') || obj.startsWith('https://')) {
       return obj;
     }
-    
+
     let s = obj;
     s = s.replace(/For the latest updates on.*?\(Since 2012\)\.?/gi, '');
     s = s.replace(/Sarkari Result®?\s*:\s*/gi, '');
@@ -1026,7 +1140,9 @@ export function sanitizeGovData(obj: any, keyName?: string): any {
     s = s.replace(/Sarkari\s*Result®?\s*:?\s*/gi, '');
     s = s.replace(/SarkariResult®?\s*:?\s*/gi, '');
     s = s.replace(/SarkariResult\.com/gi, '');
-    
+    s = s.replace(/FreeJobAlert/gi, '');
+    s = s.replace(/FreeJobAlert\.com/gi, '');
+
     return s.trim();
   }
   if (Array.isArray(obj)) {
@@ -1061,7 +1177,8 @@ export function isGenuineGovLink(link: any): boolean {
     url.includes('sarkariresult.tools') ||
     url.includes('tools.sarkariresult.com') ||
     url.includes('sarkariresult.com/page/') ||
-    url.includes('sarkariresult.com')
+    url.includes('sarkariresult.com') ||
+    url.includes('freejobalert.com')
   ) {
     return false;
   }
@@ -1171,8 +1288,8 @@ function sanitizeAndSplitTableRows(rawRows: string[][], defaultTitle?: string): 
     }
 
     const rowText = row.map(c => c.toLowerCase().trim());
-    const isHeaderRow = rowText.some(c => 
-      c === 'post name' || c === 'subject' || c === 'category' || 
+    const isHeaderRow = rowText.some(c =>
+      c === 'post name' || c === 'subject' || c === 'category' ||
       c === 'ur' || c === 'class' || c === 'trade name' || c === 'total' || c === 'total post'
     );
 
@@ -1222,7 +1339,7 @@ export function processJobTables(job: any): CleanTable[] {
   if (typeof ej === 'string') {
     try {
       ej = JSON.parse(ej);
-    } catch {}
+    } catch { }
   }
   const allTables: CleanTable[] = [];
 
@@ -1243,8 +1360,8 @@ export function processJobTables(job: any): CleanTable[] {
     if (!t.headers || t.headers.length === 0 || !t.rows || t.rows.length === 0) continue;
     const headerKey = t.headers.join('|').toLowerCase();
     const firstRowKey = t.rows[0]?.join('|').toLowerCase() || '';
-    const isDup = uniqueTables.some(u => 
-      u.headers.join('|').toLowerCase() === headerKey && 
+    const isDup = uniqueTables.some(u =>
+      u.headers.join('|').toLowerCase() === headerKey &&
       (u.rows[0]?.join('|').toLowerCase() === firstRowKey)
     );
     if (!isDup) {
@@ -1254,3 +1371,6 @@ export function processJobTables(job: any): CleanTable[] {
 
   return uniqueTables;
 }
+
+// Force HMR rebuild
+

@@ -84,12 +84,16 @@ class SarkariParser:
                         parent = heading.find_parent(['td', 'div'])
                         if parent and parent.find('ul'):
                             for li in parent.find('ul').find_all('li'):
-                                fee_items.append(li.get_text(" ", strip=True))
+                                val = li.get_text(" ", strip=True)
+                                if 'refer notice' in val.lower(): continue
+                                fee_items.append(val)
                     elif 'important date' in text:
                         parent = heading.find_parent(['td', 'div'])
                         if parent and parent.find('ul'):
                             for li in parent.find('ul').find_all('li'):
-                                date_items.append(li.get_text(" ", strip=True))
+                                val = li.get_text(" ", strip=True)
+                                if 'refer notice' in val.lower(): continue
+                                date_items.append(val)
                     elif 'age limit' in text:
                         parent = heading.find_parent(['td', 'div'])
                         if parent and parent.find('ul'):
@@ -177,7 +181,7 @@ class SarkariParser:
             logger.error(f"Failed to fetch details for {url}: {e}")
             return details
 
-    def parse_jobs(self) -> List[Dict[str, Any]]:
+    def parse_jobs(self, existing_hashes=None) -> List[Dict[str, Any]]:
         html = self.fetch_home_page()
         if not html:
             return []
@@ -185,6 +189,9 @@ class SarkariParser:
         soup = BeautifulSoup(html, 'html.parser')
         jobs = []
         seen_hashes = set()
+        if existing_hashes is None:
+            existing_hashes = set()
+        
         categories = ['Result', 'Admit Card', 'Latest Job']
         
         for heading in soup.find_all(['h1', 'h2', 'h3', 'div', 'span', 'strong']):
@@ -205,6 +212,9 @@ class SarkariParser:
                     source_hash = f"{category}-{link}"
                     if source_hash in seen_hashes: continue
                     seen_hashes.add(source_hash)
+                    
+                    if source_hash in existing_hashes:
+                        continue
                     
                     # Deep scrape details
                     details = self.fetch_job_details(link)

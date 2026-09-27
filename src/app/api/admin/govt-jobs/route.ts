@@ -18,6 +18,9 @@ export async function GET(request: Request) {
     const { searchParams } = new URL(request.url);
     const search = searchParams.get('search') || '';
     const status = searchParams.get('status') || 'all';
+    const page = parseInt(searchParams.get('page') || '1', 10);
+    const limit = parseInt(searchParams.get('limit') || '40', 10);
+    const offset = (page - 1) * limit;
 
     let query = supabaseAdmin
       .from('job_postings')
@@ -33,7 +36,7 @@ export async function GET(request: Request) {
 
     const { data: jobs, error, count } = await query
       .order('created_at', { ascending: false })
-      .limit(50);
+      .range(offset, offset + limit - 1);
 
     if (error) throw error;
 

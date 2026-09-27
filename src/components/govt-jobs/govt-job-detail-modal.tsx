@@ -171,9 +171,9 @@ export function GovtJobDetailModal({ job, isOpen, onClose }: GovtJobDetailModalP
       : null
   ) || getGovtJobOrganization(currentJob);
 
-  const applyUrl = currentJob.applyUrl || getGovtJobApplyUrl(currentJob);
-  const notificationUrl = currentJob.notificationUrl || getGovtJobNotificationUrl(currentJob);
-  const officialUrl = currentJob.officialUrl || (currentJob as any).official_url || getGovtJobOfficialUrl(currentJob);
+  const applyUrl = currentJob.applyUrl !== undefined ? currentJob.applyUrl : getGovtJobApplyUrl(currentJob);
+  const notificationUrl = currentJob.notificationUrl !== undefined ? currentJob.notificationUrl : getGovtJobNotificationUrl(currentJob);
+  const officialUrl = currentJob.officialUrl !== undefined ? currentJob.officialUrl : getGovtJobOfficialUrl(currentJob);
   const extracted = currentJob.extracted_json || {};
 
   // Extract fee items (strip competitor text, only show non-empty)

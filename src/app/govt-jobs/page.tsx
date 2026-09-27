@@ -28,7 +28,7 @@ const supabaseUrl = process.env.NEXT_PUBLIC_GOV_SUPABASE_URL || '';
 const supabaseServiceKey = process.env.GOV_SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_GOV_SUPABASE_ANON_KEY || '';
 const supabase = createClient(supabaseUrl, supabaseServiceKey);
 
-const SSR_CACHE_KEY = 'govt_jobs:public:v6:ssr_initial_jobs';
+const SSR_CACHE_KEY = 'govt_jobs:public:v14:ssr_initial_jobs';
 const MEMORY_CACHE_TTL_MS = 30 * 60 * 1000; // 30 minutes in-memory
 let ssrMemoryCache: { timestamp: number; latestJobs: any[]; admissions: any[] } | null = null;
 
@@ -94,14 +94,22 @@ export default async function GovtJobsPage() {
           `)
           .eq('status', 'published')
           .order('created_at', { ascending: false })
-          .limit(200);
+          .limit(1500);
 
         initialLatestJobs = (jobs || [])
-          .filter((j: any) => j.sources?.name === 'Sarkari Result Latest Jobs')
+          .filter((j: any) => {
+            const cat = j.extracted_json?.category?.toLowerCase() || '';
+            const srcName = j.sources?.name?.toLowerCase() || '';
+            return !cat.includes('admission') && !srcName.includes('admission');
+          })
           .map(enrichGovtJob);
 
         initialAdmissions = (jobs || [])
-          .filter((j: any) => j.sources?.name === 'Sarkari Result Admission')
+          .filter((j: any) => {
+            const cat = j.extracted_json?.category?.toLowerCase() || '';
+            const srcName = j.sources?.name?.toLowerCase() || '';
+            return cat.includes('admission') || srcName.includes('admission');
+          })
           .map(enrichGovtJob);
 
         // Store in memory cache

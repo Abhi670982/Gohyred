@@ -22,7 +22,8 @@ import {
   cleanJobTitle,
   getGovtJobOrganization,
   getGovtJobApplyUrl,
-  getGovtJobOfficialUrl
+  getGovtJobOfficialUrl,
+  getGovtJobNotificationUrl
 } from '@/lib/govt-jobs-utils';
 import { GovtJobsLang, GOVT_I18N } from '@/lib/govt-jobs-i18n';
 
@@ -49,21 +50,18 @@ export function GovtJobCard({
   // User preference: Job titles stay in standard English for clarity & brand recognition
   const displayTitle = cleanTitle;
   const organization = job.organizationName || (job.organizations?.name?.toLowerCase() !== 'gohyred' ? job.organizations?.short_name || job.organizations?.name : null) || getGovtJobOrganization(job);
-  const applyUrl = job.applyUrl || getGovtJobApplyUrl(job);
-  const officialUrl = job.officialUrl || (job as any).official_url || getGovtJobOfficialUrl(job);
+  const applyUrl = job.applyUrl !== undefined ? job.applyUrl : getGovtJobApplyUrl(job);
+  const officialUrl = job.officialUrl !== undefined ? job.officialUrl : getGovtJobOfficialUrl(job);
+  const notificationUrl = getGovtJobNotificationUrl(job);
   const detailPageUrl = `/govt-jobs/${job.slug || job.id}${lang === 'hi' ? '?lang=hi' : ''}`;
 
   // Determine category icon
-  const getOrgIcon = () => {
-    if (isAdmission) return GraduationCap;
-    const lower = (job.title + ' ' + (organization || '')).toLowerCase();
-    if (lower.includes('railway') || lower.includes('rrb') || lower.includes('rrc')) return Train;
-    if (lower.includes('upsc') || lower.includes('high court') || lower.includes('supreme court')) return Landmark;
-    if (lower.includes('ssc') || lower.includes('commission')) return Briefcase;
-    return Building2;
-  };
-
-  const OrgIcon = getOrgIcon();
+  const lowerOrg = (job.title + ' ' + (organization || '')).toLowerCase();
+  const isRailway = lowerOrg.includes('railway') || lowerOrg.includes('rrb') || lowerOrg.includes('rrc');
+  const isUpsc = lowerOrg.includes('upsc') || lowerOrg.includes('high court') || lowerOrg.includes('supreme court');
+  const isSsc = lowerOrg.includes('ssc') || lowerOrg.includes('commission');
+  
+  const OrgIcon = isAdmission ? GraduationCap : isRailway ? Train : isUpsc ? Landmark : isSsc ? Briefcase : Building2;
 
   return (
     <article
@@ -159,7 +157,7 @@ export function GovtJobCard({
                 <span className="truncate">{t.applicationStart}</span>
               </div>
               <div className="text-sm sm:text-[15px] font-bold text-foreground tracking-tight truncate">
-                {job.startDate || t.referNotice}
+                {job.startDate || t.notSpecified}
               </div>
             </div>
 
@@ -185,7 +183,7 @@ export function GovtJobCard({
                 )}
               </div>
               <div className="text-sm sm:text-[15px] font-bold text-foreground tracking-tight truncate">
-                {job.lastDate || t.referNotice}
+                {job.lastDate || t.notSpecified}
               </div>
             </div>
           </>
@@ -259,6 +257,26 @@ export function GovtJobCard({
                 <Globe className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
                 <span>{t.officialWebsite}</span>
                 <ExternalLink className="w-3.5 h-3.5 text-blue-500 dark:text-blue-400" />
+              </Button>
+            </a>
+          ) : notificationUrl ? (
+            <a
+              href={notificationUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex-1"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="w-full rounded-xl font-semibold text-xs sm:text-sm h-9 bg-rose-500/10 hover:bg-rose-500/20 text-rose-700 dark:text-rose-300 border-rose-500/30 hover:border-rose-500/50 shadow-2xs hover:shadow-xs transition-all flex items-center justify-center gap-1.5 cursor-pointer active:scale-98"
+                aria-label={`Official Notification for ${displayTitle}`}
+              >
+                <FileText className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400" />
+                <span>{t.noticeOnly || "Notification"}</span>
+                <ExternalLink className="w-3.5 h-3.5 text-rose-500 dark:text-rose-400" />
               </Button>
             </a>
           ) : (

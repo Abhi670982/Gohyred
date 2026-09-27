@@ -279,7 +279,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   
   // Try Redis first for metadata
   const redis = getRedisClient();
-  const cacheKey = `govt_job:meta:${slug}`;
+  const cacheKey = `govt_job:meta:v9:${slug}`;
   if (redis) {
     const cached = await redis.get(cacheKey);
     if (cached) {
@@ -318,7 +318,7 @@ export default async function GovtJobDetailPage({ params, searchParams }: Props)
   const initialLang: GovtJobsLang = (urlLang === 'hi' || cookieLang === 'hi') ? 'hi' : 'en';
   
   const redis = getRedisClient();
-  const cacheKey = `govt_job:full:${slug}`;
+  const cacheKey = `govt_job:full:v9:${slug}`;
   let job: any = null;
 
   if (redis) {
@@ -347,12 +347,40 @@ export default async function GovtJobDetailPage({ params, searchParams }: Props)
 
   // Sanitize all data to remove competitor brand names before rendering
   const safeJob = sanitizeGovData(job);
+  if (typeof safeJob.extracted_json === 'string') {
+    try {
+      safeJob.extracted_json = JSON.parse(safeJob.extracted_json);
+    } catch {
+      safeJob.extracted_json = null;
+    }
+  }
+
+  // Lift properties from extracted_json if missing in top-level columns
+  if (!safeJob.fee && safeJob.extracted_json?.fee) {
+    safeJob.fee = safeJob.extracted_json.fee;
+  }
+  if (!safeJob.eligibility && safeJob.extracted_json?.eligibility) {
+    safeJob.eligibility = safeJob.extracted_json.eligibility;
+  }
+  if (!safeJob.vacancies && !safeJob.total_vacancies && safeJob.extracted_json?.total_vacancies) {
+    safeJob.vacancies = safeJob.extracted_json.total_vacancies;
+  }
+
   const cleanTitle = cleanJobTitle(safeJob.title) || safeJob.title;
   const orgName = getGovtJobOrganization(safeJob);
-  const applyUrl = getGovtJobApplyUrl(safeJob) || safeJob.apply_url || safeJob.applyUrl;
-  const notificationUrl = getGovtJobNotificationUrl(safeJob) || safeJob.notification_url || safeJob.notificationUrl;
-  const officialUrl = getGovtJobOfficialUrl(safeJob) || safeJob.official_url || safeJob.officialUrl;
-  const cleanTables = processJobTables(safeJob);
+  const applyUrl = getGovtJobApplyUrl(safeJob);
+  const notificationUrl = getGovtJobNotificationUrl(safeJob);
+  const officialUrl = getGovtJobOfficialUrl(safeJob);
+  let cleanTables = processJobTables(safeJob);
+  cleanTables = cleanTables.filter(t => {
+    const title = (t.title || '').toLowerCase();
+    if (title.includes('syllabus')) return false;
+    if (title.includes('pattern')) return false;
+    if (title.includes('instruction')) return false;
+    if (title.includes('how to')) return false;
+    return true;
+  });
+
   const dates = extractGovtJobDates(safeJob);
   const displayStart = dates.startDate || (safeJob.application_start ? format(new Date(safeJob.application_start), 'MMM d, yyyy') : null);
   const displayEnd = dates.lastDate || (safeJob.application_end ? format(new Date(safeJob.application_end), 'MMM d, yyyy') : null);
@@ -360,15 +388,25 @@ export default async function GovtJobDetailPage({ params, searchParams }: Props)
   const rawLinks = safeJob.extracted_json && Array.isArray((safeJob.extracted_json as any).important_links)
     ? (safeJob.extracted_json as any).important_links
     : [];
+  // Filter to only genuine government links (not social media etc.)
   const verifiedLinks: Array<{ label: string; url: string }> = rawLinks
     .filter(isGenuineGovLink)
     .filter((link: any) => {
-      const labelLow = (link.label || '').toLowerCase();
-      if (
-        (applyUrl && (labelLow.includes('apply') || labelLow.includes('registration'))) ||
-        (notificationUrl && labelLow.includes('notification')) ||
-        (officialUrl && (labelLow.includes('official website') || labelLow.includes('portal')))
-      ) {
+      const url = (link.url || '').toLowerCase();
+      const label = (link.label || '').toLowerCase();
+      // Skip freejobalert self-links
+      if (url.includes('freejobalert.com')) return false;
+      // Skip URLs that are already shown as primary action buttons to avoid duplicates
+      if (applyUrl && url === applyUrl.toLowerCase()) return false;
+      if (notificationUrl && url === notificationUrl.toLowerCase()) return false;
+      if (officialUrl && url === officialUrl.toLowerCase()) return false;
+      
+      // As requested, KEEP ONLY Apply Online and Notification links. 
+      // Discard syllabus, pattern, instructions, etc.
+      const isApply = label.includes('apply') || label.includes('registration') || label.includes('login');
+      const isNotification = label.includes('notification') || url.endsWith('.pdf');
+      
+      if (!isApply && !isNotification) {
         return false;
       }
       return true;

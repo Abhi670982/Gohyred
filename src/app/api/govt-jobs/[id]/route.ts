@@ -21,7 +21,7 @@ export async function GET(request: Request, { params }: Props) {
     }
 
     const redis = getRedisClient();
-    const cacheKey = `govt_job:api:v5:${id}`;
+    const cacheKey = `govt_job:api:v7:${id}`;
 
     if (redis) {
       try {

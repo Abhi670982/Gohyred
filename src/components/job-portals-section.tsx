@@ -745,8 +745,14 @@ export default function JobPortalsSection({
   };
 
   const isAnyLoading = useMemo(() => {
-    return portalLoading[activePortal] || false;
-  }, [portalLoading, activePortal]);
+    if (skillMatchActive) return false;
+    if (portalLoading[activePortal]) return true;
+    if (!portalJobs[activePortal] || portalJobs[activePortal].length === 0) {
+      // If we don't have jobs yet, consider it loading until error or success
+      return !portalErrors[activePortal];
+    }
+    return false;
+  }, [portalLoading, activePortal, skillMatchActive, portalJobs, portalErrors]);
 
   const portalErrorMessage = useMemo(() => {
     return portalErrors[activePortal] || null;

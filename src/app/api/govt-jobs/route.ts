@@ -131,7 +131,7 @@ function generateDeterministicCacheKey(params: {
   parts.push(`p:${page}`);
   parts.push(`l:${limit}`);
 
-  return `govt_jobs:v8:${parts.join(':')}`;
+  return `govt_jobs:v17:${parts.join(':')}`;
 }
 
 /**
@@ -319,7 +319,7 @@ export async function GET(request: Request) {
       `)
       .eq('status', 'published')
       .order('created_at', { ascending: false })
-      .limit(300); // Fetch top matching candidates
+      .limit(2000); // Fetch top matching candidates
 
     if (search) {
       query = query.ilike('title', `%${search}%`);

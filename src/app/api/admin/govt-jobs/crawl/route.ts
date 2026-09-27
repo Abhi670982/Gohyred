@@ -336,6 +336,53 @@ export async function POST(request: Request) {
       });
     }
 
+    // 3.5 Crawl FreeJobAlert
+    try {
+      const fjaRes = await fetch('https://www.freejobalert.com/', {
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/115.0.0.0 Safari/537.36',
+        }
+      });
+      const fjaHtml = await fjaRes.text();
+      const $fja = cheerio.load(fjaHtml);
+
+      const fjaCategories = ['Job Notifications', 'State Job Notifications'];
+      
+      $fja('h1, h2, h3, div, span, strong, p').each((_, heading) => {
+          const text = $fja(heading).text().trim();
+          if (fjaCategories.includes(text)) {
+              let container = $fja(heading).closest('.gb-inside-container');
+              if (container.length === 0) container = $fja(heading).parent();
+                  
+              if (container.length === 0) return;
+              
+              let ul = container.next('ul');
+              if (ul.length === 0) ul = container.find('ul');
+              if (ul.length === 0) {
+                  const wrapper = $fja(heading).closest('.gb-grid-column');
+                  if (wrapper.length > 0) ul = wrapper.find('ul');
+              }
+              
+              const aTags = ul.length > 0 ? ul.find('a') : container.find('a');
+              
+              aTags.each((_, a) => {
+                  let title = $fja(a).text().trim();
+                  let url = $fja(a).attr('href');
+                  if (title && url && !fjaCategories.includes(title) && !title.includes('View More')) {
+                      if (!url.startsWith('http')) {
+                          url = new URL(url, 'https://www.freejobalert.com/').href;
+                      }
+                      if (!url.includes('t.me') && !url.includes('youtube.com') && !url.includes('instagram.com')) {
+                          jobLinks.push({ title, url, type: 'latest' });
+                      }
+                  }
+              });
+          }
+      });
+    } catch (e) {
+      console.error('Failed to crawl FreeJobAlert index', e);
+    }
+
     // Take top 50 from each to ensure we don't miss jobs
     const latestToCrawl = jobLinks.filter(j => j.type === 'latest').slice(0, 50);
     const admissionToCrawl = jobLinks.filter(j => j.type === 'admission').slice(0, 50);
@@ -712,6 +759,7 @@ export async function POST(request: Request) {
         try {
             // Delete the default empty search cache
             await redis.del('govt_jobs:public:search:');
+            await redis.del('govt_jobs:public:v6:ssr_initial_jobs');
             
             // To be thorough, we can try to delete all keys matching the pattern
             // but for safety in serverless environments, deleting the main key is usually enough
