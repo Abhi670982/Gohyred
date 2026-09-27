@@ -114,10 +114,383 @@ export function buildQueueWhere(search: string | null): Prisma.StartupWhereInput
   return where;
 }
 
+import {
+  type StartupRadarCategory,
+  type CoreStartupCategory,
+  classifyStartupRadarStatus,
+  isStartupLive,
+  isStartupSuspicious,
+  getCategoryBadge,
+} from "./classification";
+
 /**
- * List startups needing location review. ONE indexed page query + ONE count.
- * Cursor (keyset) pagination on (createdAt DESC, id DESC) keeps deep pages
- * bounded — offset pagination is deliberately NOT used.
+ * Server-side PostgreSQL where builder for Startup Radar category tabs.
+ * Enforces pure server-side filtering without client-side dataset dumping.
+ */
+export function buildCategoryWhere(
+  category: StartupRadarCategory = "ALL",
+  search: string | null = null
+): Prisma.StartupWhereInput {
+  const andClauses: Prisma.StartupWhereInput[] = [];
+
+  if (search && search.length >= MIN_SEARCH_LENGTH) {
+    andClauses.push({
+      OR: [
+        { name: { contains: search, mode: "insensitive" } },
+        { domain: { contains: search, mode: "insensitive" } },
+        { website: { contains: search, mode: "insensitive" } },
+        { city: { contains: search, mode: "insensitive" } },
+      ],
+    });
+  }
+
+  const hasCoordsCondition: Prisma.StartupWhereInput = {
+    OR: [
+      { AND: [{ latitude: { not: null } }, { longitude: { not: null } }] },
+      { locations: { some: { latitude: { not: null }, longitude: { not: null } } } },
+    ],
+  };
+
+  const noCoordsCondition: Prisma.StartupWhereInput = {
+    AND: [
+      { NOT: { AND: [{ latitude: { not: null } }, { longitude: { not: null } }] } },
+      { locations: { none: { latitude: { not: null }, longitude: { not: null } } } },
+    ],
+  };
+
+  const hasWebsiteCondition: Prisma.StartupWhereInput = {
+    AND: [
+      { website: { not: null } },
+      { website: { not: "" } },
+    ],
+  };
+
+  const noWebsiteCondition: Prisma.StartupWhereInput = {
+    OR: [
+      { website: null },
+      { website: "" },
+    ],
+  };
+
+  switch (category) {
+    case "VERIFIED":
+      andClauses.push(
+        { isDeleted: false },
+        hasWebsiteCondition,
+        hasCoordsCondition
+      );
+      break;
+
+    case "UNVERIFIED":
+      andClauses.push(
+        { isDeleted: false },
+        noWebsiteCondition,
+        noCoordsCondition
+      );
+      break;
+
+    case "UNVERIFIED_WEBSITE":
+      andClauses.push(
+        { isDeleted: false },
+        noWebsiteCondition,
+        hasCoordsCondition
+      );
+      break;
+
+    case "MISSING_ADDRESS":
+      andClauses.push(
+        { isDeleted: false },
+        hasWebsiteCondition,
+        noCoordsCondition
+      );
+      break;
+
+    case "SUSPICIOUS":
+      andClauses.push(
+        { isDeleted: false },
+        {
+          OR: [
+            { isSuspiciousWebsite: true },
+            { isSuspiciousLocation: true },
+            { needsReviewReason: { not: null } },
+          ],
+        }
+      );
+      break;
+
+    case "HISTORY":
+      // Lifecycle history includes all records (active + archived/deleted)
+      break;
+
+    case "ALL":
+    default:
+      andClauses.push({ isDeleted: false });
+      break;
+  }
+
+  if (andClauses.length === 0) {
+    return {};
+  }
+  if (andClauses.length === 1) {
+    return andClauses[0];
+  }
+  return { AND: andClauses };
+}
+
+/**
+ * Returns exact category counts for all 7 tabs using parallel server-side queries.
+ */
+export async function getCategoryCounts(
+  search: string | null = null
+): Promise<Record<StartupRadarCategory, number>> {
+  const [
+    allCount,
+    verifiedCount,
+    unverifiedCount,
+    unverifiedWebsiteCount,
+    missingAddressCount,
+    suspiciousCount,
+    historyCount,
+  ] = await Promise.all([
+    prisma.startup.count({ where: buildCategoryWhere("ALL", search) }),
+    prisma.startup.count({ where: buildCategoryWhere("VERIFIED", search) }),
+    prisma.startup.count({ where: buildCategoryWhere("UNVERIFIED", search) }),
+    prisma.startup.count({ where: buildCategoryWhere("UNVERIFIED_WEBSITE", search) }),
+    prisma.startup.count({ where: buildCategoryWhere("MISSING_ADDRESS", search) }),
+    prisma.startup.count({ where: buildCategoryWhere("SUSPICIOUS", search) }),
+    prisma.startup.count({ where: buildCategoryWhere("HISTORY", search) }),
+  ]);
+
+  return {
+    ALL: allCount,
+    VERIFIED: verifiedCount,
+    UNVERIFIED: unverifiedCount,
+    UNVERIFIED_WEBSITE: unverifiedWebsiteCount,
+    MISSING_ADDRESS: missingAddressCount,
+    SUSPICIOUS: suspiciousCount,
+    HISTORY: historyCount,
+  };
+}
+
+export interface AdminStartupItem {
+  id: string;
+  name: string;
+  slug: string;
+  website: string | null;
+  domain: string | null;
+  city: string | null;
+  area: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  address: string | null;
+  category: CoreStartupCategory;
+  categoryLabel: string;
+  categoryBadgeClass: string;
+  isLive: boolean;
+  isRadarEligible: boolean;
+  isSuspicious: boolean;
+  isSuspiciousWebsite: boolean;
+  isSuspiciousLocation: boolean;
+  needsReviewReason: string | null;
+  isDeleted: boolean;
+  deletedAt: string | null;
+  deletedBy: string | null;
+  dataSource: string;
+  verified: boolean;
+  source: string | null;
+  lastVerifiedAt: string | null;
+  verifiedByAdminEmail: string | null;
+  enrichmentStatus: string | null;
+  attempts: number;
+  lastErrorCategory: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AdminStartupListPage {
+  items: AdminStartupItem[];
+  nextCursor: string | null;
+  total: number;
+  categoryCounts: Record<StartupRadarCategory, number>;
+}
+
+/**
+ * List startups for the unified Admin Startup Locations console with category filtering.
+ */
+export async function listAdminStartupLocations(options: {
+  category?: StartupRadarCategory;
+  cursor?: string | null;
+  pageSize?: number;
+  search?: string | null;
+}): Promise<AdminStartupListPage> {
+  const category = options.category || "ALL";
+  const pageSize = Math.min(MAX_PAGE_SIZE, Math.max(1, Math.trunc(options.pageSize || DEFAULT_PAGE_SIZE)));
+  let search = (options.search || "").trim();
+  if (search && search.length < MIN_SEARCH_LENGTH) search = "";
+  const cursor = decodeCursor(options.cursor || null);
+
+  const where = buildCategoryWhere(category, search || null);
+
+  const effectiveWhere: Prisma.StartupWhereInput = cursor
+    ? {
+        AND: [
+          where,
+          {
+            OR: [
+              { createdAt: { lt: new Date(cursor.c) } },
+              { AND: [{ createdAt: { equals: new Date(cursor.c) } }, { id: { lt: cursor.i } }] },
+            ],
+          },
+        ],
+      }
+    : where;
+
+  const [rows, total, categoryCounts] = await Promise.all([
+    prisma.startup.findMany({
+      where: effectiveWhere,
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: pageSize + 1,
+      select: {
+        id: true,
+        name: true,
+        slug: true,
+        website: true,
+        domain: true,
+        city: true,
+        area: true,
+        location: true,
+        latitude: true,
+        longitude: true,
+        dataSource: true,
+        verified: true,
+        isSuspiciousWebsite: true,
+        isSuspiciousLocation: true,
+        needsReviewReason: true,
+        isDeleted: true,
+        deletedAt: true,
+        deletedBy: true,
+        createdAt: true,
+        updatedAt: true,
+        locations: {
+          select: {
+            id: true,
+            address: true,
+            streetAddress: true,
+            city: true,
+            latitude: true,
+            longitude: true,
+            source: true,
+            verified: true,
+            isPrimary: true,
+            isRadarEligible: true,
+            verifiedByAdminEmail: true,
+            lastVerifiedAt: true,
+          },
+          orderBy: [{ isPrimary: "desc" }, { createdAt: "desc" }],
+          take: 5,
+        },
+        locationEnrichment: {
+          select: {
+            status: true,
+            attempts: true,
+            lastErrorCategory: true,
+            adminState: true,
+            lastAttemptAt: true,
+            adminResolvedAt: true,
+            adminResolvedBy: true,
+          },
+        },
+      },
+    }),
+    prisma.startup.count({ where }),
+    getCategoryCounts(search || null),
+  ]);
+
+  const hasMore = rows.length > pageSize;
+  const pageRows = hasMore ? rows.slice(0, pageSize) : rows;
+
+  const items: AdminStartupItem[] = pageRows.map((row) => {
+    const primaryLoc =
+      row.locations?.find((l) => l.isPrimary) ||
+      row.locations?.find((l) => l.latitude != null && l.longitude != null) ||
+      row.locations?.[0] ||
+      null;
+
+    const lat = primaryLoc?.latitude ?? row.latitude ?? null;
+    const lng = primaryLoc?.longitude ?? row.longitude ?? null;
+    const address =
+      primaryLoc?.address ??
+      primaryLoc?.streetAddress ??
+      row.area ??
+      row.location ??
+      null;
+
+    const coreCat = classifyStartupRadarStatus({
+      website: row.website,
+      latitude: lat,
+      longitude: lng,
+      locations: row.locations,
+    });
+
+    const badge = getCategoryBadge(coreCat);
+    const suspicious = isStartupSuspicious(row);
+    const isLive = isStartupLive({
+      isDeleted: row.isDeleted,
+      latitude: lat,
+      longitude: lng,
+      locations: row.locations,
+      isRadarEligible: primaryLoc?.isRadarEligible ?? false,
+    });
+
+    return {
+      id: row.id,
+      name: row.name,
+      slug: row.slug,
+      website: row.website || (row.domain ? `https://${row.domain}` : null),
+      domain: row.domain,
+      city: primaryLoc?.city || row.city,
+      area: row.area,
+      latitude: lat,
+      longitude: lng,
+      address,
+      category: coreCat,
+      categoryLabel: badge.label,
+      categoryBadgeClass: badge.badgeClass,
+      isLive,
+      isRadarEligible: primaryLoc?.isRadarEligible ?? false,
+      isSuspicious: suspicious,
+      isSuspiciousWebsite: Boolean(row.isSuspiciousWebsite),
+      isSuspiciousLocation: Boolean(row.isSuspiciousLocation),
+      needsReviewReason: row.needsReviewReason,
+      isDeleted: Boolean(row.isDeleted),
+      deletedAt: row.deletedAt ? row.deletedAt.toISOString() : null,
+      deletedBy: row.deletedBy,
+      dataSource: row.dataSource,
+      verified: Boolean(row.verified),
+      source: primaryLoc?.source ?? null,
+      lastVerifiedAt: primaryLoc?.lastVerifiedAt
+        ? primaryLoc.lastVerifiedAt.toISOString()
+        : null,
+      verifiedByAdminEmail: primaryLoc?.verifiedByAdminEmail ?? null,
+      enrichmentStatus: row.locationEnrichment?.status ?? null,
+      attempts: row.locationEnrichment?.attempts ?? 0,
+      lastErrorCategory: row.locationEnrichment?.lastErrorCategory ?? null,
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+    };
+  });
+
+  const last = pageRows[pageRows.length - 1];
+  return {
+    items,
+    nextCursor: hasMore && last ? encodeCursor(last) : null,
+    total,
+    categoryCounts,
+  };
+}
+
+/**
+ * Legacy queue listing for backwards compatibility.
  */
 export async function listStartupsNeedingLocation(options: {
   cursor?: string | null;
@@ -126,12 +499,11 @@ export async function listStartupsNeedingLocation(options: {
 }): Promise<AdminQueuePage> {
   const pageSize = Math.min(MAX_PAGE_SIZE, Math.max(1, Math.trunc(options.pageSize || DEFAULT_PAGE_SIZE)));
   let search = (options.search || "").trim();
-  if (search && search.length < MIN_SEARCH_LENGTH) search = ""; // too short → ignore, not scan
+  if (search && search.length < MIN_SEARCH_LENGTH) search = "";
   const cursor = decodeCursor(options.cursor || null);
 
   const where = buildQueueWhere(search || null);
 
-  // Keyset predicate: strictly after the cursor in (createdAt DESC, id DESC).
   const effectiveWhere: Prisma.StartupWhereInput = cursor
     ? {
         AND: [
@@ -149,7 +521,7 @@ export async function listStartupsNeedingLocation(options: {
   const rows = await prisma.startup.findMany({
     where: effectiveWhere,
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    take: pageSize + 1, // one extra row detects the next page without a count
+    take: pageSize + 1,
     select: {
       id: true,
       name: true,
@@ -166,7 +538,6 @@ export async function listStartupsNeedingLocation(options: {
   const hasMore = rows.length > pageSize;
   const pageRows = hasMore ? rows.slice(0, pageSize) : rows;
 
-  // ONE extra count query per page (bounded by the same indexed predicate).
   const total = await prisma.startup.count({ where });
 
   const items: AdminQueueItem[] = pageRows.map((row) => {

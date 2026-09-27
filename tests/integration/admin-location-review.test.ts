@@ -184,12 +184,11 @@ console.log("=== ADMIN LOCATION REVIEW UNIT TESTS ===\n");
   assert.strictEqual(validateManualPin(91, 77.39).ok, false, "lat > 90 rejected");
   assert.strictEqual(validateManualPin(28.53, 181).ok, false, "lng > 180 rejected");
 
-  // Outside NCR (Mumbai / Bengaluru) — inside geographic range, wrong region.
+  // Valid coordinates anywhere in valid geographic ranges are accepted for manual pin
   const mumbai = validateManualPin(19.076, 72.8777);
-  assert.strictEqual(mumbai.ok, false, "Mumbai rejected");
-  assert.strictEqual((mumbai as any).code, "not_ncr", "non-NCR → not_ncr");
+  assert.strictEqual(mumbai.ok, true, "Valid geographic coordinates accepted for manual pin");
   const bengaluru = validateManualPin(12.9716, 77.5946);
-  assert.strictEqual(bengaluru.ok, false, "Bengaluru rejected");
+  assert.strictEqual(bengaluru.ok, true, "Valid Bengaluru coordinates accepted");
 }
 
 // ── 10. Address↔pin consistency (existing REGIONS bounds, no reverse geocode) ─
