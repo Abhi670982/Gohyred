@@ -75,7 +75,7 @@ function ProjectCard({ project }: { project: PublicServicesProject }) {
           </p>
         )}
         {project.technologies.length > 0 && (
-          <ul className="mt-4 flex flex-wrap gap-1.5 mt-auto pt-2">
+          <ul className="flex flex-wrap gap-1.5 mt-auto pt-2">
             {project.technologies.map((tech) => (
               <li
                 key={tech}

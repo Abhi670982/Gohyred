@@ -9,12 +9,14 @@ import {
   Lightbulb,
   Palette,
   PenTool,
+  Rocket,
   Sparkles,
   Users,
   Wrench,
 } from "lucide-react";
 import { GohyredLogo } from "@/components/ui/gohyred-logo";
 import type { ServicesStats } from "@/lib/services";
+import { SectionHeading } from "./section-heading";
 
 /* ── Header ──────────────────────────────────────────────────────────────── */
 
@@ -182,31 +184,6 @@ export function ServicesStatsBand({ stats }: { stats: ServicesStats }) {
   );
 }
 
-/* ── Section heading helper ──────────────────────────────────────────────── */
-
-function SectionHeading({
-  eyebrow,
-  title,
-  description,
-}: {
-  eyebrow: string;
-  title: string;
-  description?: string;
-}) {
-  return (
-    <div className="max-w-2xl mb-12">
-      <div className="flex items-center gap-2 mb-3">
-        <span className="w-2 h-2 rounded-full bg-primary" />
-        <span className="text-xs font-bold tracking-[0.18em] uppercase text-primary">{eyebrow}</span>
-      </div>
-      <h2 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-foreground">{title}</h2>
-      {description && (
-        <p className="mt-3 text-muted-foreground leading-relaxed">{description}</p>
-      )}
-    </div>
-  );
-}
-
 /* ── Our Services (static, approved content) ────────────────────────────── */
 
 const SERVICES = [
@@ -264,7 +241,7 @@ export function ServicesOffered() {
               className="card-premium card-hover rounded-2xl p-6 flex flex-col"
             >
               <div className="w-11 h-11 rounded-xl bg-primary/10 text-primary flex items-center justify-center mb-4">
-                <service.icon className="w-5.5 h-5.5" aria-hidden="true" />
+                <service.icon className="w-5 h-5" aria-hidden="true" />
               </div>
               <h3 className="text-base font-bold text-foreground">{service.title}</h3>
               <p className="mt-2 text-sm text-muted-foreground leading-relaxed">
@@ -329,7 +306,7 @@ export function ServicesProcess() {
             <li key={step.step} className="relative rounded-2xl border border-border bg-card p-6">
               <div className="flex items-center justify-between mb-4">
                 <div className="w-11 h-11 rounded-xl bg-primary/10 text-primary flex items-center justify-center">
-                  <step.icon className="w-5.5 h-5.5" aria-hidden="true" />
+                  <step.icon className="w-5 h-5" aria-hidden="true" />
                 </div>
                 <span className="text-3xl font-extrabold text-primary/15 font-display" aria-hidden="true">
                   {step.step}
