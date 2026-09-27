@@ -44,10 +44,24 @@ const MFA_STEP_UP_WINDOW_MS = 15 * 60 * 1000;
 // ── Configuration errors ──────────────────────────────────────────────────
 
 /**
+ * Coarse, non-sensitive classification of a configuration fault.  Safe to
+ * return to a caller that has already passed Layer-2 admin authorization: it
+ * names *which* environment variable or migration is wrong, and never carries
+ * key, secret, ciphertext or code material.
+ */
+export type MfaConfigurationProblem =
+  | "ENCRYPTION_KEY_MISSING"
+  | "ENCRYPTION_KEY_MALFORMED"
+  | "ENCRYPTION_KEY_MISMATCH"
+  | "SECRET_CIPHERTEXT_MALFORMED"
+  | "SCHEMA_MISSING";
+
+/**
  * Thrown when the MFA subsystem cannot operate because of a server-side
- * environment problem: ADMIN_MFA_ENCRYPTION_KEY is missing, or the MFA
- * database tables are not present (migration not applied to the database
- * this process is connected to).
+ * environment problem: ADMIN_MFA_ENCRYPTION_KEY is missing or does not match
+ * the key the enrollment was encrypted with, or the MFA database tables are
+ * not present (migration not applied to the database this process is
+ * connected to).
  *
  * Callers (route handlers) must translate this into a controlled, diagnosable
  * response — 503 + code "MFA_CONFIG_ERROR" — never an opaque 500, never a
@@ -56,23 +70,39 @@ const MFA_STEP_UP_WINDOW_MS = 15 * 60 * 1000;
  * generic 500).
  */
 export class MfaConfigurationError extends Error {
-  constructor(message: string) {
+  /** Non-sensitive discriminator — safe to surface to an authorized admin. */
+  readonly problem: MfaConfigurationProblem;
+
+  constructor(message: string, problem: MfaConfigurationProblem) {
     super(message);
     this.name = "MfaConfigurationError";
+    this.problem = problem;
   }
 }
 
 /**
- * Maps Prisma "table/column does not exist" failures (P2021 / P2022) onto
- * MfaConfigurationError so a mis-provisioned environment produces a
- * controlled 503 instead of an uncontrolled 500.  Any other error is
- * rethrown unchanged.  Exported for reuse and direct regression testing.
+ * Postgres SQLSTATEs for "relation does not exist" (42P01) and "column does
+ * not exist" (42703).  With a driver adapter (@prisma/adapter-pg) a missing
+ * table can surface as the raw driver error carrying only the SQLSTATE,
+ * without a Prisma error code — which previously escaped as an opaque 500
+ * instead of the controlled 503.
+ */
+const PG_UNDEFINED_TABLE = "42P01";
+const PG_UNDEFINED_COLUMN = "42703";
+
+/**
+ * Maps "table/column does not exist" failures onto MfaConfigurationError so a
+ * mis-provisioned environment produces a controlled 503 instead of an
+ * uncontrolled 500.  Recognizes both Prisma error codes (P2021 / P2022) and
+ * raw Postgres SQLSTATEs (42P01 / 42703).  Any other error is rethrown
+ * unchanged.  Exported for reuse and direct regression testing.
  */
 export function throwIfMissingMfaSchema(error: unknown): void {
   const code = (error as { code?: string } | null)?.code;
-  if (code === "P2021" || code === "P2022") {
+  if (code === "P2021" || code === "P2022" || code === PG_UNDEFINED_TABLE || code === PG_UNDEFINED_COLUMN) {
     throw new MfaConfigurationError(
-      "Admin MFA database schema is not available in this environment"
+      "Admin MFA database schema is not available in this environment",
+      "SCHEMA_MISSING"
     );
   }
 }
@@ -355,27 +385,82 @@ export function clearMfaCookie(response: NextResponse): void {
 // returned exactly once by the enrollment API.  Fail-closed: without a key,
 // enrollment and verification throw — never silently fall back to plaintext.
 
-function getMfaEncryptionKey(): Buffer {
-  const material = process.env.ADMIN_MFA_ENCRYPTION_KEY;
-  if (!material) {
+/** Recognized on-the-wire encodings for ADMIN_MFA_ENCRYPTION_KEY. */
+export type MfaKeyFormat = "hex64" | "base64_32";
+
+/**
+ * Parsed view of the configured key.  Carries only non-secret metadata.
+ */
+export interface MfaKeyDescriptor {
+  key: Buffer;
+  format: MfaKeyFormat;
+  /** Byte length of the derived key.  Always 32 for a valid key. */
+  decodedLength: number;
+}
+
+/**
+ * Strictly parses ADMIN_MFA_ENCRYPTION_KEY into a 32-byte AES-256 key.
+ *
+ * Accepted formats (exactly two, both unambiguous):
+ *   - 64 hexadecimal characters      -> 32 bytes   (openssl rand -hex 32)
+ *   - base64 decoding to 32 bytes    -> 32 bytes   (44 chars, padded or not)
+ *
+ * Anything else is rejected as ENCRYPTION_KEY_MALFORMED.
+ *
+ * WHY THIS IS STRICT — this is a security fix, not a preference.
+ * The previous implementation ended with an unconditional
+ * `sha256(trimmed)` fallback.  That silently turned *any* string into a
+ * plausible-looking 32-byte AES key, so a value pasted with surrounding
+ * quotes, with the `ADMIN_MFA_ENCRYPTION_KEY=` prefix, with a stray
+ * character, or of any unexpected length produced NO error at all.  Decryption
+ * then failed later at the GCM auth tag and was reported as
+ * ENCRYPTION_KEY_MISMATCH — indistinguishable from a genuinely rotated key.
+ *
+ * That is exactly the failure signature that made this undiagnosable: an
+ * operator adds the variable to the deployment, redeploys, and the request
+ * still returns 503 with no indication that the value was never a usable key.
+ * Rejecting malformed material makes the fault loud and, critically, keeps
+ * "this environment has a broken value" separable from "this environment has
+ * a different key" — the two cases that need opposite operator actions.
+ *
+ * Fail-closed is preserved: an unusable key still throws, and the caller still
+ * returns a controlled 503.  Nothing here weakens verification, and no key is
+ * ever generated, logged, or included in an error message.
+ */
+export function parseMfaEncryptionKey(material: string | undefined): MfaKeyDescriptor {
+  if (!material || !material.trim()) {
     throw new MfaConfigurationError(
-      "ADMIN_MFA_ENCRYPTION_KEY is not configured — admin MFA cannot operate"
+      "ADMIN_MFA_ENCRYPTION_KEY is not configured — admin MFA cannot operate",
+      "ENCRYPTION_KEY_MISSING"
     );
   }
   const trimmed = material.trim();
-  // 64 hex chars = 32 bytes, or 44 base64 chars = 32 bytes; anything else is
-  // hashed to 32 bytes so misconfigured lengths fail loudly in tests but still
-  // produce a usable key in emergency ops.
+
   if (/^[0-9a-fA-F]{64}$/.test(trimmed)) {
-    return Buffer.from(trimmed, "hex");
+    const key = Buffer.from(trimmed, "hex");
+    return { key, format: "hex64", decodedLength: key.length };
   }
-  try {
-    const b64 = Buffer.from(trimmed, "base64");
-    if (b64.length === 32) return b64;
-  } catch {
-    // fall through to hash
+
+  // Guard the base64 attempt with an explicit alphabet check.  Buffer.from(..,
+  // "base64") is lenient and silently skips characters it does not recognise,
+  // so without this guard a value like "ADMIN_MFA_ENCRYPTION_KEY=abc.." or a
+  // quoted paste would decode to *some* byte length and be accepted.
+  if (/^[A-Za-z0-9+/]+={0,2}$/.test(trimmed)) {
+    const key = Buffer.from(trimmed, "base64");
+    if (key.length === 32) {
+      return { key, format: "base64_32", decodedLength: key.length };
+    }
   }
-  return crypto.createHash("sha256").update(trimmed, "utf8").digest();
+
+  throw new MfaConfigurationError(
+    "ADMIN_MFA_ENCRYPTION_KEY is present but is not a supported key format " +
+      "(expected 64 hex characters, or base64 decoding to 32 bytes)",
+    "ENCRYPTION_KEY_MALFORMED"
+  );
+}
+
+function getMfaEncryptionKey(): Buffer {
+  return parseMfaEncryptionKey(process.env.ADMIN_MFA_ENCRYPTION_KEY).key;
 }
 
 /** AES-256-GCM encrypt → "iv:tag:ciphertext" (hex parts). */
@@ -390,15 +475,25 @@ function encryptSecret(plaintext: string): string {
 /**
  * AES-256-GCM decrypt; throws MfaConfigurationError on tamper (auth-tag
  * mismatch), wrong/rotated key, or malformed ciphertext — all of which are
- * environment/data problems, never user input.  Exported for operational
- * diagnostics and regression tests; SERVER-ONLY (returns secret material).
+ * environment/data problems, never user input.  The two cases are reported
+ * separately ("ENCRYPTION_KEY_MISMATCH" vs "SECRET_CIPHERTEXT_MALFORMED") so
+ * an operator can tell "this environment has the wrong key" apart from "this
+ * row is corrupt" without any secret material being exposed.
+ * Exported for operational diagnostics and regression tests; SERVER-ONLY
+ * (returns secret material).
  */
 export function decryptSecret(encrypted: string): string {
+  const parts = typeof encrypted === "string" ? encrypted.split(":") : [];
+  const [ivHex, tagHex, dataHex] = parts;
+  if (parts.length !== 3 || !ivHex || !tagHex || !dataHex) {
+    // Shape failure is decided before any crypto so a malformed row is never
+    // misreported as a key problem.
+    throw new MfaConfigurationError(
+      "Stored MFA secret is not in the expected encrypted format",
+      "SECRET_CIPHERTEXT_MALFORMED"
+    );
+  }
   try {
-    const [ivHex, tagHex, dataHex] = encrypted.split(":");
-    if (!ivHex || !tagHex || !dataHex) {
-      throw new Error("malformed ciphertext");
-    }
     const decipher = crypto.createDecipheriv(
       "aes-256-gcm",
       getMfaEncryptionKey(),
@@ -413,7 +508,8 @@ export function decryptSecret(encrypted: string): string {
     if (error instanceof MfaConfigurationError) throw error;
     // Never include ciphertext, key, or plaintext in the error message.
     throw new MfaConfigurationError(
-      "MFA secret could not be decrypted — encryption key mismatch or corrupted ciphertext"
+      "MFA secret could not be decrypted — encryption key mismatch or corrupted ciphertext",
+      "ENCRYPTION_KEY_MISMATCH"
     );
   }
 }
@@ -444,6 +540,153 @@ export async function getAdminMfaEnrollmentState(
   }
   if (!credential || credential.disabledAt) return "none";
   return credential.pending ? "pending" : "active";
+}
+
+export interface MfaConfigurationDiagnostics {
+  /** True when ADMIN_MFA_ENCRYPTION_KEY is present and non-empty. */
+  encryptionKeyConfigured: boolean;
+  /**
+   * SHA-256 of the derived key, first 12 hex chars.  This is a *verification
+   * id*, not the key: a truncated hash of a 256-bit random value cannot be
+   * inverted, and it is the only safe way to confirm two environments are
+   * using the same key (e.g. local .env vs the deployed runtime).
+   * Null when no key is configured.
+   */
+  encryptionKeyFingerprint: string | null;
+  /**
+   * Encoding the runtime key was accepted in, or null when the variable is
+   * absent / unparseable.  Lets an operator confirm the value in the hosting
+   * dashboard was entered in a format this code actually supports — the single
+   * most common silent cause of a persistent 503.
+   */
+  encryptionKeyFormat: MfaKeyFormat | null;
+  /**
+   * Byte length of the parsed key (32 when valid).  Non-secret: it reports the
+   * size of the decoded buffer, never its contents.
+   */
+  encryptionKeyDecodedLength: number | null;
+  /** True when the admin_mfa_* tables answer a query in this environment. */
+  schemaAvailable: boolean;
+  /**
+   * True/False when a stored secret exists and could/could not be decrypted
+   * with the runtime key; null when this admin has no enrollment yet.
+   * Never returns the secret itself.
+   */
+  enrollmentDecryptable: boolean | null;
+  enrollmentState: AdminMfaEnrollmentState;
+  /** Non-sensitive fault discriminator, or null when healthy. */
+  problem: MfaConfigurationProblem | null;
+}
+
+/**
+ * Read-only health report for the MFA subsystem *in the environment that is
+ * actually serving the request*.
+ *
+ * This exists because the two production failure modes are indistinguishable
+ * from the outside: a missing/wrong ADMIN_MFA_ENCRYPTION_KEY and an
+ * un-migrated database both surface as a bare 503.  Without this, an operator
+ * can only guess which environment variable or migration to fix.
+ *
+ * NEVER returns key material, secret material, ciphertext or codes — only
+ * booleans, a non-invertible key fingerprint, and the admin's own enrollment
+ * state.  Requires Layer-2 admin authorization at the route layer.
+ */
+export async function getMfaConfigurationDiagnostics(
+  userId: string
+): Promise<MfaConfigurationDiagnostics> {
+  const material = process.env.ADMIN_MFA_ENCRYPTION_KEY;
+  const keyConfigured = Boolean(material && material.trim());
+
+  // Never let key inspection throw out of a diagnostic endpoint: a malformed
+  // value must be REPORTED as a problem, not turn the status route into a 500.
+  let keyFingerprint: string | null = null;
+  let keyFormat: MfaKeyFormat | null = null;
+  let keyDecodedLength: number | null = null;
+  let keyProblem: MfaConfigurationProblem | null = null;
+  if (keyConfigured) {
+    try {
+      const parsed = parseMfaEncryptionKey(material);
+      keyFingerprint = crypto
+        .createHash("sha256")
+        .update(parsed.key)
+        .digest("hex")
+        .slice(0, 12);
+      keyFormat = parsed.format;
+      keyDecodedLength = parsed.decodedLength;
+    } catch (error) {
+      keyProblem =
+        error instanceof MfaConfigurationError
+          ? error.problem
+          : "ENCRYPTION_KEY_MALFORMED";
+    }
+  }
+
+  let schemaAvailable = true;
+  let credential: {
+    encryptedSecret: string;
+    pending: boolean;
+    confirmedAt: Date | null;
+    disabledAt: Date | null;
+  } | null = null;
+
+  try {
+    credential = await prisma.adminMfaCredential.findUnique({
+      where: { userId },
+      select: {
+        encryptedSecret: true,
+        pending: true,
+        confirmedAt: true,
+        disabledAt: true,
+      },
+    });
+  } catch (error) {
+    schemaAvailable = false;
+    void error;
+  }
+
+  const enrollmentState: AdminMfaEnrollmentState = !credential
+    ? "none"
+    : credential.disabledAt
+      ? "none"
+      : credential.pending
+        ? "pending"
+        : "active";
+
+  // Decryptability check — the decisive signal for "this environment cannot
+  // read the enrolled secret".  The plaintext is produced and immediately
+  // discarded; it is never returned, logged or compared against anything.
+  let enrollmentDecryptable: boolean | null = null;
+  let problem: MfaConfigurationProblem | null = null;
+
+  if (!schemaAvailable) {
+    problem = "SCHEMA_MISSING";
+  } else if (!keyConfigured) {
+    problem = "ENCRYPTION_KEY_MISSING";
+  } else if (keyProblem) {
+    problem = keyProblem;
+  } else if (credential) {
+    try {
+      decryptSecret(credential.encryptedSecret);
+      enrollmentDecryptable = true;
+    } catch (error) {
+      enrollmentDecryptable = false;
+      problem =
+        error instanceof MfaConfigurationError
+          ? error.problem
+          : "ENCRYPTION_KEY_MISMATCH";
+    }
+  }
+
+  return {
+    encryptionKeyConfigured: keyConfigured,
+    encryptionKeyFingerprint: keyFingerprint,
+    encryptionKeyFormat: keyFormat,
+    encryptionKeyDecodedLength: keyDecodedLength,
+    schemaAvailable,
+    enrollmentDecryptable,
+    enrollmentState,
+    problem,
+  };
 }
 
 /**
