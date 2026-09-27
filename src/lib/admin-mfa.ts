@@ -41,6 +41,42 @@ const MFA_SESSION_IDLE_TTL_MS = 2 * 60 * 60 * 1000;
 /** Step-up window — sensitive actions require MFA within this window */
 const MFA_STEP_UP_WINDOW_MS = 15 * 60 * 1000;
 
+// ── Configuration errors ──────────────────────────────────────────────────
+
+/**
+ * Thrown when the MFA subsystem cannot operate because of a server-side
+ * environment problem: ADMIN_MFA_ENCRYPTION_KEY is missing, or the MFA
+ * database tables are not present (migration not applied to the database
+ * this process is connected to).
+ *
+ * Callers (route handlers) must translate this into a controlled, diagnosable
+ * response — 503 + code "MFA_CONFIG_ERROR" — never an opaque 500, never a
+ * success, and never with secret material in the message.  All other errors
+ * keep their existing behavior (logged server-side, returned as a safe
+ * generic 500).
+ */
+export class MfaConfigurationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "MfaConfigurationError";
+  }
+}
+
+/**
+ * Maps Prisma "table/column does not exist" failures (P2021 / P2022) onto
+ * MfaConfigurationError so a mis-provisioned environment produces a
+ * controlled 503 instead of an uncontrolled 500.  Any other error is
+ * rethrown unchanged.  Exported for reuse and direct regression testing.
+ */
+export function throwIfMissingMfaSchema(error: unknown): void {
+  const code = (error as { code?: string } | null)?.code;
+  if (code === "P2021" || code === "P2022") {
+    throw new MfaConfigurationError(
+      "Admin MFA database schema is not available in this environment"
+    );
+  }
+}
+
 // ── Helpers ────────────────────────────────────────────────────────────────
 
 /** SHA-256 hex of the given raw token string. */
@@ -90,27 +126,34 @@ export async function createAdminMfaSession(
 
   // Revoke any existing active sessions for this user before creating a new one
   // (prevents session accumulation; keeps one elevation per user)
-  await prisma.adminMfaSession.updateMany({
-    where: {
-      userId: opts.userId,
-      revokedAt: null,
-      expiresAt: { gt: now },
-    },
-    data: { revokedAt: now },
-  });
+  try {
+    await prisma.adminMfaSession.updateMany({
+      where: {
+        userId: opts.userId,
+        revokedAt: null,
+        expiresAt: { gt: now },
+      },
+      data: { revokedAt: now },
+    });
 
-  await prisma.adminMfaSession.create({
-    data: {
-      userId: opts.userId,
-      clerkUserId: opts.clerkUserId,
-      tokenHash,
-      expiresAt,
-      lastActivityAt: now,
-      ipAddress: opts.ipAddress ?? null,
-      userAgent: opts.userAgent ?? null,
-      mfaMethod: opts.mfaMethod ?? "totp",
-    },
-  });
+    await prisma.adminMfaSession.create({
+      data: {
+        userId: opts.userId,
+        clerkUserId: opts.clerkUserId,
+        tokenHash,
+        expiresAt,
+        lastActivityAt: now,
+        ipAddress: opts.ipAddress ?? null,
+        userAgent: opts.userAgent ?? null,
+        mfaMethod: opts.mfaMethod ?? "totp",
+      },
+    });
+  } catch (error) {
+    // A missing MFA schema must be classifiable by the caller (controlled
+    // 503) instead of surfacing as an uncontrolled 500 on the verify route.
+    throwIfMissingMfaSchema(error);
+    throw error;
+  }
 
   return { rawToken, expiresAt };
 }
@@ -315,7 +358,7 @@ export function clearMfaCookie(response: NextResponse): void {
 function getMfaEncryptionKey(): Buffer {
   const material = process.env.ADMIN_MFA_ENCRYPTION_KEY;
   if (!material) {
-    throw new Error(
+    throw new MfaConfigurationError(
       "ADMIN_MFA_ENCRYPTION_KEY is not configured — admin MFA cannot operate"
     );
   }
@@ -344,22 +387,35 @@ function encryptSecret(plaintext: string): string {
   return `${iv.toString("hex")}:${tag.toString("hex")}:${ciphertext.toString("hex")}`;
 }
 
-/** AES-256-GCM decrypt; throws on tamper (auth-tag mismatch) or bad key. */
-function decryptSecret(encrypted: string): string {
-  const [ivHex, tagHex, dataHex] = encrypted.split(":");
-  if (!ivHex || !tagHex || !dataHex) {
-    throw new Error("Malformed MFA secret ciphertext");
+/**
+ * AES-256-GCM decrypt; throws MfaConfigurationError on tamper (auth-tag
+ * mismatch), wrong/rotated key, or malformed ciphertext — all of which are
+ * environment/data problems, never user input.  Exported for operational
+ * diagnostics and regression tests; SERVER-ONLY (returns secret material).
+ */
+export function decryptSecret(encrypted: string): string {
+  try {
+    const [ivHex, tagHex, dataHex] = encrypted.split(":");
+    if (!ivHex || !tagHex || !dataHex) {
+      throw new Error("malformed ciphertext");
+    }
+    const decipher = crypto.createDecipheriv(
+      "aes-256-gcm",
+      getMfaEncryptionKey(),
+      Buffer.from(ivHex, "hex")
+    );
+    decipher.setAuthTag(Buffer.from(tagHex, "hex"));
+    return Buffer.concat([
+      decipher.update(Buffer.from(dataHex, "hex")),
+      decipher.final(),
+    ]).toString("utf8");
+  } catch (error) {
+    if (error instanceof MfaConfigurationError) throw error;
+    // Never include ciphertext, key, or plaintext in the error message.
+    throw new MfaConfigurationError(
+      "MFA secret could not be decrypted — encryption key mismatch or corrupted ciphertext"
+    );
   }
-  const decipher = crypto.createDecipheriv(
-    "aes-256-gcm",
-    getMfaEncryptionKey(),
-    Buffer.from(ivHex, "hex")
-  );
-  decipher.setAuthTag(Buffer.from(tagHex, "hex"));
-  return Buffer.concat([
-    decipher.update(Buffer.from(dataHex, "hex")),
-    decipher.final(),
-  ]).toString("utf8");
 }
 
 export type AdminMfaEnrollmentState =
@@ -374,10 +430,18 @@ export type AdminMfaEnrollmentState =
 export async function getAdminMfaEnrollmentState(
   userId: string
 ): Promise<AdminMfaEnrollmentState> {
-  const credential = await prisma.adminMfaCredential.findUnique({
-    where: { userId },
-    select: { pending: true, disabledAt: true },
-  });
+  let credential;
+  try {
+    credential = await prisma.adminMfaCredential.findUnique({
+      where: { userId },
+      select: { pending: true, disabledAt: true },
+    });
+  } catch (error) {
+    // Missing MFA schema stays classifiable for callers (controlled 503
+    // on the API routes) instead of an uncontrolled 500.
+    throwIfMissingMfaSchema(error);
+    throw error;
+  }
   if (!credential || credential.disabledAt) return "none";
   return credential.pending ? "pending" : "active";
 }
@@ -395,23 +459,30 @@ export async function beginAdminMfaEnrollment(params: {
   const secret = generateTotpSecret();
   const encryptedSecret = encryptSecret(secret);
 
-  await prisma.adminMfaCredential.upsert({
-    where: { userId: params.userId },
-    create: {
-      userId: params.userId,
-      encryptedSecret,
-      pending: true,
-    },
-    // Re-enrolling over a stale PENDING enrollment replaces the secret.
-    // ACTIVE enrollments are rejected by the API layer before reaching here.
-    update: {
-      encryptedSecret,
-      pending: true,
-      lastUsedCounter: null,
-      confirmedAt: null,
-      disabledAt: null,
-    },
-  });
+  try {
+    await prisma.adminMfaCredential.upsert({
+      where: { userId: params.userId },
+      create: {
+        userId: params.userId,
+        encryptedSecret,
+        pending: true,
+      },
+      // Re-enrolling over a stale PENDING enrollment replaces the secret.
+      // ACTIVE enrollments are rejected by the API layer before reaching here.
+      update: {
+        encryptedSecret,
+        pending: true,
+        lastUsedCounter: null,
+        confirmedAt: null,
+        disabledAt: null,
+      },
+    });
+  } catch (error) {
+    // A missing MFA schema must be classifiable by the caller (controlled
+    // 503) instead of surfacing as an uncontrolled 500 on the setup route.
+    throwIfMissingMfaSchema(error);
+    throw error;
+  }
 
   const otpauthUri = buildOtpAuthUri({
     secretBase32: secret,
@@ -444,6 +515,23 @@ export async function verifyAdminMfaCode(params: {
   totpCode?: string;
   recoveryCode?: string;
 }): Promise<AdminMfaCodeResult> {
+  try {
+    return await verifyAdminMfaCodeImpl(params);
+  } catch (error) {
+    // Environment misconfiguration (missing encryption key, missing MFA
+    // tables) must stay classifiable for callers — controlled 503, never an
+    // opaque 500, never a silent success.  All else propagates unchanged.
+    throwIfMissingMfaSchema(error);
+    throw error;
+  }
+}
+
+async function verifyAdminMfaCodeImpl(params: {
+  userId: string;
+  clerkUserId: string;
+  totpCode?: string;
+  recoveryCode?: string;
+}): Promise<AdminMfaCodeResult> {
   const credential = await prisma.adminMfaCredential.findUnique({
     where: { userId: params.userId },
   });
@@ -465,10 +553,16 @@ export async function verifyAdminMfaCode(params: {
     if (!recovery || recovery.userId !== params.userId || recovery.usedAt) {
       return { ok: false, reason: "invalid" };
     }
-    await prisma.adminMfaRecoveryCode.update({
-      where: { id: recovery.id },
+    // Atomically claim the UNUSED code (id + owner + not-yet-used).  A
+    // concurrent verification of the same code loses this race (0 rows
+    // updated) and is rejected, preserving strict single-use semantics.
+    const claim = await prisma.adminMfaRecoveryCode.updateMany({
+      where: { id: recovery.id, userId: params.userId, usedAt: null },
       data: { usedAt: new Date() },
     });
+    if (claim.count === 0) {
+      return { ok: false, reason: "invalid" };
+    }
   } else if (params.totpCode) {
     const secret = decryptSecret(credential.encryptedSecret);
     const result = verifyTotpCode(secret, params.totpCode, {
@@ -482,10 +576,17 @@ export async function verifyAdminMfaCode(params: {
     }
     // Advance the replay counter atomically; a concurrent use of the same
     // code loses the race and its session creation is still bounded below.
-    await prisma.adminMfaCredential.update({
-      where: { id: credential.id },
+    // Advance the replay counter ONLY from the value this verification read.
+    // A concurrent use of the same code updates the stored counter first, so
+    // this conditional update matches 0 rows and the loser is rejected —
+    // closing the read→write race window on lastUsedCounter.
+    const advance = await prisma.adminMfaCredential.updateMany({
+      where: { id: credential.id, lastUsedCounter: credential.lastUsedCounter },
       data: { lastUsedCounter: result.matchedCounter! },
     });
+    if (advance.count === 0) {
+      return { ok: false, reason: "invalid" };
+    }
     if (credential.pending) {
       await prisma.adminMfaCredential.update({
         where: { id: credential.id },

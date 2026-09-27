@@ -4,6 +4,7 @@ import {
   beginAdminMfaEnrollment,
   getAdminMfaEnrollmentState,
   verifyAdminMfaSessionFromCookies,
+  MfaConfigurationError,
 } from "@/lib/admin-mfa";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { safeErrorResponse } from "@/lib/security";
@@ -78,6 +79,20 @@ export async function POST(req: NextRequest) {
       data: { secret, otpauthUri },
     });
   } catch (error: unknown) {
+    // Controlled, diagnosable failure for environment problems (missing key,
+    // missing MFA tables) — same policy as the verify route.  Never 500.
+    if (error instanceof MfaConfigurationError) {
+      console.error("[MFA Setup] Configuration error:", error.message);
+      return NextResponse.json(
+        {
+          success: false,
+          error:
+            "Two-step verification is not available in this environment. Contact an administrator.",
+          code: "MFA_CONFIG_ERROR",
+        },
+        { status: 503 }
+      );
+    }
     return safeErrorResponse(error, "Failed to start MFA enrollment");
   }
 }

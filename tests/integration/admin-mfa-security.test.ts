@@ -12,6 +12,14 @@
  *   8. Recovery-code generation format (unambiguous alphabet, unique)
  *   9. Cookie builder: HttpOnly/SameSite/Path + Secure only in production
  *  10. Base32 round-trips (the encoding authenticator apps consume)
+ *  11. Environment misconfiguration maps to classifiable MfaConfigurationError
+ *      (regression: the POST /api/admin/mfa/verify HTTP 500 incident — a
+ *      missing/rotated ADMIN_MFA_ENCRYPTION_KEY or missing MFA tables used to
+ *      escape as an uncontrolled 500 "Failed to verify MFA code")
+ *  12. Replay-race guards: recovery-code claim and lastUsedCounter advance
+ *      are conditional writes that reject concurrent double-use losers
+ *  13. Verify route keeps auth-before-MFA order and maps config errors to a
+ *      controlled 503 (source-level regression contract)
  */
 
 import crypto from "crypto";
@@ -25,6 +33,9 @@ import {
 import {
   ADMIN_MFA_COOKIE,
   buildMfaCookieAttributes,
+  MfaConfigurationError,
+  throwIfMissingMfaSchema,
+  decryptSecret,
 } from "@/lib/admin-mfa";
 
 function assert(condition: boolean, message: string) {
@@ -210,6 +221,164 @@ function runBase32() {
   console.log("✓ Base32 round-trips + rejects invalid input");
 }
 
+// ── 11. Environment misconfiguration → classifiable config error (regression)
+function runEnvironmentErrorClassification() {
+  // Preserve the real environment for the remainder of the shared process.
+  const originalKey = process.env.ADMIN_MFA_ENCRYPTION_KEY;
+  try {
+    // Simulates the incident: prisma throws P2021 ("table does not exist")
+    // because this environment's database was never migrated with the MFA
+    // tables.  It must map onto MfaConfigurationError, NOT escape raw (the raw
+    // Prisma error is what used to surface as the uncontrolled HTTP 500).
+    const p2021 = Object.assign(new Error("error"), { code: "P2021" });
+    let mapped = false;
+    try {
+      throwIfMissingMfaSchema(p2021);
+    } catch (e) {
+      mapped = e instanceof MfaConfigurationError;
+    }
+    assert(mapped, "P2021 (missing table) must map to MfaConfigurationError");
+
+    const p2022 = Object.assign(new Error("error"), { code: "P2022" });
+    mapped = false;
+    try {
+      throwIfMissingMfaSchema(p2022);
+    } catch (e) {
+      mapped = e instanceof MfaConfigurationError;
+    }
+    assert(mapped, "P2022 (missing column) must map to MfaConfigurationError");
+
+    // Non-schema errors must NOT be converted: they either pass through
+    // silently (normal return) or rethrow the ORIGINAL error object.
+    const other = Object.assign(new Error("connection refused"), { code: "P1001" });
+    let thrown: unknown = null;
+    try {
+      throwIfMissingMfaSchema(other);
+    } catch (e) {
+      thrown = e;
+    }
+    assert(thrown === null || thrown === other, "non-schema Prisma errors must pass through unchanged");
+    assert(!(thrown instanceof MfaConfigurationError), "P1001 must not become MfaConfigurationError");
+
+    // A wrong/rotated ADMIN_MFA_ENCRYPTION_KEY (auth-tag mismatch) is an
+    // environment problem: it must be a classifiable MfaConfigurationError and
+    // must NEVER echo ciphertext, key material, or plaintext in its message.
+    const encrypted = encryptWithKey("GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", Buffer.alloc(32, 7));
+    process.env.ADMIN_MFA_ENCRYPTION_KEY = Buffer.alloc(32, 9).toString("hex");
+    let wrongKeyClassified = false;
+    try {
+      decryptSecret(encrypted);
+    } catch (e) {
+      wrongKeyClassified = e instanceof MfaConfigurationError;
+      if (e instanceof Error) {
+        assert(
+          !e.message.includes("iv") && !e.message.includes("GEZDGNBV"),
+          "decrypt error must not leak ciphertext or plaintext"
+        );
+      }
+    }
+    assert(wrongKeyClassified, "key mismatch (GCM auth-tag failure) must map to MfaConfigurationError");
+
+    // Malformed ciphertext (wrong shape) — same classification, no leak.
+    let malformedClassified = false;
+    try {
+      decryptSecret("not-a-valid-ciphertext");
+    } catch (e) {
+      malformedClassified = e instanceof MfaConfigurationError;
+    }
+    assert(malformedClassified, "malformed ciphertext must map to MfaConfigurationError");
+
+    // Missing key env var — the exact misconfiguration behind the incident.
+    delete process.env.ADMIN_MFA_ENCRYPTION_KEY;
+    let missingKeyClassified = false;
+    try {
+      decryptSecret(encrypted);
+    } catch (e) {
+      missingKeyClassified = e instanceof MfaConfigurationError;
+    }
+    assert(missingKeyClassified, "missing ADMIN_MFA_ENCRYPTION_KEY must map to MfaConfigurationError");
+
+    // Happy path: decrypt with the correct key round-trips exactly.
+    process.env.ADMIN_MFA_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString("hex");
+    assert(decryptSecret(encrypted) === "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", "round-trip decrypt failed with correct key");
+
+    console.log("✓ Environment misconfiguration → classifiable MfaConfigurationError (503 path), no secret leakage");
+  } finally {
+    if (originalKey === undefined) delete process.env.ADMIN_MFA_ENCRYPTION_KEY;
+    else process.env.ADMIN_MFA_ENCRYPTION_KEY = originalKey;
+  }
+}
+
+// Test-local encryptor mirroring the AES-256-GCM wire format of admin-mfa.ts
+// ("iv:tag:ciphertext" hex parts) — keeps the DB-free property of this suite.
+function encryptWithKey(plaintext: string, key: Buffer): string {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv("aes-256-gcm", key, iv);
+  const ciphertext = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `${iv.toString("hex")}:${tag.toString("hex")}:${ciphertext.toString("hex")}`;
+}
+
+// ── 12. Replay-race guards are conditional writes ──────────────────────────
+function runReplayRaceGuards() {
+  const lib = readRepoFile("src/lib/admin-mfa.ts");
+
+  // Recovery codes: single-use must be enforced by a conditional claim.
+  assert(
+    lib.includes("prisma.adminMfaRecoveryCode.updateMany({") &&
+      lib.includes("userId: params.userId, usedAt: null"),
+    "recovery code must be claimed via conditional updateMany (id + owner + unused)"
+  );
+  assert(
+    lib.includes("if (claim.count === 0) {") && lib.includes('return { ok: false, reason: "invalid" };'),
+    "losing the recovery-code claim race must be rejected as invalid"
+  );
+
+  // TOTP replay: lastUsedCounter must advance only from the observed value.
+  assert(
+    lib.includes("lastUsedCounter: credential.lastUsedCounter"),
+    "lastUsedCounter must advance conditionally (from the value read) to close the replay race"
+  );
+  assert(
+    lib.includes("if (advance.count === 0) {"),
+    "losing the lastUsedCounter race must be rejected as invalid"
+  );
+
+  console.log("✓ Replay-race guards: conditional claims for recovery codes + lastUsedCounter");
+}
+
+// ── 13. Verify route contract: auth order + controlled 503 on config errors
+function runVerifyRouteContract() {
+  const route = readRepoFile("src/app/api/admin/mfa/verify/route.ts");
+
+  // Authorization still happens BEFORE any MFA evaluation (regression guard
+  // for the established security order).
+  const authIdx = route.indexOf("await verifyAdmin()");
+  const mfaIdx = route.indexOf("await verifyAdminMfaCode(");
+  assert(authIdx !== -1 && mfaIdx !== -1 && authIdx < mfaIdx, "verifyAdmin must run before verifyAdminMfaCode");
+  assert(route.includes("status: 403"), "verify route must keep 403 for auth failures");
+
+  // The incident regression: environment misconfiguration is now a controlled
+  // 503 with code MFA_CONFIG_ERROR — never an opaque 500, never a success.
+  assert(
+    route.includes("MfaConfigurationError") && route.includes('"MFA_CONFIG_ERROR"') && route.includes("status: 503"),
+    "verify route must map MfaConfigurationError to a controlled 503 MFA_CONFIG_ERROR"
+  );
+  assert(
+    !route.includes("enrollmentConfirmed === false"),
+    "verify route must not weaken its success contract"
+  );
+
+  console.log("✓ Verify route: auth-before-MFA preserved, config errors → controlled 503");
+}
+
+// Minimal fs helper so the whole suite stays dependency-free.
+import fs from "fs";
+import path from "path";
+function readRepoFile(relPath: string): string {
+  return fs.readFileSync(path.join(process.cwd(), relPath), "utf8");
+}
+
 function runAll() {
   console.log("=== Running Admin MFA Security Test Suite ===\n");
   runRfcVectors();
@@ -220,6 +389,9 @@ function runAll() {
   runRecoveryShape();
   runCookiePolicy();
   runBase32();
+  runEnvironmentErrorClassification();
+  runReplayRaceGuards();
+  runVerifyRouteContract();
   console.log("\n✅ ALL ADMIN MFA SECURITY TESTS PASSED\n");
 }
 

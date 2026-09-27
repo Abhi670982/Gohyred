@@ -4,6 +4,7 @@ import {
   verifyAdminMfaCode,
   createAdminMfaSession,
   setMfaCookie,
+  MfaConfigurationError,
 } from "@/lib/admin-mfa";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { logAdminAction } from "@/lib/audit-logger";
@@ -25,6 +26,10 @@ const ATTEMPT_WINDOW_MS = 10 * 60 * 1000;
  *    non-admin/unauthenticated callers get 403 without any code processing.
  *  - Per-admin sliding-window rate limit (5 attempts / 10 min) — brute-force
  *    resistance; 429 responses do not reveal whether a code was close.
+ *  - Environment misconfiguration (missing ADMIN_MFA_ENCRYPTION_KEY, MFA
+ *    schema not migrated in this environment) is returned as a controlled
+ *    503 with code "MFA_CONFIG_ERROR" — diagnosable, never an opaque 500,
+ *    never a success, never revealing secret material.
  *  - Replay protection: lastUsedCounter advances on every successful TOTP
  *    verification (RFC 6238 §5.2) and recovery codes are marked used.
  *  - No secret material or code is ever logged; audit entries contain only
@@ -116,6 +121,21 @@ export async function POST(req: NextRequest) {
 
     return response;
   } catch (error: unknown) {
+    // Controlled, diagnosable failure for environment problems (missing key,
+    // missing MFA tables).  No secret material is ever included; the reason
+    // stays server-side in the existing error log.
+    if (error instanceof MfaConfigurationError) {
+      console.error("[MFA Verify] Configuration error:", error.message);
+      return NextResponse.json(
+        {
+          success: false,
+          error:
+            "Two-step verification is not available in this environment. Contact an administrator.",
+          code: "MFA_CONFIG_ERROR",
+        },
+        { status: 503 }
+      );
+    }
     return safeErrorResponse(error, "Failed to verify MFA code");
   }
 }
