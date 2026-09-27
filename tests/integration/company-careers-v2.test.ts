@@ -164,7 +164,6 @@ function mkWrite(overrides: Partial<BoardJobWrite> = {}): BoardJobWrite {
     canonicalUrl: `https://boards.greenhouse.io/acme/jobs/${id}`,
     fingerprint: `fp-${id}`,
     description: "desc",
-    descriptionHtml: "<p>desc</p>",
     skills: [],
     jobType: "full_time",
     employmentType: "full_time",

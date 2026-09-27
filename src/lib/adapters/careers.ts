@@ -661,7 +661,6 @@ export class CareersAdapter implements SourceAdapter {
       salaryCurrency: null,
       salaryPeriod: null,
       description,
-      descriptionHtml: `<p>${description}</p>`,
       postedAt: postedAtDate,
       dateConfidence,
       expiresAt: null,

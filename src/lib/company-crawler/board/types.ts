@@ -110,7 +110,6 @@ export interface BoardJobWrite {
   canonicalUrl: string | null;
   fingerprint: string;
   description: string | null;
-  descriptionHtml: string | null;
   skills: string[];
   jobType: string;
   employmentType: string | null;

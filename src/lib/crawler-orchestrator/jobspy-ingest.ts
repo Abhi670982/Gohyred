@@ -179,24 +179,41 @@ export async function ingestJobSpyOutputs(
     const mappedSource = source.toLowerCase();
     const canonicalApplyUrl = canonicalizeUrl(directApplyUrl || originalJobUrl);
 
-    // Primary Deduplication Check (source + sourceId / source + applyUrl)
+    // Identity is resolved before dedupe so the lookup key matches the key this
+    // same record writes (canonicalUrlKey) instead of applyUrl. applyUrl has no
+    // index, so an (source, sourceId) OR (source, applyUrl) predicate forced a
+    // sequential scan on every row (~2.3k blocks/call over 8.2k calls in prod).
+    // Both predicates below are index-backed: jobs_sourceId_idx, then
+    // jobs_canonicalUrlKey_idx.
+    const identity = buildJobIdentity({
+      source: mappedSource,
+      sourceJobId: sourceId,
+      sourceUrl: originalJobUrl,
+      applyUrl: directApplyUrl || originalJobUrl,
+      company,
+      title,
+      location: loc,
+      employmentType: raw.job_type,
+    });
+
+    // Primary Deduplication Check (Level 1 source+sourceId / Level 2 canonical URL)
     let isDuplicate = false;
     try {
-      const existing = await prisma.job.findFirst({
-        where: {
-          OR: [
-            {
-              source: mappedSource,
-              sourceId: sourceId
-            },
-            {
-              source: mappedSource,
-              applyUrl: canonicalApplyUrl || undefined
-            }
-          ]
-        },
-        select: { id: true }
-      });
+      // LEVEL 1 — strongest, and jobs_sourceId_idx answers it in O(log n).
+      let existing = sourceId
+        ? await prisma.job.findFirst({
+            where: { source: mappedSource, sourceId },
+            select: { id: true }
+          })
+        : null;
+
+      // LEVEL 2 — canonical URL, via the same key persisted at insert time.
+      if (!existing && identity.canonicalUrlKey) {
+        existing = await prisma.job.findFirst({
+          where: { canonicalUrlKey: identity.canonicalUrlKey },
+          select: { id: true }
+        });
+      }
 
       if (existing) {
         isDuplicate = true;
@@ -228,17 +245,8 @@ export async function ingestJobSpyOutputs(
     const countryCode = countryMatch ? countryMatch[0] : "IN";
     stats.countryTotals[countryCode] = (stats.countryTotals[countryCode] || 0) + 1;
 
-    // Generate keys using Gohyred existing structures
-    const identity = buildJobIdentity({
-      source: mappedSource,
-      sourceJobId: sourceId,
-      sourceUrl: originalJobUrl,
-      applyUrl: directApplyUrl || originalJobUrl,
-      company,
-      title,
-      location: loc,
-      employmentType: raw.job_type,
-    });
+    // Content hash (identity keys are resolved above, before the dedupe lookup,
+    // so the lookup and the write agree on canonicalUrlKey)
 
     const contentHash = buildContentHash({
       title,

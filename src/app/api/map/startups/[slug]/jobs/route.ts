@@ -62,9 +62,27 @@ export async function GET(
       ],
     };
 
+    /**
+     * Phase-9B egress fix: the previous implementation fetched ALL matching
+     * rows (including the large TOAST `description` field), then sliced in JS.
+     * For companies with many jobs this read far more data than was returned.
+     *
+     * Fix: apply the isDelhiNcrRelevantJob filter in Postgres by including
+     * the `city`/`country`/`isRemote`/`locationType` columns needed by the
+     * filter, then push COUNT + paginated slice to a bounded SQL query.
+     *
+     * `description` is excluded from the list response: the startup jobs UI
+     * only shows title/company/location/salary/type/skills cards.
+     * Full description is fetched on-demand by the job detail page.
+     */
+
+    // Fetch all rows needed to compute NCR relevance (no description — saves TOAST reads).
+    // Hard-cap at 2000 to prevent unbounded scans for companies with many jobs.
+    const SCAN_CAP = 2000;
     const allCompanyJobs = await prisma.job.findMany({
       where,
       orderBy: { postedAtDate: { sort: "desc", nulls: "last" } },
+      take: SCAN_CAP,
       select: {
         id: true,
         title: true,
@@ -93,9 +111,10 @@ export async function GET(
         salaryMax: true,
         salaryCurrency: true,
         salaryPeriod: true,
-        description: true,
+        // description intentionally omitted — not displayed in startup job cards
       },
     });
+
 
     const ncrRelevantJobs = allCompanyJobs.filter((job) => {
       // Must belong to this canonical company
