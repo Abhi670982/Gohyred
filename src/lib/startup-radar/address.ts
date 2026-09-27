@@ -112,6 +112,8 @@ function appendToken(segments: string[], token: string | null | undefined): stri
 /**
  * Assemble a full, geocoder-ready address from structured parts.
  * Example: "Tower A, DLF Phase 2, Sector 25, Gurugram, Haryana 122002, India"
+ *
+ * Never constructs a pseudo-address if the parts contain only city/region/country tokens.
  */
 export function buildFullAddress(parts: {
   streetAddress?: string | null;
@@ -121,9 +123,34 @@ export function buildFullAddress(parts: {
   postalCode?: string | null;
   country?: string | null;
 }): string {
+  const streetPart = (parts.streetAddress || "").trim();
+  const addressPart = (parts.address || "").trim();
+  const rawCombined = [streetPart, addressPart].filter(Boolean).join(", ");
+
+  if (!rawCombined) return "";
+
+  // Strip known city/region/country tokens to check if genuine street/building detail exists
+  const lower = rawCombined.toLowerCase();
+  const cityToken = (parts.city || "").toLowerCase().trim();
+  const regionToken = (parts.region || "").toLowerCase().trim();
+  const countryToken = (parts.country || "india").toLowerCase().trim();
+
+  let stripped = lower;
+  if (cityToken) stripped = stripped.replace(new RegExp(`\\b${cityToken}\\b`, "gi"), "");
+  if (regionToken) stripped = stripped.replace(new RegExp(`\\b${regionToken}\\b`, "gi"), "");
+  stripped = stripped
+    .replace(new RegExp(`\\b${countryToken}\\b`, "gi"), "")
+    .replace(/\bindia\b/gi, "")
+    .replace(/\b\d{6}\b/g, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+
+  // If nothing remains after removing city, state, country, it is only city/region — do not fabricate an address string
+  if (!stripped || stripped.length < 2) {
+    return "";
+  }
+
   let segments = dedupeSegments([parts.streetAddress, parts.address]);
-  // Only keep the city when street-level detail exists; a bare city is a
-  // signal, never a geocode target.
   if (segments.length > 0) {
     segments = appendToken(segments, parts.city);
     segments = appendToken(segments, parts.region);
@@ -142,40 +169,134 @@ export function hasIndianPostalCode(text: string | null | undefined): boolean {
   return /\b\d{6}\b/.test(text);
 }
 
-// Street/building-level evidence keywords — what separates a geocodable
-// address from a city-only sentence.
-const STREET_LEVEL_PATTERN =
-  /\b(sector\s*[-–]?\s*\d+|phase\s*[-–]?\s*\d+|street|st\.|road|rd\.|marg|lane|avenue|ave\.|plot\s*(no\.?|number)?\s*\d*|block\s*[a-z0-9]|tower|towers|floor|building|centre|center|plaza|business\s*park|industrial\s*area|house\s*(no\.?|number)?\s*\d+|unit\s*\d+|b\d{1,3}|c\d{1,3}|d\d{1,3}|sq\.?\s*ft|floor\s*\d+)\b/i;
-
-/** True when the combined evidence text is street/building-level. */
-export function isStreetLevelAddress(text: string | null | undefined): boolean {
-  if (!text) return false;
-  return STREET_LEVEL_PATTERN.test(text);
-}
-
-/** True when the street evidence names a building/office complex (not a road). */
+// Building/office complex evidence keywords
 const BUILDING_LEVEL_PATTERN =
-  /\b(tower|towers|floor|building|centre|center|plaza|business\s*par[kc]|industrial\s*area|phase\s*[-–]?\s*\d+|block\s*[a-z0-9]|house\s*no|unit\s*\d+)\b/i;
+  /\b(tower|towers|floor|building|plaza|complex|centre|center|business\s*park|tech\s*park|cyber\s*park|sadan|bhawan|bhavan|kunj|niwas|nivas|apartments?|heights|residency|mansion|enclave|house\s*(no\.?|number|#)?\s*\d+|unit\s*(no\.?|number|#)?\s*\d+|suite\s*(no\.?|number|#)?\s*\d+|plot\s*(no\.?|number|#)?\s*\d+|khasra\s*\d+|h\.?\s*no\.?\s*\d+|b\d{1,3}|c\d{1,3}|d\d{1,3})\b/i;
 
+// Specific street/road detail keywords
+const STREET_DETAIL_PATTERN =
+  /\b(street|st\.|road|rd\.|marg|lane|avenue|ave\.|gali|path|way|plot\s*(no\.?|number)?\s*\d*|block\s*[a-z0-9]+|house\s*(no\.?|number)?\s*\d+|unit\s*\d+|suite\s*\d+|khasra\s*\d+|h\.?\s*no\.?\s*\d+)\b/i;
+
+/** True when the street evidence names a building/office complex (not a road or bare sector). */
 export function isBuildingLevelAddress(text: string | null | undefined): boolean {
   if (!text) return false;
   return BUILDING_LEVEL_PATTERN.test(text);
+}
+
+/** True when the combined evidence text is street/building-level (not a bare sector or city). */
+export function isStreetLevelAddress(text: string | null | undefined): boolean {
+  if (!text) return false;
+  if (isBuildingLevelAddress(text) || STREET_DETAIL_PATTERN.test(text)) return true;
+  if (/^\s*\d{1,5}[a-z]?[\s,/]+[a-z]+/i.test(text.trim())) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Parsed address components for structured storage and geocoding.
+ */
+export interface ParsedAddressComponents {
+  streetAddress: string | null;
+  address: string;
+  city: string | null;
+  region: string | null;
+  postalCode: string | null;
+  country: string;
+  precision: LocationPrecision;
+  isStreetLevel: boolean;
+}
+
+/**
+ * Parse a raw address string into structured Indian address components.
+ * Does not invent missing components or create fake coordinates.
+ */
+export function parseAddressComponents(raw: string | null | undefined): ParsedAddressComponents | null {
+  if (!raw || !raw.trim()) return null;
+  const input = raw.replace(/\s+/g, " ").trim();
+  const postalCode = extractPostalCode(input);
+  const city = canonicalNcrCity(input) || extractGenericCity(input);
+  const region = extractIndianState(input);
+  const country = "India";
+
+  // Split into comma-separated segments
+  const segments = input.split(/,\s*/).map((s) => s.trim()).filter(Boolean);
+
+  // Filter out pure city, state, country, and PIN segments to isolate the street/building part
+  const streetSegments = segments.filter((seg) => {
+    const lower = seg.toLowerCase();
+    if (/^\d{6}$/.test(lower)) return false;
+    if (lower === "india" || lower === "bharat") return false;
+    if (city && lower === city.toLowerCase()) return false;
+    if (lower === "new delhi" || lower === "delhi ncr" || lower === "ncr") return false;
+    if (region && lower === region.toLowerCase()) return false;
+    if (["delhi", "haryana", "uttar pradesh", "up"].includes(lower)) return false;
+    return true;
+  });
+
+  const streetAddress = streetSegments.length > 0 ? streetSegments.join(", ") : null;
+  const precision = classifyLocationPrecision({
+    streetAddress,
+    address: input,
+    city,
+    region,
+    postalCode,
+  });
+
+  return {
+    streetAddress,
+    address: input,
+    city,
+    region,
+    postalCode,
+    country,
+    precision,
+    isStreetLevel: isRadarEligiblePrecision(precision),
+  };
+}
+
+/** Extract common Indian state names if present. */
+function extractIndianState(text: string): string | null {
+  const lower = text.toLowerCase();
+  if (lower.includes("uttar pradesh") || /\bup\b/.test(lower)) return "Uttar Pradesh";
+  if (lower.includes("haryana")) return "Haryana";
+  if (lower.includes("delhi")) return "Delhi";
+  if (lower.includes("karnataka")) return "Karnataka";
+  if (lower.includes("maharashtra")) return "Maharashtra";
+  if (lower.includes("tamil nadu")) return "Tamil Nadu";
+  if (lower.includes("telangana")) return "Telangana";
+  if (lower.includes("rajasthan")) return "Rajasthan";
+  if (lower.includes("punjab")) return "Punjab";
+  return null;
+}
+
+/** Extract a generic city fallback when not in NCR. */
+function extractGenericCity(text: string): string | null {
+  const knownCities = [
+    "mumbai", "bengaluru", "bangalore", "hyderabad", "chennai", "pune",
+    "kolkata", "ahmedabad", "jaipur", "chandigarh", "lucknow", "kochi", "indore"
+  ];
+  const lower = text.toLowerCase();
+  for (const c of knownCities) {
+    if (new RegExp(`\\b${c}\\b`, "i").test(lower)) {
+      return c === "bangalore" ? "Bengaluru" : c.charAt(0).toUpperCase() + c.slice(1);
+    }
+  }
+  return null;
 }
 
 /**
  * Classify evidence into a LocationPrecision.
  *
  * Order matters and is conservative:
- *   EXACT_ADDRESS   street text + 6-digit PIN (or building number) + locality
+ *   EXACT_ADDRESS   street/building text with PIN or precise plot/unit/building
  *   BUILDING_OFFICE street text with building/complex evidence, no PIN
- *   POSTAL_CODE     PIN present but no street evidence (area-level → stored,
- *                   never a Radar marker)
- *   CITY / REGION   locality only — never geocoded
+ *   POSTAL_CODE     PIN or sector-level area evidence without building/street (area-level → stored, never a Radar marker)
+ *   CITY / REGION   locality/sector/city only — never geocoded
  *   UNKNOWN         nothing usable
  *
  * Only EXACT_ADDRESS and BUILDING_OFFICE are Radar-eligible.
  */
-
 export function classifyLocationPrecision(parts: {
   streetAddress?: string | null;
   address?: string | null;
@@ -183,19 +304,48 @@ export function classifyLocationPrecision(parts: {
   region?: string | null;
   postalCode?: string | null;
 }): LocationPrecision {
-  const street = (parts.streetAddress || parts.address || "").trim();
-  const hasCity = Boolean(canonicalNcrCity(parts.city) || (parts.city && parts.city.trim()));
-  const hasRegion = Boolean(parts.region && parts.region.trim());
-  const hasPin = hasIndianPostalCode([parts.streetAddress, parts.address, parts.postalCode].join(" "));
+  const streetPart = (parts.streetAddress || "").trim();
+  const addressPart = (parts.address || "").trim();
+  const rawCombined = [streetPart, addressPart].filter(Boolean).join(", ");
 
-  if (street) {
-    if (isBuildingLevelAddress(street)) return "BUILDING_OFFICE";
-    if (isStreetLevelAddress(street)) return "EXACT_ADDRESS";
+  const city = canonicalNcrCity(parts.city) || (parts.city || "").trim();
+  const hasCity = Boolean(city);
+  const hasRegion = Boolean(parts.region && parts.region.trim());
+  const pin = parts.postalCode || extractPostalCode(rawCombined);
+  const hasPin = Boolean(pin);
+
+  let stripped = rawCombined.toLowerCase();
+  if (city) stripped = stripped.replace(new RegExp(`\\b${city.toLowerCase()}\\b`, "gi"), "");
+  if (parts.region) stripped = stripped.replace(new RegExp(`\\b${parts.region.toLowerCase()}\\b`, "gi"), "");
+  stripped = stripped
+    .replace(/\bindia\b/gi, "")
+    .replace(/\b\d{6}\b/g, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+
+  // If no street text or text is only city/region/country tokens
+  if (!rawCombined || !stripped) {
     if (hasPin && hasCity) return "POSTAL_CODE";
     if (hasCity) return "CITY";
     if (hasRegion) return "REGION";
     return "UNKNOWN";
   }
+
+  // Building/complex evidence
+  if (isBuildingLevelAddress(rawCombined)) {
+    return hasPin ? "EXACT_ADDRESS" : "BUILDING_OFFICE";
+  }
+
+  // Street detail evidence (including premises/house numbers)
+  if (isStreetLevelAddress(rawCombined)) {
+    return hasPin ? "EXACT_ADDRESS" : "BUILDING_OFFICE";
+  }
+
+  // Sector or Phase only (e.g. "Sector 62, Noida", "DLF Phase 5") without building/plot/street
+  if (/\b(sector|phase|industrial\s*area|block)\b/i.test(rawCombined)) {
+    return hasPin ? "POSTAL_CODE" : "REGION";
+  }
+
   if (hasPin && hasCity) return "POSTAL_CODE";
   if (hasCity) return "CITY";
   if (hasRegion) return "REGION";

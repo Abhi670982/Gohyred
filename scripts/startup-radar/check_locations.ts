@@ -1,0 +1,1 @@
+import { prisma } from '@/lib/prisma'; async function run() { const locs = await prisma.startupLocation.findMany({ take: 10, orderBy: { createdAt: 'desc' } }); console.log(JSON.stringify(locs, null, 2)); } run().then(() => prisma.$disconnect()).catch(console.error);

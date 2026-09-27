@@ -527,18 +527,25 @@ export default function StartupMap({
         }
       }
 
-      // Only fit bounds on the very first load or when the Area filter explicitly changed
-      if (isFirstFitRef.current || areaChanged) {
+      // Fit bounds on first load, Area filter change, or when search/filtering yields a focused subset
+      const isFilteredSubset = startups.length > 0 && startups.length < 50 && prevDataRef.current !== null && startups.length !== prevDataRef.current?.length;
+
+      if (isFirstFitRef.current || areaChanged || isFilteredSubset) {
         const coords = startups
           .filter(s => s.latitude != null && s.longitude != null)
           .map(s => [s.latitude!, s.longitude!] as [number, number]);
 
         if (coords.length > 0) {
-          const b = L.latLngBounds(coords);
-          if (b.isValid()) {
+          if (coords.length === 1 && !isFirstFitRef.current) {
             map.invalidateSize({ animate: false });
-            map.fitBounds(b, { padding: [40, 40], maxZoom: 13, animate: !isFirstFitRef.current });
-            isFirstFitRef.current = false;
+            map.flyTo(coords[0], Math.max(map.getZoom(), 14), { duration: 0.5 });
+          } else {
+            const b = L.latLngBounds(coords);
+            if (b.isValid()) {
+              map.invalidateSize({ animate: false });
+              map.fitBounds(b, { padding: [50, 50], maxZoom: 14, animate: !isFirstFitRef.current });
+              isFirstFitRef.current = false;
+            }
           }
         } else if (isFirstFitRef.current) {
           // Fallback to Delhi NCR bounds if no valid coordinates on first load

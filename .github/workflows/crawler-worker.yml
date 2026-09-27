@@ -89,7 +89,7 @@ jobs:
         run: |
           PIPELINES_ARG="${{ github.event.inputs.pipelines }}"
           if [ -n "$PIPELINES_ARG" ]; then
-            npx tsx src/scripts/run-orchestrator.ts --pipelines "$PIPELINES_ARG"
+            npx tsx scripts/crawler/run-orchestrator.ts --pipelines "$PIPELINES_ARG"
           else
-            npx tsx src/scripts/run-orchestrator.ts
+            npx tsx scripts/crawler/run-orchestrator.ts
           fi

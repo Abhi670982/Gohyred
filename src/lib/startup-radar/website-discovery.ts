@@ -659,7 +659,7 @@ async function duckduckgoDomains(query: string): Promise<string[]> {
 }
 
 /** Search-candidate hosts, cached 7 days in Redis. */
-async function searchCandidateHosts(query: string): Promise<string[]> {
+export async function searchCandidateHosts(query: string): Promise<string[]> {
   try {
     const redis = getRedisClient();
     if (redis) {

@@ -349,7 +349,7 @@ function buildSectorCityVariant(addr: string): string | null {
 /** Build "Locality/Area, City" from a full address (non-sector). */
 function buildLocalityVariant(addr: string): string | null {
   // Extract a well-known locality/area name from the address.
-  const AREA_PATTERN = /\b(udyog vihar(?:\s+phase\s+\d)?|cyber city|cyber hub|cyber greens|connaught place|nehru place|saket|vasant kunj|dwarka|rohini|pitampura|janakpuri|lajpat nagar|karol bagh|jasola|okhla|mohan cooperative|dlf city|sohna road|mg road|golf course road|nh\s*\d+|national highway\s*\d+|expressway|greater kailash|green park|hauz khas|south extension)\b/i;
+  const AREA_PATTERN = /\b(udyog vihar(?:\s+phase\s+\d)?|cyber city|cyber hub|cyber greens|connaught place|nehru place|saket|vasant kunj|dwarka|rohini|pitampura|janakpuri|vikas\s*puri|vikaspuri|punjabi bagh|paschim vihar|mayur vihar|preet vihar|kalkaji|malviya nagar|patel nagar|rajouri garden|chanakyapuri|model town|shalimar bagh|shahdara|civil lines|lajpat nagar|karol bagh|jasola|okhla|mohan cooperative|dlf city|sohna road|mg road|golf course road|nh\s*\d+|national highway\s*\d+|expressway|greater kailash|green park|hauz khas|south extension|[a-z0-9\s]+(?:puri|vihar|nagar|bagh|enclave|kunj|colony|place|complex))\b/i;
   const match = addr.match(AREA_PATTERN);
   if (!match) return null;
   const locality = match[0].trim();
