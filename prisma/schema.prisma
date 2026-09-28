@@ -1698,6 +1698,7 @@ model ServicesTestimonial {
 
   @@index([isPublished, sortOrder])
   @@map("services_testimonials")
+}
 
 // ─── Startup Radar — Startup History & Lifecycle Audit ────────────────────
 enum StartupHistoryEventType {
