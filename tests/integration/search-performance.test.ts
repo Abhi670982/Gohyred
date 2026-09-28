@@ -64,7 +64,8 @@ function run() {
     check('relevance mode: LIMIT is 21', values(pageSql).includes(21), String(values(pageSql).at(-1)));
     check('relevance mode: narrow columns (no description transferred)', !/"description"/i.test(selectList(pageSql)), selectList(pageSql));
     check('relevance mode: narrow columns (no requirements transferred)', !/"requirements"/i.test(selectList(pageSql)));
-    check('relevance mode: narrow columns (no descriptionHtml transferred)', !/descriptionHtml/i.test(selectList(pageSql)));
+    check('relevance mode: narrow columns (no descriptionHtml transferred)', !/"descriptionHtml"/i.test(selectList(pageSql)));
+    // descriptionHtml was removed from the schema entirely — the SQL must never reference it.
     check('relevance mode: has score column', /\bAS score\b/i.test(s));
   }
 

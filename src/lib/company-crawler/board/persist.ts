@@ -6,7 +6,7 @@
  *      fingerprint IN) selecting ONLY the columns the diff planner needs —
  *      `description` is the single content field projected, and it is the
  *      minimum required for content-change detection (jobRowChanged). No
- *      descriptionHtml / requirements / responsibilities / benefits / salary /
+ *      requirements / responsibilities / benefits / salary /
  *      skills / scoring columns ever cross the boundary for identity checks.
  *   2. ONE bounded board-scoped lookup (source='careers' AND sourceId startsWith
  *      board prefix) for reconciliation, selecting ONLY { id, sourceId, isActive }
@@ -61,8 +61,8 @@ export interface ExistingJobRow {
  * Minimum projection for batch diff planning. `description` is REQUIRED: the
  * existing content-change detection (jobRowChanged) compares it to decide
  * unchanged-vs-update — dropping it would force an update on every crawl and
- * defeat the freshness-skip mechanism. Everything larger (descriptionHtml,
- * requirements, responsibilities, benefits, salary*) is never projected.
+ * defeat the freshness-skip mechanism. Everything larger (requirements,
+ * responsibilities, benefits, salary*) is never projected.
  */
 export const IDENTITY_SELECT = {
   id: true,
@@ -454,7 +454,6 @@ function buildCreateData(write: BoardJobWrite, fetchedAt: Date): any {
     postedAt: write.postedAtDate ? toRelativeTimeString(write.postedAtDate) : "Recently listed",
     postedAtDate: write.postedAtDate,
     description: write.description,
-    descriptionHtml: write.descriptionHtml,
     source: "careers",
     sourceCategory: JobSourceCategory.COMPANY_CAREER,
     sourceProvider: String(write.sourceId.split("-")[0] || "GREENHOUSE").toUpperCase(),
@@ -511,7 +510,6 @@ function buildUpdateData(write: BoardJobWrite, fetchedAt: Date, rewriteIdentity:
     postedAt: targetPostedAtDate ? toRelativeTimeString(targetPostedAtDate) : "Recently listed",
     postedAtDate: targetPostedAtDate,
     description: write.description,
-    descriptionHtml: write.descriptionHtml,
     source: "careers",
     sourceCategory: JobSourceCategory.COMPANY_CAREER,
     sourceProvider: String(write.sourceId.split("-")[0] || "GREENHOUSE").toUpperCase(),

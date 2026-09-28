@@ -103,7 +103,6 @@ function mapJob(job: Partial<Job> | null) {
     jobType: job.jobType,
     salaryCurrency: job.salaryCurrency,
     salaryPeriod: job.salaryPeriod,
-    descriptionHtml: job.descriptionHtml,
     expiresAt: job.expiresAt,
     fetchedAt: job.fetchedAt,
     dedupeHash: job.dedupeHash,

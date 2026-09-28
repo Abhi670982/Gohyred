@@ -37,8 +37,7 @@ export interface ProviderJobInput {
   applyUrl?: string | null;
   sourceUrl?: string | null;
   description?: string | null;
-  descriptionHtml?: string | null;
-  /** Raw provider date; unparseable ⇒ dateless (never fabricated). */
+  /** Raw provider posting date; unparseable ⇒ dateless (never fabricated). */
   postedAtRaw?: string | number | Date | null;
   department?: string | null;
   jobTypeRaw?: string | null;
@@ -148,7 +147,6 @@ export function buildBoardJobWrite(
     canonicalUrl: identity.canonicalUrl,
     fingerprint: identity.fingerprint,
     description,
-    descriptionHtml: input.descriptionHtml ?? `<p>${description}</p>`,
     skills,
     jobType,
     employmentType: jobType,

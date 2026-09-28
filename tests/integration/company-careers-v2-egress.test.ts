@@ -6,7 +6,7 @@
  * bounds of board/crawler.ts and board/board-repo.ts, and proves:
  *
  *   1. The identity lookup projects only the columns the diff planner reads —
- *      never descriptionHtml / requirements / benefits / salary / skills.
+ *      never requirements / benefits / salary / skills.
  *   2. The reconciliation lookup projects only { id, sourceId, isActive } —
  *      closure planning never transfers job content.
  *   3. Identity lookups issue a bounded, chunked number of round trips
@@ -41,15 +41,15 @@ import {
 } from '@/lib/company-crawler/board/constants';
 
 const persistSrc = fs.readFileSync(
-  path.resolve(__dirname, "../lib/company-crawler/board/persist.ts"),
+  path.resolve(__dirname, "../../src/lib/company-crawler/board/persist.ts"),
   "utf8"
 );
 const crawlerSrc = fs.readFileSync(
-  path.resolve(__dirname, "../lib/company-crawler/board/crawler.ts"),
+  path.resolve(__dirname, "../../src/lib/company-crawler/board/crawler.ts"),
   "utf8"
 );
 const boardRepoSrc = fs.readFileSync(
-  path.resolve(__dirname, "../lib/company-crawler/board/board-repo.ts"),
+  path.resolve(__dirname, "../../src/lib/company-crawler/board/board-repo.ts"),
   "utf8"
 );
 
@@ -103,7 +103,6 @@ function runEgressSuite(): void {
   assert.ok("description" in IDENTITY_SELECT, "description required for unchanged-detection");
   // The heavy / unused fields must NEVER be projected for identity checks.
   const forbiddenIdentityColumns = [
-    "descriptionHtml",
     "requirements",
     "responsibilities",
     "benefits",
@@ -140,7 +139,7 @@ function runEgressSuite(): void {
     "isActive",
     "sourceId",
   ]);
-  for (const col of ["description", "descriptionHtml", "title", "company", "skills", "salary"]) {
+  for (const col of ["description", "title", "company", "skills", "salary"]) {
     assert.ok(!(col in (RECONCILE_SELECT as Record<string, unknown>)), `reconcile must not project '${col}'`);
   }
   // Behavioral: closure planning works with ONLY those three fields present.

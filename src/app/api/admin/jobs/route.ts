@@ -44,7 +44,6 @@ function mapJob(job: any) {
     salaryMax: job.salaryMax,
     salaryCurrency: job.salaryCurrency,
     salaryPeriod: job.salaryPeriod,
-    descriptionHtml: job.descriptionHtml,
     expiresAt: job.expiresAt,
     fetchedAt: job.fetchedAt,
     dedupeHash: job.dedupeHash,

@@ -1,5 +1,6 @@
 import { Metadata } from 'next';
 import { notFound } from 'next/navigation';
+import { cache } from 'react';
 import { prisma } from '@/lib/prisma';
 import { JobDetailClient } from './job-detail-client';
 import { DbJob } from '@/lib/api-helper';
@@ -7,6 +8,60 @@ import { DbJob } from '@/lib/api-helper';
 interface PageProps {
   params: Promise<{ id: string }>;
 }
+
+/**
+ * Narrow projection for the job detail page.
+ *
+ * Phase-9 egress fix: `findUnique` without a `select` was fetching every
+ * column — including the full TOAST-resident `description` field — and
+ * calling it TWICE per SSR render (once for generateMetadata, once for the
+ * page itself).  We now:
+ *
+ *   1. Use `cache()` so the DB hit is de-duplicated within one request.
+ *   2. Project only the columns this page actually uses.
+ *
+ * `description` is still included because it is required by:
+ *   - JSON-LD  (JobPosting.description)
+ *   - OG meta  (cleanDescription)
+ *   - Client component  (initialJob.description)
+ *   - JobDetailClient SEO rendering
+ *
+ * `descriptionHtml` was dropped from the schema entirely (migration
+ * 20260927090000) and must NOT be referenced here.
+ */
+const JOB_DETAIL_SELECT = {
+  id: true,
+  title: true,
+  company: true,
+  companyLogo: true,
+  companyColor: true,
+  location: true,
+  locationType: true,
+  isRemote: true,
+  salary: true,
+  salaryMin: true,
+  salaryMax: true,
+  salaryCurrency: true,
+  experience: true,
+  experienceLevel: true,
+  type: true,
+  skills: true,
+  postedAt: true,
+  postedAtDate: true,
+  description: true,          // Required: JSON-LD, OG meta, client render
+  requirements: true,
+  responsibilities: true,
+  benefits: true,
+  featured: true,
+  category: true,
+  source: true,
+  applyUrl: true,
+  isActive: true,
+  expiresAt: true,
+  createdAt: true,
+  updatedAt: true,
+  matchScore: true,
+} as const;
 
 function mapPrismaJobToDbJob(job: any): DbJob {
   return {
@@ -44,20 +99,27 @@ function mapPrismaJobToDbJob(job: any): DbJob {
   };
 }
 
-async function getJobData(id: string) {
+/**
+ * Cached, narrow-projected job fetch.
+ * `cache()` deduplicates the DB call within a single SSR render so
+ * generateMetadata and the page component share ONE query result.
+ */
+const getJobData = cache(async (id: string) => {
   let job = await prisma.job.findUnique({
     where: { id },
+    select: JOB_DETAIL_SELECT,
   });
 
   if (!job) {
     job = await prisma.job.findFirst({
       where: { sourceId: id },
       orderBy: { createdAt: 'desc' },
+      select: JOB_DETAIL_SELECT,
     });
   }
 
   return job;
-}
+});
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { id } = await params;
@@ -107,7 +169,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 
 export default async function JobDetailPage({ params }: PageProps) {
   const { id } = await params;
-  const job = await getJobData(id);
+  const job = await getJobData(id);  // ← cache() hit: no extra DB round-trip
 
   if (!job || !job.isActive) {
     notFound();

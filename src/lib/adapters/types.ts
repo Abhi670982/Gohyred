@@ -40,7 +40,6 @@ export interface UnifiedJob {
 
   // Content
   description: string;         // Plain text, stripped of HTML
-  descriptionHtml: string | null;
 
   // Timestamps
   postedAt: Date | null;       // UTC ISO 8601
