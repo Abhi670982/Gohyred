@@ -94,6 +94,8 @@ function ProjectCard({ project }: { project: PublicServicesProject }) {
 export async function OurWork() {
   const projects = await getPublicServicesProjects();
 
+  if (projects.length === 0) return null;
+
   return (
     <section id="work" className="scroll-mt-20 border-b border-border/60">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-20">
@@ -102,20 +104,11 @@ export async function OurWork() {
           title="Our Work"
           description="A selection of products we've designed, built, and shipped for our clients."
         />
-        {projects.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-border bg-card/40 py-14 text-center">
-            <p className="text-sm font-medium text-foreground">No projects published yet.</p>
-            <p className="text-xs text-muted-foreground mt-1">
-              Check back soon — case studies are on the way.
-            </p>
-          </div>
-        ) : (
-          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
-            {projects.map((project) => (
-              <ProjectCard key={project.id} project={project} />
-            ))}
-          </div>
-        )}
+        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
+          {projects.map((project) => (
+            <ProjectCard key={project.id} project={project} />
+          ))}
+        </div>
       </div>
     </section>
   );
@@ -189,6 +182,8 @@ function TestimonialCard({ item }: { item: PublicServicesTestimonial }) {
 export async function ClientFeedback() {
   const testimonials = await getPublicServicesTestimonials();
 
+  if (testimonials.length === 0) return null;
+
   return (
     <section id="feedback" className="scroll-mt-20 border-b border-border/60">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-20">
@@ -197,20 +192,11 @@ export async function ClientFeedback() {
           title="Client Feedback"
           description="What the people we build for say about working with us."
         />
-        {testimonials.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-border bg-card/40 py-14 text-center">
-            <p className="text-sm font-medium text-foreground">No client feedback available yet.</p>
-            <p className="text-xs text-muted-foreground mt-1">
-              We let our work do the talking until then.
-            </p>
-          </div>
-        ) : (
-          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
-            {testimonials.map((item) => (
-              <TestimonialCard key={item.id} item={item} />
-            ))}
-          </div>
-        )}
+        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
+          {testimonials.map((item) => (
+            <TestimonialCard key={item.id} item={item} />
+          ))}
+        </div>
       </div>
     </section>
   );

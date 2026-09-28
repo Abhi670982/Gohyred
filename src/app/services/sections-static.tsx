@@ -1,3 +1,4 @@
+import Image from "next/image";
 import Link from "next/link";
 import {
   ArrowRight,
@@ -31,12 +32,12 @@ export function ServicesHeader() {
           <a href="#work" className="hover:text-foreground transition-colors">Work</a>
           <a href="#team" className="hover:text-foreground transition-colors">Team</a>
         </nav>
-        <a
-          href="#contact"
+        <Link
+          href="/services/contact"
           className="btn-touch inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:opacity-90 transition-opacity"
         >
           Start a Project
-        </a>
+        </Link>
       </div>
     </header>
   );
@@ -47,29 +48,29 @@ export function ServicesHeader() {
 export function ServicesHero() {
   return (
     <section className="relative overflow-hidden gradient-hero border-b border-border/60">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 sm:py-20 lg:py-24 grid lg:grid-cols-2 gap-12 lg:gap-16 items-center">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 lg:py-16 grid lg:grid-cols-2 gap-8 lg:gap-12 items-center min-h-[calc(100vh-4rem)] lg:min-h-[auto]">
         {/* Copy */}
-        <div className="animate-hero-fade-in">
-          <div className="inline-flex items-center gap-2 rounded-full border border-primary/25 bg-primary/5 px-3 py-1 text-xs font-semibold text-primary mb-6">
+        <div className="animate-hero-fade-in z-10 flex flex-col justify-center h-full">
+          <div className="inline-flex self-start items-center gap-2 rounded-full border border-primary/25 bg-primary/5 px-3 py-1 text-xs font-semibold text-primary mb-6">
             <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
             Software &amp; Product Development
           </div>
-          <h1 className="text-4xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight text-foreground leading-[1.08]">
+          <h1 className="text-4xl lg:text-5xl font-bold tracking-tight text-foreground leading-[1.1] mb-6">
             We Build Digital Products{" "}
             <span className="gradient-brand-text">That Move Your Business Forward</span>
           </h1>
-          <p className="mt-6 text-lg text-muted-foreground leading-relaxed max-w-xl">
+          <p className="text-base sm:text-lg text-muted-foreground leading-relaxed max-w-xl mb-8">
             Gohyred is a product engineering studio. We design, build, and ship
             websites, web applications, and AI-powered solutions for ambitious
             teams — from first prototype to production launch.
           </p>
-          <div className="mt-8 flex flex-col sm:flex-row gap-3">
-            <a
-              href="#contact"
+          <div className="flex flex-col sm:flex-row gap-3 mb-8">
+            <Link
+              href="/services/contact"
               className="btn-touch inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-6 py-3 text-sm font-semibold text-primary-foreground hover:opacity-90 transition-opacity"
             >
-              Start Your Project <ArrowRight className="w-4 h-4" aria-hidden="true" />
-            </a>
+              Start Conversation <ArrowRight className="w-4 h-4" aria-hidden="true" />
+            </Link>
             <a
               href="#work"
               className="btn-touch inline-flex items-center justify-center gap-2 rounded-xl border border-border bg-card px-6 py-3 text-sm font-semibold text-foreground hover:bg-muted transition-colors"
@@ -78,7 +79,7 @@ export function ServicesHero() {
             </a>
           </div>
           {/* Supporting feature indicators */}
-          <ul className="mt-8 flex flex-wrap gap-x-6 gap-y-2 text-sm text-muted-foreground">
+          <ul className="flex flex-wrap gap-x-6 gap-y-3 text-sm text-muted-foreground">
             {["Dedicated product team", "Transparent process", "Post-launch support"].map((item) => (
               <li key={item} className="inline-flex items-center gap-1.5">
                 <Check className="w-4 h-4 text-primary" aria-hidden="true" /> {item}
@@ -87,70 +88,17 @@ export function ServicesHero() {
           </ul>
         </div>
 
-        {/* CSS product composition — restrained device mockup, brand colors only */}
-        <div className="relative hidden lg:block animate-hero-fade-in" aria-hidden="true">
-          <div className="relative mx-auto max-w-lg">
-            {/* Main browser window */}
-            <div className="rounded-2xl border border-border bg-card shadow-2xl overflow-hidden">
-              <div className="flex items-center gap-1.5 border-b border-border/70 px-4 py-3 bg-muted/50">
-                <span className="w-2.5 h-2.5 rounded-full bg-border" />
-                <span className="w-2.5 h-2.5 rounded-full bg-border" />
-                <span className="w-2.5 h-2.5 rounded-full bg-border" />
-                <span className="ml-3 flex-1 rounded-md bg-background border border-border/60 px-3 py-1 text-[10px] text-muted-foreground">
-                  your-product.com
-                </span>
-              </div>
-              <div className="p-5 space-y-4">
-                <div className="flex items-center justify-between">
-                  <div className="h-3 w-28 rounded bg-foreground/10" />
-                  <div className="h-7 w-20 rounded-lg bg-primary" />
-                </div>
-                <div className="grid grid-cols-3 gap-3">
-                  <div className="rounded-xl border border-border/70 p-3 space-y-2">
-                    <div className="h-8 w-8 rounded-lg bg-primary/15" />
-                    <div className="h-2 w-full rounded bg-foreground/10" />
-                    <div className="h-2 w-2/3 rounded bg-foreground/10" />
-                  </div>
-                  <div className="rounded-xl border border-border/70 p-3 space-y-2">
-                    <div className="h-8 w-8 rounded-lg bg-primary/25" />
-                    <div className="h-2 w-full rounded bg-foreground/10" />
-                    <div className="h-2 w-2/3 rounded bg-foreground/10" />
-                  </div>
-                  <div className="rounded-xl border border-border/70 p-3 space-y-2">
-                    <div className="h-8 w-8 rounded-lg bg-primary/10" />
-                    <div className="h-2 w-full rounded bg-foreground/10" />
-                    <div className="h-2 w-2/3 rounded bg-foreground/10" />
-                  </div>
-                </div>
-                <div className="rounded-xl border border-border/70 p-3">
-                  <div className="flex items-end gap-1.5 h-16">
-                    {[35, 55, 40, 70, 52, 85, 64, 95].map((h, i) => (
-                      <div
-                        key={i}
-                        className="flex-1 rounded-t bg-primary/70"
-                        style={{ height: `${h}%`, opacity: 0.35 + (h / 100) * 0.65 }}
-                      />
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </div>
-            {/* Floating companion card */}
-            <div className="absolute -bottom-8 -left-10 w-52 rounded-2xl border border-border bg-card shadow-xl p-4">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-primary/15 flex items-center justify-center">
-                  <Bot className="w-5 h-5 text-primary" />
-                </div>
-                <div className="space-y-1.5">
-                  <div className="h-2 w-20 rounded bg-foreground/15" />
-                  <div className="h-2 w-14 rounded bg-foreground/10" />
-                </div>
-              </div>
-              <div className="mt-3 space-y-1.5">
-                <div className="h-2 w-full rounded bg-foreground/10" />
-                <div className="h-2 w-3/4 rounded bg-foreground/10" />
-              </div>
-            </div>
+        {/* Hero Image */}
+        <div className="relative w-full flex items-center justify-center animate-hero-fade-in order-first lg:order-last mb-8 lg:mb-0" aria-hidden="true">
+          <div className="relative w-full max-w-[700px] lg:max-w-[130%] lg:-mr-[20%] hover:-translate-y-2 transition-transform duration-700 ease-out">
+            <Image
+              src="/images/services-hero.png"
+              alt="Gohyred Product Development Services"
+              width={1200}
+              height={900}
+              className="w-full h-auto object-contain"
+              priority
+            />
           </div>
         </div>
       </div>
@@ -161,12 +109,16 @@ export function ServicesHero() {
 /* ── Trust / capability stats (dynamic values via props) ────────────────── */
 
 export function ServicesStatsBand({ stats }: { stats: ServicesStats }) {
-  const items = [
-    { value: `${stats.projectsDelivered}+`, label: "Projects Delivered" },
-    { value: `${stats.teamMembers}`, label: "Team Members" },
-    { value: `${stats.clientFeedback}%`, label: "Client Feedback" },
-    { value: "End-to-End", label: "Support" },
-  ];
+  const items = [];
+  if (stats.projectsDelivered > 0) items.push({ value: `${stats.projectsDelivered}+`, label: "Projects Delivered" });
+  if (stats.teamMembers > 0) items.push({ value: `${stats.teamMembers}`, label: "Team Members" });
+  if (stats.clientFeedback > 0) items.push({ value: `${stats.clientFeedback}%`, label: "Client Feedback" });
+  
+  if (items.length > 0) {
+    items.push({ value: "End-to-End", label: "Support" });
+  }
+
+  if (items.length === 0) return null;
 
   return (
     <section aria-label="Gohyred by the numbers" className="border-b border-border/60 bg-card/40">
@@ -186,7 +138,7 @@ export function ServicesStatsBand({ stats }: { stats: ServicesStats }) {
 
 /* ── Our Services (static, approved content) ────────────────────────────── */
 
-const SERVICES = [
+export const SERVICES = [
   {
     icon: Globe,
     title: "Website Development",
@@ -350,12 +302,12 @@ export function ServicesFinalCta() {
               business day with next steps and a clear plan.
             </p>
             <div className="mt-8 flex flex-col sm:flex-row justify-center gap-3">
-              <a
-                href="mailto:akchauhan1172@gmail.com?subject=Project%20Inquiry%20—%20Gohyred%20Services"
+              <Link
+                href="/services/contact"
                 className="btn-touch inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-6 py-3 text-sm font-semibold text-primary-foreground hover:opacity-90 transition-opacity"
               >
-                Start a Conversation <ArrowRight className="w-4 h-4" aria-hidden="true" />
-              </a>
+                Start Conversation <ArrowRight className="w-4 h-4" aria-hidden="true" />
+              </Link>
               <Link
                 href="/"
                 className="btn-touch inline-flex items-center justify-center gap-2 rounded-xl border border-border bg-transparent px-6 py-3 text-sm font-semibold text-foreground hover:bg-muted transition-colors"
