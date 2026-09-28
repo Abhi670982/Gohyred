@@ -27,6 +27,9 @@ import {
   Eye,
   EyeOff,
   SlidersHorizontal,
+  Compass,
+  CheckCircle2,
+  Activity,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
@@ -141,6 +144,14 @@ export default function AdminStartupLocations() {
   const [enrichDryRun, setEnrichDryRun] = useState(false);
   const [enrichRunning, setEnrichRunning] = useState(false);
   const [enrichResult, setEnrichResult] = useState<any>(null);
+
+  // ── Startup Crawler / Discovery Modal State ──────────────────────────────
+  const [discoveryModalOpen, setDiscoveryModalOpen] = useState(false);
+  const [discoverySource, setDiscoverySource] = useState('echai_delhi_grid');
+  const [discoveryLimit, setDiscoveryLimit] = useState(30);
+  const [discoveryDryRun, setDiscoveryDryRun] = useState(false);
+  const [discoveryRunning, setDiscoveryRunning] = useState(false);
+  const [discoveryResult, setDiscoveryResult] = useState<any>(null);
 
   const showToast = (kind: 'success' | 'error', text: string) => {
     setToast({ kind, text });
@@ -405,6 +416,36 @@ export default function AdminStartupLocations() {
     }
   };
 
+  // ── Startup Crawler / Discovery Runner ───────────────────────────────────
+  const handleRunDiscovery = async () => {
+    setDiscoveryRunning(true);
+    setDiscoveryResult(null);
+    try {
+      const res = await fetch('/api/admin/discovery/run', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sourceId: discoverySource,
+          limit: discoveryLimit,
+          dryRun: discoveryDryRun,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json.error || json.message || 'Startup crawler failed');
+      }
+      setDiscoveryResult(json.data);
+      showToast('success', json.message || 'Startup crawler completed');
+      if (!discoveryDryRun) {
+        refresh();
+      }
+    } catch (err: any) {
+      showToast('error', err.message || 'Startup crawler failed');
+    } finally {
+      setDiscoveryRunning(false);
+    }
+  };
+
   function parseLatLng(lat: string, lng: string): { latitude: number; longitude: number } | null {
     const la = parseFloat(lat.trim());
     const lo = parseFloat(lng.trim());
@@ -471,6 +512,13 @@ export default function AdminStartupLocations() {
           </p>
         </div>
         <div className="flex items-center gap-2">
+          <button
+            onClick={() => setDiscoveryModalOpen(true)}
+            className="px-3 py-1.5 rounded-xl border border-indigo-500/40 bg-indigo-950/60 hover:bg-indigo-900/60 text-indigo-300 text-xs font-semibold flex items-center gap-1.5 transition-all shadow-sm"
+          >
+            <Compass className="w-3.5 h-3.5 text-indigo-400" />
+            Run Startup Crawler
+          </button>
           <button
             onClick={() => setEnrichModalOpen(true)}
             className="px-3 py-1.5 rounded-xl border border-indigo-500/30 bg-indigo-500/10 text-indigo-400 hover:bg-indigo-500/20 text-xs font-semibold flex items-center gap-1.5 transition-all shadow-sm"
@@ -1084,7 +1132,270 @@ export default function AdminStartupLocations() {
                   className="px-4 py-1.5 rounded-xl bg-indigo-600 text-white hover:bg-indigo-500 disabled:opacity-50 text-xs font-semibold flex items-center gap-1.5"
                 >
                   {enrichRunning && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                  Run Discovery
+                  Execute Location Enrichment
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* ── Startup Radar — Startup Crawler & Discovery Modal ── */}
+      <AnimatePresence>
+        {discoveryModalOpen && (
+          <div className="fixed inset-0 z-[100000] flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              className="bg-zinc-900 border border-zinc-800 rounded-2xl w-full max-w-xl p-6 shadow-2xl space-y-5"
+            >
+              <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
+                <div className="flex items-center gap-2 text-indigo-400">
+                  <Compass className="w-5 h-5" />
+                  <h3 className="text-base font-bold text-white">Startup Radar — Startup Crawler</h3>
+                </div>
+                <button
+                  onClick={() => {
+                    setDiscoveryModalOpen(false);
+                    setDiscoveryResult(null);
+                  }}
+                  className="p-1 rounded-lg text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <p className="text-xs text-zinc-300">
+                Execute the live Startup Radar startup discovery crawler. Candidates from verified external startup directories are fetched, normalized, deduplicated against existing database records in one indexed query, and newly discovered startups are persisted directly into PostgreSQL.
+              </p>
+
+              <div className="space-y-4">
+                {/* Source Selection */}
+                <div>
+                  <label className="text-[11px] uppercase tracking-wider text-zinc-400 font-semibold block mb-1">
+                    Startup Crawler Source
+                  </label>
+                  <select
+                    value={discoverySource}
+                    onChange={(e) => setDiscoverySource(e.target.value)}
+                    disabled={discoveryRunning}
+                    className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-indigo-500"
+                  >
+                    <option value="echai_delhi_grid">eChai Delhi-NCR Startup Grid (Live External Crawler)</option>
+                    <option value="delhi_ncr_ecosystem_seed">Delhi NCR Tech Ecosystem Registry (Curated Ecosystem Seed)</option>
+                  </select>
+                </div>
+
+                {/* Candidate Ingestion Limit & Dry Run Toggle */}
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="text-[11px] uppercase tracking-wider text-zinc-400 font-semibold block mb-1">
+                      Max Ingestion Limit
+                    </label>
+                    <select
+                      value={discoveryLimit}
+                      onChange={(e) => setDiscoveryLimit(parseInt(e.target.value, 10))}
+                      disabled={discoveryRunning}
+                      className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-indigo-500"
+                    >
+                      <option value={20}>20 Startups (Conservative)</option>
+                      <option value={30}>30 Startups (Standard)</option>
+                      <option value={50}>50 Startups (Extended)</option>
+                      <option value={100}>100 Startups (Maximum)</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="text-[11px] uppercase tracking-wider text-zinc-400 font-semibold block mb-1">
+                      Execution Mode
+                    </label>
+                    <div className="flex items-center gap-2 h-9 px-3 rounded-lg bg-zinc-950 border border-zinc-800">
+                      <input
+                        type="checkbox"
+                        id="locations-dry-run-check"
+                        checked={discoveryDryRun}
+                        onChange={(e) => setDiscoveryDryRun(e.target.checked)}
+                        disabled={discoveryRunning}
+                        className="rounded bg-zinc-900 border-zinc-700 text-indigo-600 focus:ring-0"
+                      />
+                      <label htmlFor="locations-dry-run-check" className="text-xs text-zinc-300 font-medium cursor-pointer">
+                        Dry Run (Simulation)
+                      </label>
+                    </div>
+                  </div>
+                </div>
+
+                {discoveryDryRun && (
+                  <p className="text-[11px] text-amber-400/90 bg-amber-500/10 border border-amber-500/20 rounded-lg p-2.5">
+                    <strong>Dry Run Mode:</strong> Candidates will be fetched, normalized, and evaluated against the database for duplicates and matches, but NO records will be modified or created.
+                  </p>
+                )}
+
+                {/* Discovery Execution Results Table */}
+                {discoveryResult && (
+                  <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-4 space-y-3">
+                    <div className="flex items-center justify-between border-b border-zinc-800/80 pb-2">
+                      <span className="text-xs font-semibold text-white flex items-center gap-1.5">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                        Crawler Execution Results ({discoveryResult.dryRun ? 'Dry Run Simulation' : 'Live Execution'})
+                      </span>
+                      <span className="text-[11px] font-mono text-zinc-400">
+                        {discoveryResult.durationMs}ms
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2 text-xs">
+                      <div className="bg-zinc-900/80 rounded-lg p-2.5 border border-zinc-800">
+                        <span className="text-[10px] text-zinc-400 block uppercase font-medium">Discovered</span>
+                        <span className="text-sm font-bold text-white font-mono">{discoveryResult.totalDiscovered}</span>
+                      </div>
+                      <div className="bg-zinc-900/80 rounded-lg p-2.5 border border-zinc-800">
+                        <span className="text-[10px] text-zinc-400 block uppercase font-medium">Normalized</span>
+                        <span className="text-sm font-bold text-indigo-300 font-mono">{discoveryResult.totalNormalized}</span>
+                      </div>
+                      <div className="bg-zinc-900/80 rounded-lg p-2.5 border border-zinc-800">
+                        <span className="text-[10px] text-zinc-400 block uppercase font-medium">Intra-Batch Dups</span>
+                        <span className="text-sm font-bold text-zinc-400 font-mono">{discoveryResult.totalDuplicates}</span>
+                      </div>
+                      <div className="bg-zinc-900/80 rounded-lg p-2.5 border border-zinc-800">
+                        <span className="text-[10px] text-zinc-400 block uppercase font-medium">Existing Matches</span>
+                        <span className="text-sm font-bold text-sky-400 font-mono">{discoveryResult.totalMatched}</span>
+                      </div>
+                      <div className="bg-zinc-900/80 rounded-lg p-2.5 border border-zinc-800">
+                        <span className="text-[10px] text-zinc-400 block uppercase font-medium">
+                          {discoveryResult.dryRun ? 'Potential Promotions' : 'New Startups Created'}
+                        </span>
+                        <span className="text-sm font-bold text-emerald-400 font-mono">{discoveryResult.totalPromoted}</span>
+                      </div>
+                      <div className="bg-zinc-900/80 rounded-lg p-2.5 border border-zinc-800">
+                        <span className="text-[10px] text-zinc-400 block uppercase font-medium">Needs Review</span>
+                        <span className="text-sm font-bold text-amber-400 font-mono">{discoveryResult.totalNeedsReview}</span>
+                      </div>
+                    </div>
+
+                    {/* Data Quality Breakdown */}
+                    {discoveryResult.dataQuality && (
+                      <div className="bg-zinc-900/90 rounded-xl p-3 border border-zinc-800 space-y-2.5">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-300 flex items-center gap-1.5">
+                            <Activity className="w-3.5 h-3.5 text-indigo-400" />
+                            Data Quality Breakdown
+                          </span>
+                          <span className="text-[10px] text-zinc-400 font-mono">
+                            Denominator: {discoveryResult.totalDiscovered} candidates
+                          </span>
+                        </div>
+
+                        {/* Mutually Exclusive Breakdown Grid */}
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                          <div className="bg-zinc-950/80 rounded-lg p-2 border border-emerald-500/20">
+                            <span className="text-[10px] text-emerald-400 block font-medium">Website + Address</span>
+                            <div className="flex items-baseline justify-between mt-0.5">
+                              <span className="text-sm font-bold text-white font-mono">
+                                {discoveryResult.dataQuality.websiteAndAddress ?? discoveryResult.dataQuality.both}
+                              </span>
+                              <span className="text-[10px] text-emerald-400 font-mono font-semibold">
+                                {discoveryResult.dataQuality.bothPct ?? 0}%
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="bg-zinc-950/80 rounded-lg p-2 border border-sky-500/20">
+                            <span className="text-[10px] text-sky-400 block font-medium">Website only</span>
+                            <div className="flex items-baseline justify-between mt-0.5">
+                              <span className="text-sm font-bold text-white font-mono">
+                                {discoveryResult.dataQuality.websiteOnly}
+                              </span>
+                              <span className="text-[10px] text-sky-400 font-mono font-semibold">
+                                {discoveryResult.totalDiscovered > 0
+                                  ? Number(((discoveryResult.dataQuality.websiteOnly / discoveryResult.totalDiscovered) * 100).toFixed(1))
+                                  : 0}%
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="bg-zinc-950/80 rounded-lg p-2 border border-amber-500/20">
+                            <span className="text-[10px] text-amber-400 block font-medium">Address only</span>
+                            <div className="flex items-baseline justify-between mt-0.5">
+                              <span className="text-sm font-bold text-white font-mono">
+                                {discoveryResult.dataQuality.addressOnly}
+                              </span>
+                              <span className="text-[10px] text-amber-400 font-mono font-semibold">
+                                {discoveryResult.totalDiscovered > 0
+                                  ? Number(((discoveryResult.dataQuality.addressOnly / discoveryResult.totalDiscovered) * 100).toFixed(1))
+                                  : 0}%
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="bg-zinc-950/80 rounded-lg p-2 border border-zinc-700/40">
+                            <span className="text-[10px] text-zinc-400 block font-medium">Neither</span>
+                            <div className="flex items-baseline justify-between mt-0.5">
+                              <span className="text-sm font-bold text-zinc-300 font-mono">
+                                {discoveryResult.dataQuality.neitherWebsiteNorAddress ?? discoveryResult.dataQuality.neither}
+                              </span>
+                              <span className="text-[10px] text-zinc-400 font-mono font-semibold">
+                                {discoveryResult.dataQuality.neitherPct ?? 0}%
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Aggregate Presence Bars */}
+                        <div className="grid grid-cols-2 gap-2 pt-1 text-[11px] border-t border-zinc-800/80">
+                          <div className="flex items-center justify-between px-2 py-1.5 rounded-lg bg-zinc-950/60 border border-zinc-800/60">
+                            <span className="text-zinc-400">Website Present:</span>
+                            <span className="font-mono font-bold text-indigo-300">
+                              {discoveryResult.dataQuality.websitePresent} / {discoveryResult.totalDiscovered} ({discoveryResult.dataQuality.websitePresentPct ?? 0}%)
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between px-2 py-1.5 rounded-lg bg-zinc-950/60 border border-zinc-800/60">
+                            <span className="text-zinc-400">Address Present:</span>
+                            <span className="font-mono font-bold text-emerald-300">
+                              {discoveryResult.dataQuality.addressPresent} / {discoveryResult.totalDiscovered} ({discoveryResult.dataQuality.addressPresentPct ?? 0}%)
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="text-[11px] text-zinc-400 pt-1 font-mono">
+                      Batch ID: <span className="text-zinc-300">{discoveryResult.batchId}</span>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex justify-end gap-2 pt-3 border-t border-zinc-800">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDiscoveryModalOpen(false);
+                    setDiscoveryResult(null);
+                  }}
+                  disabled={discoveryRunning}
+                  className="px-3.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-300 font-medium"
+                >
+                  Close
+                </button>
+                <button
+                  type="button"
+                  onClick={handleRunDiscovery}
+                  disabled={discoveryRunning}
+                  className="px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs text-white font-semibold flex items-center gap-1.5 shadow disabled:opacity-50"
+                >
+                  {discoveryRunning ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      Running Startup Crawler…
+                    </>
+                  ) : (
+                    <>
+                      <Compass className="w-3.5 h-3.5" />
+                      {discoveryDryRun ? 'Simulate Startup Crawler' : 'Run Startup Crawler'}
+                    </>
+                  )}
                 </button>
               </div>
             </motion.div>

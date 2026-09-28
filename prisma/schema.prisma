@@ -1311,10 +1311,19 @@ model StartupDiscoveryBatch {
   totalDuplicates  Int                  @default(0)
   totalMatched     Int                  @default(0)
   totalPromoted    Int                  @default(0)
-  totalNeedsReview Int                  @default(0)
-  totalFailed      Int                  @default(0)
-  startedAt        DateTime             @default(now())
-  completedAt      DateTime?
+  totalNeedsReview            Int                  @default(0)
+  totalFailed                 Int                  @default(0)
+
+  // ── Data Quality Breakdown (Per-Run Metrics) ──────────────────────────────
+  qualityWebsitePresent       Int                  @default(0)
+  qualityAddressPresent       Int                  @default(0)
+  qualityWebsiteAndAddress    Int                  @default(0)
+  qualityNeither              Int                  @default(0)
+  qualityWebsiteOnly          Int                  @default(0)
+  qualityAddressOnly          Int                  @default(0)
+
+  startedAt                   DateTime             @default(now())
+  completedAt                 DateTime?
   errorMessage     String?
   createdAt        DateTime             @default(now())
   updatedAt        DateTime             @updatedAt
