@@ -135,6 +135,7 @@ export function normalizeDiscoveryItem(
 
   const city = canonicalizeNcrCity(item.city);
   const area = typeof item.area === "string" && item.area.trim() ? item.area.trim() : null;
+  const address = typeof item.address === "string" && item.address.trim() ? item.address.trim() : null;
   const sector = typeof item.sector === "string" && item.sector.trim() ? item.sector.trim() : "Technology";
   const description = typeof item.description === "string" && item.description.trim() ? item.description.trim() : null;
   const logoUrl = typeof item.logoUrl === "string" && item.logoUrl.trim() ? item.logoUrl.trim() : null;
@@ -160,10 +161,91 @@ export function normalizeDiscoveryItem(
     externalSourceId,
     city,
     area,
+    address,
     sector,
     description,
     logoUrl,
     rawMetadata: item.rawMetadata,
     discoveryConfidence: confidence,
+  };
+}
+
+/** Check if a candidate contains a valid, non-empty website or domain. */
+export function hasCandidateWebsite(cand: NormalizedCandidate | RawDiscoveryItem): boolean {
+  const rawWebsite = "rawWebsite" in cand ? cand.rawWebsite : cand.website;
+  const domain = "normalizedDomain" in cand ? cand.normalizedDomain : cand.domain;
+  return Boolean(
+    (rawWebsite && typeof rawWebsite === "string" && rawWebsite.trim().length > 0) ||
+    (domain && typeof domain === "string" && domain.trim().length > 0)
+  );
+}
+
+/** Check if a candidate contains a valid, non-empty address or area/location. */
+export function hasCandidateAddress(cand: NormalizedCandidate | RawDiscoveryItem): boolean {
+  const addr = cand.address;
+  const area = cand.area;
+  return Boolean(
+    (addr && typeof addr === "string" && addr.trim().length > 0) ||
+    (area && typeof area === "string" && area.trim().length > 0)
+  );
+}
+
+/**
+ * Computes mathematically consistent data quality metrics across candidates.
+ *
+ * Guaranteed relationships:
+ * both + websiteOnly + addressOnly + neither === totalDiscovered
+ * websitePresent === both + websiteOnly
+ * addressPresent === both + addressOnly
+ */
+export function computeDiscoveryDataQuality(
+  candidates: (NormalizedCandidate | RawDiscoveryItem)[],
+  totalDiscovered: number = candidates.length
+): import("./types").DiscoveryDataQualityMetrics {
+  let both = 0;
+  let websiteOnly = 0;
+  let addressOnly = 0;
+  let neither = 0;
+
+  for (const cand of candidates) {
+    const hasWeb = hasCandidateWebsite(cand);
+    const hasAddr = hasCandidateAddress(cand);
+
+    if (hasWeb && hasAddr) {
+      both++;
+    } else if (hasWeb && !hasAddr) {
+      websiteOnly++;
+    } else if (!hasWeb && hasAddr) {
+      addressOnly++;
+    } else {
+      neither++;
+    }
+  }
+
+  // Handle case where totalDiscovered is explicitly passed (e.g. including failed normalizations)
+  const evaluatedCount = both + websiteOnly + addressOnly + neither;
+  if (totalDiscovered > evaluatedCount) {
+    neither += (totalDiscovered - evaluatedCount);
+  }
+
+  const websitePresent = both + websiteOnly;
+  const addressPresent = both + addressOnly;
+  const denom = totalDiscovered > 0 ? totalDiscovered : 1;
+
+  const toPct = (count: number) => (totalDiscovered > 0 ? Number(((count / denom) * 100).toFixed(1)) : 0);
+
+  return {
+    websitePresent,
+    addressPresent,
+    websiteAndAddress: both,
+    neitherWebsiteNorAddress: neither,
+    websiteOnly,
+    addressOnly,
+    both,
+    neither,
+    websitePresentPct: toPct(websitePresent),
+    addressPresentPct: toPct(addressPresent),
+    bothPct: toPct(both),
+    neitherPct: toPct(neither),
   };
 }

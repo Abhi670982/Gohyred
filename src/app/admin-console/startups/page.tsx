@@ -26,6 +26,7 @@ import {
   Eye,
   SlidersHorizontal,
   Info,
+  Activity,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
 
@@ -339,15 +340,15 @@ export default function AdminStartupsPage() {
       });
       const json = await res.json();
       if (!res.ok || !json.success) {
-        throw new Error(json.error || 'Discovery run failed');
+        throw new Error(json.error || 'Startup crawler failed');
       }
       setDiscoveryResult(json.data);
-      showToast('success', json.message || 'Discovery run completed');
+      showToast('success', json.message || 'Startup crawler completed successfully');
       if (!discoveryDryRun) {
         fetchStartups();
       }
     } catch (err: any) {
-      showToast('error', err.message || 'Discovery run failed');
+      showToast('error', err.message || 'Startup crawler run failed');
     } finally {
       setDiscoveryRunning(false);
     }
@@ -393,11 +394,11 @@ export default function AdminStartupsPage() {
             className="px-3 py-2 rounded-lg bg-indigo-950/60 hover:bg-indigo-900/60 text-indigo-300 text-xs font-medium border border-indigo-500/40 flex items-center gap-1.5 transition-colors shadow-sm"
           >
             <Compass className="w-3.5 h-3.5 text-indigo-400" />
-            Run Ecosystem Discovery
+            Run Startup Crawler
           </button>
 
           <Link
-            href="/admin/startup-locations"
+            href="/admin-console/startup-locations"
             className="px-3 py-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs font-medium border border-zinc-700 flex items-center gap-1.5 transition-colors"
           >
             <MapPin className="w-3.5 h-3.5 text-amber-400" />
@@ -1614,7 +1615,7 @@ export default function AdminStartupsPage() {
               <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
                 <div className="flex items-center gap-2 text-indigo-400">
                   <Compass className="w-5 h-5" />
-                  <h3 className="text-base font-bold text-white">Startup Ecosystem Discovery</h3>
+                  <h3 className="text-base font-bold text-white">Startup Radar — Startup Crawler</h3>
                 </div>
                 <button
                   onClick={() => {
@@ -1736,6 +1737,92 @@ export default function AdminStartupsPage() {
                       </div>
                     </div>
 
+                    {/* Data Quality Breakdown */}
+                    {discoveryResult.dataQuality && (
+                      <div className="bg-zinc-900/90 rounded-xl p-3 border border-zinc-800 space-y-2.5">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-300 flex items-center gap-1.5">
+                            <Activity className="w-3.5 h-3.5 text-indigo-400" />
+                            Data Quality Breakdown
+                          </span>
+                          <span className="text-[10px] text-zinc-400 font-mono">
+                            Denominator: {discoveryResult.totalDiscovered} candidates
+                          </span>
+                        </div>
+
+                        {/* Mutually Exclusive Breakdown Grid */}
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                          <div className="bg-zinc-950/80 rounded-lg p-2 border border-emerald-500/20">
+                            <span className="text-[10px] text-emerald-400 block font-medium">Website + Address</span>
+                            <div className="flex items-baseline justify-between mt-0.5">
+                              <span className="text-sm font-bold text-white font-mono">
+                                {discoveryResult.dataQuality.websiteAndAddress ?? discoveryResult.dataQuality.both}
+                              </span>
+                              <span className="text-[10px] text-emerald-400 font-mono font-semibold">
+                                {discoveryResult.dataQuality.bothPct ?? 0}%
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="bg-zinc-950/80 rounded-lg p-2 border border-sky-500/20">
+                            <span className="text-[10px] text-sky-400 block font-medium">Website only</span>
+                            <div className="flex items-baseline justify-between mt-0.5">
+                              <span className="text-sm font-bold text-white font-mono">
+                                {discoveryResult.dataQuality.websiteOnly}
+                              </span>
+                              <span className="text-[10px] text-sky-400 font-mono font-semibold">
+                                {discoveryResult.totalDiscovered > 0
+                                  ? Number(((discoveryResult.dataQuality.websiteOnly / discoveryResult.totalDiscovered) * 100).toFixed(1))
+                                  : 0}%
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="bg-zinc-950/80 rounded-lg p-2 border border-amber-500/20">
+                            <span className="text-[10px] text-amber-400 block font-medium">Address only</span>
+                            <div className="flex items-baseline justify-between mt-0.5">
+                              <span className="text-sm font-bold text-white font-mono">
+                                {discoveryResult.dataQuality.addressOnly}
+                              </span>
+                              <span className="text-[10px] text-amber-400 font-mono font-semibold">
+                                {discoveryResult.totalDiscovered > 0
+                                  ? Number(((discoveryResult.dataQuality.addressOnly / discoveryResult.totalDiscovered) * 100).toFixed(1))
+                                  : 0}%
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="bg-zinc-950/80 rounded-lg p-2 border border-zinc-700/40">
+                            <span className="text-[10px] text-zinc-400 block font-medium">Neither</span>
+                            <div className="flex items-baseline justify-between mt-0.5">
+                              <span className="text-sm font-bold text-zinc-300 font-mono">
+                                {discoveryResult.dataQuality.neitherWebsiteNorAddress ?? discoveryResult.dataQuality.neither}
+                              </span>
+                              <span className="text-[10px] text-zinc-400 font-mono font-semibold">
+                                {discoveryResult.dataQuality.neitherPct ?? 0}%
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Aggregate Presence Bars */}
+                        <div className="grid grid-cols-2 gap-2 pt-1 text-[11px] border-t border-zinc-800/80">
+                          <div className="flex items-center justify-between px-2 py-1.5 rounded-lg bg-zinc-950/60 border border-zinc-800/60">
+                            <span className="text-zinc-400">Website Present:</span>
+                            <span className="font-mono font-bold text-indigo-300">
+                              {discoveryResult.dataQuality.websitePresent} / {discoveryResult.totalDiscovered} ({discoveryResult.dataQuality.websitePresentPct ?? 0}%)
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between px-2 py-1.5 rounded-lg bg-zinc-950/60 border border-zinc-800/60">
+                            <span className="text-zinc-400">Address Present:</span>
+                            <span className="font-mono font-bold text-emerald-300">
+                              {discoveryResult.dataQuality.addressPresent} / {discoveryResult.totalDiscovered} ({discoveryResult.dataQuality.addressPresentPct ?? 0}%)
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
                     <div className="text-[11px] text-zinc-400 pt-1 font-mono">
                       Batch ID: <span className="text-zinc-300">{discoveryResult.batchId}</span>
                     </div>
@@ -1759,17 +1846,17 @@ export default function AdminStartupsPage() {
                   type="button"
                   onClick={handleRunDiscovery}
                   disabled={discoveryRunning}
-                  className="px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs text-white font-semibold flex items-center gap-1.5 shadow"
+                  className="px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs text-white font-semibold flex items-center gap-1.5 shadow disabled:opacity-50"
                 >
                   {discoveryRunning ? (
                     <>
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      Running Discovery…
+                      Running Startup Crawler…
                     </>
                   ) : (
                     <>
                       <Compass className="w-3.5 h-3.5" />
-                      {discoveryDryRun ? 'Simulate Discovery' : 'Execute Live Discovery'}
+                      {discoveryDryRun ? 'Simulate Startup Crawler' : 'Run Startup Crawler'}
                     </>
                   )}
                 </button>
