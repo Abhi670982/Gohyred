@@ -514,6 +514,7 @@ export default function StartupMap({
     }
 
     if (startups !== prevDataRef.current) {
+      const prevData = prevDataRef.current;
       prevDataRef.current = startups;
 
       // Invalidate cluster markers across Supercluster index updates to prevent stale cluster ID reuse
@@ -528,7 +529,7 @@ export default function StartupMap({
       }
 
       // Fit bounds on first load, Area filter change, or when search/filtering yields a focused subset
-      const isFilteredSubset = startups.length > 0 && startups.length < 50 && prevDataRef.current !== null && startups.length !== prevDataRef.current?.length;
+      const isFilteredSubset = startups.length > 0 && startups.length < 50 && prevData !== null && startups.length !== prevData.length;
 
       if (isFirstFitRef.current || areaChanged || isFilteredSubset) {
         const coords = startups
@@ -562,6 +563,7 @@ export default function StartupMap({
 
     if (fn) fn();
   }, [startups, selectedStartup, isLight, selectedArea]);
+
 
   // ── Tile theme switch ─────────────────────────────────────────────────────
   useEffect(() => {

@@ -36,6 +36,7 @@ import {
   CATEGORY_TABS,
   type StartupRadarCategory,
   type CoreStartupCategory,
+  type StartupLifecycleState,
 } from '@/lib/startup-radar/classification';
 
 interface AdminStartupItem {
@@ -52,6 +53,10 @@ interface AdminStartupItem {
   category: CoreStartupCategory;
   categoryLabel: string;
   categoryBadgeClass: string;
+  lifecycleState?: StartupLifecycleState;
+  hiringRoleCount?: number;
+  latestHiringRole?: string | null;
+  jobLocations?: string[];
   isLive: boolean;
   isRadarEligible: boolean;
   isSuspicious: boolean;
@@ -104,6 +109,7 @@ export default function AdminStartupLocations() {
     UNVERIFIED: 0,
     UNVERIFIED_WEBSITE: 0,
     MISSING_ADDRESS: 0,
+    HIRING_STARTUPS: 0,
     SUSPICIOUS: 0,
     HISTORY: 0,
   });
@@ -252,26 +258,48 @@ export default function AdminStartupLocations() {
     }
   };
 
+  // ── Discover Hiring Startups (From Existing Job Data) ───────────────────
+  const [discoveringHiring, setDiscoveringHiring] = useState(false);
+
+  const handleDiscoverHiringStartups = async () => {
+    setDiscoveringHiring(true);
+    try {
+      const res = await fetch('/api/admin/startup-locations/discover', {
+        method: 'POST',
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || 'Failed to discover hiring startups');
+      }
+      showToast('success', data.message || 'Hiring startups discovery completed!');
+      refresh();
+    } catch (err: any) {
+      showToast('error', err.message || 'Discovery failed');
+    } finally {
+      setDiscoveringHiring(false);
+    }
+  };
+
   // ── Archive (Soft-Delete) / Restore ──────────────────────────────────────
   const handleArchive = async (item: AdminStartupItem) => {
-    if (!confirm(`Archive "${item.name}"? It will be removed from live radar and active lists but preserved in HISTORY.`)) {
+    if (!confirm(`Remove "${item.name}" from Startup Radar? It will be preserved in HISTORY with status REMOVED.`)) {
       return;
     }
     setActionInProgress(item.id);
     try {
-      const res = await fetch(`/api/admin/startups/${item.id}/remove`, {
+      const res = await fetch(`/api/admin/startup-locations/${item.id}/remove`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ reason: 'Archived via Startup Locations console' }),
+        body: JSON.stringify({ reason: 'Removed via Startup Locations console' }),
       });
       const data = await res.json();
       if (!res.ok || !data.success) {
-        throw new Error(data.error || 'Failed to archive startup');
+        throw new Error(data.error || 'Failed to remove startup');
       }
-      showToast('success', 'Startup archived successfully');
+      showToast('success', 'Startup removed successfully');
       refresh();
     } catch (err: any) {
-      showToast('error', err.message || 'Could not archive startup');
+      showToast('error', err.message || 'Could not remove startup');
     } finally {
       setActionInProgress(null);
     }
@@ -280,7 +308,7 @@ export default function AdminStartupLocations() {
   const handleRestore = async (item: AdminStartupItem) => {
     setActionInProgress(item.id);
     try {
-      const res = await fetch(`/api/admin/startups/${item.id}/restore`, {
+      const res = await fetch(`/api/admin/startup-locations/${item.id}/restore`, {
         method: 'POST',
       });
       const data = await res.json();
@@ -513,6 +541,19 @@ export default function AdminStartupLocations() {
         </div>
         <div className="flex items-center gap-2">
           <button
+            onClick={handleDiscoverHiringStartups}
+            disabled={discoveringHiring}
+            className="px-3 py-1.5 rounded-xl border border-purple-500/40 bg-purple-950/60 hover:bg-purple-900/60 text-purple-300 text-xs font-semibold flex items-center gap-1.5 transition-all shadow-sm disabled:opacity-50"
+            title="Scan existing active Delhi NCR job postings for hiring startups"
+          >
+            {discoveringHiring ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-purple-400" />
+            ) : (
+              <Sparkles className="w-3.5 h-3.5 text-purple-400" />
+            )}
+            Discover Hiring Startups
+          </button>
+          <button
             onClick={() => setDiscoveryModalOpen(true)}
             className="px-3 py-1.5 rounded-xl border border-indigo-500/40 bg-indigo-950/60 hover:bg-indigo-900/60 text-indigo-300 text-xs font-semibold flex items-center gap-1.5 transition-all shadow-sm"
           >
@@ -552,6 +593,7 @@ export default function AdminStartupLocations() {
               }`}
               title={tab.description}
             >
+              {tab.id === 'HIRING_STARTUPS' && <Sparkles className="w-3.5 h-3.5 text-purple-400" />}
               {tab.id === 'SUSPICIOUS' && <ShieldAlert className="w-3.5 h-3.5 text-red-400" />}
               {tab.id === 'HISTORY' && <History className="w-3.5 h-3.5 text-zinc-400" />}
               <span>{tab.label}</span>
@@ -610,7 +652,9 @@ export default function AdminStartupLocations() {
               {debouncedSearch ? 'No matching startups found.' : `No startups in ${selectedCategory}.`}
             </p>
             <p className="text-xs text-muted-foreground">
-              {selectedCategory === 'VERIFIED'
+              {selectedCategory === 'HIRING_STARTUPS'
+                ? 'Click "Discover Hiring Startups" above to scan active job postings for candidate hiring startups.'
+                : selectedCategory === 'VERIFIED'
                 ? 'Startups with both website and verified coordinates will appear here.'
                 : selectedCategory === 'MISSING_ADDRESS'
                 ? 'Startups with a website needing physical coordinates appear here.'
@@ -635,6 +679,7 @@ export default function AdminStartupLocations() {
                 {items.map((item) => {
                   const isBusy = actionInProgress === item.id;
                   const hasCoords = item.latitude != null && item.longitude != null;
+                  const hasHiring = (item.hiringRoleCount ?? 0) > 0;
 
                   return (
                     <tr
@@ -643,13 +688,13 @@ export default function AdminStartupLocations() {
                         item.isDeleted ? 'opacity-60 bg-red-950/10' : ''
                       }`}
                     >
-                      {/* Company & Website */}
-                      <td className="py-3 px-4 min-w-[180px]">
+                      {/* Company & Website & Hiring Roles */}
+                      <td className="py-3 px-4 min-w-[200px]">
                         <div className="font-semibold text-foreground flex items-center gap-1.5">
                           {item.name}
                           {item.isDeleted && (
                             <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-red-500/20 text-red-400 border border-red-500/30">
-                              ARCHIVED
+                              REMOVED
                             </span>
                           )}
                         </div>
@@ -666,6 +711,28 @@ export default function AdminStartupLocations() {
                           </a>
                         ) : (
                           <div className="text-[10px] text-muted-foreground mt-0.5 italic">No website</div>
+                        )}
+
+                        {/* Hiring Roles Badge */}
+                        {hasHiring && (
+                          <div className="mt-1.5 space-y-0.5">
+                            <div className="flex items-center gap-1">
+                              <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-purple-500/10 text-purple-300 border border-purple-500/30 flex items-center gap-1">
+                                <Sparkles className="w-2.5 h-2.5 text-purple-400" />
+                                {item.hiringRoleCount} NCR Role{item.hiringRoleCount === 1 ? '' : 's'}
+                              </span>
+                            </div>
+                            {item.latestHiringRole && (
+                              <div className="text-[10px] text-muted-foreground/80 truncate max-w-[200px]" title={item.latestHiringRole}>
+                                Latest: {item.latestHiringRole}
+                              </div>
+                            )}
+                            {item.jobLocations && item.jobLocations.length > 0 && (
+                              <div className="text-[9px] text-muted-foreground/60 truncate max-w-[200px]">
+                                Loc: {item.jobLocations.join(', ')}
+                              </div>
+                            )}
+                          </div>
                         )}
                       </td>
 
@@ -717,16 +784,20 @@ export default function AdminStartupLocations() {
                         )}
                       </td>
 
-                      {/* Live Status */}
+                      {/* Live Status / Lifecycle State */}
                       <td className="py-3 px-4 whitespace-nowrap">
-                        {item.isLive ? (
+                        {item.isDeleted || item.lifecycleState === 'REMOVED' ? (
+                          <span className="px-2 py-0.5 rounded-full border text-[10px] font-bold uppercase tracking-wider bg-red-500/10 text-red-400 border-red-500/30 flex items-center gap-1 w-fit">
+                            REMOVED
+                          </span>
+                        ) : item.isLive || item.lifecycleState === 'LIVE' ? (
                           <span className="px-2 py-0.5 rounded-full border text-[10px] font-bold uppercase tracking-wider bg-emerald-500/10 text-emerald-400 border-emerald-500/30 flex items-center gap-1 w-fit">
                             <Radio className="w-2.5 h-2.5 text-emerald-400 animate-pulse" />
                             LIVE
                           </span>
                         ) : (
-                          <span className="px-2 py-0.5 rounded-full border text-[10px] font-bold uppercase tracking-wider bg-zinc-500/10 text-zinc-400 border-zinc-500/30 flex items-center gap-1 w-fit">
-                            OFFLINE
+                          <span className="px-2 py-0.5 rounded-full border text-[10px] font-bold uppercase tracking-wider bg-amber-500/10 text-amber-400 border-amber-500/30 flex items-center gap-1 w-fit">
+                            PENDING REVIEW
                           </span>
                         )}
                       </td>
