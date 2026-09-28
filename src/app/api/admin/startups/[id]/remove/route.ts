@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { verifyAdmin } from "@/lib/admin-auth";
+import { requireAdminWithMfa } from "@/lib/admin-auth";
 import { prisma } from "@/lib/prisma";
 import { safeErrorResponse } from "@/lib/security";
 import { invalidateStartupRadarCache } from "@/lib/startup-radar/cache";
@@ -16,9 +16,9 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const admin = await verifyAdmin();
-    if (!admin) {
-      return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 403 });
+    const { admin, errorResponse } = await requireAdminWithMfa(req);
+    if (errorResponse || !admin) {
+      return errorResponse || NextResponse.json({ success: false, error: "Unauthorized" }, { status: 403 });
     }
 
     const { id } = await params;
