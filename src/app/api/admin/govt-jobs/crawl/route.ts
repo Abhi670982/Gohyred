@@ -4,6 +4,7 @@ import * as cheerio from 'cheerio';
 import { verifyAdmin } from '@/lib/admin-auth';
 import { getRedisClient } from '@/lib/redis';
 import { extractGovtJobDates, parseGovtDate, isGovtJobExpired } from '@/lib/govt-jobs-utils';
+import { invalidateGovtJobsCache } from '@/lib/govt-jobs-cache';
 
 const supabaseUrl = process.env.NEXT_PUBLIC_GOV_SUPABASE_URL || '';
 const supabaseServiceKey = process.env.GOV_SUPABASE_SERVICE_ROLE_KEY || '';
@@ -753,25 +754,8 @@ export async function POST(request: Request) {
       }
     }
 
-    // 4. Invalidate Redis Cache
-    const redis = getRedisClient();
-    if (redis) {
-        try {
-            // Delete the default empty search cache
-            await redis.del('govt_jobs:public:search:');
-            await redis.del('govt_jobs:public:v6:ssr_initial_jobs');
-            
-            // To be thorough, we can try to delete all keys matching the pattern
-            // but for safety in serverless environments, deleting the main key is usually enough
-            // if we want to delete all, we can use scan or keys
-            const keys = await redis.keys('govt_jobs:public:search:*');
-            if (keys && keys.length > 0) {
-                await redis.del(...keys);
-            }
-        } catch (e) {
-            console.error('Failed to invalidate Redis cache', e);
-        }
-    }
+    // 4. Invalidate 3-Layer Govt Jobs Cache
+    await invalidateGovtJobsCache();
 
     return NextResponse.json({ 
       success: true, 

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { verifyAdmin } from '@/lib/admin-auth';
+import { invalidateGovtJobsCache } from '@/lib/govt-jobs-cache';
 
 // We must use the Service Role Key here to bypass RLS and perform admin actions
 const supabaseUrl = process.env.NEXT_PUBLIC_GOV_SUPABASE_URL || '';
@@ -69,6 +70,8 @@ export async function PATCH(request: Request) {
 
     if (error) throw error;
 
+    await invalidateGovtJobsCache();
+
     return NextResponse.json({ success: true, data });
   } catch (error: any) {
     console.error('Admin Govt Jobs PATCH error:', error);
@@ -96,6 +99,8 @@ export async function DELETE(request: Request) {
       .eq('id', id);
 
     if (error) throw error;
+
+    await invalidateGovtJobsCache();
 
     return NextResponse.json({ success: true });
   } catch (error: any) {

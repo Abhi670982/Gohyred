@@ -33,7 +33,7 @@ export default function LayoutWrapper({ children }: { children: React.ReactNode 
   // /j/* is the short shared-job URL — treated the same as /shared-job/* (public, no sidebar).
   // /admin-console/* is the admin dashboard; /admin-mfa/* is the admin MFA challenge —
   // both render their own standalone shell (no user sidebar/navbar/footer).
-  const isPortalRoute = !['/sign-in', '/sign-up', '/onboarding', '/auth', '/sso-callback', '/test-upload', '/', '/admin-console', '/admin-mfa', '/pricing'].some(
+  const isPortalRoute = !['/sign-in', '/sign-up', '/onboarding', '/auth', '/sso-callback', '/test-upload', '/', '/admin-console', '/admin-mfa', '/pricing', '/govt-jobs/preview'].some(
     (path) => pathname === path || (path !== '/' && pathname.startsWith(path + '/'))
   );
 

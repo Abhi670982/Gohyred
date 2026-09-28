@@ -4,6 +4,7 @@ import { cookies } from 'next/headers';
 import { govPublicClient } from '@/lib/supabase-gov/public';
 import { format } from 'date-fns';
 import { getRedisClient } from '@/lib/redis';
+import { getOrSetCache } from '@/lib/server-cache';
 import { 
   extractGovtJobDates, 
   cleanJobTitle, 
@@ -274,38 +275,31 @@ type Props = {
   searchParams: Promise<{ lang?: string }>;
 };
 
+
+
+async function getGovtJobBySlug(slug: string) {
+  const cacheKey = `govt_job:full:v10:${slug}`;
+  return getOrSetCache<any>(cacheKey, 86400, async () => {
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(slug);
+    const query = govPublicClient.from('job_postings').select('*');
+    const { data, error } = isUuid 
+      ? await query.eq('id', slug).maybeSingle()
+      : await query.eq('slug', slug).maybeSingle();
+
+    if (error || !data) return null;
+    return data;
+  });
+}
+
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
-  
-  // Try Redis first for metadata
-  const redis = getRedisClient();
-  const cacheKey = `govt_job:meta:v9:${slug}`;
-  if (redis) {
-    const cached = await redis.get(cacheKey);
-    if (cached) {
-      const data = JSON.parse(cached);
-      return {
-        title: `${data.title} | Gohyred Govt Jobs`,
-        description: `Official government job notification for ${data.title} on Gohyred.`,
-      };
-    }
-  }
+  const job = await getGovtJobBySlug(slug);
 
-  const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(slug);
-  const query = govPublicClient.from('job_postings').select('title');
-  const { data } = isUuid 
-    ? await query.eq('id', slug).maybeSingle()
-    : await query.eq('slug', slug).maybeSingle();
-
-  if (!data) return { title: 'Government Job | Gohyred' };
-
-  if (redis) {
-    await redis.set(cacheKey, JSON.stringify(data), "EX", 86400); // cache for 24h
-  }
+  if (!job || !job.title) return { title: 'Government Job | Gohyred' };
 
   return {
-    title: `${data.title} | Gohyred Govt Jobs`,
-    description: `Official government job notification for ${data.title} on Gohyred.`,
+    title: `${job.title} | Gohyred Govt Jobs`,
+    description: `Official government job notification for ${job.title} on Gohyred.`,
   };
 }
 
@@ -317,32 +311,10 @@ export default async function GovtJobDetailPage({ params, searchParams }: Props)
   const urlLang = resolvedSearchParams?.lang;
   const initialLang: GovtJobsLang = (urlLang === 'hi' || cookieLang === 'hi') ? 'hi' : 'en';
   
-  const redis = getRedisClient();
-  const cacheKey = `govt_job:full:v9:${slug}`;
-  let job: any = null;
-
-  if (redis) {
-    const cached = await redis.get(cacheKey);
-    if (cached) {
-      job = JSON.parse(cached);
-    }
-  }
+  const job = await getGovtJobBySlug(slug);
 
   if (!job) {
-    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(slug);
-    const query = govPublicClient.from('job_postings').select('*');
-    const { data, error } = isUuid 
-      ? await query.eq('id', slug).maybeSingle()
-      : await query.eq('slug', slug).maybeSingle();
-
-    if (error || !data) {
-      notFound();
-    }
-    
-    job = data;
-    if (redis) {
-      await redis.set(cacheKey, JSON.stringify(job), "EX", 86400); // 24h
-    }
+    notFound();
   }
 
   // Sanitize all data to remove competitor brand names before rendering

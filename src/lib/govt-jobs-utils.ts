@@ -378,6 +378,14 @@ export const GOVT_STATES = [
   'Himachal Pradesh',
   'Jammu & Kashmir',
   'Assam',
+  'Arunachal Pradesh',
+  'Manipur',
+  'Meghalaya',
+  'Mizoram',
+  'Nagaland',
+  'Sikkim',
+  'Tripura',
+  'Goa',
   'Other States',
 ] as const;
 
@@ -542,6 +550,14 @@ export function extractGovtJobState(job: any): GovtState {
 
   const text = ((job?.title || '') + ' ' + (job?.organizationName || '') + ' ' + (job?.organizations?.name || '')).toLowerCase();
 
+  if (/\b(arunachal pradesh|arunachal)\b/i.test(text)) return 'Arunachal Pradesh';
+  if (/\b(manipur|manipur psc)\b/i.test(text)) return 'Manipur';
+  if (/\b(mizoram|mizoram psc)\b/i.test(text)) return 'Mizoram';
+  if (/\b(meghalaya)\b/i.test(text)) return 'Meghalaya';
+  if (/\b(nagaland|npsc)\b/i.test(text)) return 'Nagaland';
+  if (/\b(sikkim|spsc)\b/i.test(text)) return 'Sikkim';
+  if (/\b(tripura|tpsc)\b/i.test(text)) return 'Tripura';
+  if (/\b(goa)\b/i.test(text)) return 'Goa';
   if (/\b(uttar pradesh|uppsc|upsssc|up police|upessc|upcisb|dgmhup|anganwadi.*(?:gonda|shahjahanpur)|up special tet|lucknow|kanpur|varanasi|allahabad)\b/i.test(text)) return 'Uttar Pradesh';
   if (/\b(delhi|dsssb|delhi police|dhc|delhi high court|new delhi)\b/i.test(text)) return 'Delhi';
   if (/\b(bihar|bpsc|bpssc|bihar police|patna high court|patna)\b/i.test(text)) return 'Bihar';
@@ -1373,4 +1389,73 @@ export function processJobTables(job: any): CleanTable[] {
 }
 
 // Force HMR rebuild
+
+export type GovtJobCategoryId =
+  | 'all'
+  | 'upsc'
+  | 'ssc'
+  | 'rrb'
+  | 'bank'
+  | 'state'
+  | 'defence'
+  | 'teaching'
+  | 'admissions';
+
+export function matchesGovtJobCategory(job: any, category: string): boolean {
+  if (!category || category === 'all') return true;
+  const cat = category.toLowerCase().trim();
+  const title = (job.title || '').toLowerCase();
+  const org = (
+    job.organizationName ||
+    job.organization ||
+    job.organizations?.name ||
+    job.organizations?.short_name ||
+    ''
+  ).toLowerCase();
+  const jobCat = (job.category || job.extracted_json?.category || '').toLowerCase();
+  const sourceName = (job.sources?.name || '').toLowerCase();
+  const text = `${title} ${org} ${jobCat} ${sourceName}`;
+
+  if (cat === 'upsc') {
+    return /\bupsc\b/i.test(text) || text.includes('union public service');
+  }
+  if (cat === 'ssc') {
+    return /\bssc\b/i.test(text) || text.includes('staff selection');
+  }
+  if (cat === 'rrb') {
+    return /\b(rrb|railway|railways|rrc)\b/i.test(text) || text.includes('railway recruitment');
+  }
+  if (cat === 'bank') {
+    return /\b(bank|banking|ibps|sbi|rbi|nabard|pnb|bob|canara|union bank)\b/i.test(text);
+  }
+  if (cat === 'state') {
+    return /\b(psc|bpsc|uppsc|mppsc|mpsc|rpsc|tnpsc|kpsc|opsc|wbpsc|hpsc|gpsc|appsc|tspsc|jkpsc|ukpsc|spsc|state psc|public service commission)\b/i.test(text);
+  }
+  if (cat === 'defence') {
+    return /\b(army|navy|air force|defence|defense|nda|cds|afcat|coast guard|agniveer|bsf|crpf|cisf|itbp|ssb|drdo)\b/i.test(text);
+  }
+  if (cat === 'teaching') {
+    return /\b(teacher|teaching|tet|ctet|prt|tgt|pgt|professor|lecturer|kvs|nvs|dsssb|school education|faculty)\b/i.test(text);
+  }
+  if (cat === 'admissions') {
+    if (sourceName.includes('admission') || jobCat.includes('admission')) return true;
+    return /\b(admission|admissions|entrance exam|counselling|jee main|neet ug|cuet|gate \d{4}|aibe|scholarship)\b/i.test(text);
+  }
+  return true;
+}
+
+export function computeGovtJobCategoryCounts(jobs: any[] = [], admissions: any[] = []): Record<string, number> {
+  const allPool = [...jobs, ...admissions];
+  return {
+    all: jobs.length || allPool.length,
+    upsc: allPool.filter(j => matchesGovtJobCategory(j, 'upsc')).length,
+    ssc: allPool.filter(j => matchesGovtJobCategory(j, 'ssc')).length,
+    rrb: allPool.filter(j => matchesGovtJobCategory(j, 'rrb')).length,
+    bank: allPool.filter(j => matchesGovtJobCategory(j, 'bank')).length,
+    state: allPool.filter(j => matchesGovtJobCategory(j, 'state')).length,
+    defence: allPool.filter(j => matchesGovtJobCategory(j, 'defence')).length,
+    teaching: allPool.filter(j => matchesGovtJobCategory(j, 'teaching')).length,
+    admissions: admissions.length > 0 ? admissions.length : allPool.filter(j => matchesGovtJobCategory(j, 'admissions')).length,
+  };
+}
 

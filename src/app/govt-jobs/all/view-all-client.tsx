@@ -83,6 +83,10 @@ export function ViewAllClient({ initialLang }: { initialLang: GovtJobsLang }) {
         signal: controller.signal,
       });
 
+      if (res.status === 304) {
+        return;
+      }
+
       if (!res.ok) {
         throw new Error(`Server returned error: ${res.status}`);
       }

@@ -3,23 +3,27 @@ import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { ArrowLeft, FileText } from 'lucide-react';
 import { govPublicClient } from '@/lib/supabase-gov/public';
+import { getOrSetCache } from '@/lib/server-cache';
 
 export const metadata: Metadata = {
   title: 'All Admit Cards | Gohyred',
   description: 'Browse all government job admit cards.',
 };
 
-export const revalidate = 60;
+export const revalidate = 1800;
 
 export default async function AdmitCardsPage() {
-  const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+  const items = await getOrSetCache<any[]>('govt_jobs:admit_cards:v3', 3600, async () => {
+    const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+    const { data } = await govPublicClient
+      .from('job_postings')
+      .select('id, title, slug, created_at')
+      .ilike('source_hash', 'Admit Card-%')
+      .gte('created_at', thirtyDaysAgo)
+      .order('created_at', { ascending: false });
 
-  const { data: items } = await govPublicClient
-    .from('job_postings')
-    .select('*')
-    .ilike('source_hash', 'Admit Card-%')
-    .gte('created_at', thirtyDaysAgo)
-    .order('created_at', { ascending: false });
+    return data || [];
+  });
 
   return (
     <div className="min-h-screen bg-background pb-20">
@@ -45,7 +49,7 @@ export default async function AdmitCardsPage() {
           <ul className="divide-y divide-border/50">
             {items?.map((item) => (
               <li key={item.id} className="group">
-                <Link href={`/govt-jobs/${item.id}`} className="block p-5 hover:bg-accent/50 transition-colors">
+                <Link href={`/govt-jobs/${item.slug || item.id}`} className="block p-5 hover:bg-accent/50 transition-colors">
                   <h3 className="text-base font-semibold text-foreground group-hover:text-primary transition-colors">
                     {item.title}
                   </h3>
