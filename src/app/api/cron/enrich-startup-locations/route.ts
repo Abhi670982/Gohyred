@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import crypto from "crypto";
+import { verifyCronAuth } from "@/lib/cron-auth";
 import {
   drainLocationEnrichment,
   DEFAULT_BATCH_SIZE,
@@ -12,15 +12,6 @@ export const dynamic = "force-dynamic";
 // this window; the run is resumable (FAILED cooldown / PENDING rows continue
 // on the next invocation).
 export const maxDuration = 300;
-
-function isTimingSafeMatch(input: string | null | undefined, expected: string | undefined): boolean {
-  if (!expected) return true;
-  if (!input) return false;
-  const a = Buffer.from(input);
-  const b = Buffer.from(expected);
-  if (a.length !== b.length) return false;
-  return crypto.timingSafeEqual(a, b);
-}
 
 /**
  * POST /api/cron/enrich-startup-locations?batch=40&concurrency=4&limit=0
@@ -37,13 +28,9 @@ function isTimingSafeMatch(input: string | null | undefined, expected: string | 
  */
 export async function POST(req: NextRequest) {
   try {
-    const secret =
-      req.headers.get("x-cron-secret") ||
-      req.nextUrl.searchParams.get("secret") ||
-      req.headers.get("authorization")?.replace("Bearer ", "");
-    const expectedSecret = process.env.CRON_SECRET;
-    if (!isTimingSafeMatch(secret, expectedSecret)) {
-      return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
+    const authResult = verifyCronAuth(req);
+    if (!authResult.authorized) {
+      return authResult.response!;
     }
 
     const { searchParams } = req.nextUrl;

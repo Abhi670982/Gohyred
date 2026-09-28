@@ -56,15 +56,12 @@ function isDelhiNcrLocation(location: string | null | undefined): boolean {
 
 /**
  * Discover unique active company names from Delhi NCR jobs.
+ * Enforces the 21-day Startup Radar freshness requirement (FRESH-01).
  */
 async function discoverDelhiNcrCompanies(): Promise<DiscoveredCompany[]> {
+  const { getStartupRadarActiveJobWhereClause } = await import("@/lib/startup-radar/job-freshness");
   const activeJobs = await prisma.job.findMany({
-    where: {
-      isActive: true,
-      // NULL-safe future-date guard: a negated predicate (NOT { gt }) drops
-      // dateless rows — SQL NOT(NULL > x) is NULL, which never matches.
-      OR: [{ postedAtDate: null }, { postedAtDate: { lte: new Date(Date.now() + 60 * 60 * 1000) } }],
-    },
+    where: getStartupRadarActiveJobWhereClause(),
     select: { company: true, companyLogo: true, location: true, city: true, source: true },
   });
 
@@ -218,21 +215,9 @@ export async function ingestStartupsFromJobs(): Promise<{
       const website = domain ? `https://${domain}` : null;
       const logoUrl = company.logoUrl && isValidLogoUrl(company.logoUrl) ? company.logoUrl.trim() : null;
 
-      const CITY_CENTROIDS: Record<string, [number, number]> = {
-        Gurugram: [28.4595, 77.0266],
-        Noida: [28.5355, 77.3910],
-        Delhi: [28.6139, 77.2090],
-        Faridabad: [28.4089, 77.3178],
-        Ghaziabad: [28.6692, 77.4538],
-      };
-      const baseCoords = CITY_CENTROIDS[city] || [28.6139, 77.2090];
-      // Deterministic small jitter so multiple companies in the same city don't stack on 1 pixel
-      let hash = 0;
-      for (let i = 0; i < company.name.length; i++) hash = (hash << 5) - hash + company.name.charCodeAt(i);
-      const latJitter = (((Math.abs(hash) % 1000) / 1000) - 0.5) * 0.008;
-      const lngJitter = (((Math.abs(hash >> 3) % 1000) / 1000) - 0.5) * 0.008;
-
-      // Create startup with precomputed activeJobCount, Google favicon, and initial area coordinates.
+      // Create startup with precomputed activeJobCount, canonical domain, and NULL coordinates.
+      // Crawler startups receive physical coordinates ONLY after an official office address
+      // is verified via location enrichment (no synthetic city centroids).
       const startup = await prisma.startup.create({
         data: {
           name: company.name,
@@ -242,8 +227,8 @@ export async function ingestStartupsFromJobs(): Promise<{
           website,
           logoUrl,
           dataSource: "crawler",
-          latitude: Number((baseCoords[0] + latJitter).toFixed(6)),
-          longitude: Number((baseCoords[1] + lngJitter).toFixed(6)),
+          latitude: null,
+          longitude: null,
           activeJobCount: company.jobCount,
         },
       });
@@ -316,8 +301,8 @@ export function refreshAllActiveJobCounts(): Promise<{ updated: number }> {
 }
 
 async function doRefreshAllActiveJobCounts(): Promise<{ updated: number }> {
-  const { getActiveJobWhereClause } = await import("@/lib/job-freshness");
-  const activeJobClause = getActiveJobWhereClause();
+  const { getStartupRadarActiveJobWhereClause } = await import("@/lib/startup-radar/job-freshness");
+  const activeJobClause = getStartupRadarActiveJobWhereClause();
 
   // Get all active jobs with location fields to determine NCR relevance
   const activeJobs = await prisma.job.findMany({
