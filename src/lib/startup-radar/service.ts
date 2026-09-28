@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { getOrRebuildPublicStartups } from "@/lib/startup-radar/cache";
 import { getRadarMarkerByStartup } from "@/lib/startup-radar/location-registry";
 import { REGIONS } from "@/lib/startup-radar/constants";
+import { computeStartupHiringMap } from "@/lib/startup-radar/hiring";
 import type { Startup } from "@/components/startup-radar/startup-card";
 
 /**
@@ -53,8 +54,10 @@ export const PUBLIC_STARTUP_SELECT = {
  */
 async function buildPublicEntries(rows: Array<Record<string, any>>): Promise<Startup[]> {
   const startupIds = rows.map((s) => s.id);
-  const markers =
-    startupIds.length > 0 ? await getRadarMarkerByStartup(startupIds) : new Map<string, any>();
+  const [markers, hiringMap] = await Promise.all([
+    startupIds.length > 0 ? getRadarMarkerByStartup(startupIds) : Promise.resolve(new Map<string, any>()),
+    rows.length > 0 ? computeStartupHiringMap(rows as any) : Promise.resolve(new Map<string, any>()),
+  ]);
 
   return rows
     .map((s) => {
@@ -77,7 +80,16 @@ async function buildPublicEntries(rows: Array<Record<string, any>>): Promise<Sta
           entry.longitude = s.longitude ?? null;
         }
       }
-      entry.hiring = (s.activeJobCount || 0) > 0;
+
+      const hiringStatus = hiringMap.get(s.id);
+      const isCurrentlyHiring = hiringStatus?.currentlyHiring ?? false;
+      const roleCount = hiringStatus?.hiringRoleCount ?? 0;
+
+      entry.currentlyHiring = isCurrentlyHiring;
+      entry.hiringRoleCount = roleCount;
+      entry.hiringRoles = hiringStatus?.hiringRoles ?? [];
+      entry.hiring = isCurrentlyHiring;
+      entry.activeJobCount = roleCount;
       entry.createdAt = s.createdAt instanceof Date ? s.createdAt.toISOString() : String(s.createdAt);
       return entry as Startup;
     })

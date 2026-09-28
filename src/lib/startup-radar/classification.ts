@@ -30,6 +30,7 @@ export const STARTUP_RADAR_CATEGORIES = [
   "UNVERIFIED",
   "UNVERIFIED_WEBSITE",
   "MISSING_ADDRESS",
+  "HIRING_STARTUPS",
   "SUSPICIOUS",
   "HISTORY",
 ] as const;
@@ -41,6 +42,8 @@ export type CoreStartupCategory =
   | "UNVERIFIED"
   | "UNVERIFIED_WEBSITE"
   | "MISSING_ADDRESS";
+
+export type StartupLifecycleState = "PENDING_REVIEW" | "LIVE" | "REMOVED";
 
 export interface CategoryTabConfig {
   id: StartupRadarCategory;
@@ -54,6 +57,7 @@ export const CATEGORY_TABS: CategoryTabConfig[] = [
   { id: "UNVERIFIED", label: "UNVERIFIED", description: "Startups missing both website and coordinates" },
   { id: "UNVERIFIED_WEBSITE", label: "UNVERIFIED WEBSITE", description: "Startups with verified coordinates but missing website" },
   { id: "MISSING_ADDRESS", label: "MISSING ADDRESS", description: "Startups with website but missing physical map coordinates" },
+  { id: "HIRING_STARTUPS", label: "HIRING STARTUPS", description: "Companies discovered from active Delhi NCR job postings" },
   { id: "SUSPICIOUS", label: "SUSPICIOUS", description: "Startups flagged for suspicious websites, domains, or coordinates" },
   { id: "HISTORY", label: "HISTORY", description: "Lifecycle history, verified audits, and archived/deleted startups" },
 ];
@@ -159,6 +163,20 @@ export function isStartupLive(
     return startup.locations.some((l) => l.isRadarEligible === true && isValidCoordinatePair(l.latitude, l.longitude));
   }
   return false;
+}
+
+/**
+ * Returns the 3-state admin lifecycle status:
+ * - REMOVED: soft deleted by admin
+ * - LIVE: verified, eligible, and has valid map coordinates
+ * - PENDING_REVIEW: unverified or missing required coordinates
+ */
+export function getStartupLifecycleState(
+  startup: StartupClassificationInput & { isRadarEligible?: boolean | null }
+): StartupLifecycleState {
+  if (startup.isDeleted) return "REMOVED";
+  if (isStartupLive(startup)) return "LIVE";
+  return "PENDING_REVIEW";
 }
 
 export function getCategoryBadge(category: CoreStartupCategory): {
