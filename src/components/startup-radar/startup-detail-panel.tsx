@@ -55,11 +55,28 @@ export default function StartupDetailPanel({ startup, onClose, hasBottomNav = fa
             </p>
           </div>
 
+          {/* Hiring Roles Preview */}
+          {((startup.currentlyHiring || startup.hiring) && startup.hiringRoles && startup.hiringRoles.length > 0) && (
+            <div className="mt-3 pt-2.5 border-t border-border/40 dark:border-white/10">
+              <p className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider mb-1.5 flex items-center gap-1">
+                <Zap className="w-3 h-3 fill-current" />
+                Delhi NCR Hiring Roles ({startup.hiringRoleCount ?? startup.activeJobCount})
+              </p>
+              <div className="space-y-1">
+                {startup.hiringRoles.slice(0, 2).map((role) => (
+                  <div key={role.id} className="text-[11px] font-medium text-foreground dark:text-[#F5F7FA] truncate bg-muted/40 dark:bg-white/5 px-2 py-1 rounded-md">
+                    {role.title} <span className="text-muted-foreground text-[10px]">· {role.location}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           <div className="flex items-center justify-between mt-4">
-            {startup.hiring ? (
-              <Badge className="text-[10px] rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20 gap-1">
+            {(startup.currentlyHiring || startup.hiring) ? (
+              <Badge className="text-[10px] rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20 gap-1 font-semibold">
                 <Zap className="w-2.5 h-2.5 fill-current" />
-                {startup.activeJobCount} Open Jobs
+                Currently Hiring ({startup.hiringRoleCount ?? startup.activeJobCount})
               </Badge>
             ) : (
               <Badge variant="secondary" className="text-[10px] rounded-full text-muted-foreground">

@@ -389,6 +389,8 @@ export default function StartupRadarClient({ initialStartups, initialViewMode = 
       setTotalCount(initialStartups.length);
       setInitialLoaded(true);
       setLoading(false);
+      // Stale-while-revalidate: sync newly verified coordinates/startups in background
+      fetchStartups(true);
       return;
     }
 
@@ -412,6 +414,7 @@ export default function StartupRadarClient({ initialStartups, initialViewMode = 
     fetchStartups(hasCache);
   }, [initialStartups, fetchStartups]);
 
+
   // Fetch active advertisements (non-blocking)
   useEffect(() => {
     fetch('/api/advertising/active')
@@ -428,7 +431,7 @@ export default function StartupRadarClient({ initialStartups, initialViewMode = 
   );
 
   const hiringValidStartups = useMemo(
-    () => startups.filter(s => s.activeJobCount > 0 && hasValidCoordinates(s)),
+    () => startups.filter(s => (s.currentlyHiring || s.activeJobCount > 0) && hasValidCoordinates(s)),
     [startups]
   );
 
@@ -470,7 +473,7 @@ export default function StartupRadarClient({ initialStartups, initialViewMode = 
   const filteredStartups = useMemo(() => {
     if (selectedArea === 'All Areas' && !activeSearch && selectedStage === 'All Stages' && selectedSector === 'All Sectors') {
       if (selectedHiring === 'All Startups') return startups;
-      if (selectedHiring === 'Hiring Now') return startups.filter(s => s.activeJobCount > 0);
+      if (selectedHiring === 'Hiring Now') return startups.filter(s => s.currentlyHiring || s.activeJobCount > 0);
     }
 
     let result = startups;
@@ -489,9 +492,9 @@ export default function StartupRadarClient({ initialStartups, initialViewMode = 
       });
     }
 
-    // Hiring status filter — use precomputed activeJobCount
+    // Hiring status filter — check currentlyHiring and activeJobCount
     if (selectedHiring === 'Hiring Now') {
-      result = result.filter((s) => s.activeJobCount > 0);
+      result = result.filter((s) => s.currentlyHiring || s.activeJobCount > 0);
     }
 
     // Stage filter

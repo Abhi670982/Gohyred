@@ -114,10 +114,433 @@ export function buildQueueWhere(search: string | null): Prisma.StartupWhereInput
   return where;
 }
 
+import {
+  type StartupRadarCategory,
+  type CoreStartupCategory,
+  type StartupLifecycleState,
+  classifyStartupRadarStatus,
+  isStartupLive,
+  getStartupLifecycleState,
+  isStartupSuspicious,
+  getCategoryBadge,
+} from "./classification";
+import { recordStartupHistory } from "./startup-history";
+import { computeStartupHiringMap } from "./hiring";
+
 /**
- * List startups needing location review. ONE indexed page query + ONE count.
- * Cursor (keyset) pagination on (createdAt DESC, id DESC) keeps deep pages
- * bounded — offset pagination is deliberately NOT used.
+ * Server-side PostgreSQL where builder for Startup Radar category tabs.
+ * Enforces pure server-side filtering without client-side dataset dumping.
+ */
+export function buildCategoryWhere(
+  category: StartupRadarCategory = "ALL",
+  search: string | null = null
+): Prisma.StartupWhereInput {
+  const andClauses: Prisma.StartupWhereInput[] = [];
+
+  if (search && search.length >= MIN_SEARCH_LENGTH) {
+    andClauses.push({
+      OR: [
+        { name: { contains: search, mode: "insensitive" } },
+        { domain: { contains: search, mode: "insensitive" } },
+        { website: { contains: search, mode: "insensitive" } },
+        { city: { contains: search, mode: "insensitive" } },
+      ],
+    });
+  }
+
+  const hasCoordsCondition: Prisma.StartupWhereInput = {
+    OR: [
+      { AND: [{ latitude: { not: null } }, { longitude: { not: null } }] },
+      { locations: { some: { latitude: { not: null }, longitude: { not: null } } } },
+    ],
+  };
+
+  const noCoordsCondition: Prisma.StartupWhereInput = {
+    AND: [
+      { NOT: { AND: [{ latitude: { not: null } }, { longitude: { not: null } }] } },
+      { locations: { none: { latitude: { not: null }, longitude: { not: null } } } },
+    ],
+  };
+
+  const hasWebsiteCondition: Prisma.StartupWhereInput = {
+    AND: [
+      { website: { not: null } },
+      { website: { not: "" } },
+    ],
+  };
+
+  const noWebsiteCondition: Prisma.StartupWhereInput = {
+    OR: [
+      { website: null },
+      { website: "" },
+    ],
+  };
+
+  switch (category) {
+    case "VERIFIED":
+      andClauses.push(
+        { isDeleted: false },
+        hasWebsiteCondition,
+        hasCoordsCondition
+      );
+      break;
+
+    case "UNVERIFIED":
+      andClauses.push(
+        { isDeleted: false },
+        noWebsiteCondition,
+        noCoordsCondition
+      );
+      break;
+
+    case "UNVERIFIED_WEBSITE":
+      andClauses.push(
+        { isDeleted: false },
+        noWebsiteCondition,
+        hasCoordsCondition
+      );
+      break;
+
+    case "MISSING_ADDRESS":
+      andClauses.push(
+        { isDeleted: false },
+        hasWebsiteCondition,
+        noCoordsCondition
+      );
+      break;
+
+    case "HIRING_STARTUPS":
+      andClauses.push(
+        { isDeleted: false },
+        {
+          OR: [
+            { dataSource: "crawler" },
+            { activeJobCount: { gt: 0 } },
+          ],
+        }
+      );
+      break;
+
+    case "SUSPICIOUS":
+      andClauses.push(
+        { isDeleted: false },
+        {
+          OR: [
+            { isSuspiciousWebsite: true },
+            { isSuspiciousLocation: true },
+            { needsReviewReason: { not: null } },
+          ],
+        }
+      );
+      break;
+
+    case "HISTORY":
+      // Lifecycle history includes all records (active + archived/deleted)
+      break;
+
+    case "ALL":
+    default:
+      andClauses.push({ isDeleted: false });
+      break;
+  }
+
+  if (andClauses.length === 0) {
+    return {};
+  }
+  if (andClauses.length === 1) {
+    return andClauses[0];
+  }
+  return { AND: andClauses };
+}
+
+/**
+ * Returns exact category counts for all tabs using parallel server-side queries.
+ */
+export async function getCategoryCounts(
+  search: string | null = null
+): Promise<Record<StartupRadarCategory, number>> {
+  const [
+    allCount,
+    verifiedCount,
+    unverifiedCount,
+    unverifiedWebsiteCount,
+    missingAddressCount,
+    hiringStartupsCount,
+    suspiciousCount,
+    historyCount,
+  ] = await Promise.all([
+    prisma.startup.count({ where: buildCategoryWhere("ALL", search) }),
+    prisma.startup.count({ where: buildCategoryWhere("VERIFIED", search) }),
+    prisma.startup.count({ where: buildCategoryWhere("UNVERIFIED", search) }),
+    prisma.startup.count({ where: buildCategoryWhere("UNVERIFIED_WEBSITE", search) }),
+    prisma.startup.count({ where: buildCategoryWhere("MISSING_ADDRESS", search) }),
+    prisma.startup.count({ where: buildCategoryWhere("HIRING_STARTUPS", search) }),
+    prisma.startup.count({ where: buildCategoryWhere("SUSPICIOUS", search) }),
+    prisma.startup.count({ where: buildCategoryWhere("HISTORY", search) }),
+  ]);
+
+  return {
+    ALL: allCount,
+    VERIFIED: verifiedCount,
+    UNVERIFIED: unverifiedCount,
+    UNVERIFIED_WEBSITE: unverifiedWebsiteCount,
+    MISSING_ADDRESS: missingAddressCount,
+    HIRING_STARTUPS: hiringStartupsCount,
+    SUSPICIOUS: suspiciousCount,
+    HISTORY: historyCount,
+  };
+}
+
+export interface AdminStartupItem {
+  id: string;
+  name: string;
+  slug: string;
+  website: string | null;
+  domain: string | null;
+  city: string | null;
+  area: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  address: string | null;
+  category: CoreStartupCategory;
+  categoryLabel: string;
+  categoryBadgeClass: string;
+  lifecycleState: StartupLifecycleState;
+  hiringRoleCount: number;
+  latestHiringRole: string | null;
+  jobLocations: string[];
+  isLive: boolean;
+  isRadarEligible: boolean;
+  isSuspicious: boolean;
+  isSuspiciousWebsite: boolean;
+  isSuspiciousLocation: boolean;
+  needsReviewReason: string | null;
+  isDeleted: boolean;
+  deletedAt: string | null;
+  deletedBy: string | null;
+  dataSource: string;
+  verified: boolean;
+  source: string | null;
+  lastVerifiedAt: string | null;
+  verifiedByAdminEmail: string | null;
+  enrichmentStatus: string | null;
+  attempts: number;
+  lastErrorCategory: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AdminStartupListPage {
+  items: AdminStartupItem[];
+  nextCursor: string | null;
+  total: number;
+  categoryCounts: Record<StartupRadarCategory, number>;
+}
+
+/**
+ * List startups for the unified Admin Startup Locations console with category filtering.
+ */
+export async function listAdminStartupLocations(options: {
+  category?: StartupRadarCategory;
+  cursor?: string | null;
+  pageSize?: number;
+  search?: string | null;
+}): Promise<AdminStartupListPage> {
+  const category = options.category || "ALL";
+  const pageSize = Math.min(MAX_PAGE_SIZE, Math.max(1, Math.trunc(options.pageSize || DEFAULT_PAGE_SIZE)));
+  let search = (options.search || "").trim();
+  if (search && search.length < MIN_SEARCH_LENGTH) search = "";
+  const cursor = decodeCursor(options.cursor || null);
+
+  const where = buildCategoryWhere(category, search || null);
+
+  const effectiveWhere: Prisma.StartupWhereInput = cursor
+    ? {
+        AND: [
+          where,
+          {
+            OR: [
+              { createdAt: { lt: new Date(cursor.c) } },
+              { AND: [{ createdAt: { equals: new Date(cursor.c) } }, { id: { lt: cursor.i } }] },
+            ],
+          },
+        ],
+      }
+    : where;
+
+  const [rows, total, categoryCounts] = await Promise.all([
+    prisma.startup.findMany({
+      where: effectiveWhere,
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: pageSize + 1,
+      select: {
+        id: true,
+        name: true,
+        slug: true,
+        website: true,
+        domain: true,
+        city: true,
+        area: true,
+        location: true,
+        latitude: true,
+        longitude: true,
+        dataSource: true,
+        verified: true,
+        activeJobCount: true,
+        isSuspiciousWebsite: true,
+        isSuspiciousLocation: true,
+        needsReviewReason: true,
+        isDeleted: true,
+        deletedAt: true,
+        deletedBy: true,
+        createdAt: true,
+        updatedAt: true,
+        locations: {
+          select: {
+            id: true,
+            address: true,
+            streetAddress: true,
+            city: true,
+            latitude: true,
+            longitude: true,
+            source: true,
+            verified: true,
+            isPrimary: true,
+            isRadarEligible: true,
+            verifiedByAdminEmail: true,
+            lastVerifiedAt: true,
+          },
+          orderBy: [{ isPrimary: "desc" }, { createdAt: "desc" }],
+          take: 5,
+        },
+        locationEnrichment: {
+          select: {
+            status: true,
+            attempts: true,
+            lastErrorCategory: true,
+            adminState: true,
+            lastAttemptAt: true,
+            adminResolvedAt: true,
+            adminResolvedBy: true,
+          },
+        },
+      },
+    }),
+    prisma.startup.count({ where }),
+    getCategoryCounts(search || null),
+  ]);
+
+  const hasMore = rows.length > pageSize;
+  const pageRows = hasMore ? rows.slice(0, pageSize) : rows;
+
+  // Single bounded query for all recent active Delhi NCR hiring roles
+  const hiringMap = await computeStartupHiringMap(pageRows);
+
+  const items: AdminStartupItem[] = pageRows.map((row) => {
+    const primaryLoc =
+      row.locations?.find((l) => l.isPrimary) ||
+      row.locations?.find((l) => l.latitude != null && l.longitude != null) ||
+      row.locations?.[0] ||
+      null;
+
+    const lat = primaryLoc?.latitude ?? row.latitude ?? null;
+    const lng = primaryLoc?.longitude ?? row.longitude ?? null;
+    const address =
+      primaryLoc?.address ??
+      primaryLoc?.streetAddress ??
+      row.area ??
+      row.location ??
+      null;
+
+    const coreCat = classifyStartupRadarStatus({
+      website: row.website,
+      latitude: lat,
+      longitude: lng,
+      locations: row.locations,
+    });
+
+    const badge = getCategoryBadge(coreCat);
+    const suspicious = isStartupSuspicious(row);
+    const isLive = isStartupLive({
+      isDeleted: row.isDeleted,
+      latitude: lat,
+      longitude: lng,
+      locations: row.locations,
+      isRadarEligible: primaryLoc?.isRadarEligible ?? false,
+    });
+
+    const lifecycleState = getStartupLifecycleState({
+      isDeleted: row.isDeleted,
+      latitude: lat,
+      longitude: lng,
+      locations: row.locations,
+      isRadarEligible: primaryLoc?.isRadarEligible ?? false,
+    });
+
+    const hiring = hiringMap.get(row.id);
+    const hiringRoleCount = hiring?.hiringRoleCount ?? row.activeJobCount ?? 0;
+    const latestHiringRole = hiring?.hiringRoles[0]?.title ?? null;
+    const jobLocations = Array.from(
+      new Set(
+        (hiring?.hiringRoles || [])
+          .map((r) => r.location)
+          .filter((l): l is string => typeof l === "string" && l.length > 0)
+      )
+    );
+
+    return {
+      id: row.id,
+      name: row.name,
+      slug: row.slug,
+      website: row.website || (row.domain ? `https://${row.domain}` : null),
+      domain: row.domain,
+      city: primaryLoc?.city || row.city,
+      area: row.area,
+      latitude: lat,
+      longitude: lng,
+      address,
+      category: coreCat,
+      categoryLabel: badge.label,
+      categoryBadgeClass: badge.badgeClass,
+      lifecycleState,
+      hiringRoleCount,
+      latestHiringRole,
+      jobLocations,
+      isLive,
+      isRadarEligible: primaryLoc?.isRadarEligible ?? false,
+      isSuspicious: suspicious,
+      isSuspiciousWebsite: Boolean(row.isSuspiciousWebsite),
+      isSuspiciousLocation: Boolean(row.isSuspiciousLocation),
+      needsReviewReason: row.needsReviewReason,
+      isDeleted: Boolean(row.isDeleted),
+      deletedAt: row.deletedAt ? row.deletedAt.toISOString() : null,
+      deletedBy: row.deletedBy,
+      dataSource: row.dataSource,
+      verified: Boolean(row.verified),
+      source: primaryLoc?.source ?? null,
+      lastVerifiedAt: primaryLoc?.lastVerifiedAt
+        ? primaryLoc.lastVerifiedAt.toISOString()
+        : null,
+      verifiedByAdminEmail: primaryLoc?.verifiedByAdminEmail ?? null,
+      enrichmentStatus: row.locationEnrichment?.status ?? null,
+      attempts: row.locationEnrichment?.attempts ?? 0,
+      lastErrorCategory: row.locationEnrichment?.lastErrorCategory ?? null,
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+    };
+  });
+
+  const last = pageRows[pageRows.length - 1];
+  return {
+    items,
+    nextCursor: hasMore && last ? encodeCursor(last) : null,
+    total,
+    categoryCounts,
+  };
+}
+
+/**
+ * Legacy queue listing for backwards compatibility.
  */
 export async function listStartupsNeedingLocation(options: {
   cursor?: string | null;
@@ -126,12 +549,11 @@ export async function listStartupsNeedingLocation(options: {
 }): Promise<AdminQueuePage> {
   const pageSize = Math.min(MAX_PAGE_SIZE, Math.max(1, Math.trunc(options.pageSize || DEFAULT_PAGE_SIZE)));
   let search = (options.search || "").trim();
-  if (search && search.length < MIN_SEARCH_LENGTH) search = ""; // too short → ignore, not scan
+  if (search && search.length < MIN_SEARCH_LENGTH) search = "";
   const cursor = decodeCursor(options.cursor || null);
 
   const where = buildQueueWhere(search || null);
 
-  // Keyset predicate: strictly after the cursor in (createdAt DESC, id DESC).
   const effectiveWhere: Prisma.StartupWhereInput = cursor
     ? {
         AND: [
@@ -149,7 +571,7 @@ export async function listStartupsNeedingLocation(options: {
   const rows = await prisma.startup.findMany({
     where: effectiveWhere,
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    take: pageSize + 1, // one extra row detects the next page without a count
+    take: pageSize + 1,
     select: {
       id: true,
       name: true,
@@ -166,7 +588,6 @@ export async function listStartupsNeedingLocation(options: {
   const hasMore = rows.length > pageSize;
   const pageRows = hasMore ? rows.slice(0, pageSize) : rows;
 
-  // ONE extra count query per page (bounded by the same indexed predicate).
   const total = await prisma.startup.count({ where });
 
   const items: AdminQueueItem[] = pageRows.map((row) => {
@@ -522,6 +943,25 @@ export async function verifyAndStoreAdminLocation(
     }
   }
 
+  // ── 8. Record immutable Startup History event ──────────────────────
+  await recordStartupHistory({
+    startupId,
+    startupName: startup.name,
+    eventType: "STARTUP_LOCATION_UPDATED",
+    previousState: null,
+    newState: "ADMIN_RESOLVED",
+    details: `Admin resolved physical location: ${address.fullAddress} (${coordinates.latitude.toFixed(6)}, ${coordinates.longitude.toFixed(6)})`,
+    metadata: {
+      address: address.fullAddress,
+      latitude: coordinates.latitude,
+      longitude: coordinates.longitude,
+      source: input.manualPin ? "MANUAL_PIN" : "GEOCODED",
+      markerChanged,
+    },
+    adminId: ctx.adminId,
+    adminEmail: ctx.adminEmail,
+  });
+
   return {
     ok: true,
     markerChanged,
@@ -542,6 +982,189 @@ export async function verifyAndStoreAdminLocation(
         : "Location verified — the marker is live on Startup Radar."
       : "Location stored but it is not currently Radar-eligible.",
   };
+}
+
+/**
+ * Transitions a startup to LIVE status on Startup Radar.
+ * Requires valid physical coordinates located within Delhi NCR.
+ */
+export async function makeStartupLiveAdmin(
+  startupId: string,
+  ctx: AdminVerifyContext
+): Promise<{ ok: boolean; message: string }> {
+  const startup = await prisma.startup.findUnique({
+    where: { id: startupId },
+    include: {
+      locations: true,
+    },
+  });
+
+  if (!startup) {
+    return { ok: false, message: "Startup not found." };
+  }
+
+  const primaryLoc = startup.locations.find((l) => l.isPrimary) || startup.locations[0];
+  const lat = primaryLoc?.latitude ?? startup.latitude;
+  const lng = primaryLoc?.longitude ?? startup.longitude;
+
+  if (lat == null || lng == null || !Number.isFinite(lat) || !Number.isFinite(lng)) {
+    return {
+      ok: false,
+      message: "Cannot make startup live: A valid physical location with coordinates is required.",
+    };
+  }
+
+  if (!isWithinDelhiNcr(lat, lng)) {
+    return {
+      ok: false,
+      message: "Cannot make startup live: Location coordinates must be within Delhi NCR bounds.",
+    };
+  }
+
+  await prisma.$transaction(async (tx) => {
+    await tx.startup.update({
+      where: { id: startupId },
+      data: {
+        isDeleted: false,
+        verified: true,
+      },
+    });
+
+    if (primaryLoc) {
+      await tx.startupLocation.update({
+        where: { id: primaryLoc.id },
+        data: {
+          verified: true,
+          isRadarEligible: true,
+          isPrimary: true,
+        },
+      });
+    }
+
+    await tx.startupLocationEnrichment.upsert({
+      where: { startupId },
+      create: {
+        id: `enrichment-${startupId}`,
+        startupId,
+        status: "SUCCEEDED",
+        adminState: "ADMIN_RESOLVED",
+        adminResolvedAt: new Date(),
+        adminResolvedBy: ctx.adminEmail,
+        locationsFound: 1,
+        locationsRadarEligible: 1,
+      },
+      update: {
+        adminState: "ADMIN_RESOLVED",
+        adminResolvedAt: new Date(),
+        adminResolvedBy: ctx.adminEmail,
+        status: "SUCCEEDED",
+      },
+    });
+  });
+
+  await syncRadarFlags(startupId);
+  await invalidateStartupRadarCache().catch(() => {});
+
+  await recordStartupHistory({
+    startupId,
+    startupName: startup.name,
+    eventType: "STARTUP_MADE_LIVE",
+    previousState: "PENDING_REVIEW",
+    newState: "LIVE",
+    details: "Startup approved and published to live Startup Radar map.",
+    adminId: ctx.adminId,
+    adminEmail: ctx.adminEmail,
+  });
+
+  return { ok: true, message: "Startup is now LIVE on Startup Radar." };
+}
+
+/**
+ * Removes (soft deactivates) a startup from Startup Radar.
+ */
+export async function removeStartupAdmin(
+  startupId: string,
+  reason: string | null,
+  ctx: AdminVerifyContext
+): Promise<{ ok: boolean; message: string }> {
+  const startup = await prisma.startup.findUnique({
+    where: { id: startupId },
+  });
+
+  if (!startup) {
+    return { ok: false, message: "Startup not found." };
+  }
+
+  await prisma.startup.update({
+    where: { id: startupId },
+    data: {
+      isDeleted: true,
+      deletedAt: new Date(),
+      deletedBy: ctx.adminEmail,
+      rejectionReason: reason || "Removed by administrator",
+    },
+  });
+
+  await invalidateStartupRadarCache().catch(() => {});
+
+  await recordStartupHistory({
+    startupId,
+    startupName: startup.name,
+    eventType: "STARTUP_REMOVED",
+    previousState: startup.verified ? "LIVE" : "PENDING_REVIEW",
+    newState: "REMOVED",
+    details: reason ? `Removed: ${reason}` : "Removed from Startup Radar by admin.",
+    metadata: { reason },
+    adminId: ctx.adminId,
+    adminEmail: ctx.adminEmail,
+  });
+
+  return { ok: true, message: "Startup has been removed." };
+}
+
+/**
+ * Restores a previously removed startup to Startup Radar.
+ */
+export async function restoreStartupAdmin(
+  startupId: string,
+  ctx: AdminVerifyContext
+): Promise<{ ok: boolean; message: string }> {
+  const startup = await prisma.startup.findUnique({
+    where: { id: startupId },
+    include: { locations: true },
+  });
+
+  if (!startup) {
+    return { ok: false, message: "Startup not found." };
+  }
+
+  await prisma.startup.update({
+    where: { id: startupId },
+    data: {
+      isDeleted: false,
+      deletedAt: null,
+      deletedBy: null,
+      rejectionReason: null,
+    },
+  });
+
+  await syncRadarFlags(startupId);
+  await invalidateStartupRadarCache().catch(() => {});
+
+  const newState = isStartupLive(startup) ? "LIVE" : "PENDING_REVIEW";
+
+  await recordStartupHistory({
+    startupId,
+    startupName: startup.name,
+    eventType: "STARTUP_RESTORED",
+    previousState: "REMOVED",
+    newState,
+    details: "Startup restored from removed archive by admin.",
+    adminId: ctx.adminId,
+    adminEmail: ctx.adminEmail,
+  });
+
+  return { ok: true, message: "Startup has been restored." };
 }
 
 // ── Geocode + verification internals ──────────────────────────────────────

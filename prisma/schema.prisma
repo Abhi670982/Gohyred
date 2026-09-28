@@ -1310,10 +1310,19 @@ model StartupDiscoveryBatch {
   totalDuplicates  Int                  @default(0)
   totalMatched     Int                  @default(0)
   totalPromoted    Int                  @default(0)
-  totalNeedsReview Int                  @default(0)
-  totalFailed      Int                  @default(0)
-  startedAt        DateTime             @default(now())
-  completedAt      DateTime?
+  totalNeedsReview            Int                  @default(0)
+  totalFailed                 Int                  @default(0)
+
+  // ── Data Quality Breakdown (Per-Run Metrics) ──────────────────────────────
+  qualityWebsitePresent       Int                  @default(0)
+  qualityAddressPresent       Int                  @default(0)
+  qualityWebsiteAndAddress    Int                  @default(0)
+  qualityNeither              Int                  @default(0)
+  qualityWebsiteOnly          Int                  @default(0)
+  qualityAddressOnly          Int                  @default(0)
+
+  startedAt                   DateTime             @default(now())
+  completedAt                 DateTime?
   errorMessage     String?
   createdAt        DateTime             @default(now())
   updatedAt        DateTime             @updatedAt
@@ -1630,6 +1639,7 @@ model StartupLocationEnrichment {
   @@map("startup_location_enrichment")
 }
 
+
 /// Lightweight CMS configuration record for the public /services page.
 /// Single row keyed by servicesId = "global" (mirrors the Settings pattern).
 /// Holds ONLY admin-controlled numbers — never derived ones: "Team Members"
@@ -1688,5 +1698,34 @@ model ServicesTestimonial {
 
   @@index([isPublished, sortOrder])
   @@map("services_testimonials")
+
+// ─── Startup Radar — Startup History & Lifecycle Audit ────────────────────
+enum StartupHistoryEventType {
+  STARTUP_DISCOVERED
+  STARTUP_LOCATION_UPDATED
+  STARTUP_MADE_LIVE
+  STARTUP_REMOVED
+  STARTUP_RESTORED
+  STARTUP_STATUS_CHANGED
+}
+
+model StartupHistory {
+  id            String                  @id @default(uuid())
+  startupId     String
+  startupName   String
+  eventType     StartupHistoryEventType
+  previousState String?
+  newState      String?
+  details       String?
+  metadata      Json?
+  adminId       String?
+  adminEmail    String?
+  createdAt     DateTime                @default(now())
+
+  @@index([startupId, createdAt(sort: Desc)])
+  @@index([eventType, createdAt(sort: Desc)])
+  @@index([createdAt(sort: Desc)])
+  @@map("startup_history")
+
 }
 
