@@ -16,6 +16,7 @@ export interface RawDiscoveryItem {
   externalSourceId?: string | null;
   city?: string | null;
   area?: string | null;
+  address?: string | null;
   sector?: string | null;
   description?: string | null;
   logoUrl?: string | null;
@@ -34,6 +35,7 @@ export interface NormalizedCandidate {
   externalSourceId: string | null;
   city: string | null;
   area: string | null;
+  address?: string | null;
   sector: string | null;
   description: string | null;
   logoUrl: string | null;
@@ -73,6 +75,22 @@ export interface StartupDiscoverySource {
   discover(input?: DiscoveryInput): Promise<RawDiscoveryItem[]>;
 }
 
+/** Per-run Data Quality metrics across discovered candidates. */
+export interface DiscoveryDataQualityMetrics {
+  websitePresent: number;
+  addressPresent: number;
+  websiteAndAddress: number;
+  neitherWebsiteNorAddress: number;
+  websiteOnly: number;
+  addressOnly: number;
+  both: number;
+  neither: number;
+  websitePresentPct: number;
+  addressPresentPct: number;
+  bothPct: number;
+  neitherPct: number;
+}
+
 /** Summary metrics returned after a discovery batch execution. */
 export interface DiscoveryBatchSummary {
   batchId: string;
@@ -88,6 +106,7 @@ export interface DiscoveryBatchSummary {
   totalNeedsReview: number;
   totalFailed: number;
   durationMs: number;
+  dataQuality: DiscoveryDataQualityMetrics;
   errorMessage?: string | null;
 }
 

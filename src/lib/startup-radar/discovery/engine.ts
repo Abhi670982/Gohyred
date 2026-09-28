@@ -14,13 +14,15 @@
 
 import { prisma } from "@/lib/prisma";
 import { StartupDataSource } from "@prisma/client";
-import { normalizeDiscoveryItem } from "./normalizer";
+import { normalizeDiscoveryItem, computeDiscoveryDataQuality } from "./normalizer";
 import { deduplicateAndMatchBatch } from "./deduplicator";
 import { ensurePendingEnrichment } from "../location-registry";
+import { invalidateStartupRadarCache } from "../cache";
 import type {
   StartupDiscoverySource,
   DiscoveryInput,
   DiscoveryBatchSummary,
+  DiscoveryDataQualityMetrics,
   NormalizedCandidate,
 } from "./types";
 
@@ -33,10 +35,30 @@ function createSlug(name: string): string {
     .slice(0, 100);
 }
 
+// In-flight guard: concurrent discovery executions share a single run
+let discoveryInFlight: Promise<DiscoveryBatchSummary> | null = null;
+
 /**
  * Execute a complete, bounded discovery batch for a given source.
+ * Thread-safe: concurrent triggers share the active in-flight run.
  */
 export async function runDiscoveryBatch(
+  source: StartupDiscoverySource,
+  input?: DiscoveryInput
+): Promise<DiscoveryBatchSummary> {
+  if (discoveryInFlight) {
+    console.log(`[Discovery Engine] Batch already in progress — returning in-flight run`);
+    return discoveryInFlight;
+  }
+
+  discoveryInFlight = doRunDiscoveryBatch(source, input).finally(() => {
+    discoveryInFlight = null;
+  });
+
+  return discoveryInFlight;
+}
+
+async function doRunDiscoveryBatch(
   source: StartupDiscoverySource,
   input?: DiscoveryInput
 ): Promise<DiscoveryBatchSummary> {
@@ -91,9 +113,12 @@ export async function runDiscoveryBatch(
         }
       }
 
+      // 4. Compute per-run Data Quality metrics across discovered candidates
+      const dataQuality = computeDiscoveryDataQuality(normalizedList, totalDiscovered);
+
       const durationMs = Date.now() - startTime;
       console.log(
-        `[Discovery Engine] [DRY RUN] Simulation finished in ${durationMs}ms: ${totalDiscovered} discovered, ${totalPromoted} potential promotions, ${totalMatched} matched existing, ${totalDuplicates} dups, ${totalNeedsReview} needs review.`
+        `[Discovery Engine] [DRY RUN] Simulation finished in ${durationMs}ms: ${totalDiscovered} discovered, ${totalPromoted} potential promotions, ${totalMatched} matched existing, ${totalDuplicates} dups, ${totalNeedsReview} needs review. Quality: ${dataQuality.websitePresent} web, ${dataQuality.addressPresent} addr, ${dataQuality.websiteAndAddress} both, ${dataQuality.neitherWebsiteNorAddress} neither.`
       );
 
       return {
@@ -110,6 +135,7 @@ export async function runDiscoveryBatch(
         totalNeedsReview,
         totalFailed,
         durationMs,
+        dataQuality,
       };
     } catch (dryError: any) {
       const durationMs = Date.now() - startTime;
@@ -130,6 +156,7 @@ export async function runDiscoveryBatch(
         totalNeedsReview,
         totalFailed,
         durationMs,
+        dataQuality: computeDiscoveryDataQuality([], totalDiscovered),
         errorMessage: msg,
       };
     }
@@ -278,9 +305,17 @@ export async function runDiscoveryBatch(
       } catch (enrichErr) {
         console.warn(`[Discovery Engine] Failed registering location enrichment for batch:`, enrichErr);
       }
+      try {
+        await invalidateStartupRadarCache();
+      } catch (cacheErr: any) {
+        console.warn(`[Discovery Engine] Cache invalidation failed: ${cacheErr?.message || cacheErr}`);
+      }
     }
 
-    // 9. Update Batch record with final metrics
+    // 9. Compute per-run Data Quality metrics across discovered candidates
+    const dataQuality = computeDiscoveryDataQuality(normalizedList, totalDiscovered);
+
+    // 10. Update Batch record with final metrics & quality breakdown
     const durationMs = Date.now() - startTime;
     await prisma.startupDiscoveryBatch.update({
       where: { id: batch.id },
@@ -293,12 +328,18 @@ export async function runDiscoveryBatch(
         totalPromoted,
         totalNeedsReview,
         totalFailed,
+        qualityWebsitePresent: dataQuality.websitePresent,
+        qualityAddressPresent: dataQuality.addressPresent,
+        qualityWebsiteAndAddress: dataQuality.websiteAndAddress,
+        qualityNeither: dataQuality.neitherWebsiteNorAddress,
+        qualityWebsiteOnly: dataQuality.websiteOnly,
+        qualityAddressOnly: dataQuality.addressOnly,
         completedAt: new Date(),
       },
     });
 
     console.log(
-      `[Discovery Engine] Batch ${batch.id} finished in ${durationMs}ms: ${totalDiscovered} discovered, ${totalPromoted} promoted, ${totalMatched} matched existing, ${totalDuplicates} dups, ${totalNeedsReview} needs review.`
+      `[Discovery Engine] Batch ${batch.id} finished in ${durationMs}ms: ${totalDiscovered} discovered, ${totalPromoted} promoted, ${totalMatched} matched existing, ${totalDuplicates} dups, ${totalNeedsReview} needs review. Quality: ${dataQuality.websitePresent} web, ${dataQuality.addressPresent} addr, ${dataQuality.websiteAndAddress} both, ${dataQuality.neitherWebsiteNorAddress} neither.`
     );
 
     return {
@@ -314,6 +355,7 @@ export async function runDiscoveryBatch(
       totalNeedsReview,
       totalFailed,
       durationMs,
+      dataQuality,
     };
   } catch (error: any) {
     const durationMs = Date.now() - startTime;
@@ -342,6 +384,7 @@ export async function runDiscoveryBatch(
       totalNeedsReview,
       totalFailed,
       durationMs,
+      dataQuality: computeDiscoveryDataQuality([], totalDiscovered),
       errorMessage: msg,
     };
   }
