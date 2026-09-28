@@ -228,7 +228,7 @@ export async function GET(req: NextRequest) {
     if (!isRelevanceMode && !isMatchSkillsRequest) {
       // Resolve REAL permissions before the cache key: a Pro-only result set
       // must never be stored under (or served from) an anonymous key.
-      let allowedSources: string[] | null = ["linkedin", "wellfound", "indeed", "internshala", "foundit", "naukri", "careers", "company_career"];
+      let allowedSources: string[] | null = ["linkedin", "wellfound", "indeed", "internshala", "foundit", "naukri", "glassdoor", "careers", "company_career"];
       let cacheTierSuffix = "anon";
       try {
         const { auth } = await import("@clerk/nextjs/server");
@@ -405,7 +405,7 @@ export async function GET(req: NextRequest) {
     const { getPermittedJobSources } = await import("@/lib/subscription");
     const permissionsPromise = authUser
       ? tracker.time("subscription_lookup", () => getPermittedJobSources(authUser.id), true)
-      : Promise.resolve({ isPro: false, allowedSources: ["linkedin", "wellfound", "indeed", "internshala", "foundit", "naukri", "careers", "company_career"] as string[] | null });
+      : Promise.resolve({ isPro: false, allowedSources: ["linkedin", "wellfound", "indeed", "internshala", "foundit", "naukri", "glassdoor", "careers", "company_career"] as string[] | null });
     const profilePromise = authUser
       ? tracker.time("profile_skills_lookup", () => prisma.profile.findUnique({
           where: { userId: authUser.id },
@@ -450,7 +450,7 @@ export async function GET(req: NextRequest) {
       void permissionsResult.isPro;
       allowedSources = permissionsResult.allowedSources;
     } else {
-      allowedSources = ["linkedin", "wellfound", "indeed", "internshala", "foundit", "naukri", "careers", "company_career"];
+      allowedSources = ["linkedin", "wellfound", "indeed", "internshala", "foundit", "naukri", "glassdoor", "careers", "company_career"];
     }
 
     // ── Resolve user skills (for personalized scoring) ─────────────────
