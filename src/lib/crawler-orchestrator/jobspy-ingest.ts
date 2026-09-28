@@ -170,8 +170,12 @@ export interface IngestOptions {
  *
  * The previous implementation issued one `prisma.job.findFirst` per candidate
  * row (an N+1 on the hot crawl path). One `findMany` with an OR of
- * (source, sourceId) / (source, applyUrl) pairs returns every existing match at
- * once, using the same indexes the per-row query used.
+ * (source, sourceId) / canonicalUrlKey pairs returns every existing match at
+ * once. Both predicates are index-backed (jobs_sourceId_idx,
+ * jobs_canonicalUrlKey_idx): applyUrl deliberately has no predicate because it
+ * has no index, and the sequential scans it forced in production
+ * (~2.3k blocks/call) are exactly what the canonical-URL level exists to
+ * avoid.
  */
 async function loadExistingDuplicateKeys(jobs: NormalizedJobSpyJob[]): Promise<Set<string>> {
   const keys = new Set<string>();
@@ -180,11 +184,14 @@ async function loadExistingDuplicateKeys(jobs: NormalizedJobSpyJob[]): Promise<S
   const clauses = jobs
     .map((job) => {
       const parts: Record<string, string>[] = [];
+      // Level 1 — strongest: the board's own posting id.
       if (job.sourceId) {
         parts.push({ source: job.source, sourceId: job.sourceId });
       }
-      if (job.applyUrl) {
-        parts.push({ source: job.source, applyUrl: job.applyUrl });
+      // Level 2 — the canonical URL key this same record writes at insert
+      // time, so the lookup and the write always agree.
+      if (job.identity.canonicalUrlKey) {
+        parts.push({ canonicalUrlKey: job.identity.canonicalUrlKey });
       }
       if (parts.length === 0) return null;
       return parts.length === 1 ? parts[0] : { OR: parts };
@@ -195,12 +202,12 @@ async function loadExistingDuplicateKeys(jobs: NormalizedJobSpyJob[]): Promise<S
 
   const existing = await prisma.job.findMany({
     where: { OR: clauses },
-    select: { source: true, sourceId: true, applyUrl: true, dedupeHash: true },
+    select: { source: true, sourceId: true, canonicalUrlKey: true, dedupeHash: true },
   });
 
   for (const row of existing) {
     if (row.source && row.sourceId) keys.add(`${row.source}|${row.sourceId}`);
-    if (row.source && row.applyUrl) keys.add(`${row.source}|url:${row.applyUrl}`);
+    if (row.canonicalUrlKey) keys.add(`curl:${row.canonicalUrlKey}`);
     if (row.dedupeHash) keys.add(`hash:${row.dedupeHash}`);
   }
   return keys;
@@ -210,7 +217,7 @@ async function loadExistingDuplicateKeys(jobs: NormalizedJobSpyJob[]): Promise<S
 export function duplicateKeysForJob(job: NormalizedJobSpyJob): string[] {
   const keys: string[] = [];
   if (job.sourceId) keys.push(`${job.source}|${job.sourceId}`);
-  if (job.applyUrl) keys.push(`${job.source}|url:${job.applyUrl}`);
+  if (job.identity.canonicalUrlKey) keys.push(`curl:${job.identity.canonicalUrlKey}`);
   keys.push(`hash:${job.dedupeHash}`);
   return keys;
 }

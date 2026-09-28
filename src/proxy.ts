@@ -64,6 +64,8 @@ const isPublicRoute = createRouteMatcher([
   "/api/advertising/active(.*)",
   "/startup-radar(.*)",
   "/pricing(.*)",
+  // Standalone Gohyred Services page — public, direct-visit only.
+  "/services",
 ]);
 
 const isProtectedRoute = createRouteMatcher([

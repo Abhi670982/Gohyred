@@ -97,9 +97,9 @@ export function techRoleFallbackScore(
   return BROAD_TECH_ROLE_TITLES.some((role) => t.includes(role)) ? 30 : 0;
 }
 
-// Columns needed to render/map a job in the UI. Deliberately excludes the large
-// descriptionHtml blob — it is never consumed by the frontend, and fetching it
-// for thousands of jobs (Match My Skills ranks EVERY job) dominates latency.
+// Columns needed to render/map a job in the UI. descriptionHtml was removed
+// from the schema (raw HTML was never consumed by the frontend, and fetching
+// it for thousands of jobs (Match My Skills ranks EVERY job) dominated latency).
 // Optimized to exclude responsibilities and benefits which are never consumed in lists or scoring.
 export const JOB_LIST_SELECT = {
   id: true, title: true, company: true, companyLogo: true, companyColor: true,
@@ -114,7 +114,7 @@ export const JOB_LIST_SELECT = {
 } as const;
 
 // Lightweight projection for lists — excludes large blob fields
-// (responsibilities, benefits, descriptionHtml) that are never consumed by
+// (responsibilities, benefits) that are never consumed by
 // the frontend or scoring. Retains description + requirements for server-side
 // suitability scoring.
 export const LIGHT_JOB_LIST_SELECT = {
@@ -819,7 +819,6 @@ export async function runSourceSync(
                     postedAt: jobDate ? toRelativeTimeString(jobDate) : "Recently listed",
                     postedAtDate: jobDate,
                     description: unified.description,
-                    descriptionHtml: unified.descriptionHtml,
                     source: source,
                     sourceCategory: classified.category,
                     sourceProvider: classified.provider,
@@ -1107,7 +1106,6 @@ export async function runSourceSync(
                 postedAt: jobDate ? toRelativeTimeString(jobDate) : "Recently listed",
                 postedAtDate: jobDate,
                 description: unified.description,
-                descriptionHtml: unified.descriptionHtml,
                 source: source,
                 sourceCategory: JobSourceCategory.JOB_PORTAL,
                 sourceProvider: "crawler",

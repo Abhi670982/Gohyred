@@ -175,10 +175,9 @@ model Job {
   salary           String?
   salaryMin        Int                @default(0)
   salaryMax        Int                @default(0)
-  salaryCurrency   String?
-  salaryPeriod     String?
-  descriptionHtml  String?
-  expiresAt        DateTime?
+  salaryCurrency    String?
+  salaryPeriod      String?
+  expiresAt         DateTime?
   fetchedAt        DateTime           @default(now())
   dedupeHash       String?            @unique
   isActive         Boolean            @default(true)
@@ -1640,6 +1639,67 @@ model StartupLocationEnrichment {
   @@map("startup_location_enrichment")
 }
 
+
+/// Lightweight CMS configuration record for the public /services page.
+/// Single row keyed by servicesId = "global" (mirrors the Settings pattern).
+/// Holds ONLY admin-controlled numbers — never derived ones: "Team Members"
+/// is intentionally absent because the existing AboutTeamMember table is the
+/// single source of truth and the stat is computed from it (see src/lib/services.ts).
+model ServicesSettings {
+  id               String   @id @default(uuid())
+  servicesId       String   @unique @default("global")
+  projectsDelivered Int     @default(0)
+  /// Admin-configured metric shown as the "Client Feedback" stat.
+  /// Semantics are defined by the admin (e.g. "95% client satisfaction") —
+  /// it is NOT inferred from the count of ServicesTestimonial rows.
+  clientFeedback   Int      @default(0)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@map("services_settings")
+}
+
+/// Admin-curated portfolio projects rendered in the public /services
+/// "Our Work" section. Public page reads ONLY isPublished rows, ordered by
+/// sortOrder, bounded by a fixed take (see SERVICES_PUBLIC_PROJECT_LIMIT).
+model ServicesProject {
+  id           String   @id @default(uuid())
+  title        String
+  description  String   @default("")
+  /// Screenshot / project image URL (Cloudinary via admin upload, or any https URL).
+  imageUrl     String?
+  /// Live project link (https only, validated server-side).
+  projectUrl   String?
+  /// Optional tech-stack tags rendered as small chips.
+  technologies String[] @default([])
+  sortOrder    Int      @default(0)
+  isPublished  Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([isPublished, sortOrder])
+  @@map("services_projects")
+}
+
+/// Admin-managed client testimonials rendered in the public /services
+/// "Client Feedback" section. Same publishing/bounding contract as
+/// ServicesProject. No duplicate TeamMember-style relation needed.
+model ServicesTestimonial {
+  id          String   @id @default(uuid())
+  quote       String
+  clientName  String
+  clientRole  String   @default("")
+  company     String   @default("")
+  avatarUrl   String?
+  sortOrder   Int      @default(0)
+  isPublished Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([isPublished, sortOrder])
+  @@map("services_testimonials")
+}
+
 // ─── Startup Radar — Startup History & Lifecycle Audit ────────────────────
 enum StartupHistoryEventType {
   STARTUP_DISCOVERED
@@ -1667,5 +1727,6 @@ model StartupHistory {
   @@index([eventType, createdAt(sort: Desc)])
   @@index([createdAt(sort: Desc)])
   @@map("startup_history")
+
 }
 

@@ -322,7 +322,8 @@ export function buildStructuredSearchSql(p: StructuredSearchParams): { pageSql: 
  * Explicit lightweight column list for job LIST results.
  *
  * PERFORMANCE CONTRACT: list/search rows must NOT transfer large text fields
- * (description, descriptionHtml, requirements, responsibilities, benefits).
+ * (description, requirements, responsibilities, benefits). "descriptionHtml"
+ * was dropped from the schema entirely (migration 20260927090000).
  * Full content is fetched separately by the job detail screen (/api/jobs?id=).
  * Keeps DB egress per search page small and bounded.
  */
