@@ -243,7 +243,13 @@ export default function StartupRadarClient({ initialStartups, initialViewMode = 
   const CACHE_KEY = 'jobfusion_startup_radar_v2';
   const ETAG_KEY = 'jobfusion_startup_radar_etag_v2';
 
-  const fetchStartups = useCallback(async (isBackground = false) => {
+  // Latest-ref indirection so fetchStartups can re-invoke itself (304-recovery
+  // path below) without a self-referential useCallback, which the React
+  // Compiler lint rules reject. Behavior is unchanged: the ref always points
+  // at the newest fetchStartups instance (same deps) before anything calls it.
+  const fetchStartupsRef = useRef<(isBackground?: boolean, bypassEtag?: boolean) => Promise<void> | undefined>(undefined);
+
+  const fetchStartups = useCallback(async (isBackground = false, bypassEtag = false) => {
     if (abortControllerRef.current) {
       abortControllerRef.current.abort();
     }
@@ -259,15 +265,28 @@ export default function StartupRadarClient({ initialStartups, initialViewMode = 
       params.set('mode', 'dataset');
 
       // Check for stored ETag to allow 304 Not Modified (0 bytes egress)
+      // ISSUE 3 FIX: Only send ETag if usable cached dataset is actually present
       let storedEtag: string | null = null;
+      let cachedDataAvailable = startups.length > 0;
       try {
-        storedEtag = localStorage.getItem(ETAG_KEY);
+        if (!bypassEtag) {
+          storedEtag = localStorage.getItem(ETAG_KEY);
+          if (storedEtag && !cachedDataAvailable) {
+            const cachedRaw = localStorage.getItem(CACHE_KEY);
+            if (cachedRaw) {
+              const parsed = JSON.parse(cachedRaw);
+              if (Array.isArray(parsed?.data) && parsed.data.length > 0) {
+                cachedDataAvailable = true;
+              }
+            }
+          }
+        }
       } catch {
         // localStorage not accessible
       }
 
       const headers: Record<string, string> = {};
-      if (storedEtag) {
+      if (storedEtag && cachedDataAvailable) {
         headers['If-None-Match'] = storedEtag;
       }
 
@@ -281,6 +300,34 @@ export default function StartupRadarClient({ initialStartups, initialViewMode = 
       // HTTP 304 Not Modified: Cache is 100% fresh!
       // DO NOT call res.json() (body is empty). 0 bytes transferred.
       if (res.status === 304) {
+        // ISSUE 3 FIX: Ensure we have data in state or localStorage; recover if cache was desynced
+        let hasData = startups.length > 0;
+        if (!hasData) {
+          try {
+            const cached = localStorage.getItem(CACHE_KEY);
+            if (cached) {
+              const parsed = JSON.parse(cached);
+              if (Array.isArray(parsed?.data) && parsed.data.length > 0) {
+                setStartups(parsed.data);
+                setTotalCount(parsed.totalCount || parsed.data.length);
+                hasData = true;
+              }
+            }
+          } catch {
+            // ignore
+          }
+
+          // If 304 was received but there is no usable local dataset, recover by requesting full dataset without ETag
+          if (!hasData) {
+            try {
+              localStorage.removeItem(ETAG_KEY);
+            } catch {
+              // ignore
+            }
+            return fetchStartupsRef.current?.(false, true);
+          }
+        }
+
         setInitialLoaded(true);
         return;
       }
@@ -330,12 +377,20 @@ export default function StartupRadarClient({ initialStartups, initialViewMode = 
     }
   }, [startups.length]);
 
+  // Populate the latest-ref BEFORE the initial-fetch effect below so the
+  // recursion target is always ready (effects run in declaration order).
+  useEffect(() => {
+    fetchStartupsRef.current = fetchStartups;
+  }, [fetchStartups]);
+
   useEffect(() => {
     if (initialStartups && initialStartups.length > 0) {
       setStartups(initialStartups);
       setTotalCount(initialStartups.length);
       setInitialLoaded(true);
       setLoading(false);
+      // Stale-while-revalidate: sync newly verified coordinates/startups in background
+      fetchStartups(true);
       return;
     }
 
@@ -359,6 +414,7 @@ export default function StartupRadarClient({ initialStartups, initialViewMode = 
     fetchStartups(hasCache);
   }, [initialStartups, fetchStartups]);
 
+
   // Fetch active advertisements (non-blocking)
   useEffect(() => {
     fetch('/api/advertising/active')
@@ -375,7 +431,7 @@ export default function StartupRadarClient({ initialStartups, initialViewMode = 
   );
 
   const hiringValidStartups = useMemo(
-    () => startups.filter(s => s.activeJobCount > 0 && hasValidCoordinates(s)),
+    () => startups.filter(s => (s.currentlyHiring || s.activeJobCount > 0) && hasValidCoordinates(s)),
     [startups]
   );
 
@@ -417,7 +473,7 @@ export default function StartupRadarClient({ initialStartups, initialViewMode = 
   const filteredStartups = useMemo(() => {
     if (selectedArea === 'All Areas' && !activeSearch && selectedStage === 'All Stages' && selectedSector === 'All Sectors') {
       if (selectedHiring === 'All Startups') return startups;
-      if (selectedHiring === 'Hiring Now') return startups.filter(s => s.activeJobCount > 0);
+      if (selectedHiring === 'Hiring Now') return startups.filter(s => s.currentlyHiring || s.activeJobCount > 0);
     }
 
     let result = startups;
@@ -436,9 +492,9 @@ export default function StartupRadarClient({ initialStartups, initialViewMode = 
       });
     }
 
-    // Hiring status filter — use precomputed activeJobCount
+    // Hiring status filter — check currentlyHiring and activeJobCount
     if (selectedHiring === 'Hiring Now') {
-      result = result.filter((s) => s.activeJobCount > 0);
+      result = result.filter((s) => s.currentlyHiring || s.activeJobCount > 0);
     }
 
     // Stage filter

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { verifyAdmin } from "@/lib/admin-auth";
+import { requireAdminWithMfa } from "@/lib/admin-auth";
 import { safeErrorResponse } from "@/lib/security";
 import { prisma } from "@/lib/prisma";
 import {
@@ -28,12 +28,10 @@ export const dynamic = "force-dynamic";
  *
  * DB cost: bounded (a handful of indexed queries; no per-pipeline fan-out).
  */
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
-    const adminUser = await verifyAdmin();
-    if (!adminUser) {
-      return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 403 });
-    }
+    const { admin: adminUser, errorResponse } = await requireAdminWithMfa(req);
+    if (errorResponse) return errorResponse;
 
     const [profiles, activeRun, lastRun, recentRuns] = await Promise.all([
       loadCrawlerProfiles(),
@@ -191,10 +189,8 @@ export async function GET() {
  */
 export async function POST(req: NextRequest) {
   try {
-    const adminUser = await verifyAdmin();
-    if (!adminUser) {
-      return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 403 });
-    }
+    const { admin: adminUser, errorResponse } = await requireAdminWithMfa(req);
+    if (errorResponse) return errorResponse;
 
     let body: {
       pipeline?: string;

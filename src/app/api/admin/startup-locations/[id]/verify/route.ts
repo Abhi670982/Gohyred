@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { verifyAdmin } from "@/lib/admin-auth";
+import { requireAdminWithMfa } from "@/lib/admin-auth";
 import { safeErrorResponse } from "@/lib/security";
 import { verifyAndStoreAdminLocation } from "@/lib/startup-radar/admin-location-review";
 
@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
  * Admin-only: verify + store a manually provided physical address.
  *
  * Server-side flow (frontend is NEVER trusted):
- *   1. verifyAdmin() authorization
+ *   1. requireAdminWithMfa() authorization (admin + MFA elevation)
  *   2. validate startup id + address payload (length/content caps)
  *   3. validate address quality (reject city-only / PIN-only / company name)
  *   4. resolve coordinates:
@@ -36,10 +36,8 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const admin = await verifyAdmin();
-    if (!admin || !admin.id) {
-      return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 403 });
-    }
+    const { admin, errorResponse } = await requireAdminWithMfa(req);
+    if (errorResponse) return errorResponse;
 
     const { id } = await params;
     if (!id || typeof id !== "string" || id.length > 64) {

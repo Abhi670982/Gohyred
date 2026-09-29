@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { verifyAdmin } from "@/lib/admin-auth";
+import { requireAdminWithMfa } from "@/lib/admin-auth";
 import { safeErrorResponse } from "@/lib/security";
 import { prisma } from "@/lib/prisma";
 
@@ -11,10 +11,8 @@ const CACHE_TTL_MS = 20_000;
 
 export async function GET(req: any) {
   try {
-    const admin = await verifyAdmin();
-    if (!admin) {
-      return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 403 });
-    }
+    const { admin: admin, errorResponse } = await requireAdminWithMfa(req);
+    if (errorResponse) return errorResponse;
 
     const url = new URL(req.url);
     const forceRefresh = url.searchParams.get("refresh") === "true";

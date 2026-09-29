@@ -32,6 +32,7 @@ import {
   Megaphone,
   UsersRound,
   ClipboardList,
+  BriefcaseBusiness,
 } from "lucide-react";
 import { GohyredLogo } from "@/components/ui/gohyred-logo";
 
@@ -75,27 +76,28 @@ export default function AdminLayoutClient({ children, adminUser }: AdminLayoutCl
   const { signOut } = useClerk();
   const notificationRef = useRef<HTMLDivElement>(null);
 
-  // Sidebar links
+  // Sidebar links — canonical admin namespace is /admin-console/*
   const links = [
-    { name: "Dashboard", href: "/admin/dashboard", icon: LayoutDashboard },
-    { name: "Promotions & Ads", href: "/admin/advertising", icon: Megaphone },
-    { name: "Users", href: "/admin/users", icon: Users },
-    { name: "About Team", href: "/admin/about-team", icon: UsersRound },
-    { name: "Team Applications", href: "/admin/team-applications", icon: ClipboardList },
-    { name: "Pro Waitlist", href: "/admin/waitlist", icon: Clock },
-    { name: "Admins", href: "/admin/admins", icon: Shield },
-    { name: "Jobs", href: "/admin/jobs", icon: Briefcase },
-    { name: "Crawler Monitoring", href: "/admin/crawler", icon: Activity },
-    { name: "Companies", href: "/admin/companies", icon: Building2 },
-    { name: "Startup Submissions", href: "/admin/startup-submissions", icon: Building2 },
-    { name: "Startup Locations", href: "/admin/startup-locations", icon: MapPin },
-    { name: "Resume & AI", href: "/admin/resume-ai", icon: FileText },
-    { name: "Analytics", href: "/admin/analytics", icon: BarChart3 },
-    { name: "Billing", href: "/admin/billing", icon: CreditCard },
-    { name: "Reports", href: "/admin/reports", icon: AlertTriangle },
-    { name: "Activity Logs", href: "/admin/activity-logs", icon: Activity },
-    { name: "Contact Messages", href: "/admin/contact-messages", icon: Mail },
-    { name: "Settings", href: "/admin/settings", icon: SettingsIcon },
+    { name: "Dashboard", href: "/admin-console/dashboard", icon: LayoutDashboard },
+    { name: "Promotions & Ads", href: "/admin-console/advertising", icon: Megaphone },
+    { name: "Users", href: "/admin-console/users", icon: Users },
+    { name: "About Team", href: "/admin-console/about-team", icon: UsersRound },
+    { name: "Services", href: "/admin-console/services", icon: BriefcaseBusiness },
+    { name: "Team Applications", href: "/admin-console/team-applications", icon: ClipboardList },
+    { name: "Pro Waitlist", href: "/admin-console/waitlist", icon: Clock },
+    { name: "Admins", href: "/admin-console/admins", icon: Shield },
+    { name: "Jobs", href: "/admin-console/jobs", icon: Briefcase },
+    { name: "Crawler Monitoring", href: "/admin-console/crawler", icon: Activity },
+    { name: "Companies", href: "/admin-console/companies", icon: Building2 },
+    { name: "Startup Submissions", href: "/admin-console/startup-submissions", icon: Building2 },
+    { name: "Startup Locations", href: "/admin-console/startup-locations", icon: MapPin },
+    { name: "Resume & AI", href: "/admin-console/resume-ai", icon: FileText },
+    { name: "Analytics", href: "/admin-console/analytics", icon: BarChart3 },
+    { name: "Billing", href: "/admin-console/billing", icon: CreditCard },
+    { name: "Reports", href: "/admin-console/reports", icon: AlertTriangle },
+    { name: "Activity Logs", href: "/admin-console/activity-logs", icon: Activity },
+    { name: "Contact Messages", href: "/admin-console/contact-messages", icon: Mail },
+    { name: "Settings", href: "/admin-console/settings", icon: SettingsIcon },
   ];
 
   // Breadcrumbs
@@ -206,6 +208,9 @@ export default function AdminLayoutClient({ children, adminUser }: AdminLayoutCl
   }, [searchQuery]);
 
   const handleSignOut = async () => {
+    // Revoke the MFA elevation session server-side before ending the Clerk
+    // session so a stale elevation cookie can never be replayed.
+    await fetch("/api/admin/mfa/logout", { method: "POST" }).catch(() => {});
     await signOut();
     router.push("/");
   };
@@ -221,7 +226,7 @@ export default function AdminLayoutClient({ children, adminUser }: AdminLayoutCl
       {/* Sidebar Mobile Toggle Header */}
       <div className="lg:hidden flex items-center justify-between px-6 py-4 bg-[#09090b]/80 backdrop-blur-md border-b border-[#27272a] sticky top-0 z-50">
         <div className="flex items-center gap-2">
-          <GohyredLogo href="/admin/dashboard" size="sm" />
+          <GohyredLogo href="/admin-console/dashboard" size="sm" />
           <span className="text-xs font-semibold text-[#a1a1aa] uppercase tracking-wider ml-1">Admin</span>
         </div>
         <button
@@ -242,7 +247,7 @@ export default function AdminLayoutClient({ children, adminUser }: AdminLayoutCl
           >
             {/* Logo */}
             <div className="px-6 py-6 border-b border-[#27272a]/60 hidden lg:flex items-center justify-between">
-              <GohyredLogo href="/admin/dashboard" size="sm" />
+              <GohyredLogo href="/admin-console/dashboard" size="sm" />
               <span className="text-[9px] text-[#a1a1aa] font-semibold uppercase tracking-wider bg-[#18181b] border border-[#27272a] px-1.5 py-0.5 rounded">Admin</span>
             </div>
 
@@ -250,7 +255,7 @@ export default function AdminLayoutClient({ children, adminUser }: AdminLayoutCl
             <nav className="flex-1 px-4 py-6 space-y-1 overflow-y-auto scrollbar-thin">
               {links.map((link) => {
                 const Icon = link.icon;
-                const active = pathname === link.href || (pathname.startsWith(link.href) && link.href !== "/admin/dashboard");
+                const active = pathname === link.href || (pathname.startsWith(link.href) && link.href !== "/admin-console/dashboard");
                 return (
                   <Link
                     key={link.name}
@@ -468,7 +473,7 @@ export default function AdminLayoutClient({ children, adminUser }: AdminLayoutCl
                             {searchResults.users.map((user) => (
                               <button
                                 key={user.id}
-                                onClick={() => handleResultClick("/admin/users")}
+                                onClick={() => handleResultClick("/admin-console/users")}
                                 className="w-full text-left px-3 py-2 rounded-xl hover:bg-[#27272a]/40 transition-colors flex items-center justify-between text-xs"
                               >
                                 <span className="font-semibold text-[#e4e4e7]">{user.name}</span>
@@ -487,7 +492,7 @@ export default function AdminLayoutClient({ children, adminUser }: AdminLayoutCl
                             {searchResults.jobs.map((job) => (
                               <button
                                 key={job.id}
-                                onClick={() => handleResultClick("/admin/jobs")}
+                                onClick={() => handleResultClick("/admin-console/jobs")}
                                 className="w-full text-left px-3 py-2 rounded-xl hover:bg-[#27272a]/40 transition-colors flex items-center justify-between text-xs"
                               >
                                 <span className="font-semibold text-[#e4e4e7]">{job.title}</span>
@@ -506,7 +511,7 @@ export default function AdminLayoutClient({ children, adminUser }: AdminLayoutCl
                             {searchResults.companies.map((company) => (
                               <button
                                 key={company.id}
-                                onClick={() => handleResultClick("/admin/companies")}
+                                onClick={() => handleResultClick("/admin-console/companies")}
                                 className="w-full text-left px-3 py-2 rounded-xl hover:bg-[#27272a]/40 transition-colors flex items-center justify-between text-xs"
                               >
                                 <span className="font-semibold text-[#e4e4e7]">{company.name}</span>
@@ -525,7 +530,7 @@ export default function AdminLayoutClient({ children, adminUser }: AdminLayoutCl
                             {searchResults.reports.map((report) => (
                               <button
                                 key={report.id}
-                                onClick={() => handleResultClick("/admin/reports")}
+                                onClick={() => handleResultClick("/admin-console/reports")}
                                 className="w-full text-left px-3 py-2 rounded-xl hover:bg-[#27272a]/40 transition-colors flex items-center justify-between text-xs"
                               >
                                 <span className="font-semibold text-[#e4e4e7]">{report.title}</span>

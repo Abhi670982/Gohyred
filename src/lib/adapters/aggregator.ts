@@ -101,7 +101,6 @@ export class AggregatorAdapter implements SourceAdapter {
       salaryCurrency,
       salaryPeriod,
       description,
-      descriptionHtml: raw.descriptionHtml || `<p>${description}</p>`,
       postedAt,
       expiresAt: null,
       fetchedAt: new Date(),

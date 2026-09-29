@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { verifyAdmin } from "@/lib/admin-auth";
+import { requireAdminWithMfa } from "@/lib/admin-auth";
 import { refreshAllActiveJobCounts } from "@/lib/startup-radar/startup-ingestion";
 import { invalidateStartupRadarCache } from "@/lib/startup-radar/cache";
 
@@ -11,15 +11,10 @@ export const dynamic = "force-dynamic";
  * Admin-only: Refreshes activeJobCount for all startups and rebuilds cache.
  * Use after bulk job ingestion or when job counts are stale.
  */
-export async function POST(_req: NextRequest) {
+export async function POST(req: NextRequest) {
   try {
-    const admin = await verifyAdmin();
-    if (!admin) {
-      return NextResponse.json(
-        { success: false, error: "Unauthorized" },
-        { status: 403 }
-      );
-    }
+    const { admin, errorResponse } = await requireAdminWithMfa(req);
+    if (errorResponse) return errorResponse;
 
     const startTime = Date.now();
     const result = await refreshAllActiveJobCounts();

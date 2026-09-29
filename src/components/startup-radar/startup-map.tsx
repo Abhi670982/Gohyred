@@ -367,16 +367,20 @@ export default function StartupMap({
       const nextKeys = new Set<string>();
 
       // Helper for every individual-startup marker
-      const bindMarker = (m: L.Marker, s: Startup) => {
+      const bindMarker = (m: L.Marker, startupId: string, initialName: string, initialHiring: boolean, initialJobCount: number) => {
         const jc = _isLight ? '#047857' : '#10b981';
         m.bindTooltip(
-          `<div style="font-family:system-ui;font-size:11px;font-weight:600;white-space:nowrap;">${s.name}${s.hiring ? ` <span style="color:${jc};font-size:9px;margin-left:3px;font-weight:700;">${s.activeJobCount} jobs</span>` : ''}</div>`,
+          `<div style="font-family:system-ui;font-size:11px;font-weight:600;white-space:nowrap;">${initialName}${initialHiring ? ` <span style="color:${jc};font-size:9px;margin-left:3px;font-weight:700;">${initialJobCount} jobs</span>` : ''}</div>`,
           { className: 'startup-tooltip', direction: 'top', offset: [0, -8] }
         );
         m.on('click', () => {
           userInteractedRef.current = true;
           selectViaMapRef.current = true;
-          _onSelect(s);
+          // ISSUE 2 FIX: Always resolve the latest startup object from the live startups ref
+          const latestStartup = startupsRef.current.find(item => item.id === startupId);
+          if (latestStartup) {
+            onSelectRef.current(latestStartup);
+          }
         });
       };
 
@@ -392,11 +396,22 @@ export default function StartupMap({
 
           const existing = renderedMarkersRef.current.get(key);
           if (existing) {
+            // ISSUE 1 FIX: Always update position to the CURRENT cluster coordinates
+            existing.marker.setLatLng([lat, lng]);
             if (existing.count !== count || existing.isLight !== _isLight) {
               existing.marker.setIcon(createClusterIcon(count, _isLight));
+              existing.marker.setTooltipContent(`${count} startups in this area`);
               existing.count = count;
               existing.isLight = _isLight;
             }
+            // ISSUE 1 FIX: Rebind click handler to the current Supercluster index and zoom/lat/lng context
+            existing.marker.off('click');
+            existing.marker.on('click', () => {
+              userInteractedRef.current = true;
+              const ez = index.getClusterExpansionZoom(clusterId);
+              const targetZoom = Math.min(Math.max(ez, z + 1), MAX_MAP_ZOOM);
+              _map.flyTo([lat, lng], targetZoom, { duration: 0.5, easeLinearity: 0.25 });
+            });
           } else {
             const m = L.marker([lat, lng], { icon: createClusterIcon(count, _isLight) });
             m.bindTooltip(`${count} startups in this area`, {
@@ -433,6 +448,10 @@ export default function StartupMap({
               existing.isSel = isSel;
               existing.isLight = _isLight;
             }
+            const jc = _isLight ? '#047857' : '#10b981';
+            existing.marker.setTooltipContent(
+              `<div style="font-family:system-ui;font-size:11px;font-weight:600;white-space:nowrap;">${s.name}${s.hiring ? ` <span style="color:${jc};font-size:9px;margin-left:3px;font-weight:700;">${s.activeJobCount} jobs</span>` : ''}</div>`
+            );
             // Ensure the marker is at the jittered position
             existing.marker.setLatLng([lat, lng]);
           } else {
@@ -440,7 +459,7 @@ export default function StartupMap({
               icon: createMarkerIcon(s, isSel, _isLight),
               zIndexOffset: isSel ? 1000 : 0,
             });
-            bindMarker(m, s);
+            bindMarker(m, s.id, s.name, s.hiring, s.activeJobCount);
             layer.addLayer(m);
             renderedMarkersRef.current.set(key, { marker: m, isCluster: false, isSel, isLight: _isLight });
           }
@@ -495,20 +514,39 @@ export default function StartupMap({
     }
 
     if (startups !== prevDataRef.current) {
+      const prevData = prevDataRef.current;
       prevDataRef.current = startups;
 
-      // Only fit bounds on the very first load or when the Area filter explicitly changed
-      if (isFirstFitRef.current || areaChanged) {
+      // Invalidate cluster markers across Supercluster index updates to prevent stale cluster ID reuse
+      const layer = markersLayerRef.current;
+      if (layer) {
+        for (const [key, record] of renderedMarkersRef.current.entries()) {
+          if (record.isCluster) {
+            layer.removeLayer(record.marker);
+            renderedMarkersRef.current.delete(key);
+          }
+        }
+      }
+
+      // Fit bounds on first load, Area filter change, or when search/filtering yields a focused subset
+      const isFilteredSubset = startups.length > 0 && startups.length < 50 && prevData !== null && startups.length !== prevData.length;
+
+      if (isFirstFitRef.current || areaChanged || isFilteredSubset) {
         const coords = startups
           .filter(s => s.latitude != null && s.longitude != null)
           .map(s => [s.latitude!, s.longitude!] as [number, number]);
 
         if (coords.length > 0) {
-          const b = L.latLngBounds(coords);
-          if (b.isValid()) {
+          if (coords.length === 1 && !isFirstFitRef.current) {
             map.invalidateSize({ animate: false });
-            map.fitBounds(b, { padding: [40, 40], maxZoom: 13, animate: !isFirstFitRef.current });
-            isFirstFitRef.current = false;
+            map.flyTo(coords[0], Math.max(map.getZoom(), 14), { duration: 0.5 });
+          } else {
+            const b = L.latLngBounds(coords);
+            if (b.isValid()) {
+              map.invalidateSize({ animate: false });
+              map.fitBounds(b, { padding: [50, 50], maxZoom: 14, animate: !isFirstFitRef.current });
+              isFirstFitRef.current = false;
+            }
           }
         } else if (isFirstFitRef.current) {
           // Fallback to Delhi NCR bounds if no valid coordinates on first load
@@ -525,6 +563,7 @@ export default function StartupMap({
 
     if (fn) fn();
   }, [startups, selectedStartup, isLight, selectedArea]);
+
 
   // ── Tile theme switch ─────────────────────────────────────────────────────
   useEffect(() => {

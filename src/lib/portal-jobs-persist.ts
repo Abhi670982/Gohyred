@@ -412,9 +412,6 @@ export async function persistPortalJobs(
             normalizedCompany: normalizeCompanyName(job.company),
           };
 
-          if (job.descriptionHtml) {
-            updateData.descriptionHtml = job.descriptionHtml;
-          }
           if (job.companyLogo || job.logo) {
             updateData.companyLogo = job.companyLogo || job.logo;
           }

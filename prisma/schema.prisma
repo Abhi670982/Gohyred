@@ -37,6 +37,8 @@ model User {
   userJobs             UserJob[]
   usages               UserUsage[]
   adminMfaSessions     AdminMfaSession[]
+  adminMfaCredential   AdminMfaCredential?
+  adminMfaRecoveryCodes AdminMfaRecoveryCode[]
 
   @@index([createdAt(sort: Desc)])
   @@index([role])
@@ -173,10 +175,9 @@ model Job {
   salary           String?
   salaryMin        Int                @default(0)
   salaryMax        Int                @default(0)
-  salaryCurrency   String?
-  salaryPeriod     String?
-  descriptionHtml  String?
-  expiresAt        DateTime?
+  salaryCurrency    String?
+  salaryPeriod      String?
+  expiresAt         DateTime?
   fetchedAt        DateTime           @default(now())
   dedupeHash       String?            @unique
   isActive         Boolean            @default(true)
@@ -1130,6 +1131,56 @@ model AdminMfaSession {
   @@map("admin_mfa_sessions")
 }
 
+// ─── Admin MFA Credential (TOTP authenticator enrollment) ─────────────────
+// One credential per admin. The TOTP secret is encrypted at rest with
+// AES-256-GCM using ADMIN_MFA_ENCRYPTION_KEY (32 bytes, base64/hex) — the
+// plaintext secret is never stored and never leaves the enrollment response.
+model AdminMfaCredential {
+  id               String    @id @default(uuid())
+  userId           String    @unique
+  /// AES-256-GCM encrypted base32 TOTP secret ("iv:tag:ciphertext" hex parts)
+  encryptedSecret  String
+  /// Algorithm parameters recorded for future migrations
+  algorithm        String    @default("SHA1")
+  digits           Int       @default(6)
+  periodSeconds    Int       @default(30)
+  skewTolerance    Int       @default(1)
+  /// Enrollment lifecycle: PENDING (awaiting first confirmed code), ACTIVE
+  pending          Boolean   @default(true)
+  /// Last successfully used TOTP counter (RFC 6238 §5.2 replay protection)
+  lastUsedCounter  Int?
+  /// Auditable lifecycle stamps
+  confirmedAt      DateTime?
+  disabledAt       DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  recoveryCodes    AdminMfaRecoveryCode[]
+
+  @@index([userId, pending])
+  @@map("admin_mfa_credentials")
+}
+
+// ─── Admin MFA Recovery Codes ──────────────────────────────────────────────
+// Single-use fallback codes generated at enrollment. Only the SHA-256 hash is
+// stored — a raw code is shown exactly once in the enrollment response and is
+// never persisted or logged.
+model AdminMfaRecoveryCode {
+  id          String    @id @default(uuid())
+  userId      String
+  /// SHA-256 hex of the raw recovery code
+  codeHash    String    @unique
+  usedAt      DateTime?
+  createdAt   DateTime  @default(now())
+
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  credential  AdminMfaCredential @relation(fields: [userId], references: [userId], onDelete: Cascade, map: "admin_mfa_recovery_codes_userId_fkey1")
+
+  @@index([userId, usedAt])
+  @@map("admin_mfa_recovery_codes")
+}
+
 // ─── Startup Radar ─────────────────────────────────────────────────────────
 // Phase 1: Foundation data layer for Delhi NCR startup discovery + hiring map.
 // Startups are linked to existing Job records via company name matching.
@@ -1141,6 +1192,7 @@ enum StartupDataSource {
   ats
   self_serve
   imported
+  discovery
 }
 
 enum FundingStage {
@@ -1175,6 +1227,37 @@ model Startup {
   dataSource         StartupDataSource  @default(manual)
   /// Precomputed count of active jobs matching this startup.
   activeJobCount     Int                @default(0)
+
+  // ─── Discovery Metadata (Phase 2) ──────────────────────────────────────────
+  discoveredViaUrl    String?
+  externalSourceId    String?
+  discoveryBatchId    String?
+  discoveryConfidence Float?
+
+  // ─── Website Validation Metadata (Phase 2) ─────────────────────────────────
+  isWebsiteReachable  Boolean?
+  websiteHttpCode     Int?
+  websiteTlsValid     Boolean?
+  websiteCheckedAt    DateTime?
+
+  // ─── Review & Data-Quality State (Phase 2) ────────────────────────────────
+  isSuspiciousWebsite  Boolean            @default(false)
+  isSuspiciousLocation Boolean            @default(false)
+  needsReviewReason    String?
+  reviewedByAdminId    String?
+  reviewedByAdminEmail String?
+  reviewedAt           DateTime?
+
+  // ─── Verification & Health Timestamps (Phase 2) ────────────────────────────
+  lastVerifiedAt      DateTime?
+  lastHealthCheckedAt DateTime?
+
+  // ─── Soft Deletion / Removal Lifecycle (Phase 2) ───────────────────────────
+  isDeleted           Boolean            @default(false)
+  deletedAt           DateTime?
+  deletedBy           String?
+  rejectionReason     String?
+
   createdAt          DateTime           @default(now())
   updatedAt          DateTime           @updatedAt
 
@@ -1186,12 +1269,105 @@ model Startup {
   savedStartups        SavedStartup[]
   locations            StartupLocation[]
   locationEnrichment   StartupLocationEnrichment?
+  discoveryCandidates  StartupDiscoveryCandidate[]
 
   @@index([verified])
   /// Keyset pagination for admin queues: deterministic (createdAt DESC, id DESC)
   /// ordering with index-supported cursor scans.
   @@index([createdAt(sort: Desc), id(sort: Desc)])
+  @@index([isDeleted, createdAt(sort: Desc)])
+  @@index([isSuspiciousWebsite, isDeleted])
+  @@index([isSuspiciousLocation, isDeleted])
+  @@index([discoveryBatchId])
   @@map("startups")
+}
+
+enum DiscoveryCandidateStatus {
+  DISCOVERED
+  NORMALIZED
+  MATCHED
+  UNMATCHED
+  PROMOTED
+  NEEDS_REVIEW
+  REJECTED
+  FAILED
+}
+
+enum DiscoveryBatchStatus {
+  PENDING
+  RUNNING
+  COMPLETED
+  FAILED
+}
+
+model StartupDiscoveryBatch {
+  id               String               @id @default(uuid())
+  source           String
+  sourceName       String
+  status           DiscoveryBatchStatus @default(PENDING)
+  totalDiscovered  Int                  @default(0)
+  totalNormalized  Int                  @default(0)
+  totalDuplicates  Int                  @default(0)
+  totalMatched     Int                  @default(0)
+  totalPromoted    Int                  @default(0)
+  totalNeedsReview            Int                  @default(0)
+  totalFailed                 Int                  @default(0)
+
+  // ── Data Quality Breakdown (Per-Run Metrics) ──────────────────────────────
+  qualityWebsitePresent       Int                  @default(0)
+  qualityAddressPresent       Int                  @default(0)
+  qualityWebsiteAndAddress    Int                  @default(0)
+  qualityNeither              Int                  @default(0)
+  qualityWebsiteOnly          Int                  @default(0)
+  qualityAddressOnly          Int                  @default(0)
+
+  startedAt                   DateTime             @default(now())
+  completedAt                 DateTime?
+  errorMessage     String?
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @updatedAt
+
+  candidates       StartupDiscoveryCandidate[]
+
+  @@index([source, startedAt(sort: Desc)])
+  @@index([status])
+  @@map("startup_discovery_batches")
+}
+
+model StartupDiscoveryCandidate {
+  id                  String                   @id @default(uuid())
+  batchId             String
+  source              String
+  sourceUrl           String?
+  externalSourceId    String?
+  rawName             String
+  normalizedName      String
+  rawWebsite          String?
+  normalizedDomain    String?
+  city                String?                  @default("Delhi NCR")
+  area                String?
+  sector              String?
+  description         String?
+  logoUrl             String?
+  rawMetadata         Json?
+  discoveryConfidence Float                    @default(0.8)
+  status              DiscoveryCandidateStatus @default(DISCOVERED)
+  dedupeStatus        String?
+  matchedStartupId    String?
+  needsReviewReason   String?
+  errorMessage        String?
+  createdAt           DateTime                 @default(now())
+  updatedAt           DateTime                 @updatedAt
+
+  batch               StartupDiscoveryBatch    @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  matchedStartup      Startup?                 @relation(fields: [matchedStartupId], references: [id], onDelete: SetNull)
+
+  @@index([batchId])
+  @@index([status])
+  @@index([normalizedDomain])
+  @@index([normalizedName])
+  @@index([source, externalSourceId])
+  @@map("startup_discovery_candidates")
 }
 
 model SavedStartup {
@@ -1461,5 +1637,96 @@ model StartupLocationEnrichment {
   @@index([status, nextAttemptAt])
   @@index([status])
   @@map("startup_location_enrichment")
+}
+
+
+/// Lightweight CMS configuration record for the public /services page.
+/// Single row keyed by servicesId = "global" (mirrors the Settings pattern).
+/// Holds ONLY admin-controlled numbers — never derived ones: "Team Members"
+/// is intentionally absent because the existing AboutTeamMember table is the
+/// single source of truth and the stat is computed from it (see src/lib/services.ts).
+model ServicesSettings {
+  id               String   @id @default(uuid())
+  servicesId       String   @unique @default("global")
+  projectsDelivered Int     @default(0)
+  /// Admin-configured metric shown as the "Client Feedback" stat.
+  /// Semantics are defined by the admin (e.g. "95% client satisfaction") —
+  /// it is NOT inferred from the count of ServicesTestimonial rows.
+  clientFeedback   Int      @default(0)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@map("services_settings")
+}
+
+/// Admin-curated portfolio projects rendered in the public /services
+/// "Our Work" section. Public page reads ONLY isPublished rows, ordered by
+/// sortOrder, bounded by a fixed take (see SERVICES_PUBLIC_PROJECT_LIMIT).
+model ServicesProject {
+  id           String   @id @default(uuid())
+  title        String
+  description  String   @default("")
+  /// Screenshot / project image URL (Cloudinary via admin upload, or any https URL).
+  imageUrl     String?
+  /// Live project link (https only, validated server-side).
+  projectUrl   String?
+  /// Optional tech-stack tags rendered as small chips.
+  technologies String[] @default([])
+  sortOrder    Int      @default(0)
+  isPublished  Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([isPublished, sortOrder])
+  @@map("services_projects")
+}
+
+/// Admin-managed client testimonials rendered in the public /services
+/// "Client Feedback" section. Same publishing/bounding contract as
+/// ServicesProject. No duplicate TeamMember-style relation needed.
+model ServicesTestimonial {
+  id          String   @id @default(uuid())
+  quote       String
+  clientName  String
+  clientRole  String   @default("")
+  company     String   @default("")
+  avatarUrl   String?
+  sortOrder   Int      @default(0)
+  isPublished Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([isPublished, sortOrder])
+  @@map("services_testimonials")
+}
+
+// ─── Startup Radar — Startup History & Lifecycle Audit ────────────────────
+enum StartupHistoryEventType {
+  STARTUP_DISCOVERED
+  STARTUP_LOCATION_UPDATED
+  STARTUP_MADE_LIVE
+  STARTUP_REMOVED
+  STARTUP_RESTORED
+  STARTUP_STATUS_CHANGED
+}
+
+model StartupHistory {
+  id            String                  @id @default(uuid())
+  startupId     String
+  startupName   String
+  eventType     StartupHistoryEventType
+  previousState String?
+  newState      String?
+  details       String?
+  metadata      Json?
+  adminId       String?
+  adminEmail    String?
+  createdAt     DateTime                @default(now())
+
+  @@index([startupId, createdAt(sort: Desc)])
+  @@index([eventType, createdAt(sort: Desc)])
+  @@index([createdAt(sort: Desc)])
+  @@map("startup_history")
+
 }
 

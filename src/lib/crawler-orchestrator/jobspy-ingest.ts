@@ -1,28 +1,38 @@
 /**
  * JobSpy — Shared Ingestion Pipeline
  *
- * Extracted verbatim from scripts/run-jobspy-bulk.ts so that BOTH the CLI
- * runner and the Unified Crawler Orchestrator use the EXACT same validation,
- * deduplication, identity, and persistence path. No second JobSpy crawler.
+ * The SINGLE validation → dedup → identity → persistence path for JobSpy. Both
+ * the CLI runner (scripts/crawler/run-jobspy-bulk.ts) and the unified crawler
+ * orchestrator (src/lib/crawler-orchestrator/run.ts) call
+ * `ingestJobSpyOutputs`, so there is exactly one implementation and no second
+ * JobSpy crawler.
+ *
+ * All parsing, freshness and classification rules live in
+ * `jobspy-normalize.ts` (pure, unit-tested). This module owns the two things
+ * that genuinely need side effects: Prisma access and the cache-invalidation
+ * bump.
  */
 
 import fs from "fs";
+import os from "os";
 import path from "path";
 import { prisma } from "../prisma";
-import { buildJobIdentity, buildContentHash } from "../job-identity";
-import { canonicalizeUrl } from "../url-cleaner";
 import { JobSourceCategory, LocationType, ExperienceLevel, JobType } from "@prisma/client";
 import { classifyJobDepartment } from "../departments";
+import {
+  emptyRejectionCounter,
+  normalizeJobSpyJob,
+  tallyRejection,
+  toRelativeDisplay,
+  totalRejections,
+  type JobSpyRunMetadata,
+  type NormalizedJobSpyJob,
+  type RejectionCounter,
+  type SiteReport,
+} from "./jobspy-normalize";
+import { JobSpyError } from "./jobspy-errors";
 
-// ─── Helpers (moved unchanged from run-jobspy-bulk.ts) ───────────────────────
-
-function toRelativeDisplay(d: Date): string {
-  const diff = Date.now() - d.getTime();
-  const days = Math.floor(diff / (1000 * 60 * 60 * 24));
-  if (days === 0) return "Today";
-  if (days === 1) return "Yesterday";
-  return `${days} days ago`;
-}
+// ─── Classification helpers (unchanged product rules) ──────────────────────
 
 function getExperienceLevel(title: string): ExperienceLevel {
   const t = title.toLowerCase();
@@ -67,24 +77,67 @@ function getJobType(jobTypeStr: string | null | undefined, title: string): JobTy
 // ─── Public API ──────────────────────────────────────────────────────────────
 
 export interface JobSpyOutput {
-  metadata?: {
-    total_raw_fetched?: number;
-    expired_count?: number;
-    invalid_title_count?: number;
-    invalid_company_count?: number;
-    invalid_date_count?: number;
-    portal_errors?: string[];
+  metadata?: JobSpyRunMetadata & {
+    site_results?: Array<{
+      site: string;
+      status: "ok" | "empty" | "failed" | "unsupported";
+      raw_count: number;
+      accepted_count: number;
+      error: string | null;
+      error_code?: string;
+      note?: string;
+      /**
+       * Card-level accounting emitted by the Playwright scraper, so a thin
+       * result set can be told apart from a board that only had thin results
+       * and the cost of a scrape stays visible in the run report.
+       */
+      page_state?: string;
+      cards?: {
+        raw?: number;
+        unique?: number;
+        examined?: number;
+        valid?: number;
+        duplicates?: number;
+        rejected?: Record<string, number>;
+      };
+      requests?: {
+        browser_launches?: number;
+        contexts?: number;
+        pages?: number;
+        navigations?: number;
+        retries?: number;
+        challenge_waits?: number;
+        load_more_fetches?: number;
+      };
+    }>;
   };
   jobs: any[];
 }
 
 export interface JobSpyIngestStats {
   totalFetched: number;
+  /** Jobs that passed every validation rule (the true "accepted" figure). */
+  validJobs: number;
+  /**
+   * Rejections counted in the Node pipeline.
+   *
+   * The Python worker applies the same title/company/site/date/freshness rules
+   * before writing its payload, so most rejections are already accounted for in
+   * `workerRejections`. Both are reported: reporting only the Node-side count
+   * would claim "0 rejected" for a run that silently dropped rows.
+   */
+  rejections: RejectionCounter;
+  /** Rejections counted inside the Python worker, keyed the same way. */
+  workerRejections: RejectionCounter;
+  rejectedCount: number;
+  workerRejectedCount: number;
   expiredCount: number;
   invalidTitleCount: number;
   invalidCompanyCount: number;
   invalidDateCount: number;
   duplicateDBCount: number;
+  /** Repeats inside this batch that were collapsed before touching the DB. */
+  duplicateBatchCount: number;
   newRecordsCount: number;
   persistedCount: number;
   persistedSources: Set<string>;
@@ -93,31 +146,112 @@ export interface JobSpyIngestStats {
   sourceTotals: Record<string, number>;
   countryTotals: Record<string, number>;
   jobTypeTotals: Record<string, number>;
+  siteReports: SiteReport[];
+  sitesRequested: string[];
   portalErrors: string[];
   errors: string[];
-  jobsProcessed: any[];
+  /** Normalized jobs that survived validation (previously: all raw jobs). */
+  jobsProcessed: NormalizedJobSpyJob[];
+}
+
+export interface IngestOptions {
+  write: boolean;
+  /** Injectable clock so tests are deterministic. */
+  now?: () => number;
+  /**
+   * Pre-resolved duplicate keys. The runner supplies the set it already looked
+   * up so the ingest can skip its own read; omit it to let the ingest query.
+   */
+  preloadedDuplicateKeys?: Set<string>;
 }
 
 /**
- * Ingest one or more JobSpy Python outputs (metadata + validated jobs) through
- * the existing validation → dedup → identity → create path. Returns aggregate
- * stats. One logical cache invalidation for the whole batch, only when jobs
- * were actually persisted.
+ * Read the DB-side duplicate keys for a batch in a single query.
+ *
+ * The previous implementation issued one `prisma.job.findFirst` per candidate
+ * row (an N+1 on the hot crawl path). One `findMany` with an OR of
+ * (source, sourceId) / canonicalUrlKey pairs returns every existing match at
+ * once. Both predicates are index-backed (jobs_sourceId_idx,
+ * jobs_canonicalUrlKey_idx): applyUrl deliberately has no predicate because it
+ * has no index, and the sequential scans it forced in production
+ * (~2.3k blocks/call) are exactly what the canonical-URL level exists to
+ * avoid.
+ */
+async function loadExistingDuplicateKeys(jobs: NormalizedJobSpyJob[]): Promise<Set<string>> {
+  const keys = new Set<string>();
+  if (jobs.length === 0) return keys;
+
+  const clauses = jobs
+    .map((job) => {
+      const parts: Record<string, string>[] = [];
+      // Level 1 — strongest: the board's own posting id.
+      if (job.sourceId) {
+        parts.push({ source: job.source, sourceId: job.sourceId });
+      }
+      // Level 2 — the canonical URL key this same record writes at insert
+      // time, so the lookup and the write always agree.
+      if (job.identity.canonicalUrlKey) {
+        parts.push({ canonicalUrlKey: job.identity.canonicalUrlKey });
+      }
+      if (parts.length === 0) return null;
+      return parts.length === 1 ? parts[0] : { OR: parts };
+    })
+    .filter(Boolean) as Record<string, unknown>[];
+
+  if (clauses.length === 0) return keys;
+
+  const existing = await prisma.job.findMany({
+    where: { OR: clauses },
+    select: { source: true, sourceId: true, canonicalUrlKey: true, dedupeHash: true },
+  });
+
+  for (const row of existing) {
+    if (row.source && row.sourceId) keys.add(`${row.source}|${row.sourceId}`);
+    if (row.canonicalUrlKey) keys.add(`curl:${row.canonicalUrlKey}`);
+    if (row.dedupeHash) keys.add(`hash:${row.dedupeHash}`);
+  }
+  return keys;
+}
+
+/** Candidate key for a job, matching the keys `loadExistingDuplicateKeys` emits. */
+export function duplicateKeysForJob(job: NormalizedJobSpyJob): string[] {
+  const keys: string[] = [];
+  if (job.sourceId) keys.push(`${job.source}|${job.sourceId}`);
+  if (job.identity.canonicalUrlKey) keys.push(`curl:${job.identity.canonicalUrlKey}`);
+  keys.push(`hash:${job.dedupeHash}`);
+  return keys;
+}
+
+/**
+ * Ingest one or more JobSpy payloads through validation → dedup → identity →
+ * create. Returns aggregate stats.
+ *
+ * Failure domains stay separated: a board that failed is reported, a payload
+ * that cannot be parsed throws PARSE_FAILED, a Prisma failure throws
+ * DATABASE_FAILED. One unreachable board never discards another's rows.
  */
 export async function ingestJobSpyOutputs(
   outputs: JobSpyOutput[],
-  { write }: { write: boolean }
+  options: IngestOptions
 ): Promise<JobSpyIngestStats> {
-  const now = new Date();
-  const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+  const { write } = options;
+  const nowFn = options.now ?? (() => Date.now());
+  const referenceNow = nowFn();
+  const fetchedAt = new Date(referenceNow);
 
   const stats: JobSpyIngestStats = {
     totalFetched: 0,
+    validJobs: 0,
+    rejections: emptyRejectionCounter(),
+    workerRejections: emptyRejectionCounter(),
+    rejectedCount: 0,
+    workerRejectedCount: 0,
     expiredCount: 0,
     invalidTitleCount: 0,
     invalidCompanyCount: 0,
     invalidDateCount: 0,
     duplicateDBCount: 0,
+    duplicateBatchCount: 0,
     newRecordsCount: 0,
     persistedCount: 0,
     persistedSources: new Set<string>(),
@@ -126,219 +260,277 @@ export async function ingestJobSpyOutputs(
     sourceTotals: {},
     countryTotals: {},
     jobTypeTotals: {},
+    siteReports: [],
+    sitesRequested: [],
     portalErrors: [],
     errors: [],
     jobsProcessed: [],
   };
 
-  const allJobsToProcess: any[] = [];
+  const allRawJobs: any[] = [];
 
-  // Merge outputs (fetch phase)
   for (const fileData of outputs) {
     const metadata = fileData.metadata || {};
     const jobs = fileData.jobs || [];
 
-    stats.totalFetched += metadata.total_raw_fetched || 0;
-    stats.expiredCount += metadata.expired_count || 0;
-    stats.invalidTitleCount += metadata.invalid_title_count || 0;
-    stats.invalidCompanyCount += metadata.invalid_company_count || 0;
-    stats.invalidDateCount += metadata.invalid_date_count || 0;
+    stats.totalFetched += metadata.total_raw_fetched ?? jobs.length;
+    stats.sitesRequested.push(...(metadata.sites ?? []));
 
-    if (metadata.portal_errors && Array.isArray(metadata.portal_errors)) {
-      stats.portalErrors.push(...metadata.portal_errors);
+    // Fold in the worker's own rejection tallies so the run summary accounts
+    // for every raw row, not just the ones that reached Node.
+    stats.workerRejections.missing_title += metadata.invalid_title_count ?? 0;
+    stats.workerRejections.missing_company += metadata.invalid_company_count ?? 0;
+    stats.workerRejections.missing_site += metadata.invalid_site_count ?? 0;
+    stats.workerRejections.missing_date += metadata.missing_date_count ?? 0;
+    stats.workerRejections.invalid_date += metadata.invalid_date_count ?? 0;
+    stats.workerRejections.expired += metadata.expired_count ?? 0;
+
+    for (const err of metadata.portal_errors ?? []) {
+      stats.portalErrors.push(String(err));
     }
 
-    allJobsToProcess.push(...jobs);
+    for (const siteResult of metadata.site_results ?? []) {
+      const report: SiteReport = {
+        site: siteResult.site,
+        status: siteResult.status,
+        rawCount: siteResult.raw_count ?? 0,
+        acceptedCount: siteResult.accepted_count ?? 0,
+      };
+      if (siteResult.error) {
+        report.error = siteResult.error;
+        report.errorCode = (siteResult.error_code as SiteReport["errorCode"]) ?? "SITE_FAILED";
+      } else if (siteResult.note) {
+        report.error = siteResult.note;
+      }
+      if (siteResult.page_state) report.pageState = siteResult.page_state;
+      if (siteResult.cards) {
+        report.cards = {
+          raw: siteResult.cards.raw ?? 0,
+          unique: siteResult.cards.unique ?? 0,
+          examined: siteResult.cards.examined ?? 0,
+          valid: siteResult.cards.valid ?? 0,
+          duplicates: siteResult.cards.duplicates ?? 0,
+          rejected: siteResult.cards.rejected ?? {},
+        };
+      }
+      if (siteResult.requests) {
+        report.requests = {
+          browserLaunches: siteResult.requests.browser_launches ?? 0,
+          contexts: siteResult.requests.contexts ?? 0,
+          pages: siteResult.requests.pages ?? 0,
+          navigations: siteResult.requests.navigations ?? 0,
+          retries: siteResult.requests.retries ?? 0,
+          challengeWaits: siteResult.requests.challenge_waits ?? 0,
+          loadMoreFetches: siteResult.requests.load_more_fetches ?? 0,
+        };
+      }
+      stats.siteReports.push(report);
+    }
+
+    allRawJobs.push(...jobs);
   }
 
-  // Ingestion and Deduplication Pass (unchanged from the original script)
-  for (const raw of allJobsToProcess) {
-    const title = (raw.title || "").trim();
-    const company = (raw.company || "").trim();
-    const loc = (raw.location || "").trim();
-    const source = raw.site || "indeed";
-    const sourceId = raw.id ? String(raw.id) : null;
-    const originalJobUrl = raw.job_url || "";
-    const directApplyUrl = raw.job_url_direct || "";
-
-    const dateStr = raw.date_posted;
-    if (!dateStr) {
-      stats.invalidDateCount++;
-      continue;
-    }
-    const postedAtDate = new Date(dateStr);
-    if (isNaN(postedAtDate.getTime())) {
-      stats.invalidDateCount++;
-      continue;
-    }
-    if (postedAtDate < thirtyDaysAgo) {
-      stats.expiredCount++;
-      continue;
-    }
-
-    const mappedSource = source.toLowerCase();
-    const canonicalApplyUrl = canonicalizeUrl(directApplyUrl || originalJobUrl);
-
-    // Primary Deduplication Check (source + sourceId / source + applyUrl)
-    let isDuplicate = false;
-    try {
-      const existing = await prisma.job.findFirst({
-        where: {
-          OR: [
-            {
-              source: mappedSource,
-              sourceId: sourceId
-            },
-            {
-              source: mappedSource,
-              applyUrl: canonicalApplyUrl || undefined
-            }
-          ]
-        },
-        select: { id: true }
-      });
-
-      if (existing) {
-        isDuplicate = true;
-        stats.duplicateDBCount++;
-      }
-    } catch (dbErr: any) {
-      console.warn(`[JobSpy Ingest Warning] DB duplicate check failed for job "${title}": ${dbErr.message}`);
-    }
-
-    if (isDuplicate) {
-      continue;
-    }
-
-    // Opportunity Classification
-    const experienceLevel = getExperienceLevel(title);
-    const jobType = getJobType(raw.job_type, title);
-
-    if (jobType === JobType.internship) {
-      stats.internshipsCount++;
+  // ── Validation pass (pure) ──────────────────────────────────────────────
+  const validated: NormalizedJobSpyJob[] = [];
+  for (const raw of allRawJobs) {
+    const result = normalizeJobSpyJob(raw, referenceNow);
+    if (result.ok) {
+      validated.push(result.job);
     } else {
-      stats.jobsCount++;
+      tallyRejection(stats.rejections, result.reason);
+    }
+  }
+
+  stats.validJobs = validated.length;
+  stats.rejectedCount = totalRejections(stats.rejections);
+  stats.workerRejectedCount = totalRejections(stats.workerRejections);
+  stats.expiredCount = stats.rejections.expired + stats.workerRejections.expired;
+  stats.invalidTitleCount = stats.rejections.missing_title + stats.workerRejections.missing_title;
+  stats.invalidCompanyCount =
+    stats.rejections.missing_company + stats.workerRejections.missing_company;
+  stats.invalidDateCount =
+    stats.rejections.missing_date +
+    stats.rejections.invalid_date +
+    stats.workerRejections.missing_date +
+    stats.workerRejections.invalid_date;
+
+  // ── In-batch dedup (no DB round-trip) ───────────────────────────────────
+  // JobSpy can return the same posting twice within one payload (e.g. a
+  // Glassdoor card repeating across pages). Collapse those here so the unique
+  // indexes are not relied on as the only defence.
+  const batchSeen = new Set<string>();
+  const unique: NormalizedJobSpyJob[] = [];
+  for (const job of validated) {
+    const keys = duplicateKeysForJob(job);
+    if (keys.some((key) => batchSeen.has(key))) {
+      stats.duplicateBatchCount++;
+      continue;
+    }
+    for (const key of keys) batchSeen.add(key);
+    unique.push(job);
+  }
+
+  // ── DB dedup (one query for the whole batch) ───────────────────────────
+  let existingKeys = options.preloadedDuplicateKeys ?? new Set<string>();
+  if (!options.preloadedDuplicateKeys) {
+    try {
+      existingKeys = await loadExistingDuplicateKeys(unique);
+    } catch (dbErr: any) {
+      throw new JobSpyError(
+        "DATABASE_FAILED",
+        `Duplicate pre-check query failed: ${dbErr?.message ?? dbErr}`,
+        { remedy: "Verify DATABASE_URL connectivity and that the Job model is migrated." }
+      );
+    }
+  }
+
+  const toPersist: Array<{ job: NormalizedJobSpyJob; experienceLevel: ExperienceLevel; jobType: JobType }> = [];
+
+  for (const job of unique) {
+    const isDuplicate = duplicateKeysForJob(job).some((key) => existingKeys.has(key));
+    if (isDuplicate) {
+      stats.duplicateDBCount++;
+      continue;
     }
 
-    // Incremental Stats
-    stats.sourceTotals[source] = (stats.sourceTotals[source] || 0) + 1;
+    const experienceLevel = getExperienceLevel(job.title);
+    const jobType = getJobType(job.jobType, job.title);
+
+    if (jobType === JobType.internship) stats.internshipsCount++;
+    else stats.jobsCount++;
+
+    stats.sourceTotals[job.source] = (stats.sourceTotals[job.source] || 0) + 1;
     stats.jobTypeTotals[jobType] = (stats.jobTypeTotals[jobType] || 0) + 1;
 
-    const countryMatch = loc.match(/[A-Z]{2}$/);
+    const countryMatch = job.location.match(/[A-Z]{2}$/);
     const countryCode = countryMatch ? countryMatch[0] : "IN";
     stats.countryTotals[countryCode] = (stats.countryTotals[countryCode] || 0) + 1;
 
-    // Generate keys using Gohyred existing structures
-    const identity = buildJobIdentity({
-      source: mappedSource,
-      sourceJobId: sourceId,
-      sourceUrl: originalJobUrl,
-      applyUrl: directApplyUrl || originalJobUrl,
-      company,
-      title,
-      location: loc,
-      employmentType: raw.job_type,
-    });
+    toPersist.push({ job, experienceLevel, jobType });
+  }
 
-    const contentHash = buildContentHash({
-      title,
-      company,
-      location: loc,
-      applyUrl: directApplyUrl || originalJobUrl,
-      sourceUrl: originalJobUrl,
-      description: raw.description,
-      postedAtDate,
-      salary: null,
-      employmentType: raw.job_type,
-      isRemote: raw.is_remote,
-    });
+  stats.jobsProcessed = unique;
 
-    // Production Ingestion (Only if not Dry-Run)
-    if (write) {
+  // ── Persistence ────────────────────────────────────────────────────────
+  const persistedRaws: Array<Record<string, unknown>> = [];
+  if (write) {
+    for (const { job, experienceLevel, jobType } of toPersist) {
       try {
         await prisma.job.create({
           data: {
-            title,
-            company,
-            location: loc,
-            locationType: raw.is_remote ? LocationType.remote : LocationType.onsite,
-            isRemote: !!raw.is_remote,
+            title: job.title,
+            company: job.company,
+            location: job.location,
+            locationType: job.isRemote ? LocationType.remote : LocationType.onsite,
+            isRemote: job.isRemote,
             experience: null,
             experienceLevel,
             type: jobType,
-            jobType: raw.job_type || "full-time",
+            jobType: job.jobType || "full-time",
             skills: [],
-            postedAt: toRelativeDisplay(postedAtDate),
-            postedAtDate,
-            description: raw.description || "",
-            applyUrl: canonicalApplyUrl || originalJobUrl,
-            sourceUrl: originalJobUrl,
-            source: mappedSource,
-            sourceId,
+            postedAt: toRelativeDisplay(job.postedAtDate, referenceNow),
+            postedAtDate: job.postedAtDate,
+            description: job.description || "",
+            applyUrl: job.applyUrl || job.sourceUrl,
+            sourceUrl: job.sourceUrl,
+            source: job.source,
+            sourceId: job.sourceId,
             sourceCategory: JobSourceCategory.JOB_PORTAL,
             sourceProvider: "JOBSPY",
-            department: classifyJobDepartment(title || raw.title || "", [], null),
-            fetchedAt: now,
+            department: classifyJobDepartment(job.title, [], null),
+            fetchedAt,
             isActive: true,
-            fingerprint: identity.fingerprint,
-            sourceJobKey: identity.sourceJobKey,
-            canonicalUrlKey: identity.canonicalUrlKey,
-            dedupeHash: contentHash
-          }
+            fingerprint: job.identity.fingerprint,
+            sourceJobKey: job.identity.sourceJobKey,
+            canonicalUrlKey: job.identity.canonicalUrlKey,
+            dedupeHash: job.dedupeHash,
+          },
         });
         stats.persistedCount++;
-        stats.persistedSources.add(mappedSource);
+        stats.persistedSources.add(job.source);
+        persistedRaws.push(job.raw);
       } catch (insertErr: any) {
-        if (insertErr.code === "P2002") {
+        if (insertErr?.code === "P2002") {
+          // Lost a race with a concurrent writer on the unique indexes.
           stats.duplicateDBCount++;
           continue;
         }
-        console.error(`[JobSpy Ingest Error] Ingestion failed for "${title}" at "${company}":`, insertErr.message);
+        throw new JobSpyError(
+          "DATABASE_FAILED",
+          `Insert failed for "${job.title}" at "${job.company}": ${insertErr?.message ?? insertErr}`,
+          { remedy: "Check the database error above; the job batch was aborted to avoid a partial, inconsistent write." }
+        );
       }
     }
 
-    stats.newRecordsCount++;
-  }
-
-  stats.jobsProcessed = allJobsToProcess;
-
-  // ── STARTUP RADAR ENRICHMENT (post-persistence) ──────────────────
-  if (write && allJobsToProcess.length > 0) {
-    try {
-      const { syncStartupsFromJobBatch } = await import("../startup-radar/batch-enrichment");
-      const enrichmentResult = await syncStartupsFromJobBatch(allJobsToProcess);
-      if (enrichmentResult.startupsCreated > 0 || enrichmentResult.startupsUpdated > 0) {
-        console.log(`[JobSpy Enrichment] Startup Radar: ${enrichmentResult.startupsCreated} created, ${enrichmentResult.startupsUpdated} updated, ${enrichmentResult.enrichmentQueued} geocoded`);
+    // ── Startup Radar enrichment (only for jobs that were actually stored) ──
+    if (persistedRaws.length > 0) {
+      try {
+        const { syncStartupsFromJobBatch } = await import("../startup-radar/batch-enrichment");
+        const enrichmentResult = await syncStartupsFromJobBatch(persistedRaws);
+        if (enrichmentResult.startupsCreated > 0 || enrichmentResult.startupsUpdated > 0) {
+          console.log(
+            `[JobSpy Enrichment] Startup Radar: ${enrichmentResult.startupsCreated} created, ` +
+              `${enrichmentResult.startupsUpdated} updated, ${enrichmentResult.enrichmentQueued} geocoded`
+          );
+        }
+      } catch (enrichErr: any) {
+        console.warn("[JobSpy Enrichment] Startup Radar enrichment failed (jobs are safe):", enrichErr?.message);
       }
-    } catch (enrichErr: any) {
-      console.warn(`[JobSpy Enrichment] Startup Radar enrichment failed (jobs are safe):`, enrichErr.message);
+    }
+
+    // ── Centralized cache invalidation ───────────────────────────────────
+    if (stats.persistedCount > 0) {
+      try {
+        const { invalidateJobsCacheAfterMutation } = await import("../jobs-cache");
+        await invalidateJobsCacheAfterMutation({
+          portals: true,
+          portalSources: Array.from(stats.persistedSources),
+        });
+        console.log(`[JobSpy] Invalidated jobs cache after persisting ${stats.persistedCount} new jobs`);
+      } catch (invErr: any) {
+        console.warn("[JobSpy] Cache invalidation failed:", invErr?.message);
+      }
     }
   }
 
-  // Centralized cache invalidation: ONE logical bump for the entire batch and
-  // ONLY if jobs were actually persisted (skips dry-runs and failed ingests).
-  if (write && stats.persistedCount > 0) {
-    try {
-      const { invalidateJobsCacheAfterMutation } = await import("../jobs-cache");
-      await invalidateJobsCacheAfterMutation({ portals: true, portalSources: Array.from(stats.persistedSources) });
-      console.log(`[JobSpy] Invalidated jobs cache after persisting ${stats.persistedCount} new jobs`);
-    } catch (invErr: any) {
-      console.warn(`[JobSpy] Cache invalidation failed:`, invErr?.message);
-    }
-  }
-
+  stats.newRecordsCount = toPersist.length;
   return stats;
 }
 
 /**
  * Convenience: read one JobSpy JSON output file from disk.
+ *
+ * Throws PARSE_FAILED (not a bare SyntaxError) so the caller can attribute a
+ * corrupt payload to the right stage of the pipeline.
  */
 export function readJobSpyOutputFile(filePath: string): JobSpyOutput {
-  const fileData = JSON.parse(fs.readFileSync(filePath, "utf-8"));
-  return { metadata: fileData.metadata, jobs: fileData.jobs || [] };
+  let parsed: any;
+  try {
+    parsed = JSON.parse(fs.readFileSync(filePath, "utf-8"));
+  } catch (err: any) {
+    throw new JobSpyError("PARSE_FAILED", `Could not read JobSpy output at ${filePath}: ${err?.message ?? err}`, {
+      remedy: "Inspect the file; the Python worker should always write a JSON object with a `jobs` array.",
+    });
+  }
+  if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.jobs)) {
+    throw new JobSpyError(
+      "PARSE_FAILED",
+      `JobSpy output at ${filePath} is not a valid payload (expected an object with a "jobs" array).`
+    );
+  }
+  return { metadata: parsed.metadata, jobs: parsed.jobs };
 }
 
-/** Default temp output path for the Python worker's JSON payload. */
+/**
+ * Temp output path for the Python worker's JSON payload.
+ *
+ * Uses the OS temp directory rather than a path inside the repository: the
+ * runner writes and deletes this file on every configuration, and leaving it
+ * under `scripts/` dirtied the working tree and broke the relative-path
+ * resolution the worker expects. `os.tmpdir()` also tolerates repository paths
+ * containing spaces.
+ */
 export function jobSpyTempOutputPath(): string {
-  return path.join(process.cwd(), "scripts", "jobspy_bulk_output.json");
+  return path.join(os.tmpdir(), `gohyred-jobspy-${process.pid}-${Date.now()}.json`);
 }

@@ -1,1 +1,0 @@
-import { prisma } from '../src/lib/prisma'; async function run() { const latest = await prisma.startupLocationEnrichment.findMany({ orderBy: { lastAttemptAt: 'desc' }, take: 5, include: { startup: true } }); console.log(JSON.stringify(latest, null, 2)); } run().then(() => prisma.$disconnect()).catch(console.error);

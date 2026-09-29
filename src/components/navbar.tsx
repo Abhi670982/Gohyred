@@ -197,7 +197,6 @@ export default function Navbar({ hideLogoOnDesktop = false }: { hideLogoOnDeskto
                 <Link
                   key={link.label}
                   href={destination}
-                  prefetch={destination === '/startup-radar' ? false : undefined}
                   className={cn(
                     'px-4 py-2 rounded-lg text-sm font-medium transition-all duration-200 inline-flex items-center justify-center',
                     pathname === link.href

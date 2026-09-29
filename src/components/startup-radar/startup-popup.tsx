@@ -12,12 +12,14 @@ import StartupLogo from './startup-logo';
 interface PopupJob {
   id: string;
   title: string;
+  company?: string;
   location: string | null;
-  locationType: string;
+  locationType?: string;
   source: string | null;
-  postedAtDate: string | null;
-  applyUrl: string | null;
-  sourceUrl: string | null;
+  postedAt?: string | null;
+  postedAtDate?: string | null;
+  applyUrl?: string | null;
+  sourceUrl?: string | null;
 }
 
 interface StartupPopupProps {
@@ -93,29 +95,29 @@ export default function StartupPopup({ startup, onClose }: StartupPopupProps) {
           {startup.fundingStage && startup.fundingStage !== 'unknown' && (
             <Badge variant="secondary" className="text-[9px] rounded-full">{formatFundingStage(startup.fundingStage)}</Badge>
           )}
-          {startup.hiring && (
-            <Badge className="text-[9px] rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20 gap-1">
-              <Zap className="w-2.5 h-2.5" />
-              {startup.activeJobCount} Open Jobs
+          {(startup.currentlyHiring || startup.hiring) && (
+            <Badge className="text-[9px] rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20 gap-1 font-semibold">
+              <Zap className="w-2.5 h-2.5 fill-current" />
+              Currently Hiring · {startup.hiringRoleCount ?? startup.activeJobCount} Delhi NCR {((startup.hiringRoleCount ?? startup.activeJobCount) === 1) ? 'Role' : 'Roles'}
             </Badge>
           )}
         </div>
 
         {/* Recent Jobs */}
-        {(jobsLoading || jobs.length > 0) && (
+        {(jobsLoading || jobs.length > 0 || (startup.hiringRoles && startup.hiringRoles.length > 0)) && (
           <div className="mb-3">
             <div className="flex items-center gap-1.5 mb-2">
-              <Briefcase className="w-3 h-3 text-muted-foreground" />
-              <span className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">Recent Jobs</span>
+              <Briefcase className="w-3 h-3 text-emerald-500" />
+              <span className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">Delhi NCR Hiring Roles</span>
             </div>
-            {jobsLoading ? (
+            {jobsLoading && jobs.length === 0 ? (
               <div className="flex items-center gap-2 py-2">
                 <Loader2 className="w-3 h-3 text-primary animate-spin" />
-                <span className="text-[10px] text-muted-foreground">Loading jobs...</span>
+                <span className="text-[10px] text-muted-foreground">Loading hiring roles...</span>
               </div>
             ) : (
               <div className="space-y-1.5">
-                {jobs.map(job => (
+                {(jobs.length > 0 ? jobs : (startup.hiringRoles || [])).map(job => (
                   <div key={job.id} className="flex items-center justify-between gap-2 p-1.5 rounded-lg hover:bg-muted/30 transition-colors group">
                     <div className="min-w-0 flex-1">
                       <p className="text-[11px] font-medium text-foreground truncate group-hover:text-primary transition-colors">
@@ -123,8 +125,7 @@ export default function StartupPopup({ startup, onClose }: StartupPopupProps) {
                       </p>
                       <p className="text-[9px] text-muted-foreground">
                         {job.location && `${job.location} · `}
-                        {job.locationType === 'remote' ? 'Remote' : job.locationType === 'hybrid' ? 'Hybrid' : 'Onsite'}
-                        {job.postedAtDate && ` · ${formatRelativeTime(job.postedAtDate)}`}
+                        {job.postedAtDate ? formatRelativeTime(job.postedAtDate) : (job.postedAt || 'Recently')}
                       </p>
                     </div>
                     {job.source && (

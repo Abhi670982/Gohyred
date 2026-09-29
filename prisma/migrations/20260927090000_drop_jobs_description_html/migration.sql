@@ -1,0 +1,24 @@
+-- Drop jobs."descriptionHtml" — raw HTML duplicate of "description".
+--
+-- Evidence base (read-only forensic audit, 2026-09-27, see
+-- egress-storage-root-cause-report-2026-09-27.md):
+--   * "descriptionHtml" held 100.6 MB across 12,363 careers rows
+--     (avg 8.1 kB/row) — 43% of all jobs text.
+--   * 92.5% of sampled rows contain their plain "description" verbatim inside
+--     "descriptionHtml" (1,853/2,000): the same posting stored twice per row,
+--     inflating TOAST (177 MB allocated vs ~65-90 MB live need).
+--   * ZERO runtime consumers: no UI component renders it; the only references
+--     were two API response mappers (now removed) and crawler write sites that
+--     copied the plain description into <p>/<div> wrappers (now removed).
+--     Change detection, scoring, SEO and JSON-LD all read "description" only.
+--
+-- Safety:
+--   * Single metadata-only DDL (DROP COLUMN) — no table rewrite, O(1) heap
+--     scan cost; TOAST space is reclaimed by autovacuum afterward and the
+--     file high-water mark only fully returns to the OS after a table rewrite.
+--   * Deterministic and idempotent-safe: fails with a clear error if the
+--     column is absent (i.e. already applied).
+--   * Rollback: restore the column from the migration history
+--     (20260717044113_init) or the database backup; the column is nullable,
+--     has no constraints/indexes, and no defaults.
+ALTER TABLE "public"."jobs" DROP COLUMN IF EXISTS "descriptionHtml";

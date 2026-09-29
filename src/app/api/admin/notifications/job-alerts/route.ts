@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { verifyAdmin } from "@/lib/admin-auth";
+import { requireAdminWithMfa } from "@/lib/admin-auth";
 import { safeErrorResponse } from "@/lib/security";
 import { runAdminJobAlert } from "@/lib/notifications/scheduler";
 
@@ -21,14 +21,9 @@ export const dynamic = "force-dynamic";
  */
 export async function POST(req: NextRequest) {
   try {
-    // Admin authorization
-    const admin = await verifyAdmin();
-    if (!admin) {
-      return NextResponse.json(
-        { success: false, error: "Forbidden — admin access required" },
-        { status: 403 }
-      );
-    }
+    // Admin authorization (Layer 2 + MFA elevation)
+    const { admin, errorResponse } = await requireAdminWithMfa(req);
+    if (errorResponse) return errorResponse;
 
     console.log(`[ADMIN JOB ALERT] Triggered by admin: ${admin.email}`);
 

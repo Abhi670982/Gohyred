@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { verifyAdmin } from "@/lib/admin-auth";
+import { requireAdminWithMfa } from "@/lib/admin-auth";
 import { processGeocodeBacklog } from "@/lib/startup-radar/location-registry";
 import { invalidateStartupRadarCache } from "@/lib/startup-radar/cache";
 
@@ -18,12 +18,9 @@ export const dynamic = "force-dynamic";
  */
 export async function POST(req: NextRequest) {
   try {
-    const admin = await verifyAdmin();
-    if (!admin) {
-      return NextResponse.json(
-        { success: false, error: "Unauthorized" },
-        { status: 403 }
-      );
+    const { errorResponse } = await requireAdminWithMfa(req);
+    if (errorResponse) {
+      return errorResponse;
     }
 
     const { searchParams } = new URL(req.url);

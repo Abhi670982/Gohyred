@@ -41,13 +41,16 @@ import { geocodeAddressIndia } from "./india-geocoder";
 /** A claimed-but-silent RUNNING row older than this is considered crashed. */
 export const RUNNING_STALE_MS = 60 * 60 * 1000;
 
+/** Minimum cooldown for any failed enrichment attempt (enforces at least 6 hours). */
+export const MIN_COOLDOWN_MS = 6 * 60 * 60 * 1000;
 /** Base cooldown for a failed enrichment attempt (doubles per attempt). */
-export const COOLDOWN_BASE_MS = 60 * 60 * 1000;
+export const COOLDOWN_BASE_MS = 6 * 60 * 60 * 1000;
 export const COOLDOWN_MAX_MS = 24 * 60 * 60 * 1000;
 
 export function cooldownMsForAttempt(attempts: number): number {
-  if (attempts <= 0) return COOLDOWN_BASE_MS;
-  return Math.min(COOLDOWN_MAX_MS, COOLDOWN_BASE_MS * Math.pow(2, attempts - 1));
+  if (attempts <= 0) return MIN_COOLDOWN_MS;
+  const calculated = COOLDOWN_BASE_MS * Math.pow(2, attempts - 1);
+  return Math.max(MIN_COOLDOWN_MS, Math.min(COOLDOWN_MAX_MS, calculated));
 }
 
 // ── Public types ──────────────────────────────────────────────────────────
@@ -73,6 +76,10 @@ export interface EnrichmentCandidate {
   website: string | null;
   /** The company's own job posting URLs (applyUrl) — official-domain evidence. */
   careerSiteUrls: string[];
+  /** Existing address or area string from Startup.area if present. */
+  area?: string | null;
+  /** Existing location string from Startup.location if present. */
+  location?: string | null;
 }
 
 export interface EnrichmentSummary {
@@ -301,7 +308,7 @@ export async function claimEnrichmentBatch(limit: number): Promise<EnrichmentCan
 
   const startups = await prisma.startup.findMany({
     where: { id: { in: startupIds } },
-    select: { id: true, name: true, city: true, website: true, domain: true },
+    select: { id: true, name: true, city: true, website: true, domain: true, area: true, location: true },
   });
   const byId = new Map(startups.map((s) => [s.id, s]));
   const careerByStartup = await getCareerSiteUrlsByCompany(startups.map((s) => s.name));
@@ -314,6 +321,8 @@ export async function claimEnrichmentBatch(limit: number): Promise<EnrichmentCan
       city: s.city,
       website: s.website || s.domain,
       careerSiteUrls: careerByStartup.get(s.name) || [],
+      area: s.area,
+      location: s.location,
     }));
 }
 
@@ -559,11 +568,11 @@ export async function succeedEnrichment(
 
     const data = {
       startupId,
-      address: fullAddress || null,
-      streetAddress: office.streetAddress || null,
+      address: isStreetLevel ? (fullAddress || null) : null,
+      streetAddress: isStreetLevel ? (office.streetAddress || null) : null,
       city,
       region: office.region ? prettyCity(office.region) : null,
-      postalCode: office.postalCode || extractPostalCode(fullAddress),
+      postalCode: isStreetLevel ? (office.postalCode || extractPostalCode(fullAddress)) : null,
       country,
       latitude,
       longitude,
@@ -571,15 +580,29 @@ export async function succeedEnrichment(
       sourceUrl: office.sourceUrl || null,
       precision,
       confidence: isStreetLevel ? (precision === "EXACT_ADDRESS" ? 0.95 : 0.9) : null,
-      verified: true,
+      verified: isStreetLevel,
       isRadarEligible: radarEligible,
       geocodeError,
       lastVerifiedAt: new Date(),
     };
 
-    const key = normalizeAddressForKey(fullAddress);
-    const existing = byKey.get(key);
+    const key = isStreetLevel
+      ? normalizeAddressForKey(fullAddress)
+      : (city ? `city:${normalizeAddressForKey(city)}` : "");
+    const existing = key ? byKey.get(key) : undefined;
+
     if (existing) {
+      // NEVER overwrite manual verified locations
+      if (existing.source === "MANUAL" && existing.verified) {
+        continue;
+      }
+      // NEVER downgrade an existing radar-eligible or higher-precision record with a weaker result
+      if (existing.isRadarEligible && !radarEligible) {
+        continue;
+      }
+      if (isRadarEligiblePrecision(existing.precision) && !isStreetLevel) {
+        continue;
+      }
       await prisma.startupLocation.update({ where: { id: existing.id }, data });
     } else {
       await prisma.startupLocation.create({ data });

@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import { verifyAdmin } from "@/lib/admin-auth";
+import { requireAdminWithMfa } from "@/lib/admin-auth";
 import { safeErrorResponse } from "@/lib/security";
-import { listStartupsNeedingLocation } from "@/lib/startup-radar/admin-location-review";
+import { listAdminStartupLocations } from "@/lib/startup-radar/admin-location-review";
+import {
+  STARTUP_RADAR_CATEGORIES,
+  type StartupRadarCategory,
+} from "@/lib/startup-radar/classification";
 import {
   DEFAULT_PAGE_SIZE,
   MAX_PAGE_SIZE,
@@ -13,27 +17,28 @@ export const dynamic = "force-dynamic";
 /**
  * GET /api/admin/startup-locations
  *
- * Admin-only: the "Startup Locations Needed" review queue.
+ * Admin-only: Centralized Startup Radar management console API.
  *
- * RESOURCE CONTRACT:
- *   - ONE indexed keyset page query + ONE count query per request.
- *   - ZERO external calls: no crawling, no geocoding, no search APIs, no
- *     Playwright. This endpoint is a pure DB view over existing records.
- *   - Minimal field projection — nothing beyond what the admin list renders.
- *   - Server-enforced page-size cap (never ?pageSize=10000).
- *   - Cursor pagination (createdAt DESC, id DESC) — bounded at any depth.
+ * Supports server-side category filtering, keyset cursor pagination, debounced
+ * multi-field search, and real-time category counts across all 7 tabs:
+ * 1. ALL
+ * 2. VERIFIED
+ * 3. UNVERIFIED
+ * 4. UNVERIFIED_WEBSITE
+ * 5. MISSING_ADDRESS
+ * 6. SUSPICIOUS
+ * 7. HISTORY
  *
  * Query params:
- *   cursor    — opaque base64url cursor from the previous page
- *   pageSize  — 1..50 (default 20)
- *   q         — optional company-name search (min 2 chars, indexed field)
+ *   category  — ALL | VERIFIED | UNVERIFIED | UNVERIFIED_WEBSITE | MISSING_ADDRESS | SUSPICIOUS | HISTORY (default ALL)
+ *   cursor    — opaque base64url cursor for keyset pagination
+ *   pageSize  — 1..100 (default 20)
+ *   q         — company name / domain / website / city search
  */
 export async function GET(req: NextRequest) {
   try {
-    const admin = await verifyAdmin();
-    if (!admin) {
-      return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 403 });
-    }
+    const { admin, errorResponse } = await requireAdminWithMfa(req);
+    if (errorResponse) return errorResponse;
 
     const { searchParams } = new URL(req.url);
     const cursor = searchParams.get("cursor");
@@ -41,7 +46,13 @@ export async function GET(req: NextRequest) {
     const pageSize = Number.isFinite(pageSizeRaw) ? pageSizeRaw : DEFAULT_PAGE_SIZE;
     const search = (searchParams.get("q") || "").trim();
 
-    const page = await listStartupsNeedingLocation({
+    const rawCategory = (searchParams.get("category") || "ALL").trim().toUpperCase();
+    const category: StartupRadarCategory = STARTUP_RADAR_CATEGORIES.includes(rawCategory as any)
+      ? (rawCategory as StartupRadarCategory)
+      : "ALL";
+
+    const page = await listAdminStartupLocations({
+      category,
       cursor,
       pageSize,
       search: search.length >= MIN_SEARCH_LENGTH ? search : null,
@@ -53,10 +64,11 @@ export async function GET(req: NextRequest) {
         items: page.items,
         nextCursor: page.nextCursor,
         total: page.total,
+        categoryCounts: page.categoryCounts,
         pageSize: Math.min(MAX_PAGE_SIZE, Math.max(1, pageSize)),
       },
     });
   } catch (error: unknown) {
-    return safeErrorResponse(error, "Failed to load startup location queue");
+    return safeErrorResponse(error, "Failed to load startup locations");
   }
 }

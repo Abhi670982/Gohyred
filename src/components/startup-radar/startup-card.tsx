@@ -27,6 +27,22 @@ export interface Startup {
   dataSource: string;
   activeJobCount: number;
   hiring: boolean;
+  currentlyHiring?: boolean;
+  hiringRoleCount?: number;
+  hiringRoles?: Array<{
+    id: string;
+    title: string;
+    company: string;
+    location: string | null;
+    city?: string | null;
+    postedAt?: string | null;
+    postedAtDate?: string | null;
+    createdAt?: string;
+    source: string | null;
+    jobUrl: string | null;
+    department?: string | null;
+    type?: string | null;
+  }>;
   createdAt: string;
 }
 
@@ -95,10 +111,10 @@ export default function StartupCard({ startup, isSelected, onClick, variant = 's
         </div>
 
         <div className="flex items-center justify-between pt-2 border-t border-border/40">
-          {startup.hiring ? (
-            <Badge className="text-[9px] rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20 gap-1">
-              <Zap className="w-2.5 h-2.5" />
-              {startup.activeJobCount} Open Jobs
+          {(startup.currentlyHiring || startup.hiring) ? (
+            <Badge className="text-[9px] rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20 gap-1 font-semibold">
+              <Zap className="w-2.5 h-2.5 fill-current" />
+              Currently Hiring ({startup.hiringRoleCount ?? startup.activeJobCount})
             </Badge>
           ) : (
             <span className="text-[10px] text-muted-foreground">No open roles</span>
@@ -151,10 +167,10 @@ export default function StartupCard({ startup, isSelected, onClick, variant = 's
         </div>
       </div>
       <div className="flex items-center gap-2 mt-2 ml-[46px]">
-        {startup.hiring ? (
-          <Badge className="text-[9px] px-1.5 py-0 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20 gap-0.5">
-            <Zap className="w-2.5 h-2.5" />
-            {startup.activeJobCount} open
+        {(startup.currentlyHiring || startup.hiring) ? (
+          <Badge className="text-[9px] px-1.5 py-0 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20 gap-0.5 font-semibold">
+            <Zap className="w-2.5 h-2.5 fill-current" />
+            Hiring ({startup.hiringRoleCount ?? startup.activeJobCount})
           </Badge>
         ) : (
           <span className="text-[9px] text-muted-foreground">No open roles</span>

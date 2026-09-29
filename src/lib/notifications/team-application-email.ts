@@ -108,7 +108,7 @@ function buildRecruitmentEmail(app: TeamApplicationRecord): { subject: string; h
       </table>
       ${intro}
       <hr style="border:0;border-top:1px solid #e5e7eb;margin:20px 0;" />
-      <p style="font-size:12px;color:#9ca3af;text-align:center;">Application ID: ${app.id} · Manage in the <a href="${SITE_URL}/admin/team-applications" style="color:#4f46e5;">admin dashboard</a></p>
+      <p style="font-size:12px;color:#9ca3af;text-align:center;">Application ID: ${app.id} · Manage in the <a href="${SITE_URL}/admin-console/team-applications" style="color:#4f46e5;">admin dashboard</a></p>
     </div>
   `;
 

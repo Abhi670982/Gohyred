@@ -56,14 +56,23 @@ jobs:
           npx prisma generate
 
       - name: Prepare JobSpy python venv
+        # The scraper is published as `python-jobspy`; the `jobspy` distribution
+        # on PyPI is an unrelated Redis job scheduler and yields
+        # "No module named 'jobspy'". The previous unpinned
+        # `pip install jobspy pandas` fallback therefore never worked, and also
+        # resolved pandas 3.x, which python-jobspy does not support
+        # (pandas<3.0.0, and numpy==1.26.3 has no wheels for CPython 3.13+).
+        # Pinned manifest + a verified import: fail fast and loudly.
         run: |
-          python3 -m venv .venv-jobspy
-          .venv-jobspy/bin/pip install --quiet --upgrade pip
-          if [ -f scripts/jobspy_requirements.txt ]; then
-            .venv-jobspy/bin/pip install --quiet -r scripts/jobspy_requirements.txt
-          else
-            .venv-jobspy/bin/pip install --quiet jobspy pandas
-          fi
+          node scripts/crawler/setup-jobspy-env.mjs --no-browser
+          node scripts/crawler/setup-jobspy-env.mjs --check
+
+      - name: Install Playwright browsers for the Glassdoor scraper
+        # Glassdoor is scraped through Playwright + playwright-stealth, which
+        # needs a real Chromium binary. Installed separately from the venv step
+        # so the apt-level system libraries are present.
+        run: |
+          .venv-jobspy/bin/python -m playwright install --with-deps chromium
 
       - name: Run Unified Crawler Orchestrator
         env:
@@ -85,11 +94,11 @@ jobs:
           # Company Careers runs the V2 ATS/board crawler (DISCOVERY_BOARD_MODE).
           # Explicit for the GH Actions runtime; V2 is also the default when unset.
           CAREERS_BOARD_CRAWLER_ENABLED: "true"
-          JOBSPY_PYTHON: ${{ github.workspace }}/.venv-jobspy/bin/python3
+          JOBSPY_PYTHON: ${{ github.workspace }}/.venv-jobspy/bin/python
         run: |
           PIPELINES_ARG="${{ github.event.inputs.pipelines }}"
           if [ -n "$PIPELINES_ARG" ]; then
-            npx tsx src/scripts/run-orchestrator.ts --pipelines "$PIPELINES_ARG"
+            npx tsx scripts/crawler/run-orchestrator.ts --pipelines "$PIPELINES_ARG"
           else
-            npx tsx src/scripts/run-orchestrator.ts
+            npx tsx scripts/crawler/run-orchestrator.ts
           fi

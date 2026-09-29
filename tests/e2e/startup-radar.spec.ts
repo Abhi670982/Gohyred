@@ -37,7 +37,7 @@ test.describe('Startup Radar', () => {
 
     // Mobile and desktop layouts render their own search input; pick the
     // visible one for the current viewport.
-    const searchInput = page.getByPlaceholder('Search startups...').filter({ visible: true });
+    const searchInput = page.getByPlaceholder(/search startups/i).filter({ visible: true });
     await expect(searchInput).toBeVisible({ timeout: 30_000 });
 
     // Typing filters the dataset; the results counter reflects the filtered set.
