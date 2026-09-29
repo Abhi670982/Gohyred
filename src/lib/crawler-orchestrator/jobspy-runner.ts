@@ -58,6 +58,11 @@ const INTER_KEYWORD_DELAY_MS = 1500;
  * JOBSPY_EXECUTION_FAILED and the remaining keywords still run.
  */
 const JOBSPY_SPAWN_TIMEOUT_MS = 8 * 60 * 1000;
+// NOTE: transient site-level retries (e.g. a board blocking one keyword scrape)
+// live INSIDE the Python worker's site loop (scripts/crawler/jobspy_crawler.py,
+// SITE_RETRY_MAX/SITE_RETRY_DELAY_S) — at the exact failure point, so a retry
+// re-runs one board instead of re-spawning every site for the keyword.
+// Glassdoor is excluded there: it already retries internally.
 
 export async function runJobSpyBulk(options: JobSpyRunOptions): Promise<JobSpyRunResult> {
   const started = Date.now();
