@@ -67,12 +67,21 @@ jobs:
           node scripts/crawler/setup-jobspy-env.mjs --no-browser
           node scripts/crawler/setup-jobspy-env.mjs --check
 
-      - name: Install Playwright browsers for the Glassdoor scraper
-        # Glassdoor is scraped through Playwright + playwright-stealth, which
-        # needs a real Chromium binary. Installed separately from the venv step
-        # so the apt-level system libraries are present.
+      - name: Install Playwright browsers (Python venv + Node)
+        # TWO Playwright runtimes share this runner and each needs its OWN
+        # browser build:
+        #   1. Python Playwright (venv)  → Glassdoor scraper inside JobSpy.
+        #      --with-deps also installs the apt-level system libraries.
+        #   2. Node playwright-core (npm "playwright") → the playwright
+        #      pipeline (src/lib/playwright-crawler). chromium.launch() with
+        #      no executablePath resolves the browser revision pinned by the
+        #      Node package's browsers.json — a DIFFERENT revision directory
+        #      than Python's. Without this step the pipeline fails on every
+        #      scheduled run with "Executable doesn't exist", while working
+        #      on dev machines that happen to have the Node revision cached.
         run: |
           .venv-jobspy/bin/python -m playwright install --with-deps chromium
+          npx playwright install chromium
 
       - name: Run Unified Crawler Orchestrator
         env:

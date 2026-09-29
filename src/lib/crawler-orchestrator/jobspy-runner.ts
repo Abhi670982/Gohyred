@@ -45,6 +45,20 @@ const DEFAULT_SITES = "indeed,linkedin,zip_recruiter";
 /** Milliseconds between consecutive keyword searches (rate limiting). */
 const INTER_KEYWORD_DELAY_MS = 1500;
 
+/**
+ * Hard ceiling for one keyword×sites scrape.
+ *
+ * The orchestrator runs FOUR pipelines sequentially under a 180-minute
+ * workflow timeout. Without a per-spawn ceiling, a hung Playwright navigation
+ * or a wedged board connection in the Python worker (which has no internal
+ * global timeout) would hold the jobspy pipeline forever and starve the
+ * remaining pipelines. The ceiling is sized from the worker's own bounds
+ * (Glassdoor: 3 navigations × 45s + challenge waits ≈ 3-4 min) with headroom
+ * for cold CI runners and slow boards; a timeout surfaces as
+ * JOBSPY_EXECUTION_FAILED and the remaining keywords still run.
+ */
+const JOBSPY_SPAWN_TIMEOUT_MS = 8 * 60 * 1000;
+
 export async function runJobSpyBulk(options: JobSpyRunOptions): Promise<JobSpyRunResult> {
   const started = Date.now();
   const write = options.write !== false;
@@ -117,13 +131,21 @@ export async function runJobSpyBulk(options: JobSpyRunOptions): Promise<JobSpyRu
         "--sites", supported.join(","),
         "--output", tempOutputFile,
       ],
-      { stdio: "inherit" }
+      { stdio: "inherit", timeout: JOBSPY_SPAWN_TIMEOUT_MS }
     );
 
     if (spawnRes.error) {
-      errors.push(
-        `JOBSPY_EXECUTION_FAILED: could not spawn ${python.path} for keywords "${keyword}": ${spawnRes.error.message}`
-      );
+      if ((spawnRes.error as NodeJS.ErrnoException).code === "ETIMEDOUT" || spawnRes.signal === "SIGTERM") {
+        // spawnSync kills the child with SIGTERM when `timeout` elapses and
+        // reports it as error.code === "ETIMEDOUT".
+        errors.push(
+          `JOBSPY_EXECUTION_FAILED: worker for keywords "${keyword}" did not finish within ${Math.round(JOBSPY_SPAWN_TIMEOUT_MS / 60000)} min (timeout)`
+        );
+      } else {
+        errors.push(
+          `JOBSPY_EXECUTION_FAILED: could not spawn ${python.path} for keywords "${keyword}": ${spawnRes.error.message}`
+        );
+      }
       continue;
     }
 
