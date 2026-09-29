@@ -5,7 +5,8 @@
  * OR directly for local testing. Performs the ONE daily crawl for the
  * selected profile:
  *
- *   acquire orchestrator run guard (overlap/duplicate protection)
+ *   module preflight (fail fast on a broken module graph)
+ *     → acquire orchestrator run guard (overlap/duplicate protection)
  *     → select deterministic daily profile (IST day key)
  *     → execute pipelines sequentially (careers → portals → jobspy → playwright)
  *     → finalize run metadata (status honest: SUCCESS / PARTIAL_SUCCESS / FAILED)
@@ -24,6 +25,47 @@ const getArg = (name: string, fallback: string): string => {
   return args[idx + 1] || fallback;
 };
 
+/**
+ * Fail-fast module-graph preflight.
+ *
+ * The CI runner spends several minutes installing the JobSpy venv and the
+ * Playwright browsers BEFORE the orchestrator command runs. If a module
+ * specifier is broken (ERR_MODULE_NOT_FOUND), dying at first import — after
+ * all of that setup — wastes the whole run and hides the cause behind an
+ * unrelated-looking stack trace. Resolving every dynamic import target here,
+ * before any pipeline work, turns that into a sub-second, self-explanatory
+ * failure at the exact broken specifier.
+ *
+ * All specifiers must use the `@/lib` alias: this file lives under
+ * scripts/crawler/, so a raw "../lib/prisma" resolves to scripts/lib/prisma —
+ * a directory that has never existed in the repository — and tsx/ESM resolve
+ * dynamic imports relative to the importing file (they do NOT rewrite them to
+ * src/). The `@/*` alias is resolved by tsx via tsconfig paths and is the
+ * established convention of every other script under scripts/.
+ */
+async function preflight(): Promise<void> {
+  const targets = [
+    "@/lib/prisma",
+    "@/lib/crawler-orchestrator/run",
+    "@/lib/crawler-orchestrator/profiles",
+  ] as const;
+  for (const specifier of targets) {
+    try {
+      await import(specifier);
+    } catch (err: any) {
+      console.error(
+        `[Orchestrator Preflight] Cannot load module "${specifier}".\n` +
+          `  ${err?.code ?? "ERR_MODULE_NOT_FOUND"}: ${err?.message?.split("\n")[0] ?? err}\n` +
+          `  Dynamic import specifiers under scripts/ must use the "@/lib" tsconfig alias —
+` +
+          `  raw "../lib/..." resolves against scripts/ and does not exist.`
+      );
+      process.exit(1);
+      return;
+    }
+  }
+}
+
 async function main() {
   // ── CRAWLER_ENABLED feature flag ──
   const crawlerEnabled = (process.env.CRAWLER_ENABLED ?? "true").toLowerCase();
@@ -32,14 +74,17 @@ async function main() {
     process.exit(0);
   }
 
-  const { prisma } = await import("../lib/prisma");
+  // 0. Fail fast on a broken module graph (see preflight() docs).
+  await preflight();
+
+  const { prisma } = await import("@/lib/prisma");
   const {
     acquireOrchestratorRun,
     executeOrchestratedRun,
     ALL_PIPELINES,
     ORCHESTRATOR_TRIGGER,
-  } = await import("../lib/crawler-orchestrator/run");
-  const { selectTodaysProfile } = await import("../lib/crawler-orchestrator/profiles");
+  } = await import("@/lib/crawler-orchestrator/run");
+  const { selectTodaysProfile } = await import("@/lib/crawler-orchestrator/profiles");
 
   try {
     await prisma.$connect();

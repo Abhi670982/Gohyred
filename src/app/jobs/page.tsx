@@ -727,23 +727,28 @@ export default function JobsPage() {
         }
 
         // ── VERSION CHECK: Detect server-side crawler updates ───────────────
+        // Uses the lightweight /api/jobs/version probe (versions only, ~60 B,
+        // no rows) instead of fetching a full page-1 listing just to read two
+        // response headers.
         let serverVersionMismatch = false;
         if (careersCacheRestoredFresh && (storedCareersKey || canonicalCareersCacheKey)) {
           try {
-            const vRes = await fetch('/api/jobs?source=careers&sourceCategory=COMPANY_CAREER&sortBy=latest&order=desc&page=1&limit=1', { signal: AbortSignal.timeout(5000) });
-            const serverVer = vRes.headers.get('X-Jobs-Version');
-            const serverSrcVer = vRes.headers.get('X-Jobs-Source-Version');
-            if (serverVer && lastKnownServerVersion && serverVer !== lastKnownServerVersion) {
-              serverVersionMismatch = true;
-              jobsMemoryCache.delete(canonicalCareersCacheKey);
-              if (storedCareersKey) jobsMemoryCache.delete(storedCareersKey);
-            } else if (serverSrcVer && lastKnownSourceVersion && serverSrcVer !== lastKnownSourceVersion) {
-              serverVersionMismatch = true;
-              jobsMemoryCache.delete(canonicalCareersCacheKey);
-              if (storedCareersKey) jobsMemoryCache.delete(storedCareersKey);
-            } else if (serverVer) {
-              lastKnownServerVersion = serverVer;
-              if (serverSrcVer) lastKnownSourceVersion = serverSrcVer;
+            const vRes = await fetch('/api/jobs/version?source=careers', { signal: AbortSignal.timeout(5000) });
+            if (vRes.ok) {
+              const serverVer = vRes.headers.get('X-Jobs-Version');
+              const serverSrcVer = vRes.headers.get('X-Jobs-Source-Version');
+              if (serverVer && lastKnownServerVersion && serverVer !== lastKnownServerVersion) {
+                serverVersionMismatch = true;
+                jobsMemoryCache.delete(canonicalCareersCacheKey);
+                if (storedCareersKey) jobsMemoryCache.delete(storedCareersKey);
+              } else if (serverSrcVer && lastKnownSourceVersion && serverSrcVer !== lastKnownSourceVersion) {
+                serverVersionMismatch = true;
+                jobsMemoryCache.delete(canonicalCareersCacheKey);
+                if (storedCareersKey) jobsMemoryCache.delete(storedCareersKey);
+              } else if (serverVer) {
+                lastKnownServerVersion = serverVer;
+                if (serverSrcVer) lastKnownSourceVersion = serverSrcVer;
+              }
             }
           } catch {
             // Version probe failed — continue with cached data (safe fallback)
