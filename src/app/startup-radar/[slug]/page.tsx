@@ -328,10 +328,10 @@ export default function StartupDetailPage() {
                     </span>
                   )}
 
-                  {startup.hiring ? (
+                  {(startup.currentlyHiring || startup.hiring) ? (
                     <Badge className="text-xs rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 gap-1 px-2.5 py-0.5 font-semibold">
-                      <Zap className="w-3 h-3" />
-                      {startup.activeJobCount} Open {startup.activeJobCount === 1 ? 'Position' : 'Positions'}
+                      <Zap className="w-3 h-3 fill-current" />
+                      Currently Hiring · {startup.hiringRoleCount ?? startup.activeJobCount} Delhi NCR {((startup.hiringRoleCount ?? startup.activeJobCount) === 1) ? 'Role' : 'Roles'}
                     </Badge>
                   ) : (
                     <Badge variant="outline" className="text-xs rounded-lg text-muted-foreground px-2 py-0.5">

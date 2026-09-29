@@ -28,7 +28,7 @@ const COMPANY_SUFFIXES = [
   // LLC/Partnership
   "llp", "l.l.p.",
   // Generic
-  "technologies", "tech",
+  "technologies", "tech", "software", "solutions", "services", "labs", "india", "digital",
 ];
 
 // Words that are noise in company name comparison (but kept for display)
@@ -60,13 +60,20 @@ export function normalizeCompanyName(raw: string | null | undefined): string {
 
   if (!name) return "";
 
-  // Strip suffixes from the end
-  for (const suffix of COMPANY_SUFFIXES) {
-    const suffixPattern = new RegExp(`\\b${escapeRegex(suffix)}\\s*$`, "i");
-    const before = name;
-    name = name.replace(suffixPattern, "").trim();
-    // Only apply one suffix removal pass
-    if (name !== before) break;
+  // Strip suffixes from the end (allow compound suffixes like "Technologies Pvt Ltd")
+  for (let pass = 0; pass < 3; pass++) {
+    let stripped = false;
+    for (const suffix of COMPANY_SUFFIXES) {
+      const suffixPattern = new RegExp(`\\b${escapeRegex(suffix)}\\s*$`, "i");
+      const before = name;
+      const candidate = name.replace(suffixPattern, "").trim();
+      if (candidate.length > 0 && candidate !== before) {
+        name = candidate;
+        stripped = true;
+        break;
+      }
+    }
+    if (!stripped) break;
   }
 
   // Remove noise words

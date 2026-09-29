@@ -69,7 +69,15 @@ export async function GET(
       if (marker && marker.city) data.city = marker.city;
       if (marker && marker.address) data.location = marker.address;
     }
-    data.hiring = startup.activeJobCount > 0;
+
+    const { getEligibleStartupHiringJobs } = await import("@/lib/startup-radar/hiring");
+    const hiring = await getEligibleStartupHiringJobs(data as any);
+
+    data.currentlyHiring = hiring.currentlyHiring;
+    data.hiringRoleCount = hiring.hiringRoleCount;
+    data.hiringRoles = hiring.hiringRoles;
+    data.hiring = hiring.currentlyHiring;
+    data.activeJobCount = hiring.hiringRoleCount;
     data.createdAt = startup.createdAt.toISOString();
 
     return NextResponse.json({ success: true, data });
@@ -82,3 +90,4 @@ export async function GET(
     );
   }
 }
+

@@ -260,7 +260,6 @@ export class InternshalaAdapter implements SourceAdapter {
       salaryCurrency,
       salaryPeriod,
       description,
-      descriptionHtml: `<p>${description}</p>`,
       postedAt,
       expiresAt: null,
       fetchedAt: new Date(),

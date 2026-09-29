@@ -32,6 +32,7 @@ import {
   Megaphone,
   UsersRound,
   ClipboardList,
+  BriefcaseBusiness,
 } from "lucide-react";
 import { GohyredLogo } from "@/components/ui/gohyred-logo";
 
@@ -77,26 +78,27 @@ export default function AdminLayoutClient({ children, adminUser }: AdminLayoutCl
 
   // Sidebar links — canonical admin namespace is /admin-console/*
   const links = [
-    { name: "Dashboard", href: "/admin/dashboard", icon: LayoutDashboard },
-    { name: "Promotions & Ads", href: "/admin/advertising", icon: Megaphone },
-    { name: "Users", href: "/admin/users", icon: Users },
-    { name: "About Team", href: "/admin/about-team", icon: UsersRound },
-    { name: "Team Applications", href: "/admin/team-applications", icon: ClipboardList },
-    { name: "Pro Waitlist", href: "/admin/waitlist", icon: Clock },
-    { name: "Admins", href: "/admin/admins", icon: Shield },
-    { name: "Jobs", href: "/admin/jobs", icon: Briefcase },
+    { name: "Dashboard", href: "/admin-console/dashboard", icon: LayoutDashboard },
+    { name: "Promotions & Ads", href: "/admin-console/advertising", icon: Megaphone },
+    { name: "Users", href: "/admin-console/users", icon: Users },
+    { name: "About Team", href: "/admin-console/about-team", icon: UsersRound },
+    { name: "Services", href: "/admin-console/services", icon: BriefcaseBusiness },
+    { name: "Team Applications", href: "/admin-console/team-applications", icon: ClipboardList },
+    { name: "Pro Waitlist", href: "/admin-console/waitlist", icon: Clock },
+    { name: "Admins", href: "/admin-console/admins", icon: Shield },
+    { name: "Jobs", href: "/admin-console/jobs", icon: Briefcase },
     { name: "Govt Jobs", href: "/admin/govt-jobs", icon: Building2 },
-    { name: "Crawler Monitoring", href: "/admin/crawler", icon: Activity },
-    { name: "Companies", href: "/admin/companies", icon: Building2 },
-    { name: "Startup Submissions", href: "/admin/startup-submissions", icon: Building2 },
-    { name: "Startup Locations", href: "/admin/startup-locations", icon: MapPin },
-    { name: "Resume & AI", href: "/admin/resume-ai", icon: FileText },
-    { name: "Analytics", href: "/admin/analytics", icon: BarChart3 },
-    { name: "Billing", href: "/admin/billing", icon: CreditCard },
-    { name: "Reports", href: "/admin/reports", icon: AlertTriangle },
-    { name: "Activity Logs", href: "/admin/activity-logs", icon: Activity },
-    { name: "Contact Messages", href: "/admin/contact-messages", icon: Mail },
-    { name: "Settings", href: "/admin/settings", icon: SettingsIcon },
+    { name: "Crawler Monitoring", href: "/admin-console/crawler", icon: Activity },
+    { name: "Companies", href: "/admin-console/companies", icon: Building2 },
+    { name: "Startup Submissions", href: "/admin-console/startup-submissions", icon: Building2 },
+    { name: "Startup Locations", href: "/admin-console/startup-locations", icon: MapPin },
+    { name: "Resume & AI", href: "/admin-console/resume-ai", icon: FileText },
+    { name: "Analytics", href: "/admin-console/analytics", icon: BarChart3 },
+    { name: "Billing", href: "/admin-console/billing", icon: CreditCard },
+    { name: "Reports", href: "/admin-console/reports", icon: AlertTriangle },
+    { name: "Activity Logs", href: "/admin-console/activity-logs", icon: Activity },
+    { name: "Contact Messages", href: "/admin-console/contact-messages", icon: Mail },
+    { name: "Settings", href: "/admin-console/settings", icon: SettingsIcon },
   ];
 
   // Breadcrumbs

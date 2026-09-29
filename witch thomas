@@ -1,0 +1,44 @@
++ [36mAbhishek                                                [m cbb07d4 ([36mC:/Users/HP/Desktop/PROJECTS/jobfusion/.worktree-abhishek[m) [[34morigin/Abhishek[m] refactor: remove decorative icon from Apply Now prompt dialog
++ [36mAbhishek-secondary                                      [m 3794f8a ([36mC:/Users/HP/Desktop/PROJECTS/jobfusion/.wt-abhishek-secondary[m) [[34morigin/Abhishek-secondary[m] fix: optimize jobs portal tab ordering
++ [36mAbout-page                                              [m 2549035 ([36mC:/Users/HP/Desktop/PROJECTS/jobfusion/.worktree-about[m) [[34morigin/main[m: behind 34] Merge remote-tracking branch 'origin/main' into About-page
++ [36mJob-Cralwers                                            [m c5a76f5 ([36mC:/Users/HP/Desktop/PROJECTS/jobfusion/.worktree-job-cralwers[m) [[34morigin/Job-Cralwers[m] chore: run portal crawler daily at 08:00 IST
+  Two-step-verification-admin                             [m d810db9 fix(startup-radar): fix broken img onerror attribute — /> was inside the closing quote causing SyntaxError
++ [36mapi-optimization                                        [m beb36f0 ([36mC:/Users/HP/Desktop/PROJECTS/jobfusion/.wt-api-optimization[m) [[34morigin/api-optimization[m: ahead 195] Merge pull request #170 from Abhi670982/thomas
+  backup-before-rollback-phase1                           [m 88c1c39 fix(api): resolve aggressive source filtering causing 0 careers to render
+  backup/Abhishek-before-main-sync-20260910-161511        [m 21a3cd8 feat(shared-job): short URLs, no UI flash, deduped DB queries, sidebar fix
+  backup/Abhishek-before-startup-radar-fix-20260910-173134[m dbad075 fix(vercel): drop 6-hourly enrich-startup-locations cron to unblock Hobby deploys
+  backup/before-production-load-containment               [m bfb04fd fix: disable automatic production crawler via CRAWLER_ENABLED feature flag
+  backup/dev-before-main-sync-20260909-222720             [m 263775d chore(vercel): drop 6-hourly startup location enrichment cron for private launch
+  backup/dev-before-startup-radar-integration             [m 3b6da4d fix: restore missing startup-radar API map routes
+  backup/main-pre-selective-integration                   [m 263775d chore(vercel): drop 6-hourly startup location enrichment cron for private launch
+  backup/pre-final-merge                                  [m 203b37b Backup before final integration
+  backup/startup-radar-before-main-sync                   [m bcc991c fix: strip description/requirements from job list payloads to reduce egress
++ [36mcompany-careers-crawler                                 [m 0f98500 ([36mC:/Users/HP/Desktop/PROJECTS/jobfusion/.wt-company-careers[m) [[34morigin/company-careers-crawler[m] fix: remove fake portal count badges and uncap portal pagination past page 2
+  dev                                                     [m 777de5a fix: restore portal-jobs import and restore missing startup-radar components
+  feature/about-page-premium-redesign                     [m f0f1464 feat: add join-the-team intake with admin review and reliable resume delivery
+  feature/auth-profile-resume                             [m c928ac0 [[34morigin/feature/auth-profile-resume[m] Implement Clerk authentication, profile management, resume parsing and skills extraction
+  feature/ci-cd-pipeline                                  [m d5b74bd [[34morigin/feature/ci-cd-pipeline[m] ci: consolidate CI and Playwright checks
+  feature/department-classification-and-admin-alerts      [m 6b94fff feat: department-based job classification + admin job alert trigger
+  feature/dodo-payments-production                        [m 529c2f2 [[34morigin/feature/dodo-payments-production[m] fix: sync all user-facing pricing to correct Pro Monthly ₹99/mo and Pro Yearly ₹999/year
+  feature/final-integration                               [m 7e12950 fix: resolve admin dashboard health badge runtime crash by restoring core checks and aligning UI with postgres
+  feature/fix-adsense-verification                        [m 4a62b8b [[34morigin/feature/fix-adsense-verification[m] fix(adsense): serve publisher script in initial HTML
+  feature/google-adsense                                  [m 51a8b76 [[34morigin/feature/google-adsense[m] feat: add Google AdSense publisher script for site verification
+  feature/match-my-skills                                 [m 73f872b [[34morigin/main[m: ahead 2, behind 29] fix: prevent stale job portal results
+  feature/playwright-job-providers                        [m 98559aa Merge remote-tracking branch 'origin/main' into feature/playwright-job-providers
+  feature/pricing-subscriptions                           [m 2a52410 chore: cleanup unused variables and debug logs for production
+  feature/resume-improvements                             [m 2e9ccfc The fixes for resume parsing, a few buttons enhancements
+  feature/startup-radar                                   [m be4f66c [[34morigin/main[m: ahead 12, behind 61] merge: sync latest main into feature/startup-radar (main priority)
+  feature/supabase-migration                              [m 733c3e1 Backup before Supabase migration
+  hotfix/company-career-jobs-500                          [m 68c679e [[34morigin/hotfix/company-career-jobs-500[m] fix: resolve company career jobs api regression
+  hotfix/company-portal-jobs-disappeared                  [m c95a925 perf: eliminate redundant API calls and optimize cache behavior
+  hotfix/remove-6h-cron                                   [m dbad075 [[34morigin/main[m: behind 117] fix(vercel): drop 6-hourly enrich-startup-locations cron to unblock Hobby deploys
+  integrate-sudhanshu-unrelated                           [m ee57664 [[34morigin/integrate-sudhanshu-unrelated[m] feat: integrate unrelated collaborator improvements
+* [32mjobs-page-design                                        [m d9cdf1d [[34morigin/main[m: behind 3] style: sharpen mobile portal-scroll arrow corners
+  location                                                [m e888fd3 Merge pull request #153 from Abhi670982/company-careers-crawler
+  main                                                    [m bd555dd [[34morigin/main[m: behind 29] Merge pull request #167 from Abhi670982/company-careers-crawler
+  qa/playwright-setup                                     [m 106784f [[34morigin/qa/playwright-setup[m: ahead 5] Merge pull request #143 from Abhi670982/Abhishek-secondary
+  review-sudhanshu                                        [m 7227c4a [[34morigin/sudhanshu[m: behind 620] feat: implement real-time suggestions and optimize job search UX
+  sartip-radar                                            [m 3a314be Merge remote-tracking branch 'origin/main' into dev
+  test-company-careers                                    [m 6631eb1 feat: add careers adapter and company search URLs
+  thomas                                                  [m 0b3763b [[34morigin/thomas[m: behind 324] Optimize subscription check caching and fix quota refund logic
+  upgrade-to-pro-main                                     [m 88fdc9d [[34morigin/upgrade-to-pro-main[m] fix: redirect all upgrade CTAs to pricing page instead of waitlist modal

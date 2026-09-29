@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { safeErrorResponse } from "@/lib/security";
 import { invalidateStartupRadarCache } from "@/lib/startup-radar/cache";
 import { isValidCoordinatePair } from "@/lib/startup-radar/classification";
+import { makeStartupLiveAdmin } from "@/lib/startup-radar/admin-location-review";
 
 export const dynamic = "force-dynamic";
 
@@ -50,72 +51,20 @@ export async function POST(
     }
 
     if (shouldBeLive) {
-      // Find candidate location with valid coordinates
-      const candidateLocation =
-        startup.locations.find((l) => isValidCoordinatePair(l.latitude, l.longitude)) || null;
+      const result = await makeStartupLiveAdmin(id, {
+        adminId: admin.id,
+        adminEmail: admin.email,
+      });
 
-      const lat = candidateLocation?.latitude ?? startup.latitude ?? null;
-      const lng = candidateLocation?.longitude ?? startup.longitude ?? null;
-
-      if (!isValidCoordinatePair(lat, lng)) {
-        return NextResponse.json(
-          {
-            success: false,
-            error: "Latitude and longitude are required before this startup can be made live.",
-          },
-          { status: 400 }
-        );
+      if (!result.ok) {
+        return NextResponse.json({ success: false, error: result.message }, { status: 400 });
       }
 
-      const now = new Date();
-
-      if (candidateLocation) {
-        await prisma.startupLocation.update({
-          where: { id: candidateLocation.id },
-          data: {
-            isRadarEligible: true,
-            isPrimary: true,
-            verified: true,
-            lastVerifiedAt: now,
-            verifiedByAdminId: admin.id,
-            verifiedByAdminEmail: admin.email,
-          },
-        });
-      } else {
-        // Create new primary manual StartupLocation with the startup's existing coordinates
-        await prisma.startupLocation.create({
-          data: {
-            startupId: startup.id,
-            address: startup.area || startup.location || startup.city || "Delhi NCR",
-            streetAddress: startup.area || startup.location || startup.city || "Delhi NCR",
-            city: startup.city,
-            country: "India",
-            latitude: lat!,
-            longitude: lng!,
-            source: "MANUAL",
-            precision: "EXACT_ADDRESS",
-            confidence: 0.95,
-            verified: true,
-            isPrimary: true,
-            isRadarEligible: true,
-            verifiedByAdminId: admin.id,
-            verifiedByAdminEmail: admin.email,
-            lastVerifiedAt: now,
-          },
-        });
-      }
-
-      // Restore startup if previously soft-deleted
-      if (startup.isDeleted) {
-        await prisma.startup.update({
-          where: { id: startup.id },
-          data: {
-            isDeleted: false,
-            deletedAt: null,
-            deletedBy: null,
-          },
-        });
-      }
+      return NextResponse.json({
+        success: true,
+        message: result.message,
+        data: { id, isLive: true },
+      });
     } else {
       // TAKE OFFLINE: Set isRadarEligible = false on all locations, preserving coordinates and history
       await prisma.startupLocation.updateMany({
@@ -124,25 +73,34 @@ export async function POST(
           isRadarEligible: false,
         },
       });
-    }
 
-    // Invalidate Startup Radar caches
-    try {
-      await invalidateStartupRadarCache();
-    } catch (cacheErr) {
-      console.warn("[Admin Live Toggle] Cache invalidation warning:", cacheErr);
-    }
+      try {
+        await invalidateStartupRadarCache();
+      } catch (cacheErr) {
+        console.warn("[Admin Live Toggle] Cache invalidation warning:", cacheErr);
+      }
 
-    return NextResponse.json({
-      success: true,
-      message: shouldBeLive
-        ? "Startup is now live on Startup Radar"
-        : "Startup taken offline from Startup Radar",
-      data: {
-        id: startup.id,
-        isLive: shouldBeLive,
-      },
-    });
+      const { recordStartupHistory } = await import("@/lib/startup-radar/startup-history");
+      await recordStartupHistory({
+        startupId: startup.id,
+        startupName: startup.name,
+        eventType: "STARTUP_STATUS_CHANGED",
+        previousState: "LIVE",
+        newState: "OFFLINE",
+        details: "Startup taken offline by administrator.",
+        adminId: admin.id,
+        adminEmail: admin.email,
+      });
+
+      return NextResponse.json({
+        success: true,
+        message: "Startup taken offline from Startup Radar",
+        data: {
+          id: startup.id,
+          isLive: false,
+        },
+      });
+    }
   } catch (error: unknown) {
     return safeErrorResponse(error, "Failed to toggle startup live status");
   }

@@ -66,7 +66,6 @@ export function normalizeAshbyBoardJob(
       rawLocation: raw.location || "Remote",
       applyUrl: rawUrl || null,
       description: raw.descriptionPlain ?? raw.descriptionHtml ?? null,
-      descriptionHtml: raw.descriptionHtml ?? null,
       postedAtRaw: raw.publishedAt ?? null,
       department: raw.department ?? null,
       jobTypeRaw: raw.employmentType ?? null,

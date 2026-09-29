@@ -12,7 +12,6 @@ export interface RawAggregatorJob {
   salaryCurrency?: string;
   salaryPeriod?: string;
   description?: string;
-  descriptionHtml?: string;
   isRemote?: boolean;
   source?: string;
 }
@@ -96,7 +95,6 @@ export async function fetchHimalayasJobs(keyword: string): Promise<RawAggregator
         salaryCurrency: job.currency || undefined,
         salaryPeriod: job.salaryPeriod || undefined,
         description: job.excerpt || job.description,
-        descriptionHtml: job.description || undefined,
         isRemote: true,
       };
     });
@@ -133,7 +131,6 @@ export async function fetchArbeitnowJobs(keyword: string): Promise<RawAggregator
       postedAt: job.created_at ? new Date(job.created_at * 1000).toISOString() : undefined,
       jobType: (job.job_types || [])[0] || "full-time",
       description: job.description ? job.description.replace(/<[^>]*>/g, " ").substring(0, 300) : undefined,
-      descriptionHtml: job.description || undefined,
       isRemote: job.remote || false,
     }));
   } catch (err: any) {
@@ -165,7 +162,6 @@ export async function fetchJobicyJobs(keyword: string): Promise<RawAggregatorJob
       postedAt: job.pubDate ? new Date(job.pubDate).toISOString() : undefined,
       jobType: (job.jobType || [])[0] || "full-time",
       description: job.jobDescription ? job.jobDescription.replace(/<[^>]*>/g, " ").substring(0, 300) : undefined,
-      descriptionHtml: job.jobDescription || undefined,
       isRemote: true,
       source: "jobicy",
     }));
@@ -221,7 +217,6 @@ export async function fetchRemotiveJobs(keyword: string): Promise<RawAggregatorJ
         salaryCurrency: comp.includes("$") ? "USD" : comp.includes("£") ? "GBP" : undefined,
         salaryPeriod: "annual",
         description: job.description ? job.description.replace(/<[^>]*>/g, " ").substring(0, 300) : undefined,
-        descriptionHtml: job.description || undefined,
         isRemote: true,
       };
     });
