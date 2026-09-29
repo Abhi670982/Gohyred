@@ -236,9 +236,13 @@ function probePortalDatasetVersion() {
   portalVersionProbeAt = now;
   portalVersionProbe = (async () => {
     try {
-      const res = await fetch('/api/portal-jobs?portal=all&location=India&page=1&limit=1', {
+      // Lightweight probe: /api/jobs/version returns ONLY the dataset
+      // versions (~60 B, no rows, no auth) instead of fetching a full
+      // page-1 portal listing just to read two response headers.
+      const res = await fetch('/api/jobs/version?source=portals', {
         signal: AbortSignal.timeout(5000),
       });
+      if (!res.ok) return { serverVersion: null, sourceVersion: null };
       return {
         serverVersion: res.headers.get('X-Jobs-Version'),
         sourceVersion: res.headers.get('X-Jobs-Source-Version'),

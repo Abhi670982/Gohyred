@@ -312,9 +312,20 @@ async function runJobSpy(
     // every board was blocked was recorded as "empty" rather than "failed".
     const failedSites = res.siteReports.filter(
       (s) => s.status === "failed" || s.status === "unsupported"
-    ).length;
+    );
     const valid = res.validJobs;
     const anySiteDelivered = res.siteReports.some((s) => s.status === "ok" && s.acceptedCount > 0);
+
+    // Surface WHICH sites failed and why on the outcome. Finalize() persists
+    // `error` into CrawlerSourceRun.errorMessage (sliced to 500 chars); without
+    // this a partial run shows failedJobs=3 with errorMessage=null and every
+    // investigation has to start from raw CI logs.
+    const failureDetail = [
+      ...res.errors.slice(0, 3),
+      ...failedSites.slice(0, 5).map((s) => `${s.site}: ${s.error ?? "SITE_FAILED"}`),
+    ]
+      .join(" | ")
+      .slice(0, 500);
 
     return {
       ...outcome,
@@ -322,11 +333,12 @@ async function runJobSpy(
       jobsFound: valid,
       jobsInserted: res.persistedCount,
       jobsUpdated: 0, // JobSpy path creates new records only
-      failures: res.errors.length + failedSites,
+      failures: res.errors.length + failedSites.length,
+      error: failureDetail || undefined,
       status:
         !anySiteDelivered && valid === 0
           ? "failed"
-          : res.errors.length > 0 || failedSites > 0
+          : res.errors.length > 0 || failedSites.length > 0
             ? "partial"
             : valid === 0
               ? "empty"
@@ -369,19 +381,32 @@ async function runPlaywright(
       };
     }
 
-    const failedProviders = crawl.providerStats.filter((p) => p.status === "failed").length;
-    const partialProviders = crawl.providerStats.filter((p) => p.status === "partial").length;
+    const failedProviders = crawl.providerStats.filter((p) => p.status === "failed");
+    const partialProviders = crawl.providerStats.filter((p) => p.status === "partial");
+
+    // Same observability contract as the jobspy pipeline: persist WHICH
+    // providers failed and why into CrawlerSourceRun.errorMessage.
+    const failureDetail = failedProviders
+      .slice(0, 5)
+      .map(
+        (p) =>
+          `${p.source}: ${p.errorCategory ?? "FAILED"}${p.errorMessage ? ` - ${p.errorMessage.slice(0, 120)}` : ""}`
+      )
+      .join(" | ")
+      .slice(0, 500);
+
     return {
       ...outcome,
       durationMs: Date.now() - started,
       jobsFound: validJobs.length,
       jobsInserted: persistMetrics.jobsInserted,
       jobsUpdated: persistMetrics.jobsUpdated,
-      failures: failedProviders,
+      failures: failedProviders.length,
+      error: failureDetail || undefined,
       status:
         crawl.overallStatus === "failed"
           ? "failed"
-          : crawl.overallStatus === "partial" || failedProviders > 0 || partialProviders > 0
+          : crawl.overallStatus === "partial" || failedProviders.length > 0 || partialProviders.length > 0
             ? "partial"
             : validJobs.length === 0
               ? "empty"

@@ -1211,30 +1211,65 @@ def main() -> int:
     site_results: list[dict] = []
     all_jobs: list[dict] = []
 
+    # Transient-failure retry (site-level). CI evidence: a board can block a
+    # single keyword scrape (empty result + captured warning, upstream 429
+    # pattern) even though the same board succeeds for other keywords. One
+    # bounded retry after a backoff delay recovers those; a board that is
+    # genuinely rate-limiting fails again and is reported honestly. Glassdoor
+    # already retries internally (GLASSDOOR_MAX_ATTEMPTS) and gets a single
+    # attempt here. Bounded `for` loop — never an unbounded retry loop.
+    SITE_RETRY_MAX = 1
+    SITE_RETRY_DELAY_S = 45.0
+
     for site in scrapable:
         print(f"\n[JobSpy Python] --- scraping site: {site} ---")
         attach_warning_collector(site, warnings)
 
-        if site == "glassdoor":
-            # Glassdoor's built-in scraper cannot be used: its location
-            # resolver (findPopularLocationAjax.htm) now 404s and its GraphQL
-            # endpoint answers 403. Use the Playwright path instead.
-            jobs, error, gd_stats = scrape_glassdoor_playwright(
-                keyword=args.keywords,
-                location=args.location,
-                results_wanted=args.results_wanted,
-                hours_old=HOURS_OLD,
-                country_indeed=country_indeed,
+        max_site_attempts = 1 if site == "glassdoor" else SITE_RETRY_MAX + 1
+        for site_attempt in range(1, max_site_attempts + 1):
+            if site == "glassdoor":
+                # Glassdoor's built-in scraper cannot be used: its location
+                # resolver (findPopularLocationAjax.htm) now 404s and its GraphQL
+                # endpoint answers 403. Use the Playwright path instead.
+                jobs, error, gd_stats = scrape_glassdoor_playwright(
+                    keyword=args.keywords,
+                    location=args.location,
+                    results_wanted=args.results_wanted,
+                    hours_old=HOURS_OLD,
+                    country_indeed=country_indeed,
+                )
+            else:
+                jobs, error = scrape_one_site(
+                    site=site,
+                    keywords=args.keywords,
+                    location=args.location,
+                    results_wanted=args.results_wanted,
+                    country_indeed=country_indeed,
+                )
+                gd_stats = {}
+
+            if not error and not jobs:
+                # A board can report zero rows because it was blocked rather than
+                # because it has none. JobSpy logs that failure without raising, so
+                # recover the reason from the captured log instead of reporting a
+                # misleading "empty".
+                board_errors = warnings.by_site.get(site) or []
+                if board_errors:
+                    error = board_errors[-1].strip().splitlines()[0][:300]
+                    print(
+                        f"[JobSpy Python] site {site} logged a failure and returned 0 results.",
+                        file=sys.stderr,
+                    )
+
+            if not error or site_attempt >= max_site_attempts:
+                break
+
+            print(
+                f"[JobSpy Python] site {site} failed (attempt {site_attempt}/{max_site_attempts}), "
+                f"retrying in {SITE_RETRY_DELAY_S:.0f}s: {error[:160]}",
+                file=sys.stderr,
             )
-        else:
-            jobs, error = scrape_one_site(
-                site=site,
-                keywords=args.keywords,
-                location=args.location,
-                results_wanted=args.results_wanted,
-                country_indeed=country_indeed,
-            )
-            gd_stats = {}
+            time.sleep(SITE_RETRY_DELAY_S)
 
         if not error and not jobs:
             # A board can report zero rows because it was blocked rather than
