@@ -35,6 +35,14 @@ export const SINGLE_FLIGHT_LOCK_TTL = 30;
 /** Key prefix */
 const PREFIX = "jobs:";
 
+/**
+ * Shared key for the active-careers row count served by /api/company-careers.
+ * Lives in the generic server cache (Redis + in-memory, single-flight), not in
+ * the versioned listing cache, because it is one number rather than a page of
+ * rows. Invalidation happens in invalidateJobsCacheAfterMutation().
+ */
+export const ACTIVE_CAREERS_COUNT_CACHE_KEY = "jobs:careers:active-count";
+
 // ─── Observability Counters (in-memory, per-instance) ────────────────────────
 
 interface CacheMetrics {
@@ -199,6 +207,11 @@ export async function invalidateJobsCacheAfterMutation(
     await bumpJobsVersion();
     if (careers) {
       await bumpSourceVersion("careers");
+      // The public /api/company-careers endpoint serves its `totalFound` from
+      // this 5-minute shared count (src/lib/pipeline.ts). Drop it on a careers
+      // mutation so a crawl is reflected immediately instead of after the TTL.
+      const { delCache } = await import("@/lib/server-cache");
+      await delCache(ACTIVE_CAREERS_COUNT_CACHE_KEY);
     }
     if (portals) {
       await bumpSourceVersion("portals");

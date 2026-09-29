@@ -35,7 +35,12 @@ export async function POST(req: NextRequest) {
 
     let targetJob = null;
     if (jobId) {
-      targetJob = await prisma.job.findUnique({ where: { id: jobId } });
+      // Only `applyUrl` is read from this row (line ~72). Reading the full row
+      // would detoast `description` (~4.8 kB) on every apply-gate hit.
+      targetJob = await prisma.job.findUnique({
+        where: { id: jobId },
+        select: { applyUrl: true },
+      });
       console.log("[Apply Gate Debug] Job found:", !!targetJob, "ID:", jobId);
       
       // If job not found in DB and it's a temporary ID, allow with warning

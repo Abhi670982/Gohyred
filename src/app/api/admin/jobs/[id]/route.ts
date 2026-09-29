@@ -16,9 +16,11 @@ export async function DELETE(
     const resolvedParams = await params;
     const jobId = resolvedParams.id;
 
-    // Fetch job details from Postgres
+    // Fetch job details from Postgres. Only the audit line below reads fields,
+    // so this is an explicit projection rather than a full-row read.
     const job = await prisma.job.findUnique({
-      where: { id: jobId }
+      where: { id: jobId },
+      select: { title: true, company: true }
     });
 
     if (!job) {
