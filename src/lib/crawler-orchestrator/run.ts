@@ -307,20 +307,30 @@ async function runJobSpy(
       sites: options.profile.jobspySites,
       write: true,
     });
+    // A board can be blocked without raising in the Node layer, so site-level
+    // failures are counted alongside `errors`. Without this a run in which
+    // every board was blocked was recorded as "empty" rather than "failed".
+    const failedSites = res.siteReports.filter(
+      (s) => s.status === "failed" || s.status === "unsupported"
+    ).length;
+    const valid = res.validJobs;
+    const anySiteDelivered = res.siteReports.some((s) => s.status === "ok" && s.acceptedCount > 0);
+
     return {
       ...outcome,
       durationMs: Date.now() - started,
-      jobsFound: res.jobsProcessed.length,
+      jobsFound: valid,
       jobsInserted: res.persistedCount,
       jobsUpdated: 0, // JobSpy path creates new records only
-      failures: res.errors.length,
-      status: res.errors.length > 0 && res.jobsProcessed.length === 0
-        ? "failed"
-        : res.errors.length > 0
-          ? "partial"
-          : res.jobsProcessed.length === 0
-            ? "empty"
-            : "success",
+      failures: res.errors.length + failedSites,
+      status:
+        !anySiteDelivered && valid === 0
+          ? "failed"
+          : res.errors.length > 0 || failedSites > 0
+            ? "partial"
+            : valid === 0
+              ? "empty"
+              : "success",
     };
   } catch (err: any) {
     return { ...outcome, durationMs: Date.now() - started, status: "failed", error: err?.message || String(err) };
