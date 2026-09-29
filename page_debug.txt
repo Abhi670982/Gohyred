@@ -1,0 +1,37 @@
+﻿=== ALL H2 HEADINGS ===
+'FreeJobAlert.Com'
+'SBI SCO Recruitment 2026 Notification'
+'SBI SCO Recruitment 2026 Overview'
+'SBI SCO Recruitment 2026 Important Dates'
+'SBI SCO Vacancy 2026 ΓÇô Post-Wise Details'
+'SBI SCO Recruitment 2026 ΓÇô Circle-Wise Vacancy'
+'SBI SCO Eligibility Criteria 2026'
+'SBI SCO Age Limit (as on 31-08-2026)'
+'SBI SCO CTC and Contract Period'
+'SBI SCO Application Fee'
+'SBI SCO Selection Process'
+'How to Apply Online for SBI SCO Recruitment 2026'
+'SBI SCO Recruitment 2026 ΓÇô Important Instructions'
+'SBI SCO Recruitment 2026 ΓÇô Important Links'
+'SBI SCO Recruitment 2026 FAQs'
+
+=== ALL LINKS (a tags with href) ===
+'WhatsApp' => https://www.whatsapp.com/channel/0029VbBXKhkCsU9UG2tVla0X
+'Email' => /cdn-cgi/l/email-protection#c3fcb0b6a1a9a6a0b7fe90818ae6f1f3908ce6f1f391a6a0b1b6aab7aea6adb7e6f1f3f1f3f1f5e6f1f38dacb7aaa5aaa0a2b7aaacade6f1f38cb6b7e6f1f3eee6f1f382b3b3afbae6f1f38cadafaaada6e6f1f3a5acb1e6f1f3f1f3f4e6f1f390b3a6a0aaa2afaab0b7e6f1f380a2a7b1a6e6f1f38ca5a5aaa0a6b1b0e6f1f393acb0b7b0e5a2aeb3f8a1aca7bafeabb7b7b3b0e6f082e6f185e6f185b4b4b4eda5b1a6a6a9aca1a2afa6b1b7eda0acaee6f185a2b1b7aaa0afa6b0e6f185b0a1aaeeb0a0aceeb1a6a0b1b6aab7aea6adb7eef1f3f1f5eea2b3b3afbaeeacadafaaada6eea5acb1eef1f3f4eeb0b3a6a0aaa2afaab0b7eea0a2a7b1a6eeaca5a5aaa0a6b1b0eeb3acb0b7b0eef0f3f5f5f2f4f7
+'Google News' => https://news.google.com/publications/CAAqLAgKIiZDQklTRmdnTWFoSUtFR1p5WldWcWIySmhiR1Z5ZEM1amIyMG9BQVAB?ceid=IN:en&oc=3
+'Join us' => https://www.whatsapp.com/channel/0029VbBXKhkCsU9UG2tVla0X
+'Click Here' => https://sbi.bank.in/web/careers/current-openings
+'Apply Here' => https://recruitment.sbi.bank.in/crpd-sco-2026-27-23/apply
+'Download SBI SCO Recruitment 2026 Notification PDF Here' => https://sbi.bank.in/documents/77530/57941334/03092026_1_Advt+_Wealth+MGMT_04.09.2026.pdf/d2fd7bab-0791-b62b-61d3-8f46c2cb3ec6?t=1788439145915
+'Join Now' => https://t.me/FJAJobsBot
+'Click here' => https://recruitment.sbi.bank.in/crpd-sco-2026-27-23/apply
+'Click here' => https://sbi.bank.in/documents/77530/57941334/03092026_1_Advt+_Wealth+MGMT_04.09.2026.pdf/d2fd7bab-0791-b62b-61d3-8f46c2cb3ec6?t=1788439145915
+'Click here' => https://sbi.bank.in/
+'Click Here' => https://www.whatsapp.com/channel/0029VbBXKhkCsU9UG2tVla0X
+'WhatsApp' => https://www.whatsapp.com/channel/0029VbBXKhkCsU9UG2tVla0X
+'WhatsAppInstant updatesJoin' => https://www.whatsapp.com/channel/0029VbBXKhkCsU9UG2tVla0X
+'IIT Delhi Project Manager Recruitment 2026 - Walkin' => iit-delhi-project-manager-recruitment-2026-walkin-3069735
+'NCRTC Assistant Manage Recruitment 2026 - Apply Online' => ncrtc-assistant-manage-recruitment-2026-apply-online-3069733
+'CAU Senior Research Fellow Recruitment 2026 - Apply Online' => cau-senior-research-fellow-recruitment-2026-apply-online-3069731
+'HLL Pharmacist Recruitment 2026 - Walkin' => hll-pharmacist-recruitment-2026-walkin-3069727
+'IIT Patna Junior Research Fellow Recruitment 2026 - Apply Online' => iit-patna-junior-research-fellow-recruitment-2026-apply-online-3069725

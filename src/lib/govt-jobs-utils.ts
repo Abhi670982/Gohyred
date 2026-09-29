@@ -77,7 +77,22 @@ export function extractGovtJobDates(job: {
     } catch { }
   }
 
-  const datesList = jsonObj?.dates || [];
+  const datesList: string[] = Array.isArray(jsonObj?.dates) ? [...jsonObj.dates] : [];
+
+  if (jsonObj) {
+    try {
+      const tables = processJobTables(job);
+      for (const t of tables) {
+        if (t.headers.length === 2 || (t.headers.some(h => h.toLowerCase().includes('event')) && t.headers.some(h => h.toLowerCase().includes('date')))) {
+          if (t.headers[0] && t.headers[1]) datesList.push(`${t.headers[0]}: ${t.headers[1]}`);
+          for (const row of t.rows) {
+            if (row[0] && row[1]) datesList.push(`${row[0]}: ${row[1]}`);
+          }
+        }
+      }
+    } catch {}
+  }
+
   if (Array.isArray(datesList)) {
     for (const item of datesList) {
       if (typeof item !== 'string') continue;
@@ -262,6 +277,14 @@ export function parseGovtDate(dateStr: string | null | undefined): Date | null {
     const day = parseInt(ymd[3], 10);
     const d = new Date(year, month, day, 23, 59, 59, 999);
     if (!isNaN(d.getTime())) return d;
+  }
+
+  // Fallback to native Date parser for strings like "8th September 2026"
+  const cleanStr = formatted.replace(/(\d+)(st|nd|rd|th)\b/gi, '$1');
+  const d = new Date(cleanStr);
+  if (!isNaN(d.getTime())) {
+    d.setHours(23, 59, 59, 999);
+    return d;
   }
 
   return null;

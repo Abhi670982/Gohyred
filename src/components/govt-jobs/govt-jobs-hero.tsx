@@ -292,38 +292,6 @@ export function GovtJobsHero({
                       </button>
                     ))}
                   </div>
-                  <div className="flex-1" />
-                  <button
-                    type="button"
-                    onClick={onOpenFilters}
-                    className="inline-flex items-center gap-1.5 sm:gap-2 px-3.5 py-1.5 bg-card hover:bg-accent/80 border border-border/80 text-foreground text-xs sm:text-[13px] font-medium rounded-xl transition-all shadow-2xs cursor-pointer"
-                  >
-                    <Filter className="w-3.5 h-3.5 text-muted-foreground" />
-                    <span>Filters</span>
-                    {activeFilterCount > 0 && (
-                      <span className="w-4 h-4 rounded-full bg-primary text-primary-foreground text-[10px] flex items-center justify-center font-bold">
-                        {activeFilterCount}
-                      </span>
-                    )}
-                    <ChevronDown className="w-3.5 h-3.5 text-muted-foreground/80 ml-0.5" />
-                  </button>
-                </div>
-
-                {/* Category pills */}
-                <div className="flex flex-wrap items-center gap-2">
-                  {PILL_CATS.map((cat) => (
-                    <button
-                      key={cat.id}
-                      type="button"
-                      onClick={() => handleCategorySelect(cat.id)}
-                      className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs sm:text-[13px] font-medium transition-all border cursor-pointer ${activeCategory === cat.id
-                          ? "bg-primary text-primary-foreground border-primary shadow-2xs"
-                          : "bg-card hover:bg-accent/80 text-foreground/85 border-border/80 shadow-2xs"
-                        }`}
-                    >
-                      {cat.label}
-                    </button>
-                  ))}
                 </div>
 
                 {/* Popular searches */}

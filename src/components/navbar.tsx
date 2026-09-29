@@ -29,13 +29,15 @@ type NavLink = {
   children?: { href: string; label: string }[];
 };
 
+const isGovtJobsEnabled = process.env.NEXT_PUBLIC_ENABLE_GOVT_JOBS === 'true';
+
 const navLinks: NavLink[] = [
   { href: '/', label: 'Home' },
   { href: '/about', label: 'About' },
   { href: '/jobs', label: 'Browse Jobs' },
   { href: '/startup-radar', label: 'Startup Radar' },
-  { href: '/govt-jobs', label: 'Govt Jobs' },
-  { 
+  ...(isGovtJobsEnabled ? [{ href: '/govt-jobs', label: 'Govt Jobs' }] : []),
+  {
     label: 'Resources',
     isDropdown: true,
     children: [
@@ -99,7 +101,7 @@ export default function Navbar({ hideLogoOnDesktop = false }: { hideLogoOnDeskto
             setIsPro(statusPro);
             sessionStorage.setItem('gohyred_is_pro', String(statusPro));
           }
-        }).catch(() => {});
+        }).catch(() => { });
       };
 
       syncPlan();
@@ -252,8 +254,8 @@ export default function Navbar({ hideLogoOnDesktop = false }: { hideLogoOnDeskto
                   {/* Plan badge */}
                   <span className={cn(
                     "text-[10px] font-semibold px-1.5 py-0.5 rounded-full border ml-0.5",
-                    isPro 
-                      ? "bg-amber-500/10 text-amber-500 border-amber-500/20" 
+                    isPro
+                      ? "bg-amber-500/10 text-amber-500 border-amber-500/20"
                       : "bg-muted text-muted-foreground border-border/60"
                   )} aria-label={`Current plan: ${isPro ? 'Pro' : 'Free'}`}>
                     {isPro ? 'Pro' : 'Free'}

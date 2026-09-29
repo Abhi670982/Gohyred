@@ -85,13 +85,32 @@ export function GovtJobCard({
   // Helper to format clean display date without trailing time/extension text
   const formatCardDate = (rawDate: string | null | undefined): string => {
     if (!rawDate) return '';
-    return rawDate
+    const cleaned = rawDate
       .replace(/,\s*till\s+[\d:apm\s]+/i, '')
       .replace(/\s*\(.*extended.*\)/i, '')
       .replace(/\s*upto\s+[\d:apm\s]+/i, '')
       .replace(/\s*\(.*last date.*\)/i, '')
       .trim();
+
+    // Check for DD/MM/YYYY or DD-MM-YYYY
+    const dmY = cleaned.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})$/);
+    let d: Date;
+    if (dmY) {
+      let year = parseInt(dmY[3], 10);
+      if (year < 100) year += 2000;
+      d = new Date(year, parseInt(dmY[2], 10) - 1, parseInt(dmY[1], 10));
+    } else {
+      d = new Date(cleaned);
+    }
+
+    // Format to dd month name yy
+    if (!isNaN(d.getTime())) {
+      return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: '2-digit' });
+    }
+    return cleaned;
   };
+
+  const isExtendedLocal = job.isExtended || /extended/i.test(job.lastDate || '');
 
   const displayStartDate = formatCardDate(job.startDate) || job.startDate || t.notSpecified;
   const displayLastDate = formatCardDate(job.lastDate) || job.lastDate || t.notSpecified;
@@ -176,7 +195,7 @@ export function GovtJobCard({
             {/* Box 2: Last Date */}
             <div
               className={`rounded-xl border px-3 py-2 flex flex-col justify-center w-full sm:w-[135px] shrink-0 ${
-                job.isExtended
+                isExtendedLocal
                   ? 'border-amber-500/35 bg-amber-500/10 dark:bg-amber-500/15'
                   : 'border-rose-500/25 bg-rose-500/5 dark:bg-rose-500/10'
               }`}
@@ -184,19 +203,19 @@ export function GovtJobCard({
               <div className="flex items-center justify-between gap-1 text-[11px] font-semibold mb-0.5">
                 <div
                   className={`flex items-center gap-1.5 truncate ${
-                    job.isExtended
+                    isExtendedLocal
                       ? 'text-amber-700 dark:text-amber-400'
                       : 'text-rose-700 dark:text-rose-400'
                   }`}
                 >
                   <span
                     className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                      job.isExtended ? 'bg-amber-500' : 'bg-rose-500'
+                      isExtendedLocal ? 'bg-amber-500' : 'bg-rose-500'
                     }`}
                   />
                   <span className="truncate">{t.lastDate}</span>
                 </div>
-                {job.isExtended && (
+                {isExtendedLocal && (
                   <span className="text-[9px] font-extrabold text-amber-700 dark:text-amber-300 bg-amber-500/20 px-1 py-0.2 rounded shrink-0 leading-none">
                     {t.extendedBadge}
                   </span>
@@ -364,33 +383,33 @@ export function GovtJobCard({
             <span className="truncate">{t.applicationStart}</span>
           </div>
           <div className="text-sm sm:text-[15px] font-bold text-foreground tracking-tight truncate">
-            {job.startDate || t.notSpecified}
+            {displayStartDate}
           </div>
         </div>
 
         {/* Last Date Box */}
         <div
           className={`rounded-xl border px-3 py-2 flex flex-col justify-center transition-colors ${
-            job.isExtended
+            isExtendedLocal
               ? 'border-amber-500/35 bg-amber-500/10 dark:bg-amber-500/15'
               : 'border-rose-500/25 bg-rose-500/5 dark:bg-rose-500/10'
           }`}
         >
           <div className="flex items-center justify-between gap-1 text-xs font-semibold mb-0.5">
             <div className={`flex items-center gap-1.5 truncate ${
-              job.isExtended ? 'text-amber-700 dark:text-amber-400' : 'text-rose-700 dark:text-rose-400'
+              isExtendedLocal ? 'text-amber-700 dark:text-amber-400' : 'text-rose-700 dark:text-rose-400'
             }`}>
-              <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${job.isExtended ? 'bg-amber-500' : 'bg-rose-500'}`} />
+              <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${isExtendedLocal ? 'bg-amber-500' : 'bg-rose-500'}`} />
               <span className="truncate">{t.lastDate}</span>
             </div>
-            {job.isExtended && (
+            {isExtendedLocal && (
               <span className="text-[10px] font-extrabold text-amber-700 dark:text-amber-300 bg-amber-500/20 px-1.5 py-0.5 rounded shrink-0 leading-none">
                 {t.extendedBadge}
               </span>
             )}
           </div>
           <div className="text-sm sm:text-[15px] font-bold text-foreground tracking-tight truncate">
-            {job.lastDate || t.notSpecified}
+            {displayLastDate}
           </div>
         </div>
       </div>

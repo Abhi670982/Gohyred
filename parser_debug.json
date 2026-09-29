@@ -1,0 +1,270 @@
+﻿{
+  "apply_url": "https://sbi.bank.in/web/careers/current-openings",
+  "notification_url": "#",
+  "official_url": null,
+  "vacancy_table": [],
+  "category_table": [],
+  "extra_tables": [
+    {
+      "title": "Details Table 2",
+      "data": [
+        [
+          "Post",
+          "SC",
+          "ST",
+          "OBC",
+          "EWS",
+          "UR",
+          "Total"
+        ],
+        [
+          "Zonal Head (Retail)",
+          "0",
+          "0",
+          "1",
+          "0",
+          "0",
+          "1"
+        ],
+        [
+          "Regional Head (RH)",
+          "1",
+          "1",
+          "1",
+          "0",
+          "2",
+          "5"
+        ],
+        [
+          "Relationship ManagerΓÇôTeam Lead",
+          "3",
+          "3",
+          "3",
+          "2",
+          "13",
+          "24"
+        ],
+        [
+          "Investment Specialist (IS)",
+          "3",
+          "1",
+          "2",
+          "0",
+          "3",
+          "9"
+        ],
+        [
+          "Investment Officer (IO)",
+          "0",
+          "1",
+          "1",
+          "0",
+          "2",
+          "4"
+        ],
+        [
+          "VP Wealth",
+          "18",
+          "19",
+          "39",
+          "2",
+          "13",
+          "91"
+        ],
+        [
+          "AVP Wealth",
+          "14",
+          "5",
+          "18",
+          "7",
+          "29",
+          "73"
+        ],
+        [
+          "Total",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "207"
+        ]
+      ]
+    },
+    {
+      "title": "Details Table 3",
+      "data": [
+        [
+          "Post",
+          "Suggested Place of Posting"
+        ],
+        [
+          "Zonal Head (Retail)",
+          "East Zone (Kolkata)"
+        ],
+        [
+          "Regional Head (RH)",
+          "Bengaluru, Bhopal, Hyderabad, Guwahati, Patna"
+        ],
+        [
+          "Relationship ManagerΓÇôTeam Lead",
+          "Centres within the applied/opted Circle"
+        ],
+        [
+          "Investment Specialist (IS)",
+          "Centres within the applied/opted Circle"
+        ],
+        [
+          "Investment Officer (IO)",
+          "Centres within the applied/opted Circle"
+        ],
+        [
+          "VP Wealth",
+          "Centres within the applied/opted Circle"
+        ],
+        [
+          "AVP Wealth",
+          "Centres within the applied/opted Circle"
+        ]
+      ]
+    },
+    {
+      "title": "Details Table 5",
+      "data": [
+        [
+          "Post",
+          "Educational Qualification (Mandatory)",
+          "Post-Qualification Experience (Mandatory)"
+        ],
+        [
+          "Zonal Head (Retail)",
+          "Graduate from a Government-recognized University/Institution (MBA in Banking/Finance/Marketing and CFP/CFA/NISM certifications preferred)",
+          "Minimum 15 years in managing sales in Wealth Management/Retail Banking/AMCs, including at least 5 years leading a large team of Relationship Managers and Team Leads"
+        ],
+        [
+          "Regional Head (RH)",
+          "Graduate (MBA and CFP/CFA/NISM certifications preferred)",
+          "Minimum 12+ years in relationship management, preferably in wealth management with leading banks/wealth firms/AMCs, including 5+ years leading a large team"
+        ],
+        [
+          "Relationship ManagerΓÇôTeam Lead",
+          "Graduate (MBA and CFP/CFA/NISM certifications preferred)",
+          "Minimum 8 years in relationship management, preferably in wealth management; experience as a Team Lead preferred"
+        ],
+        [
+          "Investment Specialist (IS)",
+          "PG Degree/Diploma in Finance, Accountancy, Business Management, Commerce, Economics, Capital Markets, Banking, Insurance, or Actuarial Science, or CA/CFA",
+          "Minimum 6 years of post-qualification experience as an investment advisor/counsellor/officer/product-team member in Wealth Management Firms/AMCs"
+        ],
+        [
+          "Investment Officer (IO)",
+          "PG Degree/Diploma as above, or CA/CFA",
+          "Minimum 4 years of post-qualification experience as above"
+        ],
+        [
+          "VP Wealth",
+          "Graduate (MBA and NISM V-A/XXI-A/CFP/CFA preferred)",
+          "Essential: 6 years in sales & marketing with leading banks/wealth firms/AMCs. Preferred: minimum 6 years as a Relationship Manager or similar role in wealth management"
+        ],
+        [
+          "AVP Wealth",
+          "Graduate (PG in finance/marketing/banking preferred; NISM V-A/XXI-A/CFP/CFA preferred)",
+          "3 years in sales & marketing with leading banks/wealth firms/AMCs, or 4 years as an SBI Wealth CRE. Preferred: minimum 3 years as a Relationship Manager or similar role in wealth management"
+        ]
+      ]
+    },
+    {
+      "title": "Details Table 6",
+      "data": [
+        [
+          "Post",
+          "Minimum Age",
+          "Maximum Age"
+        ],
+        [
+          "Zonal Head (Retail)",
+          "35",
+          "50"
+        ],
+        [
+          "Regional Head (RH)",
+          "35",
+          "50"
+        ],
+        [
+          "Relationship ManagerΓÇôTeam Lead",
+          "28",
+          "42"
+        ],
+        [
+          "Investment Specialist (IS)",
+          "28",
+          "42"
+        ],
+        [
+          "Investment Officer (IO)",
+          "28",
+          "40"
+        ],
+        [
+          "VP Wealth",
+          "26",
+          "42"
+        ],
+        [
+          "AVP Wealth",
+          "23",
+          "35"
+        ]
+      ]
+    },
+    {
+      "title": "Details Table 7",
+      "data": [
+        [
+          "Post",
+          "CTC Upper Range (Γé╣ in Lakhs)"
+        ],
+        [
+          "Zonal Head (Retail)",
+          "97.00"
+        ],
+        [
+          "Regional Head (RH)",
+          "66.40"
+        ],
+        [
+          "Relationship ManagerΓÇôTeam Lead",
+          "51.80"
+        ],
+        [
+          "Investment Specialist (IS)",
+          "44.50"
+        ],
+        [
+          "Investment Officer (IO)",
+          "27.10"
+        ],
+        [
+          "VP Wealth (SRM)",
+          "44.70"
+        ],
+        [
+          "AVP Wealth (RM)",
+          "30.20"
+        ]
+      ]
+    }
+  ],
+  "fee": null,
+  "eligibility": null,
+  "dates": [
+    "Last Date to Apply : 05-10-2026",
+    "Last date for online registration and fee payment : 25-09-2026",
+    "Extended Last Date┬áfor Online Application : 05-10-2026"
+  ],
+  "short_info": "",
+  "admit_card_url": "https://www.freejobalert.com/admit-card/",
+  "result_url": "https://www.freejobalert.com/cutoff-marks/",
+  "syllabus_url": "https://www.freejobalert.com/syllabus/"
+}

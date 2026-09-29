@@ -181,7 +181,20 @@ export async function GET(req: NextRequest) {
 
     // ── Single job detail (no caching needed) ──────────────────────────
     if (id) {
-      const job = await tracker.time("jobs_findUnique", () => prisma.job.findUnique({ where: { id } }), true);
+      const job = await tracker.time("jobs_findUnique", () => prisma.job.findUnique({ 
+        where: { id },
+        select: {
+          id: true, title: true, company: true, companyLogo: true, companyColor: true,
+          location: true, locationType: true, salary: true, salaryMin: true, salaryMax: true,
+          experience: true, experienceLevel: true, type: true, skills: true, matchScore: true,
+          matchedSkill: true, postedAt: true, postedAtDate: true, description: true,
+          requirements: true, responsibilities: true, benefits: true, applicants: true,
+          featured: true, category: true, source: true, applyUrl: true, sourceId: true,
+          sourceUrl: true, city: true, country: true, isRemote: true, jobType: true,
+          salaryCurrency: true, salaryPeriod: true, expiresAt: true, fetchedAt: true,
+          dedupeHash: true, isActive: true, createdAt: true, updatedAt: true
+        }
+      }), true);
       const { isJobActive } = await import("@/lib/job-freshness");
       if (!job || !isJobActive(job)) {
         return tracker.applyHeaders(NextResponse.json({ success: false, error: "Job not found" }, { status: 404 }));
