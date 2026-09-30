@@ -214,25 +214,28 @@ model Job {
   @@index([sourceCategory, isActive])
   @@index([isActive, postedAtDate(sort: Desc)])
   @@index([isActive, expiresAt])
-  @@index([title])
   @@index([company])
   @@index([location])
   @@index([category])
   @@index([title, company])
   @@index([createdAt(sort: Desc)])
   @@index([postedAtDate(sort: Desc)])
-  @@index([skills])
+  // skills is a text[] queried exclusively with containment (`&&` / hasSome).
+  // A btree cannot serve those, so this is a GIN index (see migration
+  // 20260926080100_jobs_skills_gin_idx and the 2026-09-29 storage audit).
+  @@index([skills], type: Gin, map: "jobs_skills_gin_idx")
   @@index([city, country])
   @@index([postedAtDate(sort: Desc), isActive, source])
   @@index([source, isActive, sourceCategory, postedAtDate(sort: Desc)])
-  @@index([matchedSkill, postedAtDate(sort: Desc)])
   @@index([fingerprint])
   @@index([sourceId])
   @@index([source, sourceJobKey])
   @@index([canonicalUrlKey])
   @@index([department, isActive, createdAt(sort: Desc)])
   @@index([isActive, sourceCategory, postedAtDate(sort: Desc)])
-  @@index([normalizedCompany])
+  // jobs_normalizedCompany_idx was a strict 1-column prefix duplicate of this
+  // index (23 scans, 0.17 MB) and was dropped in
+  // 20260926080000_drop_redundant_jobs_indexes.
   @@index([normalizedCompany, isActive])
   @@map("jobs")
 }
@@ -1265,7 +1268,9 @@ model Startup {
   @@index([area])
   @@index([sector])
   @@index([fundingStage])
-  @@index([slug])
+  // `slug` is already UNIQUE (startups_slug_key), so a second plain btree on the
+  // same column was pure duplication; dropped in
+  // 20260926080000_drop_redundant_jobs_indexes.
   savedStartups        SavedStartup[]
   locations            StartupLocation[]
   locationEnrichment   StartupLocationEnrichment?

@@ -88,6 +88,19 @@ export const RECONCILE_SELECT = {
   isActive: true,
 } satisfies Prisma.JobSelect;
 
+/**
+ * Exact row shape the reconciliation query returns. Closure planning reads
+ * nothing else, so a narrower type here keeps the raw query honest (the
+ * previous `ExistingJobRow` cast claimed columns the query never selected).
+ * `ExistingJobRow` is structurally assignable to this, so existing callers and
+ * fixtures keep working.
+ */
+export interface BoardReconcileRow {
+  id: string;
+  sourceId: string | null;
+  isActive: boolean;
+}
+
 export interface BatchPlan {
   toCreate: BoardJobWrite[];
   toUpdate: Array<{ id: string; write: BoardJobWrite; rewriteIdentity?: boolean }>;
@@ -266,7 +279,7 @@ export function planBatchPersist(existingRows: ExistingJobRow[], writes: BoardJo
  * (Caller must only invoke this for FULL_SUCCESS / verified-EMPTY outcomes.)
  */
 export function planBoardClosures(
-  boardRows: ExistingJobRow[],
+  boardRows: BoardReconcileRow[],
   seenSourceIds: ReadonlySet<string>
 ): string[] {
   const ids: string[] = [];
@@ -315,6 +328,25 @@ export function buildReconciliationWhere(
     source: "careers",
     sourceId: { startsWith: boardSourceIdPrefix(provider, boardId) },
   };
+}
+
+/**
+ * Exclusive upper bound for a `LIKE 'prefix%'` range over `sourceId`.
+ *
+ * Increments the last code unit of the prefix so that
+ * `sourceId >= prefix AND sourceId < upper` selects exactly the same rows as
+ * `sourceId LIKE 'prefix%'`. If the last code unit is the maximum one it is
+ * dropped and the carry propagates to the previous unit; a prefix of only
+ * max-code-units yields the maximum code point, which is already exclusive.
+ */
+export function prefixExclusiveUpperBound(prefix: string): string {
+  for (let i = prefix.length - 1; i >= 0; i--) {
+    const code = prefix.charCodeAt(i);
+    if (code < 0xffff) {
+      return prefix.slice(0, i) + String.fromCharCode(code + 1);
+    }
+  }
+  return String.fromCharCode(0xffff);
 }
 
 /** Collects the distinct identity values a batch lookup must probe. */
@@ -396,19 +428,35 @@ function chunkIn(values: string[], size: number): string[][] {
  * Board-scoped rows for reconciliation (sourceId prefix — index-backed).
  * Selects ONLY { id, sourceId, isActive }: closure planning (planBoardClosures)
  * reads nothing else, so no content/description is ever transferred here.
- * Row count is bounded by the board's own rows (never a full-table scan); the
- * transferred payload is ~3 tiny columns regardless of board history size.
+ *
+ * EGRESS/LATENCY GUARD (2026-09-29 audit, finding RC-6): this used to be a
+ * Prisma `findMany` with `sourceId: { startsWith }`, which compiles to
+ * `"sourceId" LIKE ($1 || $2)`. A *concatenated* parameter is opaque to the
+ * planner, so the btree on `sourceId` could not be range-seeked and every call
+ * degraded to a sequential scan: 182 executions in the 91-day
+ * pg_stat_statements window at a 1,378 ms mean (250.9 s total, the 2nd most
+ * expensive statement class in the window).
+ *
+ * An explicit `>= prefix AND < upper` range with two *bound* parameters is
+ * index-seekable, so the same rows come back from an Index Scan on
+ * `jobs_sourceId_idx` (verified with EXPLAIN, plain — no ANALYZE). The row set
+ * is still complete: closure planning must see every row of the board, so this
+ * deliberately does NOT add a LIMIT (truncating it would silently skip
+ * closures).
  */
 export async function fetchBoardRowsForReconciliation(
-  board: Pick<CareerBoardRow, "provider" | "boardId">,
-  chunkSize: number = BOARD_WRITE_CHUNK
-): Promise<ExistingJobRow[]> {
-  const found = await prisma.job.findMany({
-    where: buildReconciliationWhere(board.provider, board.boardId),
-    select: RECONCILE_SELECT,
-  });
-  void chunkSize;
-  return found as ExistingJobRow[];
+  board: Pick<CareerBoardRow, "provider" | "boardId">
+): Promise<BoardReconcileRow[]> {
+  const prefix = boardSourceIdPrefix(board.provider, board.boardId);
+  const upper = prefixExclusiveUpperBound(prefix);
+  const rows = await prisma.$queryRaw<BoardReconcileRow[]>`
+    SELECT "id", "sourceId", "isActive"
+    FROM "jobs"
+    WHERE "source" = 'careers'
+      AND "sourceId" >= ${prefix}
+      AND "sourceId" < ${upper}
+  `;
+  return rows;
 }
 
 function experienceString(level: string | null): string {
