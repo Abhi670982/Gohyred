@@ -65,6 +65,7 @@ export async function GET(req: NextRequest) {
         nextCursor: page.nextCursor,
         total: page.total,
         categoryCounts: page.categoryCounts,
+        hiringDataQuality: page.hiringDataQuality,
         pageSize: Math.min(MAX_PAGE_SIZE, Math.max(1, pageSize)),
       },
     });

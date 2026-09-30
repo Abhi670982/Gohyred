@@ -46,9 +46,13 @@ function getPrismaClient(): PrismaClient {
   }
 
   try {
+    const isSupabase = connectionString.includes("supabase.com") || connectionString.includes("pooler");
     const pool = new Pool({
       connectionString,
       max: 10,
+      ssl: isSupabase ? { rejectUnauthorized: false } : undefined,
+      connectionTimeoutMillis: 15000,
+      idleTimeoutMillis: 30000,
     });
     const adapter = new PrismaPg(pool);
     const client = new PrismaClient({ adapter });
