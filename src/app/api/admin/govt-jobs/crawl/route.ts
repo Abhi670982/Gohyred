@@ -6,8 +6,8 @@ import { getRedisClient } from '@/lib/redis';
 import { extractGovtJobDates, parseGovtDate, isGovtJobExpired } from '@/lib/govt-jobs-utils';
 import { invalidateGovtJobsCache } from '@/lib/govt-jobs-cache';
 
-const supabaseUrl = process.env.NEXT_PUBLIC_GOV_SUPABASE_URL || '';
-const supabaseServiceKey = process.env.GOV_SUPABASE_SERVICE_ROLE_KEY || '';
+const supabaseUrl = process.env.NEXT_PUBLIC_GOV_SUPABASE_URL || 'https://dummy.supabase.co';
+const supabaseServiceKey = process.env.GOV_SUPABASE_SERVICE_ROLE_KEY || 'dummy';
 
 const supabaseAdmin = createClient(supabaseUrl, supabaseServiceKey);
 
