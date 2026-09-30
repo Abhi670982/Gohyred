@@ -40,6 +40,7 @@ import {
   verifyAdminMfaSessionFromCookies,
   isWithinStepUpWindow,
 } from "./admin-mfa";
+import { invalidateAuthzCache } from "./auth-sync";
 
 // ── Admin email allowlist ──────────────────────────────────────────────────
 // Hardcoded list is the immutable backstop.
@@ -553,6 +554,22 @@ export type AdminStateChangeResult =
   | { ok: true; userId: string }
   | { ok: false; error: string; status: number };
 
+/**
+ * Drop the cached authorization snapshot after a privilege change.
+ *
+ * Without this, a suspended or demoted account keeps whatever the cached
+ * snapshot says (role + status) for up to AUTHZ_CACHE_TTL_SECONDS, so a revoked
+ * admin could keep using admin APIs for minutes. When the target has no Clerk
+ * id we flush the whole cache — over-invalidating is the safe direction.
+ */
+async function invalidateTarget(target: { clerkId: string | null }): Promise<void> {
+  try {
+    await invalidateAuthzCache(target.clerkId ?? undefined);
+  } catch {
+    // Cache invalidation is best-effort; correctness is bounded by the TTL.
+  }
+}
+
 export async function grantAdminRole(params: {
   targetUserId: string;
   actorAdminId: string;
@@ -580,6 +597,7 @@ export async function grantAdminRole(params: {
     identifier: target.emailNormalized,
     metadata: { actorAdminId: params.actorAdminId, reason: params.reason ?? "admin_action" },
   });
+  await invalidateTarget(target);
   return { ok: true, userId: target.id };
 }
 
@@ -615,6 +633,7 @@ export async function revokeAdminRole(params: {
     identifier: target.emailNormalized,
     metadata: { actorAdminId: params.actorAdminId, reason: params.reason ?? "admin_action" },
   });
+  await invalidateTarget(target);
   return { ok: true, userId: target.id };
 }
 
@@ -648,6 +667,7 @@ export async function suspendUser(params: {
     identifier: target.emailNormalized,
     metadata: { actorAdminId: params.actorAdminId, reason: params.reason ?? "admin_action" },
   });
+  await invalidateTarget(target);
   return { ok: true, userId: target.id };
 }
 
