@@ -18,6 +18,8 @@
     "enrich:startup-locations": "npx tsx scripts/startup-radar/backfill-startup-locations.ts",
     "enrich:startup-locations:dry-run": "npx tsx scripts/startup-radar/backfill-startup-locations.ts --dry-run --limit 10",
     "enrich:startup-locations:write": "npx tsx scripts/startup-radar/backfill-startup-locations.ts --write --batch 40 --concurrency 4",
+    "enrich:hiring-ncr-locations": "npx tsx scripts/startup-radar/enrich-hiring-ncr-locations.ts",
+    "enrich:hiring-ncr-locations:write": "npx tsx scripts/startup-radar/enrich-hiring-ncr-locations.ts --write --limit 20",
     "postinstall": "prisma generate",
     "jobspy:setup": "node scripts/crawler/setup-jobspy-env.mjs",
     "jobspy:setup:force": "node scripts/crawler/setup-jobspy-env.mjs --force",
