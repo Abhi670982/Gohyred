@@ -12,7 +12,7 @@ export async function POST(req: NextRequest) {
     if (errorResponse) return errorResponse;
 
     // Rate limit: 10 checkout sessions per 15 minutes per user
-    const rateLimitError = checkRateLimit(req, { limit: 10, windowMs: 15 * 60 * 1000, identifier: user.id });
+    const rateLimitError = await checkRateLimit(req, { limit: 10, windowMs: 15 * 60 * 1000, identifier: user.id });
     if (rateLimitError) return rateLimitError;
 
     let body;

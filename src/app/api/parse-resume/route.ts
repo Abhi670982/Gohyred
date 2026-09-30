@@ -22,7 +22,7 @@ export async function POST(req: NextRequest) {
     userId = authUser.id;
 
     // Rate limit: 10 parsing requests per 15 minutes per user
-    const rateLimitError = checkRateLimit(req, { limit: 10, windowMs: 15 * 60 * 1000, identifier: userId });
+    const rateLimitError = await checkRateLimit(req, { limit: 10, windowMs: 15 * 60 * 1000, identifier: userId });
     if (rateLimitError) return rateLimitError;
 
     // Check AI usage limits and resolve AI provider/key for resume-review feature

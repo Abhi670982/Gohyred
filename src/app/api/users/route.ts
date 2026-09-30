@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse, after } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { requireAuthUser, safeErrorResponse } from "@/lib/security";
+import { requireAuthUser, safeErrorResponse } from "@/lib/security/require-auth";
+import { assertTrustedOrigin } from "@/lib/security/origin";
+import { inspectClientEmailMutation } from "@/lib/security/identity";
+import { invalidateAuthzCache } from "@/lib/auth-sync";
 import { sendWelcomeEmail } from "@/lib/notifications/email-sender";
 
 export const dynamic = "force-dynamic";
@@ -59,12 +62,27 @@ export async function GET() {
 
 export async function PUT(req: NextRequest) {
   try {
+    const csrf = assertTrustedOrigin(req);
+    if (csrf) return csrf;
+
     const { user: mongoUser, errorResponse } = await requireAuthUser();
     if (errorResponse) return errorResponse;
 
     const body = await req.json();
-    const { fullName, email, profileImage } = body;
-    
+    const { fullName, profileImage } = body;
+
+    // `email` is a server-managed mirror of the identity provider. Accepting it
+    // here previously let any authenticated user rewrite the value that admin
+    // authorization matched against (privilege escalation). Email changes now
+    // require the verified flow in /api/security/email-change/*.
+    const emailMutation = inspectClientEmailMutation(body);
+    if (emailMutation.present) {
+      return NextResponse.json(
+        { success: false, error: emailMutation.message, code: "EMAIL_CHANGE_NOT_ALLOWED" },
+        { status: 400 }
+      );
+    }
+
     const updateData: any = {};
     if (fullName !== undefined) {
       const trimmedName = String(fullName).trim().replace(/\s+/g, ' ');
@@ -76,22 +94,19 @@ export async function PUT(req: NextRequest) {
       }
       updateData.fullName = trimmedName;
     }
-    if (email !== undefined) {
-      const trimmedEmail = String(email).trim();
-      if (trimmedEmail.length > 254) {
-        return NextResponse.json(
-          { success: false, error: 'Email address cannot exceed 254 characters' },
-          { status: 400 }
-        );
-      }
-      updateData.email = trimmedEmail;
-    }
     if (profileImage !== undefined) updateData.profileImage = profileImage;
+
+    if (Object.keys(updateData).length === 0) {
+      return NextResponse.json({ success: true, user: mapUser(mongoUser) });
+    }
 
     const updatedPgUser = await prisma.user.update({
       where: { id: mongoUser.id },
       data: updateData
     });
+
+    // Reflect a name change in the authorization snapshot immediately.
+    await invalidateAuthzCache(mongoUser.clerkId);
 
     return NextResponse.json({
       success: true,
