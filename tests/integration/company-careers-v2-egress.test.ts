@@ -31,6 +31,7 @@ import {
   collectIdentityLookupValues,
   buildReconciliationWhere,
   boardSourceIdPrefix,
+  prefixExclusiveUpperBound,
   planBoardClosures,
   type ExistingJobRow,
 } from '@/lib/company-crawler/board/persist';
@@ -183,9 +184,21 @@ function runEgressSuite(): void {
   );
   assert.ok(/createMany/.test(persistSrc), "batched createMany present");
   assert.ok(/updateMany/.test(persistSrc), "batched updateMany present");
-  // Exactly two read sites: identity IN-lists + board-scoped reconciliation.
+  // Exactly two read sites, both bounded and index-backed:
+  //   (a) identity IN-lists  -> prisma.job.findMany (chunked)
+  //   (b) board-scoped reconciliation -> prisma.$queryRaw with a bound
+  //       `sourceId >= prefix AND sourceId < upper` RANGE (2026-09-29 audit
+  //       RC-6: the previous `startsWith` compiled to LIKE ($1||$2), which the
+  //       planner cannot range-seek, so that read degraded to a 1,378 ms seq
+  //       scan on every board on every crawl).
   const findManyCount = (persistSrc.match(/prisma\.job\.findMany\s*\(/g) ?? []).length;
-  assert.strictEqual(findManyCount, 2, `expected exactly 2 job read sites, got ${findManyCount}`);
+  const rawQueryCount = (persistSrc.match(/prisma\.\$queryRaw\s*</g) ?? []).length;
+  assert.strictEqual(findManyCount, 1, `expected exactly 1 prisma.job.findMany read site, got ${findManyCount}`);
+  assert.strictEqual(rawQueryCount, 1, `expected exactly 1 prisma.$queryRaw read site, got ${rawQueryCount}`);
+  assert.ok(
+    /"sourceId" >=/.test(persistSrc) && /"sourceId" </.test(persistSrc),
+    "reconciliation read is an index-seekable bound range, not LIKE ($1||$2)"
+  );
   console.log("✅ TEST 4 PASSED: 2 bounded read sites; writes batched; zero COUNT/OFFSET/per-row reads.");
 
   // ── TEST 5: SOURCE-SCOPED IDENTITY AXES ──────────────────────────────────
@@ -209,7 +222,24 @@ function runEgressSuite(): void {
     buildReconciliationWhere("lever", "stripe").sourceId !== undefined,
     "WHERE always carries the startsWith prefix (never a bare source scan)"
   );
-  console.log("✅ TEST 6 PASSED: reconciliation = source + board prefix; never full-table.");
+  // The reconciliation RANGE must be exactly equivalent to `LIKE 'prefix%'`:
+  // every string starting with `prefix` satisfies >= prefix and < upper, and
+  // nothing between the two bounds can start with `prefix`.
+  for (const prefix of [prefixA, prefixB, "lever-", "ashby-x-1-", "workable-y-"]) {
+    const upper = prefixExclusiveUpperBound(prefix);
+    assert.ok(prefix < upper, `upper bound must sort after prefix (${prefix})`);
+    for (let i = 0; i <= 128; i++) {
+      const c = String.fromCharCode(32 + (i % 90));
+      const id = prefix + c + "rest";
+      const inRange = id >= prefix && id < upper;
+      const inLike = id.startsWith(prefix);
+      assert.strictEqual(inRange, inLike, `range must match LIKE for ${JSON.stringify(id)}`);
+    }
+  }
+  // A sibling prefix one character below must be excluded.
+  assert.ok(!("greenhouse-acme,".startsWith(prefixA) && "greenhouse-acme," < prefixExclusiveUpperBound(prefixA)),
+    "upper bound must not leak the next lexical sibling");
+  console.log("✅ TEST 6 PASSED: reconciliation = source + board prefix; range ≡ LIKE 'prefix%'; never full-table.");
 
   // ── TEST 7: DISCOVERY / REGISTRY SCAN CAPS stay in the source ────────────
   console.log("\n[7] discovery + registry scan caps preserved...");

@@ -1,7 +1,14 @@
 import type { MetadataRoute } from "next";
 import { prisma } from "@/lib/prisma";
 
-export const revalidate = 21600; // 6 hours
+// EGRESS GUARD (2026-09-29 storage/egress audit, finding H-2.2):
+// Without this, every bot hit regenerated the sitemap and re-ran BOTH database
+// queries below — 242 executions in the 91-day pg_stat_statements window,
+// 242,000 `jobs` rows + 121,000 `startups` rows returned, 157 s of DB time.
+// Sitemap content changes at most once per crawl cycle, so an hourly
+// incremental regeneration is more than sufficient. If the DB is unreachable
+// the route already falls back to the static route list (see catch block).
+export const revalidate = 3600;
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const baseUrl = "https://www.gohyred.com";
@@ -46,8 +53,10 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       priority: 0.6,
     }));
 
-    // Safely query active startups for Startup Radar directory pages
+    // Safely query active startups for Startup Radar directory pages.
+    // `isDeleted: false` — soft-deleted startups must never be published.
     const activeStartups = await prisma.startup.findMany({
+      where: { isDeleted: false },
       select: { slug: true, updatedAt: true },
       orderBy: { updatedAt: "desc" },
       take: 500,

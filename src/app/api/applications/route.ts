@@ -85,8 +85,12 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Verify Job exists in PostgreSQL
-    const jobExists = await prisma.job.findUnique({ where: { id: jobId } });
+    // Verify Job exists in PostgreSQL. Only existence is needed here, so this
+    // is a PK-only projection instead of a full-row (TOAST-detoasting) read.
+    const jobExists = await prisma.job.findUnique({
+      where: { id: jobId },
+      select: { id: true },
+    });
     if (!jobExists) {
       return NextResponse.json(
         { success: false, error: "Job not found" },
