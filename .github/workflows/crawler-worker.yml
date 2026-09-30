@@ -56,14 +56,32 @@ jobs:
           npx prisma generate
 
       - name: Prepare JobSpy python venv
+        # The scraper is published as `python-jobspy`; the `jobspy` distribution
+        # on PyPI is an unrelated Redis job scheduler and yields
+        # "No module named 'jobspy'". The previous unpinned
+        # `pip install jobspy pandas` fallback therefore never worked, and also
+        # resolved pandas 3.x, which python-jobspy does not support
+        # (pandas<3.0.0, and numpy==1.26.3 has no wheels for CPython 3.13+).
+        # Pinned manifest + a verified import: fail fast and loudly.
         run: |
-          python3 -m venv .venv-jobspy
-          .venv-jobspy/bin/pip install --quiet --upgrade pip
-          if [ -f scripts/jobspy_requirements.txt ]; then
-            .venv-jobspy/bin/pip install --quiet -r scripts/jobspy_requirements.txt
-          else
-            .venv-jobspy/bin/pip install --quiet jobspy pandas
-          fi
+          node scripts/crawler/setup-jobspy-env.mjs --no-browser
+          node scripts/crawler/setup-jobspy-env.mjs --check
+
+      - name: Install Playwright browsers (Python venv + Node)
+        # TWO Playwright runtimes share this runner and each needs its OWN
+        # browser build:
+        #   1. Python Playwright (venv)  → Glassdoor scraper inside JobSpy.
+        #      --with-deps also installs the apt-level system libraries.
+        #   2. Node playwright-core (npm "playwright") → the playwright
+        #      pipeline (src/lib/playwright-crawler). chromium.launch() with
+        #      no executablePath resolves the browser revision pinned by the
+        #      Node package's browsers.json — a DIFFERENT revision directory
+        #      than Python's. Without this step the pipeline fails on every
+        #      scheduled run with "Executable doesn't exist", while working
+        #      on dev machines that happen to have the Node revision cached.
+        run: |
+          .venv-jobspy/bin/python -m playwright install --with-deps chromium
+          npx playwright install chromium
 
       - name: Run Unified Crawler Orchestrator
         env:
@@ -85,7 +103,7 @@ jobs:
           # Company Careers runs the V2 ATS/board crawler (DISCOVERY_BOARD_MODE).
           # Explicit for the GH Actions runtime; V2 is also the default when unset.
           CAREERS_BOARD_CRAWLER_ENABLED: "true"
-          JOBSPY_PYTHON: ${{ github.workspace }}/.venv-jobspy/bin/python3
+          JOBSPY_PYTHON: ${{ github.workspace }}/.venv-jobspy/bin/python
         run: |
           PIPELINES_ARG="${{ github.event.inputs.pipelines }}"
           if [ -n "$PIPELINES_ARG" ]; then

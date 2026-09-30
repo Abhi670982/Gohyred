@@ -177,6 +177,14 @@ export async function GET(req: NextRequest) {
 
     const portalCursorParam = searchParams.get("cursor") || "";
 
+    // Start the portal-counts lookup NOW so its Redis round trip overlaps the
+    // entry GET below. Previously the hit paths awaited counts AFTER the entry
+    // lookup resolved — a third sequential ~60 ms RTT (remote Redis) on every
+    // cache hit. Awaiting this promise only at response-build time turns 3
+    // sequential RTTs into 2 overlapping ones. On a miss the promise resolves
+    // harmlessly; fetchPortalJobsFromDB() re-reads counts on its own.
+    const countsEntryPromise = getCachedPortalCounts();
+
     const cacheKey = buildPortalCacheKey({
       version: globalVersion, sourceVersion: portalsVersion,
       portal, keyword, location, jobType: jobTypeParam, experience: expParam,
@@ -193,9 +201,10 @@ export async function GET(req: NextRequest) {
         tracker.setCacheState("FRESH_HIT");
         console.log(`[portal-cache] key=${cacheKey.slice(0, 60)}.. hit=fresh portal=${portal} page=${page}`);
 
-        // Also serve cached portal counts if available
+        // Also serve cached portal counts if available (already in flight —
+        // started before the entry lookup so both Redis reads overlapped)
         const tCounts0 = performance.now();
-        const countsEntry = await getCachedPortalCounts();
+        const countsEntry = await countsEntryPromise;
         tracker.record("portal_counts_cache", performance.now() - tCounts0);
         const portalCounts = countsEntry?.portalCounts || buildDefaultPortalCounts();
 
@@ -255,7 +264,7 @@ export async function GET(req: NextRequest) {
       if (waited) {
         incMetric("hit");
         const tCounts0 = performance.now();
-        const countsEntry = await getCachedPortalCounts();
+        const countsEntry = await countsEntryPromise;
         tracker.record("portal_counts_cache", performance.now() - tCounts0);
         const portalCounts = countsEntry?.portalCounts || buildDefaultPortalCounts();
         const tResp0 = performance.now();
@@ -298,6 +307,7 @@ export async function GET(req: NextRequest) {
         allowedSources,
         tracker,
         parsedIntent,
+        countsPromise: countsEntryPromise,
       });
 
       // Cache the result
@@ -391,6 +401,12 @@ async function fetchPortalJobsFromDB(params: {
   allowedSources?: string[] | null;
   tracker?: JobsDiagnosticsTracker;
   parsedIntent?: ParsedQueryIntent;
+  /**
+   * Pre-started counts lookup. When provided, the counts Redis GET reuses
+   * this in-flight promise instead of issuing a second identical GET after
+   * the entry lookup has already resolved.
+   */
+  countsPromise?: Promise<PortalCountsEntry | null>;
 }): Promise<{
   data: any[];
   hasNext: boolean;
@@ -399,7 +415,7 @@ async function fetchPortalJobsFromDB(params: {
   totalPages: number;
   portalCounts?: Record<string, number>;
 }> {
-  const { portal, keyword, location, jobTypeParam, expParam, remoteParam, datePostedParam, skillsParam, page, limit, cursor: portalCursorParam, allowedSources, tracker, parsedIntent } = params;
+  const { portal, keyword, location, jobTypeParam, expParam, remoteParam, datePostedParam, skillsParam, page, limit, cursor: portalCursorParam, allowedSources, tracker, parsedIntent, countsPromise } = params;
 
   const DEDICATED_PORTALS = ["linkedin", "indeed", "internshala", "wellfound", "naukri", "foundit", "glassdoor"];
   const PORTAL_SOURCES = [...DEDICATED_PORTALS, "jooble", "adzuna", "himalayas", "ziprecruiter"];
@@ -668,7 +684,9 @@ async function fetchPortalJobsFromDB(params: {
 
   const portalCountsPromise = (async (): Promise<Record<string, number>> => {
     const t0 = performance.now();
-    const countsEntry = await getCachedPortalCounts();
+    // Reuse the caller's pre-started lookup when available (one counts GET
+    // per request across hit and miss paths); otherwise fetch counts now.
+    const countsEntry = countsPromise ? await countsPromise : await getCachedPortalCounts();
     if (countsEntry) {
       portalCountsDurationMs = performance.now() - t0;
       portalCountsFromCache = true;

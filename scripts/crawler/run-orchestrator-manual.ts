@@ -35,13 +35,13 @@ async function main() {
     process.exit(1);
   }
 
-  const { prisma } = await import("../lib/prisma");
+  const { prisma } = await import("@/lib/prisma");
   const {
     acquireOrchestratorRun,
     executeOrchestratedRun,
     ORCHESTRATOR_MANUAL_TRIGGER,
-  } = await import("../lib/crawler-orchestrator/run");
-  const { istDayKey } = await import("../lib/crawler-orchestrator/profiles");
+  } = await import("@/lib/crawler-orchestrator/run");
+  const { istDayKey } = await import("@/lib/crawler-orchestrator/profiles");
 
   const keyword = getArg("keyword", "");
   const location = getArg("location", "");

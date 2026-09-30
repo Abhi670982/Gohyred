@@ -6,8 +6,9 @@ import {
   verifyAdminMfaSessionFromCookies,
   MfaConfigurationError,
 } from "@/lib/admin-mfa";
-import { checkRateLimit } from "@/lib/rate-limit";
-import { safeErrorResponse } from "@/lib/security";
+import { consumeRateLimit, rateLimitResponse, rule } from "@/lib/security/rate-limit";
+import { hashIdentifier } from "@/lib/security/email";
+import { safeErrorResponse } from "@/lib/security/require-auth";
 
 export const dynamic = "force-dynamic";
 
@@ -41,12 +42,13 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const limited = checkRateLimit(req, {
-      limit: 5,
-      windowMs: 10 * 60 * 1000,
-      identifier: `mfa-setup:${admin.id}`,
+    const limited = await consumeRateLimit({
+      bucket: "admin-mfa-setup",
+      rule: rule("adminMfaSetup"),
+      identifier: `id:${hashIdentifier(admin.id)}`,
+      req,
     });
-    if (limited) return limited;
+    if (!limited.allowed) return rateLimitResponse(limited);
 
     // Re-enrollment guard: an already-ACTIVE admin may rotate their secret
     // ONLY with a valid elevation session.  Otherwise an attacker holding a

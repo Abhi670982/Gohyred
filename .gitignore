@@ -74,6 +74,11 @@ temp/
 .venv-jobspy/
 .venv/
 
+# python bytecode (importing scripts/crawler/jobspy_crawler.py from tests
+# writes these next to the source)
+__pycache__/
+*.py[cod]
+
 # local debug artifacts (dev server logs, test screenshots/config)
 scripts/*.log
 /v2-zoom.png

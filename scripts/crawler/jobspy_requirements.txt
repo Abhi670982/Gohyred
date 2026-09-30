@@ -1,0 +1,36 @@
+# JobSpy crawler — pinned Python dependencies
+#
+# Install with the deterministic helper (creates .venv-jobspy and installs this
+# file):
+#
+#     npm run jobspy:setup
+#
+# Everything here is an EXACT pin on purpose. The previous setup path ran
+# `pip install jobspy pandas` as a fallback, which was wrong twice over:
+#
+#   * `jobspy` on PyPI is "Use Redis as a job input/output coordinator" — a job
+#     SCHEDULER, not the job scraper. The scraper is published as
+#     `python-jobspy`. Installing `jobspy` yields
+#     `ModuleNotFoundError: No module named 'jobspy'` and the worker dies on
+#     its first import.
+#   * Unpinned `pandas` resolved to 3.x, while python-jobspy requires
+#     `pandas<3.0.0` (it pins `numpy==1.26.3`, which has no wheels for
+#     CPython 3.13+). Interpreter range: Python 3.10-3.12.
+
+# ── The scraper ────────────────────────────────────────────────────────────
+# Provides `from jobspy import scrape_jobs`. Site support comes from
+# jobspy.typedefs.Site: indeed, linkedin, zip_recruiter, glassdoor, google,
+# bayt, naukri, bdjobs.
+python-jobspy==1.1.82
+
+# ── DataFrame serialization ─────────────────────────────────────────────────
+# MUST stay <3.0.0: python-jobspy 1.1.82 declares `pandas<3.0.0,>=2.1.0`.
+pandas==2.3.3
+
+# ── Glassdoor browser scraper (scripts/crawler/jobspy_crawler.py) ───────────
+# Glassdoor 403-blocks plain HTTP clients, so the worker drives a real
+# Chromium via Playwright with playwright-stealth evasions. Requires a
+# one-time `playwright install chromium` (the setup helper runs it; the
+# GitHub Actions runner uses `npx playwright install --with-deps chromium`).
+playwright==1.56.0
+playwright-stealth==2.0.0

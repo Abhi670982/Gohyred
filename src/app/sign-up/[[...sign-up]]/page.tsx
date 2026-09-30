@@ -19,6 +19,13 @@ import {
 } from '@/lib/auth-validation';
 import { GohyredLogo } from '@/components/ui/gohyred-logo';
 import { AuthIllustration } from '@/components/auth-illustration';
+import TurnstileChallenge from '@/components/security/turnstile-challenge';
+import {
+  getAuthSecurityConfig,
+  requestSignupPermit,
+  requestEmailDispatchPermit,
+  reportAuthEvent,
+} from '@/lib/security/client-gates';
 
 const perks = [
   'Access aggregated job opportunities',
@@ -89,7 +96,7 @@ export default function CustomSignUpPage() {
   const reqSpecial = /[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?]/.test(password);
   const isPasswordValid = reqMinLen && reqUpper && reqLower && reqNum && reqSpecial;
 
-  // Resend cooldown timer
+  // Resend cooldown timer (display only; the budget is enforced server-side)
   useEffect(() => {
     if (resendCooldown <= 0) return;
     const interval = setInterval(() => {
@@ -97,6 +104,21 @@ export default function CustomSignUpPage() {
     }, 1000);
     return () => clearInterval(interval);
   }, [resendCooldown]);
+
+  // Server-verified human challenge (Cloudflare Turnstile). The widget is only
+  // rendered when the server reports it is configured, so the UI never implies
+  // a verification that did not happen.
+  const [captchaRequired, setCaptchaRequired] = useState(false);
+  const [captchaToken, setCaptchaToken] = useState('');
+  const [captchaSiteKey, setCaptchaSiteKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    void getAuthSecurityConfig().then((config) => {
+      if (!config) return;
+      setCaptchaSiteKey(config.siteKey ?? null);
+      setCaptchaRequired(config.requiresCaptcha.signup);
+    });
+  }, []);
 
   // Redirect if already signed in
   useEffect(() => {
@@ -152,6 +174,26 @@ export default function CustomSignUpPage() {
     setLoading(true);
 
     try {
+      // ── SERVER-SIDE PRE-AUTHENTICATION GATE ──────────────────────────
+      // Enforced before the credentials reach Clerk: canonical email, disposable
+      // domain screening, per-IP / per-email / per-domain velocity, and a
+      // server-verified CAPTCHA challenge. Previously this was a client cooldown
+      // plus an unverified captcha placeholder div, which bounded nothing.
+      const permit = await requestSignupPermit(email.trim(), captchaToken || undefined);
+      if (!permit.allowed) {
+        if (permit.requiresCaptcha && !captchaToken) {
+          setCaptchaRequired(true);
+          setError('Please complete the security verification to continue.');
+        } else {
+          setError(permit.error || 'Unable to create an account right now. Please try again later.');
+        }
+        void reportAuthEvent('SIGNUP_BLOCKED', email.trim(), permit.code);
+        setLoading(false);
+        return;
+      }
+      setCaptchaRequired(false);
+      setCaptchaToken('');
+
       console.log('[Clerk SignUp] Initiating sign-up for:', email.trim());
 
       const { error: signUpErr } = await signUp.password({
@@ -174,6 +216,9 @@ export default function CustomSignUpPage() {
       }
 
       console.log('[Clerk SignUp] signUp.password succeeded. Current status:', signUp.status, 'unverifiedFields:', signUp.unverifiedFields);
+
+      // Durable trail: the account now exists at the identity provider.
+      void reportAuthEvent('SIGNUP_SUCCESS', email.trim());
 
       // ── MANDATORY EMAIL VERIFICATION ─────────────────────────────────
       // If email verification is needed, ensure the code is sent
@@ -225,6 +270,18 @@ export default function CustomSignUpPage() {
     setVerifyingError('');
     setResendMessage('');
 
+    // Bound code guessing server-side (a client counter is not a control).
+    const codePermit = await requestEmailDispatchPermit('code_attempt', email.trim());
+    if (!codePermit.allowed) {
+      setVerifyingError(
+        codePermit.retryAfter
+          ? `Too many verification attempts. Please wait ${codePermit.retryAfter}s and try again.`
+          : codePermit.message
+      );
+      setVerifyingLoading(false);
+      return;
+    }
+
     try {
       console.log('[Clerk SignUp] Verifying code...');
       const { error: verifyErr } = await signUp.verifications.verifyEmailCode({
@@ -245,6 +302,7 @@ export default function CustomSignUpPage() {
       console.log('[Clerk SignUp] verifyEmailCode succeeded. New status:', signUp.status);
 
       if (signUp.status === 'complete') {
+        void reportAuthEvent('VERIFICATION_COMPLETED', email.trim());
         sessionStorage.setItem('auth_action', 'sign_up');
         sessionStorage.setItem('auth_method', 'email');
         await signUp.finalize({
@@ -272,6 +330,19 @@ export default function CustomSignUpPage() {
     if (!signUp || resendCooldown > 0) return;
     setResendMessage('');
     setVerifyingError('');
+
+    // Server-side resend budget. The visible cooldown is cosmetic; this is the
+    // control, and it is keyed on the recipient (the bombing target) and source.
+    const permit = await requestEmailDispatchPermit('verification', email.trim());
+    if (!permit.allowed) {
+      setResendMessage(
+        permit.retryAfter
+          ? `A verification code was already sent. Please wait ${permit.retryAfter}s before requesting another.`
+          : permit.message
+      );
+      setResendCooldown(permit.retryAfter ?? 60);
+      return;
+    }
 
     try {
       console.log('[Clerk SignUp] Resending verification code...');
@@ -542,13 +613,24 @@ export default function CustomSignUpPage() {
                   )}
                 </div>
 
-                {/* Required for custom sign-up flows when Clerk Smart CAPTCHA/bot protection is enabled */}
-                <div id="clerk-captcha" className="my-1 empty:hidden" />
+                {/* ── SERVER-VERIFIED HUMAN CHALLENGE ──
+                    Replaces the previous placeholder captcha div, which
+                    rendered a widget that nothing ever verified. The token from
+                    this widget is checked by /api/security/signup-gate
+                    (success + action + hostname + single use). */}
+                {captchaRequired && (
+                  <TurnstileChallenge
+                    siteKey={captchaSiteKey}
+                    action="signup"
+                    onToken={setCaptchaToken}
+                    onError={setError}
+                  />
+                )}
 
                 <Button
                   type="submit"
                   className="w-full h-8.5 xl:h-9 rounded-xl gradient-brand text-white border-0 font-semibold text-xs xl:text-sm hover:opacity-90 shadow-md hover:shadow-lg transition-all mt-0.5"
-                  disabled={loading || fetchStatus === 'fetching' || !signUp}
+                  disabled={loading || fetchStatus === 'fetching' || !signUp || (captchaRequired && !captchaToken)}
                 >
                   {loading ? (
                     <div className="w-4 h-4 rounded-full border-2 border-white border-t-transparent animate-spin" />

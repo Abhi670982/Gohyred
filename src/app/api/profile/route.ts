@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { requireAuthUser, safeErrorResponse } from "@/lib/security";
+import { requireAuthUser, safeErrorResponse } from "@/lib/security/require-auth";
+import { assertTrustedOrigin } from "@/lib/security/origin";
+import { inspectClientEmailMutation } from "@/lib/security/identity";
 import { normalizeExperience } from "@/lib/constants/experience";
 
 export const dynamic = "force-dynamic";
@@ -100,6 +102,9 @@ function mapProfile(p: any, user: any) {
 // 1. POST - Create a Profile for authenticated user
 export async function POST(req: NextRequest) {
   try {
+    const csrf = assertTrustedOrigin(req);
+    if (csrf) return csrf;
+
     const { user: mongoUser, errorResponse } = await requireAuthUser();
     if (errorResponse) return errorResponse;
 
@@ -198,15 +203,32 @@ export async function GET() {
 // 3. PUT - Update Profile & User details of authenticated user
 export async function PUT(req: NextRequest) {
   try {
+    // CSRF: cookie-authenticated mutation.
+    const csrf = assertTrustedOrigin(req);
+    if (csrf) return csrf;
+
     const { user: mongoUser, errorResponse } = await requireAuthUser();
     if (errorResponse) return errorResponse;
 
     const body = await req.json();
 
+    // `email` is a SERVER-MANAGED MIRROR of the identity provider (see
+    // src/lib/security/identity.ts). The audit found that accepting `email`
+    // here let any authenticated user rewrite the field that admin
+    // authorization matched against — a direct privilege-escalation path.
+    // Email changes must go through the verified flow in
+    // /api/security/email-change/*.
+    const emailMutation = inspectClientEmailMutation(body);
+    if (emailMutation.present) {
+      return NextResponse.json(
+        { success: false, error: emailMutation.message, code: "EMAIL_CHANGE_NOT_ALLOWED" },
+        { status: 400 }
+      );
+    }
+
     // Update User model fields
     const userUpdateFields: any = {};
     if (body.fullName !== undefined) userUpdateFields.fullName = body.fullName;
-    if (body.email !== undefined) userUpdateFields.email = body.email;
     if (body.profileImage !== undefined) userUpdateFields.profileImage = body.profileImage;
 
     if (Object.keys(userUpdateFields).length > 0) {

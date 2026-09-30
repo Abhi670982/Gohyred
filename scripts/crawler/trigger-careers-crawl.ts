@@ -45,7 +45,7 @@ async function main() {
     if (res.newJobs > 0) {
       try {
         console.log("[Trigger] New jobs inserted — syncing Startup Radar...");
-        const { ingestStartupsFromJobs, refreshAllActiveJobCounts } = await import("../lib/startup-radar/startup-ingestion");
+        const { ingestStartupsFromJobs, refreshAllActiveJobCounts } = await import("@/lib/startup-radar/startup-ingestion");
         await ingestStartupsFromJobs();
         await refreshAllActiveJobCounts();
         console.log("[Trigger] Startup Radar sync complete.");

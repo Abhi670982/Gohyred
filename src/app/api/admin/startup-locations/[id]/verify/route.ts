@@ -62,6 +62,8 @@ export async function POST(
       sourceUrl?: unknown;
       latitude?: unknown;
       longitude?: unknown;
+      locationSource?: unknown;
+      locationStatus?: unknown;
     };
 
     const address = typeof payload.address === "string" ? payload.address.trim() : "";
@@ -78,7 +80,7 @@ export async function POST(
     const hasLng = payload.longitude !== undefined && payload.longitude !== null;
     if (hasLat !== hasLng) {
       return NextResponse.json(
-        { success: false, error: "Both latitude and longitude are required for a manual pin." },
+        { success: false, error: "Both latitude and longitude are required for manual coordinates." },
         { status: 400 }
       );
     }
@@ -90,10 +92,12 @@ export async function POST(
       : null;
 
     const sourceUrl = typeof payload.sourceUrl === "string" ? payload.sourceUrl : null;
+    const locationSource = typeof payload.locationSource === "string" ? payload.locationSource : null;
+    const locationStatus = typeof payload.locationStatus === "string" ? payload.locationStatus : null;
 
     const result = await verifyAndStoreAdminLocation(
       id,
-      { rawAddress: address, sourceUrl, manualPin },
+      { rawAddress: address, sourceUrl, manualPin, locationSource, locationStatus: locationStatus as any },
       { adminId: admin.id, adminEmail: admin.email }
     );
 

@@ -18,9 +18,11 @@ console.log("=== Startup Radar Classification & Admin Subsystem Unit Tests ===\n
     "ALL",
     "VERIFIED",
     "UNVERIFIED",
+    "HIRING_STARTUPS",
+    "HIRING_VERIFIED",
+    "HIRING_UNVERIFIED",
     "UNVERIFIED_WEBSITE",
     "MISSING_ADDRESS",
-    "HIRING_STARTUPS",
     "SUSPICIOUS",
     "HISTORY",
   ];
@@ -36,7 +38,7 @@ console.log("=== Startup Radar Classification & Admin Subsystem Unit Tests ===\n
     expectedOrder,
     "CATEGORY_TABS must match the exact categories in fixed order"
   );
-  console.log("✅ PASS: Tab navigation order is fixed and strictly matches 1..8");
+  console.log("✅ PASS: Tab navigation order is fixed and strictly matches 1..10");
 }
 
 // ── 2. Category Classification Truth Table (Per Section 32 Requirements) ────

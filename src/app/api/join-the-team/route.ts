@@ -3,7 +3,9 @@ import { createHash, randomBytes } from "crypto";
 import { prisma } from "@/lib/prisma";
 import cloudinary from "@/lib/cloudinary";
 import { checkRateLimit } from "@/lib/rate-limit";
-import { safeErrorResponse } from "@/lib/security";
+import { enforceIpRateLimit } from "@/lib/security/rate-limit";
+import { assertTrustedOrigin } from "@/lib/security/origin";
+import { safeErrorResponse } from "@/lib/security/require-auth";
 import { sendTeamApplicationEmails } from "@/lib/notifications/team-application-email";
 import {
   sanitizeText,
@@ -94,6 +96,12 @@ async function uploadResume(buffer: Buffer): Promise<{ url: string; publicId: st
 
 export async function POST(req: NextRequest) {
   try {
+    // CSRF: this is an unauthenticated public form that writes to the
+    // application database, so a cross-site submission must not be able to
+    // drive it.
+    const csrf = assertTrustedOrigin(req);
+    if (csrf) return csrf;
+
     const formData = await req.formData();
 
     // ── Honeypot trap: bots fill hidden fields; humans don't. ──────────────
@@ -102,15 +110,20 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: true, id: "acknowledged" });
     }
 
-    // ── Basic rate limiting (IP + email fingerprint) ───────────────────────
+    // ── Rate limiting: per-source IP AND per-email fingerprint ─────────────
+    // Two independent budgets, so neither rotating the IP nor rotating the
+    // submitted address walks past the limit. Both are Redis-backed and keyed
+    // on the TRUSTED client IP.
     const emailRaw = getField(formData, "email") || "";
     const fingerprint = sha256Hex(`${emailRaw.trim().toLowerCase()}|${extractClientIp(req)}`);
-    const rateLimitError = checkRateLimit(req, {
+    const ipLimit = await enforceIpRateLimit({ req, bucket: "join-team-ip", rule: "joinTeam" });
+    if (ipLimit) return ipLimit;
+    const subjectLimit = await checkRateLimit(req, {
       limit: 3,
       windowMs: 15 * 60 * 1000,
       identifier: `join-the-team:${fingerprint}`,
     });
-    if (rateLimitError) return rateLimitError;
+    if (subjectLimit) return subjectLimit;
 
     // ── Strict server-side validation (same source of truth as the form) ──
     const name = validateRequiredText(getField(formData, "fullName"), "Full name", APP_NAME_MAX);
