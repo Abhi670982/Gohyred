@@ -1,0 +1,127 @@
+/* ============================================================================
+   FOOTER WATER WAVE BOUNDARY (premium, calm, GPU-friendly)
+   ----------------------------------------------------------------------------
+   Pure CSS keyframes animating `transform: translateX` on SVG groups only.
+   No JS animation loop, no canvas, no layout-affecting properties, no network.
+
+   Structure:
+     .gh-wave-zone  - relative box above the dark footer (the page background
+                      shows behind the wave crests, creating the soft
+                      page -> footer transition)
+       .gh-wave     - one absolutely-positioned, bottom-anchored SVG layer
+         .gh-wave__drift - SVG group holding two side-by-side copies of the
+                      wave path; translating it by -50% of the viewBox width
+                      (= one wave period) loops seamlessly forever.
+
+   Layers (back -> front): l4 faint distant swell, l3 deep blue body,
+   l2 medium blue, l1 soft translucent light-blue (front, with crest line).
+   Mobile (<640px): l4 hidden, heights reduced, drift slowed.
+   Reduced motion: drift animations disabled (static design preserved).
+   ============================================================================ */
+
+.gh-wave-zone {
+  position: relative;
+  height: 72px;
+  pointer-events: none;
+}
+@media (min-width: 640px) {
+  .gh-wave-zone { height: 104px; }
+}
+@media (min-width: 1024px) {
+  .gh-wave-zone { height: 132px; }
+}
+
+.gh-wave {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  line-height: 0;
+}
+.gh-wave svg {
+  display: block;
+  width: 100%;
+}
+
+/* Per-layer heights: viewBox is 2400x130, so the CSS height also scales the
+   amplitude - smaller on mobile, wider smoother swells on desktop. */
+.gh-wave--l1 svg { height: 46px; }
+.gh-wave--l2 svg { height: 58px; }
+.gh-wave--l3 svg { height: 72px; }
+.gh-wave--l4 { display: none; }
+
+@media (min-width: 640px) {
+  .gh-wave--l1 svg { height: 62px; }
+  .gh-wave--l2 svg { height: 80px; }
+  .gh-wave--l3 svg { height: 96px; }
+  .gh-wave--l4 { display: block; }
+  .gh-wave--l4 svg { height: 104px; }
+}
+@media (min-width: 1024px) {
+  .gh-wave--l1 svg { height: 78px; }
+  .gh-wave--l2 svg { height: 98px; }
+  .gh-wave--l3 svg { height: 118px; }
+  .gh-wave--l4 svg { height: 132px; }
+}
+
+/* Seamless infinite horizontal drift. `transform-box: view-box` makes -50%
+   resolve against the 2400-unit viewBox = exactly one wave period. */
+.gh-wave__drift {
+  transform-box: view-box;
+  animation: gh-wave-drift 30s linear infinite;
+}
+.gh-wave--l1 .gh-wave__drift { animation-duration: 24s; }
+.gh-wave--l2 .gh-wave__drift { animation-duration: 33s; }
+.gh-wave--l3 .gh-wave__drift { animation-duration: 44s; }
+.gh-wave--l4 .gh-wave__drift { animation-duration: 58s; }
+
+@keyframes gh-wave-drift {
+  to { transform: translateX(-50%); }
+}
+
+/* Thin bright-blue highlight along the front wave surface */
+.gh-wave__crest {
+  fill: none;
+  stroke: oklch(0.75 0.13 215);
+  stroke-width: 1.25px;
+  opacity: 0.4;
+}
+
+/* Dark navy footer surface, deliberately independent from theme tokens */
+.gh-footer {
+  background:
+    radial-gradient(1100px 420px at 18% 0%, rgba(56, 132, 255, 0.10), transparent 62%),
+    radial-gradient(900px 380px at 82% 0%, rgba(38, 208, 206, 0.06), transparent 60%),
+    linear-gradient(180deg, #0b1526 0%, #080f1d 55%, #060b16 100%);
+}
+
+.gh-footer a:focus-visible {
+  outline: 2px solid oklch(0.72 0.14 225);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.gh-footer .gh-social {
+  transition:
+    color 0.2s ease,
+    background-color 0.2s ease,
+    border-color 0.2s ease,
+    transform 0.2s ease;
+}
+.gh-footer .gh-social:hover {
+  transform: translateY(-1px);
+}
+
+/* Mobile: calmer, slower drift (l4 stays hidden via display:none above) */
+@media (max-width: 639px) {
+  .gh-wave--l1 .gh-wave__drift { animation-duration: 30s; }
+  .gh-wave--l2 .gh-wave__drift { animation-duration: 41s; }
+  .gh-wave--l3 .gh-wave__drift { animation-duration: 55s; }
+}
+
+/* Reduced motion: identical design, no continuous animation */
+@media (prefers-reduced-motion: reduce) {
+  .gh-wave__drift {
+    animation: none;
+  }
+}

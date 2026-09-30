@@ -5,6 +5,14 @@ import { Globe, Heart } from 'lucide-react';
 
 import { GohyredLogo } from '@/components/ui/gohyred-logo';
 
+/* ============================================================================
+ * Water wave boundary - decorative, pointer-transparent, GPU-friendly.
+ * Each layer is an SVG containing two identical copies of a wave path placed
+ * side by side inside a 2:1 viewBox; a CSS animation translates the group by
+ * -50% (= exactly one wave period) for a seamless infinite horizontal drift.
+ * Pure CSS + transform-only. No JS animation loop, no canvas, no layout shifts.
+ * ==========================================================================*/
+
 const InstagramIcon = ({ className }: { className?: string }) => (
   <svg
     className={className}
@@ -61,18 +69,85 @@ const WhatsAppIcon = ({ className }: { className?: string }) => (
   </svg>
 );
 
+/* -- Wave path construction ------------------------------------------------ */
+
+const WAVE_PERIOD = 1200; // one horizontal wave period, in viewBox units
+
+/**
+ * Tiles a one-period wave path (drawn for x in [0, 1200]) into two side-by-side
+ * copies covering the full 2400-unit viewBox. Every layer path below starts
+ * and ends at the same y so the tiled copies connect without a seam.
+ */
+function tiledWavePath(d: string): string {
+  const shifted = d.replace(/-?\d+(?:\.\d+)?/g, (num) => String(parseFloat(num) + WAVE_PERIOD));
+  return `${d} ${shifted}`;
+}
+
+/* Layer paths - each starts and ends at the same y for seamless tiling. */
+const LAYER_1_D = tiledWavePath(
+  'M0 58 C 150 40 300 76 460 58 C 620 40 760 76 920 58 C 1030 44 1120 44 1200 58'
+);
+const LAYER_2_D = tiledWavePath(
+  'M0 52 C 160 32 320 72 480 52 C 640 32 800 72 960 52 C 1050 38 1130 38 1200 52'
+);
+const LAYER_3_D = tiledWavePath(
+  'M0 44 C 180 26 360 62 540 44 C 720 26 900 62 1080 44 C 1120 38 1160 38 1200 44'
+);
+const LAYER_4_D = tiledWavePath('M0 66 C 200 54 400 80 600 66 C 800 52 1000 78 1200 66');
+const CREST_D = tiledWavePath(
+  'M0 46 C 140 30 280 62 420 46 C 560 30 700 62 840 46 C 960 34 1080 34 1200 46'
+);
+
+function WaveSvg({ d, showCrest = false }: { d: string; showCrest?: boolean }) {
+  return (
+    <svg viewBox="0 0 2400 130" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+      <g className="gh-wave__drift">
+        <path className="gh-wave__shape" d={d} />
+        {showCrest && <path className="gh-wave__crest" d={CREST_D} />}
+      </g>
+    </svg>
+  );
+}
+
+/* -- Layered wave composition (back -> front) ------------------------------ */
+
+function WaterWaveBoundary() {
+  return (
+    <div className="gh-wave-zone" aria-hidden="true">
+      {/* 4 - faint distant swell (desktop only, hidden on mobile via CSS) */}
+      <div className="gh-wave gh-wave--l4" style={{ '--gh-wave-fill': 'rgba(96, 175, 255, 0.10)' } as React.CSSProperties}>
+        <WaveSvg d={LAYER_4_D} />
+      </div>
+      {/* 3 - deep blue body of water */}
+      <div className="gh-wave gh-wave--l3" style={{ '--gh-wave-fill': 'rgba(17, 44, 87, 0.95)' } as React.CSSProperties}>
+        <WaveSvg d={LAYER_3_D} />
+      </div>
+      {/* 2 - medium blue */}
+      <div className="gh-wave gh-wave--l2" style={{ '--gh-wave-fill': 'rgba(38, 108, 214, 0.45)' } as React.CSSProperties}>
+        <WaveSvg d={LAYER_2_D} />
+      </div>
+      {/* 1 - soft translucent light-blue, front-most, with bright crest line */}
+      <div className="gh-wave gh-wave--l1" style={{ '--gh-wave-fill': 'rgba(120, 180, 250, 0.28)' } as React.CSSProperties}>
+        <WaveSvg d={LAYER_1_D} showCrest />
+      </div>
+    </div>
+  );
+}
+
+/* -- Footer navigation data (existing routes only, all verified) ----------- */
+
 const footerLinks = {
   Product: [
     { label: 'Find Jobs', href: '/jobs' },
     { label: 'Startup Radar', href: '/startup-radar' },
     { label: 'Resume Tools', href: '/resume' },
-    { label: 'AI Matching', href: '/' },
+    { label: 'AI Matching', href: '/features/ai-resume-optimization' },
   ],
   Company: [
     { label: 'About Us', href: '/about' },
     { label: 'Join Our Team', href: '/join-the-team' },
     { label: 'Pricing', href: '/pricing' },
-    { label: 'How it Works', href: '/#how-it-works' },
+    { label: 'How It Works', href: '/#how-it-works' },
     { label: 'Contact Us', href: '/contact' },
     { label: 'Blog', href: '/blog' },
   ],
@@ -80,102 +155,108 @@ const footerLinks = {
     { label: 'Privacy Policy', href: '/privacy-policy' },
     { label: 'Terms of Service', href: '/terms-of-service' },
     { label: 'Cookie Policy', href: '/cookie-policy' },
+    { label: 'Sitemap', href: '/sitemap.xml' },
   ],
 };
 
+/* -- Footer ---------------------------------------------------------------- */
+
+const SOCIAL_LINKS = [
+  { label: 'Gohyred on X', href: 'https://x.com/Gohyred', Icon: XIcon },
+  { label: 'Gohyred on Instagram', href: 'https://www.instagram.com/gohyred/', Icon: InstagramIcon },
+  { label: 'Gohyred on LinkedIn', href: 'https://www.linkedin.com/company/gohyred', Icon: LinkedinIcon },
+  { label: 'Join Gohyred WhatsApp Community', href: 'https://chat.whatsapp.com/GEZWatGrzeE6aK31kCJIpk', Icon: WhatsAppIcon },
+];
+
+const SOCIAL_ICON_CLASS =
+  'gh-social w-9 h-9 rounded-full bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white border border-white/10 hover:border-white/25 flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70 touch-auto';
+
 export default function Footer() {
+  const currentYear = new Date().getFullYear();
+
   return (
-    <footer className="relative z-10 bg-card/30 mt-24">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-16">
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-6 gap-10">
-          {/* Brand */}
-          <div className="lg:col-span-2">
-            <GohyredLogo href="/" size="md" className="mb-4" />
-            <p className="text-sm text-muted-foreground leading-relaxed max-w-xs mb-5">
-              Search once. Discover opportunities everywhere.<br />
+    <footer className="gh-footer relative mt-24">
+      <WaterWaveBoundary />
+
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-12 pb-10">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-6 gap-10 md:gap-8">
+          {/* -- Brand -------------------------------------------------- */}
+          <div className="lg:col-span-2 lg:pr-8">
+            <GohyredLogo href="/" size="md" textColor="text-white" className="mb-4" />
+            <p className="text-sm text-slate-300/80 leading-relaxed max-w-xs mb-6">
+              Search once. Discover opportunities everywhere.
+              <br />
               Find thousands of jobs from leading platforms—all in one place.
             </p>
 
             {/* Follow us */}
-            <div className="space-y-2">
-              <p className="text-xs font-semibold text-foreground uppercase tracking-wider">
+            <div className="space-y-2.5">
+              <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-[0.14em]">
                 Follow us
               </p>
               <div className="flex items-center gap-3">
-                <a
-                  href="https://x.com/Gohyred"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label="Gohyred on X"
-                  className="w-9 h-9 rounded-xl bg-accent/50 hover:bg-accent text-muted-foreground hover:text-foreground border border-border/50 flex items-center justify-center transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary touch-auto"
-                >
-                  <XIcon className="w-4 h-4" />
-                </a>
-                <a
-                  href="https://www.instagram.com/gohyred/"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label="Gohyred on Instagram"
-                  className="w-9 h-9 rounded-xl bg-accent/50 hover:bg-accent text-muted-foreground hover:text-foreground border border-border/50 flex items-center justify-center transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary touch-auto"
-                >
-                  <InstagramIcon className="w-4 h-4" />
-                </a>
-                <a
-                  href="https://www.linkedin.com/company/gohyred"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label="Gohyred on LinkedIn"
-                  className="w-9 h-9 rounded-xl bg-accent/50 hover:bg-accent text-muted-foreground hover:text-foreground border border-border/50 flex items-center justify-center transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary touch-auto"
-                >
-                  <LinkedinIcon className="w-4 h-4" />
-                </a>
-                <a
-                  href="https://chat.whatsapp.com/GEZWatGrzeE6aK31kCJIpk"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label="Join Gohyred WhatsApp Community"
-                  title="Join Gohyred WhatsApp Community"
-                  className="w-9 h-9 rounded-xl bg-accent/50 hover:bg-accent text-muted-foreground hover:text-foreground border border-border/50 flex items-center justify-center transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary touch-auto"
-                >
-                  <WhatsAppIcon className="w-4 h-4" />
-                </a>
+                {SOCIAL_LINKS.map(({ label, href, Icon }) => (
+                  <a
+                    key={label}
+                    href={href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={label}
+                    title={label}
+                    className={SOCIAL_ICON_CLASS}
+                  >
+                    <Icon className="w-4 h-4" />
+                  </a>
+                ))}
               </div>
             </div>
           </div>
 
-          {/* Links */}
-          {Object.entries(footerLinks).map(([category, links]) => (
-            <div key={category}>
-              <p className="text-sm font-semibold mb-4 text-foreground">{category}</p>
+          {/* -- Link columns with subtle vertical dividers ------------- */}
+          {Object.entries(footerLinks).map(([category, links], idx) => (
+            <nav
+              key={category}
+              aria-labelledby={`footer-${category.toLowerCase()}-heading`}
+              className={idx > 0 ? 'md:border-l md:border-white/10 md:pl-8' : ''}
+            >
+              <p
+                id={`footer-${category.toLowerCase()}-heading`}
+                className="text-sm font-semibold mb-4 text-white"
+              >
+                {category}
+              </p>
               <ul className="space-y-3">
                 {links.map((link) => (
                   <li key={link.label}>
                     <Link
                       href={link.href}
-                      className="text-sm text-muted-foreground hover:text-foreground transition-colors"
+                      className="text-sm text-slate-400 hover:text-slate-100 transition-colors duration-200"
                     >
                       {link.label}
                     </Link>
                   </li>
                 ))}
               </ul>
-            </div>
+            </nav>
           ))}
         </div>
 
-        <div className="mt-12 pt-8 flex flex-col-reverse md:flex-row items-center justify-between gap-6 border-t border-border/10">
-          <p className="text-sm text-muted-foreground text-center md:text-left">
-            © 2026 Gohyred, All rights reserved.
+        {/* -- Bottom bar ---------------------------------------------- */}
+        <div className="mt-12 pt-6 flex flex-col-reverse md:flex-row items-center justify-between gap-6 border-t border-white/10">
+          <p className="text-sm text-slate-400 text-center md:text-left">
+            © {currentYear} Gohyred. All rights reserved.
           </p>
-          <div className="flex flex-col sm:flex-row items-center justify-center gap-4 text-sm text-muted-foreground">
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-4 text-sm text-slate-400">
             <span className="flex items-center gap-1.5">
-              <Globe className="w-4 h-4 text-muted-foreground" />
+              <Globe className="w-4 h-4" />
               English (US)
             </span>
-            <span className="hidden sm:inline">•</span>
+            <span className="hidden sm:inline" aria-hidden="true">
+              •
+            </span>
             <span className="flex items-center gap-1.5">
               Built with
-              <Heart className="w-3.5 h-3.5 text-red-500 fill-red-500 animate-pulse" />
+              <Heart className="w-3.5 h-3.5 text-rose-400 fill-rose-400" />
               for job seekers everywhere
             </span>
           </div>

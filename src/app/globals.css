@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "tw-animate-css";
+@import "./globals-wave.css";
 
 @custom-variant dark (&:is(.dark *));
 
