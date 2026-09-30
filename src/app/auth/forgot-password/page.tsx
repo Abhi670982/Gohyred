@@ -1,16 +1,30 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useSignIn } from '@clerk/nextjs';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import Image from 'next/image';
 import { motion } from 'framer-motion';
 import { Mail, ArrowRight, ArrowLeft, CheckCircle2, Lock, Eye, EyeOff, AlertCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { GohyredLogo } from '@/components/ui/gohyred-logo';
+import TurnstileChallenge from '@/components/security/turnstile-challenge';
+import {
+  getAuthSecurityConfig,
+  requestEmailDispatchPermit,
+  reportAuthEvent,
+} from '@/lib/security/client-gates';
+import { validatePasswordPolicy } from '@/lib/security/password-policy';
+
+/**
+ * Enumeration-safe, uniform message. The reset endpoint is a public
+ * unauthenticated mail trigger, so every outcome — unknown address, known
+ * address, throttled — must look identical to the caller.
+ */
+const UNIFORM_RESET_MESSAGE =
+  "If an account exists for this email, a 6-digit verification code is on its way. Please check your inbox and spam folder.";
 
 export default function ForgotPasswordPage() {
   const { signIn, fetchStatus } = useSignIn();
@@ -21,13 +35,26 @@ export default function ForgotPasswordPage() {
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  
+
   // Phase handling: 'email' -> 'reset' -> 'success'
   const [phase, setPhase] = useState<'email' | 'reset' | 'success'>('email');
-  
+
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
+
+  // Server-verified challenge for the reset surface (optional, configured).
+  const [captchaRequired, setCaptchaRequired] = useState(false);
+  const [captchaToken, setCaptchaToken] = useState('');
+  const [captchaSiteKey, setCaptchaSiteKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    void getAuthSecurityConfig().then((config) => {
+      if (!config) return;
+      setCaptchaSiteKey(config.siteKey ?? null);
+      setCaptchaRequired(config.requiresCaptcha.passwordReset);
+    });
+  }, []);
 
   const handleSendCode = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -36,30 +63,56 @@ export default function ForgotPasswordPage() {
     setLoading(true);
     setError('');
 
+    const target = email.trim();
+
+    // 1. Server-side abuse envelope for security email. Without it this form
+    //    was a mail cannon pointed at any address the visitor typed.
+    const permit = await requestEmailDispatchPermit('password_reset', target, captchaToken || undefined);
+    if (!permit.allowed) {
+      setLoading(false);
+      if (captchaToken) {
+        // A challenge was presented and rejected. Say so and let the user retry;
+        // this reveals nothing about whether the address exists.
+        setError('Security verification failed. Please complete the check again and retry.');
+        setCaptchaToken('');
+        return;
+      }
+      // Uniform message: do not confirm whether the address exists.
+      setSuccessMessage(UNIFORM_RESET_MESSAGE);
+      setPhase('reset');
+      return;
+    }
+
     try {
-      // 1. Create sign in flow with the identifier (email)
+      // 2. Create sign in flow with the identifier (email)
       const { error: createErr } = await signIn.create({
-        identifier: email,
+        identifier: target,
       });
 
       if (createErr) {
-        setError(createErr.message || 'Error initiating password reset.');
-        setLoading(false);
+        // The raw provider message can differ between "unknown identifier" and
+        // "rate limited", which is an enumeration oracle. Never surface it.
+        console.warn('[PasswordReset] reset flow not started:', createErr.code);
+        setSuccessMessage(UNIFORM_RESET_MESSAGE);
+        setPhase('reset');
         return;
       }
 
-      // 2. Send the password reset code
+      // 3. Send the password reset code
       const { error: sendErr } = await signIn.resetPasswordEmailCode.sendCode();
       if (sendErr) {
-        setError(sendErr.message || 'Failed to send verification code.');
-        setLoading(false);
+        console.warn('[PasswordReset] code dispatch failed:', sendErr.code);
+        setSuccessMessage(UNIFORM_RESET_MESSAGE);
+        setPhase('reset');
         return;
       }
 
+      setSuccessMessage(UNIFORM_RESET_MESSAGE);
       setPhase('reset');
     } catch (err: any) {
       console.error('Password reset start error:', err);
-      setError(err.message || 'Failed to send password reset code.');
+      setSuccessMessage(UNIFORM_RESET_MESSAGE);
+      setPhase('reset');
     } finally {
       setLoading(false);
     }
@@ -74,13 +127,27 @@ export default function ForgotPasswordPage() {
       return;
     }
 
-    if (password.length < 8) {
-      setError('Password must be at least 8 characters long.');
+    // Same policy as sign-up: a reset must not be a way to set a weak password.
+    const policy = validatePasswordPolicy(password);
+    if (!policy.ok) {
+      setError(policy.message);
       return;
     }
 
     setLoading(true);
     setError('');
+
+    // Bound reset-code guessing server-side.
+    const codePermit = await requestEmailDispatchPermit('code_attempt', email.trim());
+    if (!codePermit.allowed) {
+      setError(
+        codePermit.retryAfter
+          ? `Too many attempts. Please wait ${codePermit.retryAfter}s and try again.`
+          : 'Unable to process the request right now. Please try again later.'
+      );
+      setLoading(false);
+      return;
+    }
 
     try {
       // 1. Verify the code
@@ -89,7 +156,8 @@ export default function ForgotPasswordPage() {
       });
 
       if (verifyErr) {
-        setError(verifyErr.message || 'Failed to verify code.');
+        console.warn('[PasswordReset] code verification failed:', verifyErr.code);
+        setError('The verification code was not accepted. Please request a new code and try again.');
         setLoading(false);
         return;
       }
@@ -106,6 +174,7 @@ export default function ForgotPasswordPage() {
       }
 
       if (signIn.status === 'complete') {
+        void reportAuthEvent('PASSWORD_RESET_COMPLETED', email.trim());
         // Automatically sign the user in and activate the session
         await signIn.finalize({
           navigate: ({ decorateUrl }) => {
@@ -178,7 +247,15 @@ export default function ForgotPasswordPage() {
                     />
                   </div>
                 </div>
-                <Button type="submit" className="w-full h-11 rounded-xl gradient-brand text-white border-0 font-semibold shadow-md" disabled={loading || fetchStatus === 'fetching' || !signIn}>
+                {captchaRequired && (
+                  <TurnstileChallenge
+                    siteKey={captchaSiteKey}
+                    action="password_reset"
+                    onToken={setCaptchaToken}
+                    onError={setError}
+                  />
+                )}
+                <Button type="submit" className="w-full h-11 rounded-xl gradient-brand text-white border-0 font-semibold shadow-md" disabled={loading || fetchStatus === 'fetching' || !signIn || (captchaRequired && !captchaToken)}>
                   {loading ? (
                     <div className="w-5 h-5 rounded-full border-2 border-white border-t-transparent animate-spin" />
                   ) : (
@@ -201,7 +278,7 @@ export default function ForgotPasswordPage() {
                 Create new password
               </h1>
               <p className="text-muted-foreground text-sm mb-6">
-                We sent a verification code to <span className="font-semibold text-foreground">{email}</span>.
+                {successMessage || UNIFORM_RESET_MESSAGE}
               </p>
               <form onSubmit={handleResetPassword} className="space-y-4">
                 <div className="space-y-2">

@@ -71,7 +71,7 @@ export async function POST(req: NextRequest) {
     if (errorResponse) return errorResponse;
 
     // Rate limit: max 20 match calls per 15 minutes per user
-    const rateLimitError = checkRateLimit(req, { limit: 20, windowMs: 15 * 60 * 1000, identifier: mongoUser.id });
+    const rateLimitError = await checkRateLimit(req, { limit: 20, windowMs: 15 * 60 * 1000, identifier: mongoUser.id });
     if (rateLimitError) return rateLimitError;
 
     // Free-user daily Match My Skills limit (2/day for free, unlimited for Pro)

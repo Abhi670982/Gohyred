@@ -6,9 +6,15 @@ import {
   setMfaCookie,
   MfaConfigurationError,
 } from "@/lib/admin-mfa";
-import { checkRateLimit } from "@/lib/rate-limit";
+import { consumeRateLimit, rateLimitResponse, rule } from "@/lib/security/rate-limit";
 import { logAdminAction } from "@/lib/audit-logger";
-import { safeErrorResponse } from "@/lib/security";
+import { safeErrorResponse } from "@/lib/security/require-auth";
+import { getTrustedClientIp, safeUserAgent } from "@/lib/security/client-ip";
+import { hashIdentifier } from "@/lib/security/email";
+import {
+  recordSecurityEvent,
+  SecurityEventType,
+} from "@/lib/security/security-events";
 
 export const dynamic = "force-dynamic";
 
@@ -36,6 +42,8 @@ const ATTEMPT_WINDOW_MS = 10 * 60 * 1000;
  *    action + email.
  */
 export async function POST(req: NextRequest) {
+  const trustedIp = getTrustedClientIp(req);
+  const userAgent = safeUserAgent(req);
   try {
     const admin = await verifyAdmin();
     if (!admin) {
@@ -45,12 +53,27 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const limited = checkRateLimit(req, {
-      limit: MAX_ATTEMPTS,
-      windowMs: ATTEMPT_WINDOW_MS,
-      identifier: `mfa-verify:${admin.id}`,
+    // Distributed, per-admin budget (Redis-backed) — was a per-instance Map.
+    const budget = await consumeRateLimit({
+      bucket: "admin-mfa-verify",
+      rule: { ...rule("adminMfaVerify"), limit: MAX_ATTEMPTS, windowMs: ATTEMPT_WINDOW_MS },
+      identifier: `id:${hashIdentifier(admin.id)}`,
+      req,
     });
-    if (limited) return limited;
+    if (!budget.allowed) {
+      await recordSecurityEvent({
+        type: SecurityEventType.RATE_LIMIT_BLOCKED,
+        outcome: "blocked",
+        userId: admin.id,
+        clerkUserId: admin.clerkId,
+        identifier: `id:${hashIdentifier(admin.id)}`,
+        ip: trustedIp,
+        userAgent,
+        metadata: { bucket: "admin-mfa-verify", surface: "admin_mfa" },
+        dedupeKey: `mfa-limit:${admin.id}`,
+      });
+      return rateLimitResponse(budget);
+    }
 
     const body = await req.json().catch(() => ({}));
     const totpCode =
@@ -73,6 +96,23 @@ export async function POST(req: NextRequest) {
     });
 
     if (!result.ok) {
+      // Failed MFA attempts are a security event (previously only counted in an
+      // in-memory Map, so they were neither durable nor investigable).
+      await recordSecurityEvent({
+        type: SecurityEventType.ADMIN_MFA_FAILURE,
+        outcome: "failure",
+        userId: admin.id,
+        clerkUserId: admin.clerkId,
+        identifier: `id:${hashIdentifier(admin.id)}`,
+        ip: trustedIp,
+        userAgent,
+        metadata: {
+          ...(result.reason ? { reason: result.reason } : {}),
+          method: recoveryCode ? "recovery_code" : "totp",
+        },
+        dedupeKey: `mfa-failure:${admin.id}`,
+        dedupeWindowMs: 60_000,
+      });
       if (result.reason === "not_enrolled") {
         return NextResponse.json(
           { success: false, error: "MFA is not enrolled for this account", code: "NOT_ENROLLED" },
@@ -90,11 +130,8 @@ export async function POST(req: NextRequest) {
     const session = await createAdminMfaSession({
       userId: admin.id,
       clerkUserId: admin.clerkId ?? "", // DB column is NOT NULL; Clerk users always have an id
-      ipAddress:
-        req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-        req.headers.get("x-real-ip") ||
-        undefined,
-      userAgent: req.headers.get("user-agent") || undefined,
+      ipAddress: trustedIp !== "unknown" ? trustedIp : undefined,
+      userAgent: userAgent || undefined,
       mfaMethod: recoveryCode ? "recovery_code" : "totp",
     });
 
@@ -107,6 +144,20 @@ export async function POST(req: NextRequest) {
       recoveryCodes: result.enrollmentConfirmed ? result.recoveryCodes : undefined,
     });
     setMfaCookie(response, session.rawToken, session.expiresAt);
+
+    await recordSecurityEvent({
+      type: SecurityEventType.ADMIN_ELEVATION_GRANTED,
+      outcome: "success",
+      userId: admin.id,
+      clerkUserId: admin.clerkId,
+      identifier: `id:${hashIdentifier(admin.id)}`,
+      ip: trustedIp,
+      userAgent,
+      metadata: {
+        method: recoveryCode ? "recovery_code" : "totp",
+        enrollmentConfirmed: result.enrollmentConfirmed === true,
+      },
+    });
 
     await logAdminAction({
       req,

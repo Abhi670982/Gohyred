@@ -2,16 +2,29 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { sendContactNotification } from "@/lib/email";
 import sanitizeHtml from "sanitize-html";
-import { checkRateLimit } from "@/lib/rate-limit";
-import { safeErrorResponse } from "@/lib/security";
+import { assertTrustedOrigin } from "@/lib/security/origin";
+import { enforceIpRateLimit } from "@/lib/security/rate-limit";
+import { safeErrorResponse } from "@/lib/security/require-auth";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(req: NextRequest) {
   try {
-    // Rate limit: 5 requests per 15 minutes per IP
-    const rateLimitError = checkRateLimit(req, { limit: 5, windowMs: 15 * 60 * 1000 });
-    if (rateLimitError) return rateLimitError;
+    // CSRF: this is an unauthenticated form that sends email, so a cross-site
+    // submission must not be able to drive it.
+    const csrf = assertTrustedOrigin(req);
+    if (csrf) return csrf;
+
+    // Rate limit: two horizons, both keyed on the TRUSTED client IP
+    // (5 / 15 min and 20 / 24 h) so spacing requests out cannot defeat it.
+    const shortLimit = await enforceIpRateLimit({ req, bucket: "contact-ip", rule: "contactIp" });
+    if (shortLimit) return shortLimit;
+    const dailyLimit = await enforceIpRateLimit({
+      req,
+      bucket: "contact-ip-daily",
+      rule: "contactIpDaily",
+    });
+    if (dailyLimit) return dailyLimit;
 
     const body = await req.json();
     const { name, email, subject, message } = body;

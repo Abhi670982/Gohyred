@@ -1,11 +1,102 @@
-import { cache } from 'react';
-import { currentUser, auth } from "@clerk/nextjs/server";
+/**
+ * auth-sync.ts
+ *
+ * Resolves the application user for the current Clerk session.
+ *
+ * This module is intentionally THIN. All identity decisions — verification,
+ * normalization, disposable-domain screening, account linking, mirror writes —
+ * live in `src/lib/security/identity.ts`, which is the single place allowed to
+ * create or update a `User` row from an identity claim.
+ *
+ * Authorization freshness: the resolved identity is cached for
+ * `AUTHZ_CACHE_TTL_SECONDS` (default 300s, same cadence as before the audit).
+ * Cache entries are keyed by the Clerk user id and are invalidated on
+ * suspension / role change (see `invalidateAuthzCache`), so a revoked
+ * privilege cannot outlive the cache by more than that window.
+ */
+
+import { cache } from "react";
+import { auth } from "@clerk/nextjs/server";
 import { prisma } from "./prisma";
+import { syncUserFromIdentity, type SyncOutcome } from "./security/identity";
 
-const USER_CACHE_TTL = 300; // 5 minutes
+const DEFAULT_AUTHZ_CACHE_TTL_SECONDS = 300;
 
-export const getOrCreateMongoUser = cache(async () => {
-  console.log("[WELCOME DEBUG] getOrCreateMongoUser() called");
+function authzCacheTtlSeconds(): number {
+  const parsed = parseInt(process.env.AUTHZ_CACHE_TTL_SECONDS || "", 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_AUTHZ_CACHE_TTL_SECONDS;
+}
+
+/** Local mirror of the cache key so it can be invalidated deterministically. */
+const authzCacheKeys = new Set<string>();
+
+function authzCacheKey(clerkId: string): string {
+  return `gohyred:user:${clerkId}`;
+}
+
+/**
+ * Drop the cached authorization snapshot for one user (or for everyone when no
+ * id is given). Called after suspension, reinstatement, role change, email
+ * change and account deletion.
+ */
+export async function invalidateAuthzCache(userIdOrClerkId?: string | null): Promise<void> {
+  if (!userIdOrClerkId) {
+    for (const key of authzCacheKeys) await deleteCacheEntry(key);
+    authzCacheKeys.clear();
+    return;
+  }
+  await deleteCacheEntry(authzCacheKey(userIdOrClerkId));
+}
+
+async function deleteCacheEntry(key: string): Promise<void> {
+  try {
+    const { delCache } = await import("./server-cache");
+    await delCache(key);
+  } catch {
+    // Cache invalidation is best-effort; correctness is bounded by the TTL.
+  }
+}
+
+async function readCache<T>(key: string): Promise<T | null> {
+  try {
+    const { getCache } = await import("./server-cache");
+    return (await getCache<T>(key)) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+async function writeCache(key: string, value: unknown, ttlSeconds: number): Promise<void> {
+  try {
+    const { setCache } = await import("./server-cache");
+    await setCache(key, value, ttlSeconds);
+  } catch {
+    // best-effort
+  }
+}
+
+/**
+ * The authorization snapshot every route handler receives. Cached entries are
+ * JSON round-tripped, so `createdAt`/`updatedAt` may come back as ISO strings
+ * for a cache hit — the shape is what callers rely on, not the Date-ness.
+ */
+export type ResolvedUser = {
+  id: string;
+  clerkId: string | null;
+  fullName: string;
+  email: string;
+  emailNormalized: string | null;
+  profileImage: string | null;
+  role: string;
+  status: string;
+  welcomeEmailSent: boolean;
+  createdAt: Date | string;
+  updatedAt: Date | string;
+  _id: string;
+  _isNewUser: boolean;
+};
+
+export const getOrCreateMongoUser = cache(async (): Promise<ResolvedUser | null> => {
   let clerkId: string | null = null;
   try {
     const authData = await auth();
@@ -15,157 +106,45 @@ export const getOrCreateMongoUser = cache(async () => {
     return null;
   }
 
-  // Strictly enforce authentication: No mock/guest/seed fallback user
-  if (!clerkId) {
-    console.warn("[Auth Sync] No clerkId found - user not authenticated");
+  // Strictly enforce authentication: no mock/guest/seed fallback user.
+  if (!clerkId) return null;
+
+  const key = authzCacheKey(clerkId);
+  const cached = await readCache<ResolvedUser>(key);
+  if (cached?.id) {
+    authzCacheKeys.add(key);
+    return cached;
+  }
+
+  const outcome: SyncOutcome = await syncUserFromIdentity({ req: null });
+  if (outcome.status !== "ok") {
     return null;
   }
 
+  const user = await prisma.user.findUnique({
+    where: { id: outcome.userId },
+    select: {
+      id: true,
+      clerkId: true,
+      fullName: true,
+      email: true,
+      emailNormalized: true,
+      profileImage: true,
+      role: true,
+      status: true,
+      welcomeEmailSent: true,
+      createdAt: true,
+      updatedAt: true,
+    },
+  });
+  if (!user) return null;
 
-
-  const cacheKey = `gohyred:user:${clerkId}`;
-  const { getCache, setCache } = await import("./server-cache");
-  const cachedUser = await getCache<any>(cacheKey);
-  if (cachedUser) {
-    return cachedUser;
-  }
-
-  console.log(`[WELCOME DEBUG] Clerk userId: ${clerkId.substring(0, 8)}...`);
-
-  try {
-    // Find user in PostgreSQL by clerkId
-    let user = await prisma.user.findUnique({
-      where: { clerkId }
-    });
-
-    let isNewUser = false;
-    console.log(`[WELCOME DEBUG] DB lookup by clerkId: ${user ? "FOUND (existing user)" : "NOT FOUND (new user)"}`);
-
-    if (!user) {
-      // Fetch Clerk user details
-      const clerkUser = await currentUser();
-      if (!clerkUser) {
-        console.warn("[Auth Sync] currentUser() returned null despite having clerkId:", clerkId);
-        return null;
-      }
-
-      // Enforce email verification: User must have at least one verified email address
-      const isVerified = clerkUser.emailAddresses.some((e) => e.verification?.status === 'verified');
-      if (!isVerified) {
-        console.warn(`[Auth Sync] Refusing to sync unverified user clerkId: ${clerkId}`);
-        return null;
-      }
-
-      // Determine the name
-      let fullName = "";
-      if (clerkUser.firstName || clerkUser.lastName) {
-        fullName = `${clerkUser.firstName || ""} ${clerkUser.lastName || ""}`.trim();
-      }
-      const email = clerkUser.emailAddresses[0]?.emailAddress || "";
-      if (!fullName && email) {
-        const emailName = email.split("@")[0];
-        fullName = emailName.charAt(0).toUpperCase() + emailName.slice(1);
-      }
-
-      if (!fullName) {
-        fullName = "User";
-      }
-
-      // Check if user already exists by email (handle email/ID links)
-      if (email) {
-        const cleanEmail = email.trim().toLowerCase();
-        const { ALLOWED_ADMIN_EMAILS } = await import("./admin-auth");
-        const hardcodedAdmins = ALLOWED_ADMIN_EMAILS.map((e) => e.trim().toLowerCase());
-        const isAllowlistedAdmin = hardcodedAdmins.includes(cleanEmail);
-
-        const existingUser = await prisma.user.findFirst({
-          where: { email: { equals: email, mode: "insensitive" } }
-        });
-        if (existingUser) {
-          console.log(`[Auth Sync] Linking existing user email: ${email} to new clerkId: ${clerkUser.id}`);
-          const targetRole = isAllowlistedAdmin ? "admin" : existingUser.role;
-          user = await prisma.user.update({
-            where: { id: existingUser.id },
-            data: {
-              clerkId: clerkUser.id,
-              fullName: existingUser.fullName || fullName,
-              profileImage: existingUser.profileImage || clerkUser.imageUrl || "",
-              role: targetRole,
-            }
-          });
-          
-          // Ensure profile exists for the user
-          const profile = await prisma.profile.findUnique({
-            where: { userId: user.id }
-          });
-          if (!profile) {
-            await prisma.profile.create({
-              data: {
-                user: { connect: { id: user.id } },
-                resumeText: "",
-                resumeSkillMode: "merge",
-                resumeCategory: "",
-                resumeSummary: "",
-              }
-            });
-          }
-
-          const finalLinkedUser = {
-            ...user,
-            _id: user.id,
-            _isNewUser: false,
-          };
-          await setCache(cacheKey, finalLinkedUser, USER_CACHE_TTL);
-          return finalLinkedUser;
-        }
-      }
-
-      // Create User in PostgreSQL
-      isNewUser = true;
-      const crypto = await import("crypto");
-      const generatedId = crypto.randomBytes(12).toString("hex"); // Generate 24-char hex string
-
-      const cleanEmail = email.trim().toLowerCase();
-      const { ALLOWED_ADMIN_EMAILS } = await import("./admin-auth");
-      const hardcodedAdmins = ALLOWED_ADMIN_EMAILS.map((e) => e.trim().toLowerCase());
-      const initialRole = hardcodedAdmins.includes(cleanEmail) ? "admin" : "jobseeker";
-
-      user = await prisma.user.create({
-        data: {
-          id: generatedId,
-          clerkId: clerkUser.id,
-          fullName,
-          email,
-          profileImage: clerkUser.imageUrl || "",
-          role: initialRole,
-        }
-      });
-
-      // Create Profile in PostgreSQL linked to the user
-      await prisma.profile.create({
-        data: {
-          user: { connect: { id: user.id } },
-          resumeText: "",
-          resumeSkillMode: "merge",
-          resumeCategory: "",
-          resumeSummary: "",
-        }
-      });
-
-      console.log(`[Auth Sync] Created new PostgreSQL User and Profile for Clerk user: ${clerkId}`);
-      console.log(`[WELCOME DEBUG] New user created: id=${user.id}, email=${user.email}, welcomeEmailSent=${user.welcomeEmailSent}`);
-    }
-
-    console.log(`[WELCOME DEBUG] getOrCreateMongoUser() returning: _isNewUser=${isNewUser}, userId=${user.id}, welcomeEmailSent=${user.welcomeEmailSent}`);
-    const finalUser = {
-      ...user,
-      _id: user.id,
-      _isNewUser: isNewUser,
-    };
-    await setCache(cacheKey, finalUser, USER_CACHE_TTL);
-    return finalUser;
-  } catch (dbError) {
-    console.error("[Auth Sync] Database error:", dbError);
-    return null;
-  }
+  const resolved = {
+    ...user,
+    _id: user.id,
+    _isNewUser: outcome.isNew,
+  };
+  authzCacheKeys.add(key);
+  await writeCache(key, resolved, authzCacheTtlSeconds());
+  return resolved;
 });
