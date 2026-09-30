@@ -1590,6 +1590,13 @@ enum LocationPrecision {
   UNKNOWN
 }
 
+enum LocationStatus {
+  VERIFIED
+  UNVERIFIED
+  INCOMPLETE
+  NEEDS_REVIEW
+}
+
 enum LocationSource {
   WEBSITE_JSONLD
   WEBSITE_HTML
@@ -1597,6 +1604,10 @@ enum LocationSource {
   SELF_SERVE
   IMPORTED
   GOOGLE_PLACES
+  ADMIN
+  OFFICIAL_WEBSITE
+  OFFICIAL_CONTACT_PAGE
+  GEOCODER
 }
 
 enum EnrichmentStatus {
@@ -1638,6 +1649,7 @@ model StartupLocation {
   latitude        Float?
   longitude       Float?
 
+  locationStatus  LocationStatus   @default(UNVERIFIED)
   source          LocationSource   @default(WEBSITE_HTML)
   /// Official page where the address was found.
   sourceUrl       String?

@@ -347,10 +347,11 @@ export function validateManualPin(
     return { ok: false, code: "invalid_coordinates", message: "Coordinates must be finite numbers (no NaN/Infinity)." };
   }
   if (latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) {
-    return { ok: false, code: "invalid_coordinates", message: "Coordinates are outside valid geographic ranges." };
+    return { ok: false, code: "invalid_coordinates", message: "Coordinates are outside valid geographic ranges (-90 to 90 lat, -180 to 180 lng)." };
   }
-  // Delhi-NCR bounds check deliberately removed — admin can place markers
-  // at any valid geographic location.
+  if (latitude === 0 && longitude === 0) {
+    return { ok: false, code: "invalid_coordinates", message: "0,0 is not a valid physical business location." };
+  }
   return { ok: true, latitude, longitude };
 }
 

@@ -28,9 +28,11 @@ export const STARTUP_RADAR_CATEGORIES = [
   "ALL",
   "VERIFIED",
   "UNVERIFIED",
+  "HIRING_STARTUPS",
+  "HIRING_VERIFIED",
+  "HIRING_UNVERIFIED",
   "UNVERIFIED_WEBSITE",
   "MISSING_ADDRESS",
-  "HIRING_STARTUPS",
   "SUSPICIOUS",
   "HISTORY",
 ] as const;
@@ -55,9 +57,11 @@ export const CATEGORY_TABS: CategoryTabConfig[] = [
   { id: "ALL", label: "ALL", description: "All active startups in the database" },
   { id: "VERIFIED", label: "VERIFIED", description: "Startups with both website and verified coordinates" },
   { id: "UNVERIFIED", label: "UNVERIFIED", description: "Startups missing both website and coordinates" },
+  { id: "HIRING_STARTUPS", label: "HIRING", description: "Startups currently hiring based on active job signals" },
+  { id: "HIRING_VERIFIED", label: "HIRING + VERIFIED", description: "Hiring startups with verified real-world physical location and coordinates" },
+  { id: "HIRING_UNVERIFIED", label: "HIRING + UNVERIFIED", description: "Hiring startups without verified physical location" },
   { id: "UNVERIFIED_WEBSITE", label: "UNVERIFIED WEBSITE", description: "Startups with verified coordinates but missing website" },
   { id: "MISSING_ADDRESS", label: "MISSING ADDRESS", description: "Startups with website but missing physical map coordinates" },
-  { id: "HIRING_STARTUPS", label: "HIRING STARTUPS", description: "Companies discovered from active Delhi NCR job postings" },
   { id: "SUSPICIOUS", label: "SUSPICIOUS", description: "Startups flagged for suspicious websites, domains, or coordinates" },
   { id: "HISTORY", label: "HISTORY", description: "Lifecycle history, verified audits, and archived/deleted startups" },
 ];
@@ -80,6 +84,7 @@ export interface StartupClassificationInput {
 
 /**
  * Checks if a numeric coordinate pair is finite and within geographic limits.
+ * Explicitly rejects (0, 0) as a valid business location.
  */
 export function isValidCoordinatePair(lat: unknown, lng: unknown): boolean {
   if (lat == null || lng == null) return false;
@@ -88,6 +93,8 @@ export function isValidCoordinatePair(lat: unknown, lng: unknown): boolean {
   if (!Number.isFinite(nLat) || !Number.isFinite(nLng)) return false;
   if (nLat < -90 || nLat > 90) return false;
   if (nLng < -180 || nLng > 180) return false;
+  // Reject (0,0) null-island as a business location
+  if (nLat === 0 && nLng === 0) return false;
   return true;
 }
 
