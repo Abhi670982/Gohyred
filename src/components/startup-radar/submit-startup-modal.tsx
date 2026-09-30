@@ -624,7 +624,7 @@ function SubmitStartupModalComponent({ isOpen, onClose, userEmail }: SubmitStart
               {logoPreviewUrl ? (
                 <div className="flex items-center justify-between p-3 rounded-xl border border-border/70 bg-muted/30">
                   <div className="flex items-center gap-3">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    { }
                     <img
                       src={logoPreviewUrl}
                       alt="Logo Preview"

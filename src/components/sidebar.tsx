@@ -7,7 +7,7 @@ import { useUser } from '@clerk/nextjs';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   LayoutDashboard, Briefcase, FileText, Settings,
-  ChevronLeft, ChevronRight, Bookmark, HelpCircle, Map, Crown, CircleUserRound, UserPlus
+  ChevronLeft, ChevronRight, Bookmark, HelpCircle, Map, Crown, CircleUserRound, UserPlus, Building2
 } from 'lucide-react';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
@@ -26,13 +26,16 @@ interface NavItem {
   badge?: number;
 }
 
+const isGovtJobsEnabled = process.env.NEXT_PUBLIC_ENABLE_GOVT_JOBS === 'true';
+
 const navItems: NavItem[] = [
-  { href: '/dashboard',         label: 'Dashboard',        icon: LayoutDashboard },
-  { href: '/jobs',              label: 'Find Jobs',         icon: Briefcase },
-  { href: '/startup-radar',     label: 'Startup Radar',    icon: Map },
-  { href: '/jobs/saved',        label: 'Saved Jobs',        icon: Bookmark },
-  { href: '/resume',            label: 'Resume',            icon: FileText },
-  { href: '/pricing',           label: 'Upgrade to Pro',     icon: Crown },
+  { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
+  { href: '/jobs', label: 'Find Jobs', icon: Briefcase },
+  { href: '/startup-radar', label: 'Startup Radar', icon: Map },
+  ...(isGovtJobsEnabled ? [{ href: '/govt-jobs', label: 'Govt Jobs', icon: Building2 }] : []),
+  { href: '/jobs/saved', label: 'Saved Jobs', icon: Bookmark },
+  { href: '/resume', label: 'Resume', icon: FileText },
+  { href: '/pricing', label: 'Upgrade to Pro', icon: Crown },
 ];
 
 const bottomItems: NavItem[] = [
@@ -46,9 +49,9 @@ function NavLink({ item, collapsed, pathname, onClick }: {
   const allItems = [...navItems, ...bottomItems];
   const isActive = pathname === item.href || (
     pathname.startsWith(item.href + '/') &&
-    !allItems.some(other => 
-      other.href !== item.href && 
-      other.href.startsWith(item.href + '/') && 
+    !allItems.some(other =>
+      other.href !== item.href &&
+      other.href.startsWith(item.href + '/') &&
       (pathname === other.href || pathname.startsWith(other.href + '/'))
     )
   );
@@ -159,7 +162,7 @@ export default function Sidebar() {
           setIsPro(statusPro);
           sessionStorage.setItem('gohyred_is_pro', String(statusPro));
         }
-      }).catch(() => {});
+      }).catch(() => { });
     };
 
     loadUserAndPlan();
@@ -213,7 +216,7 @@ export default function Sidebar() {
         ))}
       </div>
 
-{/* Upgrade Pro is surfaced compactly in the sidebar nav (Upgrade to Pro) */}
+      {/* Upgrade Pro is surfaced compactly in the sidebar nav (Upgrade to Pro) */}
 
 
       {/* ── ANONYMOUS ACCOUNT CTA ─────────────────────────────────────────── */}

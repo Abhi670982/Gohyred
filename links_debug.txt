@@ -1,0 +1,28 @@
+﻿=== IMPORTANT LINKS SECTION - RAW HTML ===
+
+=== DATES TABLE ===
+--- SIBLING TAG: div
+<div class="table-container"><table class="scrollable-table"> <thead> <tr> <th>Event</th> <th>Date</th> </tr> </thead> <tbody> <tr> <td>Start of online registration and fee payment</td> <td>04-09-2026</td> </tr> <tr> <td>Last date for online registration and fee payment</td> <td>25-09-2026</td> </tr> <tr> <td><strong>Extended Last Date┬áfor Online Application</strong></td> <td><strong>05-10-2026</strong></td> </tr> </tbody> </table></div>
+--- SIBLING TAG: div
+<div class="fja-alert-widget">
+<div class="fja-alert-header">
+<div class="fja-alert-title">
+
+≡ƒöö Never Miss a Govt Job Again!
+
+          </div>
+</div>
+<div class="fja-alert-body">
+<div class="fja-alert-cta">
+<p class="fja-alert-cta-text"><span class="fja-bolt">ΓÜí</span>
+
+              Get Custom Govt Job Alerts by Your Qualification <span class="fja-qual">(10TH | 12TH | Diploma | ITI | Graduate, Etc)</span>
+</p>
+<a class="fja-alert-btn" href="https://t.me/FJAJobsBot">
+
+                  Join Now
+
+              </a>
+</div>
+</div>
+</div>

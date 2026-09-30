@@ -397,10 +397,6 @@ export async function persistPortalJobs(
             salaryPeriod: job.salaryPeriod || null,
             category,
             skills,
-            description,
-            requirements,
-            responsibilities,
-            benefits,
             applyUrl: canonicalApplyUrl || job.applyUrl,
             sourceUrl: identity.canonicalUrl || job.sourceUrl,
             sourceCategory: classified.category,
@@ -411,6 +407,9 @@ export async function persistPortalJobs(
             department,
             normalizedCompany: normalizeCompanyName(job.company),
           };
+
+          // Only update large text columns if they don't already exist or are genuinely new (for inserts)
+          let hasNewDescription = true;
 
           if (job.companyLogo || job.logo) {
             updateData.companyLogo = job.companyLogo || job.logo;
@@ -458,6 +457,16 @@ export async function persistPortalJobs(
               continue;
             }
 
+            // Omit TOAST-heavy columns if they haven't changed to prevent WAL bloat
+            if (existing.description === description) hasNewDescription = false;
+            // The JSON fields aren't projected in EXISTING_SELECT currently, but we don't fetch them to save egress.
+            // Description is the main culprit for TOAST bloat.
+
+            if (hasNewDescription) updateData.description = description;
+            updateData.requirements = requirements;
+            updateData.responsibilities = responsibilities;
+            updateData.benefits = benefits;
+
             // Preserve existing posting date when the new crawl has none.
             if (!parsedPostedDate && existing.postedAtDate) {
               updateData.postedAtDate = existing.postedAtDate;
@@ -481,6 +490,10 @@ export async function persistPortalJobs(
                 companyLogo: job.companyLogo || job.logo || "",
                 companyColor: job.companyColor || "#6366f1",
                 isActive: true,
+                description,
+                requirements,
+                responsibilities,
+                benefits,
                 ...updateData,
               };
               if (await identityColumnsAvailable()) {

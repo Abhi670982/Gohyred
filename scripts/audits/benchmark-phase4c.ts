@@ -177,7 +177,7 @@ async function runBenchmark() {
   console.log(`Database Size: Total=${totalJobsCount} | Active=${activeJobsCount}\n`);
 
   let totalZeroMatch = 0;
-  let totalQueries = BENCHMARK_MATRIX.length;
+  const totalQueries = BENCHMARK_MATRIX.length;
   const benchmarkResults: Array<{
     query: string;
     category: string;

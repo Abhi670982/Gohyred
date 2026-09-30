@@ -221,7 +221,7 @@ export async function GET(req: NextRequest) {
     const mappedDir = dirItems.map(mapDirectoryItem);
     const mappedPromo = promoItems.map(mapPromotionItem);
 
-    let unifiedList = [...mappedDir, ...mappedPromo];
+    const unifiedList = [...mappedDir, ...mappedPromo];
     unifiedList.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 
     // Paginate unified list

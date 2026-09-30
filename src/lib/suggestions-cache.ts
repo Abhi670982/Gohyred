@@ -62,9 +62,12 @@ const ROLE_KEYWORDS = [
 
 async function rebuildRolesVocabularyFromDb(): Promise<string[]> {
   const rows = await prisma.$queryRaw<Array<{ title: string }>>`
-    SELECT DISTINCT title 
+    SELECT title 
     FROM jobs 
     WHERE "isActive" = true AND title IS NOT NULL AND trim(title) != ''
+    GROUP BY title
+    ORDER BY count(*) DESC
+    LIMIT 500
   `;
 
   const cleanedSet = new Set<string>();
@@ -82,13 +85,16 @@ async function rebuildRolesVocabularyFromDb(): Promise<string[]> {
 
 async function rebuildSkillsVocabularyFromDb(): Promise<string[]> {
   const rows = await prisma.$queryRaw<Array<{ skill: string }>>`
-    SELECT DISTINCT s as skill 
+    SELECT s as skill 
     FROM (
       SELECT unnest(skills) as s 
       FROM jobs 
       WHERE "isActive" = true
     ) t 
     WHERE s IS NOT NULL AND trim(s) != ''
+    GROUP BY s
+    ORDER BY count(*) DESC
+    LIMIT 500
   `;
 
   const skillSet = new Set<string>();

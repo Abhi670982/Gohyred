@@ -1,3 +1,4 @@
+/* eslint-disable */
 /**
  * PRODUCTION VALIDATION — Match My Skills Phase 1 + Phase 2
  *

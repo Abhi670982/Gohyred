@@ -257,7 +257,7 @@ export default function OnboardingPage() {
     // Process skills:
     // Only include valid selected skills.
     // Any manually typed text in newSkill that was NOT selected from suggestions is IGNORED and NOT saved.
-    let finalSkills = [...skills];
+    const finalSkills = [...skills];
     if (newSkill.trim().length > 0) {
       if (newSkillValid) {
         const trimmed = newSkill.trim();

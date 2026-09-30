@@ -587,7 +587,7 @@ export async function runSourceSync(
     let retentionDeactivated = 0;
     const rejectedNoDate = 0;
     let rejectedTooOld = 0;
-    let rejectedNoSkill = 0;
+    const rejectedNoSkill = 0;
     // Careers jobs missing mandatory identity fields (title/company) are rejected
     // BEFORE any DB write but still counted — nothing silently passes through.
     let rejectedByValidation = 0;

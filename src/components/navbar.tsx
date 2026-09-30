@@ -9,7 +9,8 @@ import { useUser, useClerk } from '@clerk/nextjs';
 import {
   Moon, Sun, ChevronDown,
   User, Settings, LogOut, Briefcase, LayoutDashboard,
-  Bookmark, FileText, Menu, X, BookOpen, CreditCard
+  Bookmark, FileText, Menu, X, BookOpen, CreditCard,
+  Building2, Map
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
@@ -28,13 +29,22 @@ type NavLink = {
   children?: { href: string; label: string }[];
 };
 
+const isGovtJobsEnabled = process.env.NEXT_PUBLIC_ENABLE_GOVT_JOBS === 'true';
+
 const navLinks: NavLink[] = [
   { href: '/', label: 'Home' },
   { href: '/about', label: 'About' },
   { href: '/jobs', label: 'Browse Jobs' },
   { href: '/startup-radar', label: 'Startup Radar' },
-  { href: '/pricing', label: 'Pricing' },
-  { href: '/blog', label: 'Blog' },
+  ...(isGovtJobsEnabled ? [{ href: '/govt-jobs', label: 'Govt Jobs' }] : []),
+  {
+    label: 'Resources',
+    isDropdown: true,
+    children: [
+      { href: '/pricing', label: 'Pricing' },
+      { href: '/blog', label: 'Blog' }
+    ]
+  }
 ];
 
 export default function Navbar({ hideLogoOnDesktop = false }: { hideLogoOnDesktop?: boolean }) {
@@ -91,7 +101,7 @@ export default function Navbar({ hideLogoOnDesktop = false }: { hideLogoOnDeskto
             setIsPro(statusPro);
             sessionStorage.setItem('gohyred_is_pro', String(statusPro));
           }
-        }).catch(() => {});
+        }).catch(() => { });
       };
 
       syncPlan();
@@ -244,8 +254,8 @@ export default function Navbar({ hideLogoOnDesktop = false }: { hideLogoOnDeskto
                   {/* Plan badge */}
                   <span className={cn(
                     "text-[10px] font-semibold px-1.5 py-0.5 rounded-full border ml-0.5",
-                    isPro 
-                      ? "bg-amber-500/10 text-amber-500 border-amber-500/20" 
+                    isPro
+                      ? "bg-amber-500/10 text-amber-500 border-amber-500/20"
                       : "bg-muted text-muted-foreground border-border/60"
                   )} aria-label={`Current plan: ${isPro ? 'Pro' : 'Free'}`}>
                     {isPro ? 'Pro' : 'Free'}
@@ -307,6 +317,16 @@ export default function Navbar({ hideLogoOnDesktop = false }: { hideLogoOnDeskto
                         <DropdownMenuItem asChild className="rounded-xl px-3 py-2 text-sm font-medium dark:text-[#D7DCE5] hover:dark:text-[#F5F7FA] focus:dark:text-[#F5F7FA] focus:bg-accent/80 dark:focus:bg-white/[0.06] cursor-pointer transition-colors">
                           <Link href="/jobs" className="flex items-center w-full justify-between">
                             <span className="flex items-center"><Briefcase className="w-4 h-4 mr-2.5 text-muted-foreground dark:text-[#D7DCE5]" />Find Jobs</span>
+                          </Link>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem asChild className="rounded-xl px-3 py-2 text-sm font-medium dark:text-[#D7DCE5] hover:dark:text-[#F5F7FA] focus:dark:text-[#F5F7FA] focus:bg-accent/80 dark:focus:bg-white/[0.06] cursor-pointer transition-colors">
+                          <Link href="/startup-radar" className="flex items-center w-full justify-between">
+                            <span className="flex items-center"><Map className="w-4 h-4 mr-2.5 text-muted-foreground dark:text-[#D7DCE5]" />Startup Radar</span>
+                          </Link>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem asChild className="rounded-xl px-3 py-2 text-sm font-medium dark:text-[#D7DCE5] hover:dark:text-[#F5F7FA] focus:dark:text-[#F5F7FA] focus:bg-accent/80 dark:focus:bg-white/[0.06] cursor-pointer transition-colors">
+                          <Link href="/govt-jobs" className="flex items-center w-full justify-between">
+                            <span className="flex items-center"><Building2 className="w-4 h-4 mr-2.5 text-muted-foreground dark:text-[#D7DCE5]" />Govt Jobs</span>
                           </Link>
                         </DropdownMenuItem>
                         <DropdownMenuItem asChild className="rounded-xl px-3 py-2 text-sm font-medium dark:text-[#D7DCE5] hover:dark:text-[#F5F7FA] focus:dark:text-[#F5F7FA] focus:bg-accent/80 dark:focus:bg-white/[0.06] cursor-pointer transition-colors">
@@ -446,7 +466,21 @@ export default function Navbar({ hideLogoOnDesktop = false }: { hideLogoOnDeskto
                   Startup Radar
                 </Link>
 
-                {/* 5. Pricing Link */}
+                {/* 5. Govt Jobs Link */}
+                <Link
+                  href="/govt-jobs"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className={cn(
+                    'px-4 py-3 rounded-xl text-base font-medium transition-all duration-200',
+                    pathname === '/govt-jobs' || pathname.startsWith('/govt-jobs/')
+                      ? 'text-primary bg-primary/10'
+                      : 'text-muted-foreground hover:text-foreground hover:bg-accent'
+                  )}
+                >
+                  Govt Jobs
+                </Link>
+
+                {/* 6. Pricing Link */}
                 <Link
                   href="/pricing"
                   onClick={() => setMobileMenuOpen(false)}
@@ -459,11 +493,6 @@ export default function Navbar({ hideLogoOnDesktop = false }: { hideLogoOnDeskto
                 >
                   Pricing
                 </Link>
-
-                {/* Resources for Mobile */}
-                <div className="px-4 py-2 text-xs font-semibold text-muted-foreground uppercase tracking-wider mt-2">
-                  Resources
-                </div>
                 <Link
                   href="/blog"
                   onClick={() => setMobileMenuOpen(false)}

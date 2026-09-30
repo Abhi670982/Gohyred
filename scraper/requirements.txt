@@ -1,0 +1,7 @@
+requests
+beautifulsoup4
+lxml
+pdfplumber
+pydantic
+supabase
+python-dotenv
