@@ -11,10 +11,26 @@ model User {
   id                   String             @id @default(uuid())
   clerkId              String?            @unique
   fullName             String
+  /// Denormalized display copy of the identity provider's primary email.
+  /// MIRROR ONLY — never used for authorization, allowlisting or identity
+  /// resolution. The canonical identity is `emailNormalized` (and, ultimately,
+  /// Clerk's verified claim).
   email                String             @unique
+  /// Canonical identity key: trimmed + lowercased email. Unique at the database
+  /// level so case/whitespace variants can never create duplicate accounts.
+  emailNormalized      String?            @unique
+  /// Timestamp of the last successful Clerk-side verification of `email`.
+  /// Application-level mirror of Clerk's `verification.status`; re-read from
+  /// the provider on the authorization cache cadence (see
+  /// src/lib/security/identity.ts and src/lib/auth-sync.ts).
+  emailVerifiedAt      DateTime?
   profileImage         String?
   role                 String             @default("jobseeker")
   status               UserStatus         @default(active)
+  /// Audit stamps for administrative state changes. `suspendedAt` is set by an
+  /// explicit admin action and is never cleared as a side effect of login.
+  suspendedAt          DateTime?
+  suspendedReason      String?
   welcomeEmailSent     Boolean            @default(false)
   welcomeEmailSentAt   DateTime?
   lastJobEmailSentAt   DateTime?
@@ -417,6 +433,48 @@ model Activity {
   @@index([userId])
   @@index([userId, type])
   @@map("activities")
+}
+
+/// Append-only security audit trail for authentication, identity, privilege and
+/// abuse-control events (src/lib/security/security-events.ts).
+///
+/// Design constraints:
+///  - No secrets. Passwords, verification/reset codes, session tokens, OAuth
+///    tokens, MFA secrets and CAPTCHA tokens are NEVER written here; callers
+///    pass only hashed identifiers and coarse metadata.
+///  - Narrow row + 4 indexes that map to real query patterns (per-type feed,
+///    per-identifier investigation, per-user timeline, retention pruning).
+///  - `identifierHash` is a SHA-256 of the normalized identifier so an
+///    investigator can correlate abuse without storing raw emails in the
+///    security table.
+///  - Retention: SECURITY_EVENT_RETENTION_DAYS (default 90), pruned by
+///    POST /api/admin/security/prune (step-up protected).
+model SecurityEvent {
+  id             String   @id @default(uuid())
+  /// SecurityEventType (src/lib/security/security-events.ts). Kept as TEXT so
+  /// new event types never require a migration.
+  type           String
+  /// info | success | failure | blocked | denied
+  outcome        String   @default("info")
+  userId         String?
+  clerkUserId    String?
+  /// SHA-256 hex of the normalized subject identifier (email / IP / provider id).
+  identifierHash String?
+  /// Trusted client IP (src/lib/security/client-ip.ts). Stored for abuse
+  /// investigation; console logs use a masked form.
+  ipAddress      String?
+  userAgent      String?
+  /// Coarse 0-100 risk score produced by the abuse heuristics.
+  riskScore      Int?
+  /// Small JSON bag of non-sensitive attributes (bucket, reason, factor, ...).
+  metadata       Json?
+  createdAt      DateTime @default(now())
+
+  @@index([type, createdAt(sort: Desc)])
+  @@index([identifierHash, createdAt(sort: Desc)])
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([createdAt(sort: Desc)])
+  @@map("security_events")
 }
 
 model AdminNotification {
@@ -1532,6 +1590,13 @@ enum LocationPrecision {
   UNKNOWN
 }
 
+enum LocationStatus {
+  VERIFIED
+  UNVERIFIED
+  INCOMPLETE
+  NEEDS_REVIEW
+}
+
 enum LocationSource {
   WEBSITE_JSONLD
   WEBSITE_HTML
@@ -1539,6 +1604,10 @@ enum LocationSource {
   SELF_SERVE
   IMPORTED
   GOOGLE_PLACES
+  ADMIN
+  OFFICIAL_WEBSITE
+  OFFICIAL_CONTACT_PAGE
+  GEOCODER
 }
 
 enum EnrichmentStatus {
@@ -1580,6 +1649,7 @@ model StartupLocation {
   latitude        Float?
   longitude       Float?
 
+  locationStatus  LocationStatus   @default(UNVERIFIED)
   source          LocationSource   @default(WEBSITE_HTML)
   /// Official page where the address was found.
   sourceUrl       String?

@@ -35,6 +35,7 @@ import { geocodeAddress } from "./geocoder";
 import { getCachedGeocode, setCachedGeocode } from "./geocode-cache";
 import { AUTO_ENRICHMENT_MAX_ATTEMPTS } from "./admin-location-validation";
 import { geocodeAddressIndia } from "./india-geocoder";
+import { canOverwriteLocation, deriveLocationStatus, LOCATION_SOURCE_PRIORITY } from "./location-status";
 
 // ── Tuning ────────────────────────────────────────────────────────────────
 
@@ -336,23 +337,33 @@ export async function getCareerSiteUrlsByCompany(names: string[]): Promise<Map<s
   const unique = Array.from(new Set(names.filter(Boolean)));
   if (unique.length === 0) return new Map();
   const lower = unique.map((n) => n.toLowerCase());
-  const rows = await prisma.job.findMany({
-    where: { OR: [{ normalizedCompany: { in: lower } }, { company: { in: unique } }] },
-    select: { normalizedCompany: true, company: true, applyUrl: true },
-    take: 3000, // hard bound — far above any batch's actual job count
-  });
-  const out = new Map<string, string[]>();
-  for (const name of unique) {
-    const urls: string[] = [];
-    for (const row of rows) {
-      const matches = row.normalizedCompany === name.toLowerCase() || row.company === name;
-      if (matches && row.applyUrl) urls.push(row.applyUrl);
+  try {
+    const rows = await prisma.job.findMany({
+      where: {
+        AND: [
+          { applyUrl: { not: null } },
+          { NOT: { applyUrl: { equals: "" } } },
+          { OR: [{ normalizedCompany: { in: lower } }, { company: { in: unique } }] },
+        ],
+      },
+      select: { normalizedCompany: true, company: true, applyUrl: true },
+      take: 500,
+    });
+    const out = new Map<string, string[]>();
+    for (const name of unique) {
+      const urls: string[] = [];
+      for (const row of rows) {
+        const matches = row.normalizedCompany === name.toLowerCase() || row.company === name;
+        if (matches && row.applyUrl) urls.push(row.applyUrl);
+      }
+      if (urls.length > 0) {
+        out.set(name, Array.from(new Set(urls)).slice(0, 5));
+      }
     }
-    if (urls.length > 0) {
-      out.set(name, Array.from(new Set(urls)).slice(0, 10));
-    }
+    return out;
+  } catch (err) {
+    return new Map();
   }
-  return out;
 }
 
 /** Mark a claimed startup as failed and schedule its next attempt. */
@@ -466,19 +477,37 @@ export async function syncRadarFlags(startupId: string): Promise<RadarFlagSync> 
   });
 
   // Correct any eligibility drift (e.g. after a backlog geocode retry).
-  // MANUAL verified locations are excluded from automatic correction: the
-  // admin explicitly approved those coordinates and they must not be
-  // overridden by the NCR-bounds gate (an admin may place markers outside
-  // the default Delhi NCR envelope intentionally).
+  // MANUAL and ADMIN verified locations are authoritative: the admin explicitly
+  // approved/entered those coordinates and they must never be stripped or
+  // downgraded by automated precision checks.
   const corrections = locations.filter((l) => {
-    if (l.source === "MANUAL" && l.verified) return false; // admin-placed — never auto-correct
+    const isAdminOrManual = (l.source === "ADMIN" || l.source === "MANUAL") && l.verified;
+    if (isAdminOrManual) {
+      const hasValidCoords = l.latitude != null && l.longitude != null && !(l.latitude === 0 && l.longitude === 0);
+      const shouldBeEligible = hasValidCoords && isWithinDelhiNcr(l.latitude, l.longitude);
+      return l.isRadarEligible !== shouldBeEligible || !isRadarEligiblePrecision(l.precision);
+    }
     const should = isRadarEligiblePrecision(l.precision) && l.latitude != null && l.longitude != null && isWithinDelhiNcr(l.latitude, l.longitude);
     return l.isRadarEligible !== should;
   });
+
   for (const loc of corrections) {
+    const isAdminOrManual = (loc.source === "ADMIN" || loc.source === "MANUAL") && loc.verified;
+    const hasValidCoords = loc.latitude != null && loc.longitude != null && !(loc.latitude === 0 && loc.longitude === 0);
+    const targetEligible = isAdminOrManual
+      ? hasValidCoords && isWithinDelhiNcr(loc.latitude, loc.longitude)
+      : isRadarEligiblePrecision(loc.precision) && hasValidCoords && isWithinDelhiNcr(loc.latitude, loc.longitude);
+    
+    const updateData: { isRadarEligible: boolean; precision?: LocationPrecision } = {
+      isRadarEligible: targetEligible,
+    };
+    if (isAdminOrManual && !isRadarEligiblePrecision(loc.precision)) {
+      updateData.precision = "EXACT_ADDRESS";
+    }
+
     await prisma.startupLocation.update({
       where: { id: loc.id },
-      data: { isRadarEligible: !loc.isRadarEligible },
+      data: updateData,
     });
   }
   const refreshed = corrections.length > 0
@@ -566,6 +595,13 @@ export async function succeedEnrichment(
     const radarEligible =
       isStreetLevel && latitude != null && longitude != null && isWithinDelhiNcr(latitude, longitude);
 
+    const locationStatus = deriveLocationStatus({
+      address: isStreetLevel ? fullAddress : null,
+      latitude,
+      longitude,
+      verified: isStreetLevel,
+    });
+
     const data = {
       startupId,
       address: isStreetLevel ? (fullAddress || null) : null,
@@ -576,6 +612,7 @@ export async function succeedEnrichment(
       country,
       latitude,
       longitude,
+      locationStatus,
       source: office.source,
       sourceUrl: office.sourceUrl || null,
       precision,
@@ -592,8 +629,8 @@ export async function succeedEnrichment(
     const existing = key ? byKey.get(key) : undefined;
 
     if (existing) {
-      // NEVER overwrite manual verified locations
-      if (existing.source === "MANUAL" && existing.verified) {
+      // NEVER overwrite manual/admin verified locations or higher-priority sources
+      if (!canOverwriteLocation(existing.source, existing.verified, office.source)) {
         continue;
       }
       // NEVER downgrade an existing radar-eligible or higher-precision record with a weaker result
@@ -717,9 +754,15 @@ export async function processGeocodeBacklog(limit: number): Promise<{ geocoded: 
 
 /**
  * Deterministic primary-marker selection among a startup's radar-eligible
- * locations: highest precision (EXACT_ADDRESS before BUILDING_OFFICE), then
- * the office whose city matches the startup's inferred city, then the oldest
- * (stable first-verified office). Returns null when none is eligible.
+ * locations.
+ *
+ * Precedence:
+ *   1. Source priority hierarchy (ADMIN / MANUAL = 100 > OFFICIAL_CONTACT_PAGE = 80 > ... > DISCOVERED = 10)
+ *   2. Exact-address precision (EXACT_ADDRESS) over coarser / area matches
+ *   3. Verified location status
+ *   4. Preferred / matching city
+ *   5. Most recently updated / verified (newest first)
+ *   6. Deterministic ID ordering as final tie-breaker
  */
 export function selectPrimaryEligibleLocation(
   locations: StartupLocation[],
@@ -728,13 +771,49 @@ export function selectPrimaryEligibleLocation(
   const eligible = locations.filter((l) => l.isRadarEligible && l.latitude != null && l.longitude != null);
   if (eligible.length === 0) return null;
   const pref = canonicalNcrCity(prefCity) || null;
+
   const sorted = [...eligible].sort((a, b) => {
-    const aScore = (a.precision === "EXACT_ADDRESS" ? 0 : 1) + (pref && canonicalNcrCity(a.city) === pref ? 0 : 2);
-    const bScore = (b.precision === "EXACT_ADDRESS" ? 0 : 1) + (pref && canonicalNcrCity(b.city) === pref ? 0 : 2);
-    if (aScore !== bScore) return aScore - bScore;
-    if (a.createdAt.getTime() !== b.createdAt.getTime()) return a.createdAt.getTime() - b.createdAt.getTime();
+    // 1. Source priority hierarchy (ADMIN / MANUAL = 100 > ... > DISCOVERED = 10)
+    const aSourcePriority = LOCATION_SOURCE_PRIORITY[String(a.source).toUpperCase()] ?? 10;
+    const bSourcePriority = LOCATION_SOURCE_PRIORITY[String(b.source).toUpperCase()] ?? 10;
+    if (aSourcePriority !== bSourcePriority) {
+      return bSourcePriority - aSourcePriority; // Higher priority first
+    }
+
+    // 2. Precision preference: exact address before coarser
+    const aExact = a.precision === "EXACT_ADDRESS" ? 1 : (isRadarEligiblePrecision(a.precision) ? 0 : -1);
+    const bExact = b.precision === "EXACT_ADDRESS" ? 1 : (isRadarEligiblePrecision(b.precision) ? 0 : -1);
+    if (aExact !== bExact) {
+      return bExact - aExact;
+    }
+
+    // 3. Verification status preference
+    const aVerified = a.verified ? 1 : 0;
+    const bVerified = b.verified ? 1 : 0;
+    if (aVerified !== bVerified) {
+      return bVerified - aVerified;
+    }
+
+    // 4. Preferred city match
+    if (pref) {
+      const aPrefMatch = canonicalNcrCity(a.city) === pref || canonicalNcrCity(a.address) === pref ? 1 : 0;
+      const bPrefMatch = canonicalNcrCity(b.city) === pref || canonicalNcrCity(b.address) === pref ? 1 : 0;
+      if (aPrefMatch !== bPrefMatch) {
+        return bPrefMatch - aPrefMatch;
+      }
+    }
+
+    // 5. Most recently updated / verified / created (newest first)
+    const aTime = (a.lastVerifiedAt || a.updatedAt || a.createdAt).getTime();
+    const bTime = (b.lastVerifiedAt || b.updatedAt || b.createdAt).getTime();
+    if (aTime !== bTime) {
+      return bTime - aTime;
+    }
+
+    // 6. Deterministic tie-breaker
     return a.id.localeCompare(b.id);
   });
+
   return sorted[0];
 }
 

@@ -242,7 +242,46 @@ export function buildJobAlertEmail(
   `;
 
   return {
-    subject: `New Jobs Matching Your Profile 🚀`,
+    subject: `New Jobs Matching Your Profile ðŸš€`,
+    html: baseLayout(content),
+  };
+}
+
+// ─── Email Address Changed (sent to the PREVIOUS address) ─────────────────────
+
+/**
+ * Security notification for a completed email change. It is deliberately sent
+ * to the OLD address so a hijacked session cannot silently move an account to
+ * an attacker-controlled mailbox without the real owner hearing about it.
+ *
+ * The message contains NO action link on purpose: a compromised mailbox must
+ * not be able to click through to an account operation from this email.
+ */
+export function buildEmailAddressChangedEmail(params: {
+  fullName: string;
+  newEmail: string;
+  timestamp: string;
+}): { subject: string; html: string } {
+  const safeName = escapeHtml(params.fullName || "there");
+  const safeNew = escapeHtml(params.newEmail);
+
+  const content = `
+    <h1 style="margin:0 0 16px;font-size:24px;font-weight:700;color:#1e293b;">Your Gohyred email address was changed</h1>
+    <p style="margin:0 0 12px;font-size:16px;color:#475569;line-height:1.6;">Hi ${safeName},</p>
+    <p style="margin:0 0 12px;font-size:16px;color:#475569;line-height:1.6;">
+      The email address used to sign in to your Gohyred account was changed to
+      <strong>${safeNew}</strong>.
+    </p>
+    <p style="margin:0 0 12px;font-size:15px;color:#64748b;line-height:1.6;">
+      Changed at ${escapeHtml(params.timestamp)} (UTC).
+    </p>
+    <p style="margin:0 0 24px;font-size:15px;color:#b91c1c;line-height:1.6;">
+      If you did not make this change, reset your password immediately and contact support.
+    </p>
+  `;
+
+  return {
+    subject: "Security alert: your Gohyred email address was changed",
     html: baseLayout(content),
   };
 }
