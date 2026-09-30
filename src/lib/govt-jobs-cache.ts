@@ -14,7 +14,7 @@ const supabaseUrl = process.env.NEXT_PUBLIC_GOV_SUPABASE_URL || 'https://dummy.s
 const supabaseServiceKey =
   process.env.GOV_SUPABASE_SERVICE_ROLE_KEY ||
   process.env.NEXT_PUBLIC_GOV_SUPABASE_ANON_KEY ||
-  '';
+  'dummy';
 
 // ── Cache Configuration ──────────────────────────────────────────────────────
 const CACHE_KEY_DATASET = 'govt_jobs:dataset:v18';

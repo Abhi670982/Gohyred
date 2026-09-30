@@ -304,7 +304,7 @@ export async function POST(request: Request) {
     // Extract Latest Jobs
     if (latestJobsDiv && latestJobsDiv.length > 0) {
       latestJobsDiv.find('a').each((_: any, el: any) => {
-        let title = $(el).text().trim();
+        const title = $(el).text().trim();
         let url = $(el).attr('href');
         
         if (title && url) {
@@ -322,7 +322,7 @@ export async function POST(request: Request) {
     // Extract Admissions
     if (admissionDiv && admissionDiv.length > 0) {
       admissionDiv.find('a').each((_: any, el: any) => {
-        let title = $(el).text().trim();
+        const title = $(el).text().trim();
         let url = $(el).attr('href');
         
         if (title && url) {
@@ -367,7 +367,7 @@ export async function POST(request: Request) {
               const aTags = ul.length > 0 ? ul.find('a') : container.find('a');
               
               aTags.each((_, a) => {
-                  let title = $fja(a).text().trim();
+                  const title = $fja(a).text().trim();
                   let url = $fja(a).attr('href');
                   if (title && url && !fjaCategories.includes(title) && !title.includes('View More')) {
                       if (!url.startsWith('http')) {
@@ -466,7 +466,7 @@ export async function POST(request: Request) {
         }
 
         // 1. Extract Important Links from the bottom
-        let importantLinksTable = $d('table').filter((_, table) => {
+        const importantLinksTable = $d('table').filter((_, table) => {
             return $d(table).text().toLowerCase().includes('useful important links');
         }).last();
 
@@ -476,7 +476,7 @@ export async function POST(request: Request) {
                 if (cols.length >= 2) {
                     const rawLabel = $d(cols[0]).text().trim();
                     const cleanLabel = sanitizeText(rawLabel);
-                    let url = $d(cols[cols.length-1]).find('a').attr('href');
+                    const url = $d(cols[cols.length-1]).find('a').attr('href');
                     
                     if (cleanLabel && url) {
                         const labelLow = cleanLabel.toLowerCase();

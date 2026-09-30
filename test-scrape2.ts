@@ -27,7 +27,7 @@ async function testScrape() {
     // Extract Latest Jobs
     if (latestJobsDiv && latestJobsDiv.length > 0) {
       latestJobsDiv.find('a').each((_: any, el: any) => {
-        let title = $(el).text().trim();
+        const title = $(el).text().trim();
         let url = $(el).attr('href');
         
         if (title && url) {
@@ -45,7 +45,7 @@ async function testScrape() {
     // Extract Admissions
     if (admissionDiv && admissionDiv.length > 0) {
       admissionDiv.find('a').each((_: any, el: any) => {
-        let title = $(el).text().trim();
+        const title = $(el).text().trim();
         let url = $(el).attr('href');
         
         if (title && url) {

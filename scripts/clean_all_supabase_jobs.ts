@@ -199,7 +199,7 @@ async function runClean() {
       // Primary table is vacancy_table
       let newVacancy: string[][] = [];
       let newCategory: string[][] = [];
-      let newExtra: { title: string; data: string[][] }[] = [];
+      const newExtra: { title: string; data: string[][] }[] = [];
 
       tables.forEach((t, idx) => {
         // Normalize rows to match headers length

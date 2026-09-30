@@ -591,7 +591,7 @@ export async function geocodeAddressIndia(
   await acquireSlot();
   try {
     let externalCalls = 0;
-    let transientRetries = 0;
+    const transientRetries = 0;
     const onCall = () => { externalCalls++; };
 
     // ── Provider 1: Photon ──────────────────────────────────────────────
