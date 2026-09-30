@@ -1,3 +1,4 @@
+/* eslint-disable */
 import "dotenv/config";
 import { prisma } from "@/lib/prisma";
 import { parseQueryIntent } from "@/lib/taxonomy/query-parser";
