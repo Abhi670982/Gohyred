@@ -10,7 +10,7 @@ import {
 } from '@/lib/govt-jobs-utils';
 import crypto from 'crypto';
 
-const supabaseUrl = process.env.NEXT_PUBLIC_GOV_SUPABASE_URL || '';
+const supabaseUrl = process.env.NEXT_PUBLIC_GOV_SUPABASE_URL || 'https://dummy.supabase.co';
 const supabaseServiceKey =
   process.env.GOV_SUPABASE_SERVICE_ROLE_KEY ||
   process.env.NEXT_PUBLIC_GOV_SUPABASE_ANON_KEY ||

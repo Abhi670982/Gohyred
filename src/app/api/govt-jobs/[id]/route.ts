@@ -5,7 +5,7 @@ import { enrichGovtJob } from '@/lib/govt-jobs-utils';
 
 export const dynamic = 'force-dynamic';
 
-const supabaseUrl = process.env.NEXT_PUBLIC_GOV_SUPABASE_URL || '';
+const supabaseUrl = process.env.NEXT_PUBLIC_GOV_SUPABASE_URL || 'https://dummy.supabase.co';
 const supabaseServiceKey =
   process.env.GOV_SUPABASE_SERVICE_ROLE_KEY ||
   process.env.NEXT_PUBLIC_GOV_SUPABASE_ANON_KEY ||

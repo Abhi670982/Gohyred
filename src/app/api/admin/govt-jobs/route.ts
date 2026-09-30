@@ -4,7 +4,7 @@ import { verifyAdmin } from '@/lib/admin-auth';
 import { invalidateGovtJobsCache } from '@/lib/govt-jobs-cache';
 
 // We must use the Service Role Key here to bypass RLS and perform admin actions
-const supabaseUrl = process.env.NEXT_PUBLIC_GOV_SUPABASE_URL || '';
+const supabaseUrl = process.env.NEXT_PUBLIC_GOV_SUPABASE_URL || 'https://dummy.supabase.co';
 const supabaseServiceKey = process.env.GOV_SUPABASE_SERVICE_ROLE_KEY || '';
 
 const supabaseAdmin = createClient(supabaseUrl, supabaseServiceKey);
