@@ -14,12 +14,14 @@
  *   6. Upsert startup records (bounded batch writes) — coordinates stay NULL
  *      (a job's city is NEVER geocoded into a company coordinate)
  *   7. Register new startups for async company-level location enrichment
- *   8. Invalidate Startup Radar cache ONCE
+ *   8. Enqueue async company email discovery for qualified startups (startup-only)
+ *   9. Invalidate Startup Radar cache ONCE
  *
  * Performance characteristics:
  *   - O(unique_companies) DB queries, NOT O(jobs)
  *   - Single cache invalidation per batch
  *   - Location enrichment runs async + bounded (never on the crawl path)
+ *   - Email discovery is enqueued only (never executed here, no provider I/O)
  *   - Non-blocking: enrichment failure never loses persisted jobs
  */
 
@@ -30,6 +32,8 @@ import { getCanonicalCompanyDomain } from "./company-domains";
 import { invalidateStartupRadarCache } from "./cache";
 import { ensurePendingEnrichment } from "./location-registry";
 import { isDelhiNcrRelevantJob } from "./job-location";
+import { normalizeOutreachCompanyName } from "@/lib/outreach/domain";
+import { enqueueOutreachForStartupIds } from "@/lib/outreach/enqueue";
 
 // ── Delhi NCR location detection ────────────────────────────────────────
 
@@ -217,6 +221,7 @@ export async function syncStartupsFromJobBatch(
       longitude: true,
       logoUrl: true,
       activeJobCount: true,
+      outreachName: true,
     },
   });
 
@@ -249,6 +254,7 @@ export async function syncStartupsFromJobBatch(
         longitude: true,
         logoUrl: true,
         activeJobCount: true,
+        outreachName: true,
       },
     });
     for (const s of extraStartups) {
@@ -296,12 +302,19 @@ export async function syncStartupsFromJobBatch(
   // city text). They are registered for company-level location enrichment,
   // which runs async + bounded and may discover verified offices later.
   const newStartupIds: string[] = [];
+  /** Startups whose normalized join key may be missing and must be backfilled. */
+  const startupIdsNeedingOutreach: string[] = [];
 
   for (const [normalized, company] of startupCompanies) {
     try {
       const existingStartup = startupLookup.get(normalized);
       const activeJobCount = jobCountByCompany.get(normalized) || 0;
       const city = inferCity(company.locations) || "Delhi NCR";
+
+      // Exact normalized company name — the join key used by the email
+      // availability read model. Written here (and repaired below) so listing
+      // pages never have to fuzzy-match a company name at render time.
+      const outreachName = normalizeOutreachCompanyName(company.name);
 
       if (existingStartup) {
         // ── UPDATE existing startup ──────────────────────────────
@@ -317,6 +330,11 @@ export async function syncStartupsFromJobBatch(
           updateData.logoUrl = company.logoUrl;
         }
 
+        // Backfill the outreach join key if it predates this feature.
+        if (outreachName && !existingStartup.outreachName) {
+          updateData.outreachName = outreachName;
+        }
+
         if (Object.keys(updateData).length > 0) {
           await prisma.startup.update({
             where: { id: existingStartup.id },
@@ -324,6 +342,8 @@ export async function syncStartupsFromJobBatch(
           });
           result.startupsUpdated++;
         }
+
+        startupIdsNeedingOutreach.push(existingStartup.id);
       } else {
         // ── CREATE new startup ───────────────────────────────────
         let slug = createSlug(company.name);
@@ -349,11 +369,13 @@ export async function syncStartupsFromJobBatch(
             latitude: null,
             longitude: null,
             activeJobCount,
+            outreachName,
           },
         });
 
         result.startupsCreated++;
         newStartupIds.push(startup.id);
+        startupIdsNeedingOutreach.push(startup.id);
       }
     } catch (err: any) {
       console.error(`[Startup Radar Enrichment] Error processing "${company.name}": ${err.message}`);
@@ -375,7 +397,30 @@ export async function syncStartupsFromJobBatch(
     }
   }
 
-  // ── Step 6: Invalidate Startup Radar cache ONCE ───────────────────
+  // ── Step 6b: Queue company email discovery (ENQUEUE ONLY) ──────────
+  // Runs for every startup-eligible company in the batch, not just new ones —
+  // an existing startup may have gained a resolvable domain, and its cooldown
+  // may have expired. The helper itself does two indexed queries for the whole
+  // batch, re-checks startup qualification server-side, honours the DB cooldown
+  // ledger, and returns without throwing. It NEVER calls a provider and never
+  // waits on Docker, so job persistence stays exactly as fast as before.
+  if (startupIdsNeedingOutreach.length > 0) {
+    try {
+      const outreach = await enqueueOutreachForStartupIds(startupIdsNeedingOutreach);
+      if (outreach.enqueued > 0) {
+        console.log(
+          `[Startup Radar Enrichment] Email discovery queued for ${outreach.enqueued}/${outreach.qualified} qualified startups ` +
+            `(${outreach.onCooldown} on cooldown, ${outreach.rejected} not qualified)`
+        );
+      }
+    } catch (err: any) {
+      // Non-fatal by contract; this helper should not throw, but a crawl must
+      // never fail because of an optional outreach side-effect.
+      console.warn(`[Startup Radar Enrichment] Email discovery enqueue skipped: ${err.message}`);
+    }
+  }
+
+  // ── Step 7: Invalidate Startup Radar cache ONCE ───────────────────
   // Reached ONLY when a startup row was created or a dataset-visible field
   // (activeJobCount/logoUrl) actually changed — the update path no-ops
   // unchanged rows, and callers (persistPortalJobs / pipeline) never invoke

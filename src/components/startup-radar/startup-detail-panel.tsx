@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import type { Startup } from './startup-card';
 import StartupLogo from './startup-logo';
+import EmailCompanyButton from '@/components/job-card-actions/EmailCompanyButton';
 import { cn } from '@/lib/utils';
 
 interface DetailPanelProps {
@@ -84,6 +85,16 @@ export default function StartupDetailPanel({ startup, onClose, hasBottomNav = fa
               </Badge>
             )}
 
+            {startup.hasOutreachEmail && (
+              <div className="mr-2">
+                <EmailCompanyButton
+                  company={startup.name}
+                  jobTitle="Application"
+                  hasOutreachEmail
+                  className="p-2 h-7 w-7"
+                />
+              </div>
+            )}
             <Link href={`/startup-radar/${startup.slug}`}>
               <Button size="sm" className="h-7 px-3 text-[11px] rounded-full gap-1.5 gradient-brand text-white border-0 shadow-sm">
                 View Profile

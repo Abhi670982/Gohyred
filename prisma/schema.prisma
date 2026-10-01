@@ -1342,6 +1342,19 @@ model Startup {
   @@index([isSuspiciousWebsite, isDeleted])
   @@index([isSuspiciousLocation, isDeleted])
   @@index([discoveryBatchId])
+
+  // ─── Outreach / Email Intelligence (see docs/outreach/email-intelligence.md) ─
+  /// Deterministic normalization of `name` used as the EXACT join key from
+  /// `Job.company` to `Startup` for the lightweight company-email-availability
+  /// lookup on job listing pages. Written on upsert and by the backfill script;
+  /// never used to replace `name`. Startup Radar already uses a fuzzy,
+  /// application-level name match, which is not safe for a hot listing path.
+  outreachName              String?
+  emailEnrichment           CompanyEmailEnrichment?
+  companyContacts           CompanyContact[]
+  contactEmails             ContactEmail[]
+
+  @@index([outreachName])
   @@map("startups")
 }
 
@@ -1803,5 +1816,225 @@ model StartupHistory {
   @@index([createdAt(sort: Desc)])
   @@map("startup_history")
 
+}
+
+// ─── Outreach / Email Intelligence ───────────────────────────────────────────
+//
+// Startup-only business-email discovery for QUALIFIED STARTUPS.
+//
+// Anchor record: `Startup`. This is deliberate, not a second company table:
+//   * `Startup` is the ONLY entity in the schema that carries a startup
+//     qualification verdict (see src/lib/startup-radar/company-classifier.ts,
+//     applied in batch-enrichment.ts) AND a `domain`. The legacy `Company`
+//     model has neither a domain nor any relation to Job/Startup.
+//   * Email discovery is keyed by company/DOMAIN, never by job id, so five jobs
+//     from one startup produce exactly one enrichment run.
+//
+// LICENSE / SERVICE BOUNDARY: BBOT (GPL-3.0) and OpenEnrich (AGPL-3.0) are
+// AGPL-adjacent third-party tools. Neither is vendored, imported, or wrapped
+// into this proprietary application. Both are executed as OUT-OF-PROCESS
+// runtimes (BBOT via its official Docker image, OpenEnrich via its own local
+// build) across a JSON/file boundary owned by this schema. No source is copied.
+// See docs/outreach/email-intelligence.md.
+
+/// Lifecycle of a company-level enrichment run. Mirrors the shape already used
+/// by StartupLocationEnrichment so operators see one consistent vocabulary.
+enum EmailEnrichmentStatus {
+  PENDING
+  RUNNING
+  COMPLETED
+  PARTIAL
+  FAILED
+  RETRY_SCHEDULED
+  SKIPPED
+}
+
+enum EmailProvider {
+  BBOT
+  OPENENRICH
+  APOLLO
+  PROSPEO
+  PATTERN
+  NONE
+}
+
+enum EmailVerificationStatus {
+  DISCOVERED
+  PUBLICLY_FOUND
+  PATTERN_DERIVED
+  VERIFIED
+  RISKY
+  CATCH_ALL
+  UNKNOWN
+  INVALID
+  BOUNCED
+  SUPPRESSED
+}
+
+enum EmailVerificationMethod {
+  BBOT_PUBLIC_SOURCE
+  OPENENRICH_MX
+  OPENENRICH_SMTP
+  OPENENRICH_PATTERN
+  APOLLO
+  PROSPEO
+  MANUAL
+  NONE
+}
+
+enum ContactRoleCategory {
+  /// Founder, Co-founder, CEO, Managing Director, Owner.
+  TIER1_EXECUTIVE
+  /// Head of People/Talent, TA, Recruiting, Recruiter, HR, People Ops, Hiring Manager.
+  TIER2_HIRING
+  /// careers@, hr@, hiring@, jobs@, recruiting@, talent@
+  TIER3_ROLE_INBOX
+  /// info@, support@, hello@, contact@ — stored, never the primary human target.
+  GENERIC
+  UNKNOWN
+}
+
+/// One row per company-level enrichment run. Keyed by startup (the qualified
+/// startup anchor) and, for cross-startup domain dedupe, by domain.
+/// This row is the idempotency + TTL + cooldown ledger for the whole waterfall.
+model CompanyEmailEnrichment {
+  id          String   @id @default(uuid())
+  startupId   String   @unique
+  domain      String   @unique
+  /// Snapshot of the company name at run time, for logs/audit.
+  companyName String
+
+  status            EmailEnrichmentStatus @default(PENDING)
+  attempts          Int                   @default(0)
+  lastAttemptAt     DateTime?
+  nextAttemptAt     DateTime?
+  cooldownReason    String?
+  lastErrorCategory String?
+  lastError         String?
+
+  lastProvider        EmailProvider?
+  lastSuccessfulAt   DateTime?
+  /// Learned e-mail pattern for this domain (e.g. "first.last", "f.last").
+  /// PATTERN_DERIVED only — inference is never verification.
+  learnedPattern     String?
+  patternSourceEmail String?
+  patternConfidence  Int?
+  patternVerifiedAt  DateTime?
+
+  contactsDiscovered Int      @default(0)
+  emailsDiscovered   Int      @default(0)
+  emailsVerified     Int      @default(0)
+  duplicateCount     Int      @default(0)
+  domainRejected     Int      @default(0)
+  bbotInvocations    Int      @default(0)
+  openEnrichInvocations Int  @default(0)
+  apolloFallbacks    Int      @default(0)
+  prospeoFallbacks   Int      @default(0)
+  providerErrors     Int      @default(0)
+  lastDurationMs     Int?
+
+  /// Derived, denormalised read model for listing pages. Recomputed on every
+  /// successful write so `/api/jobs` and Startup Radar never join the email
+  /// tables at render time.
+  hasOutreachEmail Boolean @default(false)
+  outreachCount    Int     @default(0)
+  outreachUpdatedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  startup Startup @relation(fields: [startupId], references: [id], onDelete: Cascade)
+  emails  ContactEmail[]
+
+  @@index([status, nextAttemptAt])
+  @@index([hasOutreachEmail])
+  @@index([domain])
+  @@map("company_email_enrichment")
+}
+
+model CompanyContact {
+  id            String  @id @default(uuid())
+  startupId     String
+  name          String?
+  firstName     String?
+  lastName      String?
+  title         String?
+  roleCategory  ContactRoleCategory @default(UNKNOWN)
+  linkedinUrl   String?
+  /// Provider that first produced this person record.
+  source        EmailProvider @default(NONE)
+  /// Stable identity for dedupe/repeat passes. sha256(startupId|normalized
+  /// name|linkedin) — computed in app, never a raw provider id.
+  contactKey    String
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  startup Startup       @relation(fields: [startupId], references: [id], onDelete: Cascade)
+  emails  ContactEmail[]
+
+  /// One contact row per identity per startup; a domain scan that re-finds the
+  /// same person is an upsert, never a second row.
+  @@unique([startupId, contactKey])
+  @@index([startupId, roleCategory])
+  @@map("company_contacts")
+}
+
+model ContactEmail {
+  id           String  @id @default(uuid())
+  contactId     String?
+  startupId     String
+  enrichmentId  String?
+
+  email          String
+  normalizedEmail String
+  domain         String
+
+  /// Where the address was found. `BBOT`/`OPENENRICH` keep module + URL.
+  source          EmailProvider @default(NONE)
+  sourceUrl       String?
+  discoveryMethod String?
+
+  verificationStatus EmailVerificationStatus @default(DISCOVERED)
+  verificationMethod EmailVerificationMethod @default(NONE)
+  verifiedAt        DateTime?
+  /// Verification TTL. Once expired the address is not outreach-eligible
+  /// until a provider re-verifies it.
+  verificationExpiresAt DateTime?
+
+  mxValid   Boolean?
+  smtpValid Boolean?
+  catchAll  Boolean @default(false)
+  disposable Boolean @default(false)
+
+  isRoleEmail         Boolean @default(false)
+  isGenericInbox      Boolean @default(false)
+  isPrimary           Boolean @default(false)
+  /// Server-computed ONLY. Never trusted from a provider response.
+  isOutreachEligible  Boolean @default(false)
+
+  /// Suppression is terminal for automated outreach.
+  isSuppressed        Boolean @default(false)
+  suppressedAt        DateTime?
+  suppressionReason   String?
+
+  firstSeenAt DateTime @default(now())
+  lastSeenAt  DateTime @default(now())
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  contact    CompanyContact?          @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  startup    Startup                 @relation(fields: [startupId], references: [id], onDelete: Cascade)
+  enrichment CompanyEmailEnrichment? @relation(fields: [enrichmentId], references: [id], onDelete: SetNull)
+
+  /// The dedupe constraint the whole pipeline depends on. Two providers
+  /// returning the same address produce ONE row.
+  @@unique([startupId, normalizedEmail])
+  /// Supports the derived "does this startup have an eligible e-mail" read
+  /// model without a scan of the table.
+  @@index([startupId, isOutreachEligible])
+  @@index([normalizedEmail])
+  @@index([verificationStatus])
+  @@map("contact_emails")
 }
 

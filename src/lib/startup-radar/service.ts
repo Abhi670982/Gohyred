@@ -38,6 +38,9 @@ export const PUBLIC_STARTUP_SELECT = {
   dataSource: true,
   activeJobCount: true,
   createdAt: true,
+  // Denormalised availability flag. One LEFT JOIN on an existing 1:1 relation —
+  // no address is ever selected into the public dataset payload.
+  emailEnrichment: { select: { hasOutreachEmail: true } },
 } as const;
 
 /**
@@ -62,6 +65,10 @@ async function buildPublicEntries(rows: Array<Record<string, any>>): Promise<Sta
   return rows
     .map((s) => {
       const entry: Record<string, any> = { ...s };
+      // Flatten the denormalised availability flag; drop the relation itself so
+      // the cached dataset stays flat and small.
+      entry.hasOutreachEmail = Boolean(s.emailEnrichment?.hasOutreachEmail);
+      delete entry.emailEnrichment;
       const marker = markers.get(s.id);
       if (marker) {
         entry.latitude = marker.latitude;

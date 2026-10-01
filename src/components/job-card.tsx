@@ -17,6 +17,7 @@ import { trackMonetizationEvent, trackGAEvent } from '@/lib/analytics';
 import { useAuth } from '@clerk/nextjs';
 import SaveJobButton from '@/components/job-card-actions/SaveJobButton';
 import ShareJobButton from '@/components/job-card-actions/ShareJobButton';
+import EmailCompanyButton from '@/components/job-card-actions/EmailCompanyButton';
 import { ApplyResumeWarningModal } from '@/components/apply-resume-warning-modal';
 import { SourceLogo } from '@/components/source-logo';
 import { hasSourceLogo } from '@/lib/source-config';
@@ -392,6 +393,11 @@ export default function JobCard({
               jobTitle={job.title}
               company={job.company}
               location={job.location || undefined}
+            />
+            <EmailCompanyButton
+              company={job.company}
+              jobTitle={job.title}
+              hasOutreachEmail={job.hasOutreachEmail}
             />
             </div>
             <Button

@@ -132,6 +132,19 @@ export const RATE_LIMIT_RULES = {
     reason: "Preserves the pre-existing budget, now enforced in shared storage.",
     envOverride: "RL_JOIN_TEAM",
   },
+  /**
+   * Startup company-contact lookup, per source IP. This endpoint reveals a real
+   * business address, so it is budgeted like a contact form rather than like a
+   * listing read: a job seeker on a page of cards may legitimately open several
+   * within a minute, but a scraper walking the corpus must not.
+   */
+  outreachContactsIp: {
+    limit: 30,
+    windowMs: 15 * 60 * 1000,
+    reason:
+      "One page of job cards is ~20 lookups; 30/15min per IP leaves room for browsing a few pages while stopping corpus-wide enumeration.",
+    envOverride: "RL_OUTREACH_CONTACTS_IP",
+  },
   /** Authenticated heavy endpoints (resume parse/upload/analyzer), per user. */
   authenticatedUser: {
     limit: 10,

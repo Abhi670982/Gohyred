@@ -15,6 +15,7 @@ import { trackMonetizationEvent, trackGAEvent } from '@/lib/analytics';
 import { useAuth } from '@clerk/nextjs';
 import SaveJobButton from '@/components/job-card-actions/SaveJobButton';
 import ShareJobButton from '@/components/job-card-actions/ShareJobButton';
+import EmailCompanyButton from '@/components/job-card-actions/EmailCompanyButton';
 import { ApplyResumeWarningModal } from '@/components/apply-resume-warning-modal';
 
 interface PortalJobCardProps {
@@ -379,6 +380,11 @@ export default function PortalJobCard({
               jobTitle={job.title}
               company={job.company || 'Unknown Company'}
               location={job.location || undefined}
+            />
+            <EmailCompanyButton
+              company={job.company || ''}
+              jobTitle={job.title}
+              hasOutreachEmail={job.hasOutreachEmail}
             />
             </div>
             <Button

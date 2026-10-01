@@ -16,6 +16,7 @@ import {
   SEARCH_INTENT_STOP_WORDS,
 } from "@/lib/taxonomy";
 import { expandLocationTerms } from "@/lib/location-aliases";
+import { withOutreachAvailability } from "@/lib/outreach/http";
 import {
   decodePortalCursor,
   buildPortalKeysetWhere,
@@ -209,11 +210,14 @@ export async function GET(req: NextRequest) {
         const portalCounts = countsEntry?.portalCounts || buildDefaultPortalCounts();
 
         const tResp0 = performance.now();
+        // `hasOutreachEmail` is attached per response (see lib/outreach/http.ts):
+        // one bounded lookup, boolean only, never cached with the rows.
+        const outreachJobs = await withOutreachAvailability(cached.data);
         const resp = NextResponse.json({
           success: true, portal, keyword, location, page, limit,
           hasNext: cached.hasNext ?? false, nextCursor: cached.nextCursor ?? null,
           portalCounts,
-          data: cached.data, jobs: cached.data,
+          data: outreachJobs, jobs: outreachJobs,
         });
         // Version headers let the client discard stale snapshots after a
         // crawler bump; no-store keeps the browser from masking new jobs.
@@ -239,11 +243,12 @@ export async function GET(req: NextRequest) {
         const portalCounts = countsEntry?.portalCounts || buildDefaultPortalCounts();
 
         const tResp0 = performance.now();
+        const outreachJobs = await withOutreachAvailability(cached.data);
         const resp = NextResponse.json({
           success: true, portal, keyword, location, page, limit,
           hasNext: cached.hasNext ?? false, nextCursor: cached.nextCursor ?? null,
           portalCounts,
-          data: cached.data, jobs: cached.data,
+          data: outreachJobs, jobs: outreachJobs,
         });
         resp.headers.set("Cache-Control", "private, no-store");
         resp.headers.set("X-Jobs-Version", globalVersion);
@@ -268,11 +273,12 @@ export async function GET(req: NextRequest) {
         tracker.record("portal_counts_cache", performance.now() - tCounts0);
         const portalCounts = countsEntry?.portalCounts || buildDefaultPortalCounts();
         const tResp0 = performance.now();
+        const outreachJobs = await withOutreachAvailability(waited.data);
         const resp = NextResponse.json({
           success: true, portal, keyword, location, page, limit,
           hasNext: waited.hasNext ?? false, nextCursor: waited.nextCursor ?? null,
           portalCounts,
-          data: waited.data, jobs: waited.data,
+          data: outreachJobs, jobs: outreachJobs,
         });
         resp.headers.set("Cache-Control", "private, no-store");
         resp.headers.set("X-Jobs-Version", globalVersion);
@@ -330,11 +336,12 @@ export async function GET(req: NextRequest) {
       }
 
       const tResp0 = performance.now();
+      const outreachJobs = await withOutreachAvailability(result.data);
       const resp = NextResponse.json({
         success: true, portal, keyword, location, page, limit,
         hasNext: result.hasNext, nextCursor: result.nextCursor,
         portalCounts: result.portalCounts || buildDefaultPortalCounts(),
-        data: result.data, jobs: result.data,
+        data: outreachJobs, jobs: outreachJobs,
       });
       resp.headers.set("Cache-Control", "private, no-store");
       resp.headers.set("X-Jobs-Version", globalVersion);

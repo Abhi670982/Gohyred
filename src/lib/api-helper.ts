@@ -113,6 +113,13 @@ export interface DbJob {
   source?: string;
   sourceCategory?: string;
   applyUrl?: string;
+  /**
+   * True when this company's startup has at least one outreach-eligible address
+   * (verified, unexpired, unsuppressed, non-generic). Computed server-side in
+   * /api/jobs with one batched lookup per page. The address itself is NOT in this
+   * payload — it is fetched on demand from /api/outreach/contact.
+   */
+  hasOutreachEmail?: boolean;
   dedupeHash?: string;
   createdAt: string;
   updatedAt: string;

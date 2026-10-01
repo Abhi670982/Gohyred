@@ -41,6 +41,12 @@ export interface PortalUnifiedJob {
   matchedSkills?: string[];
   dedupeHash?: string;
   category?: string;
+  /**
+   * Server-computed availability of an outreach-eligible company address.
+   * Added by /api/portal-jobs with one batched lookup per response; the address
+   * itself is never part of a listing payload.
+   */
+  hasOutreachEmail?: boolean;
 }
 
 export abstract class BasePortalAdapter {

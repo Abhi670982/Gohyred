@@ -6,6 +6,7 @@ import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 import { formatFundingStage } from './startup-utils';
 import StartupLogo from './startup-logo';
+import EmailCompanyButton from '@/components/job-card-actions/EmailCompanyButton';
 
 export interface Startup {
   id: string;
@@ -44,6 +45,12 @@ export interface Startup {
     type?: string | null;
   }>;
   createdAt: string;
+  /**
+   * Server-computed availability of an outreach-eligible company address for
+   * this startup. Included in PUBLIC_STARTUP_SELECT; the address itself is
+   * fetched on demand from /api/outreach/contact.
+   */
+  hasOutreachEmail?: boolean;
 }
 
 interface StartupCardProps {
@@ -122,6 +129,13 @@ export default function StartupCard({ startup, isSelected, onClick, variant = 's
           {startup.website && (
             <ExternalLink className="w-3 h-3 text-muted-foreground" />
           )}
+          {startup.hasOutreachEmail && (
+            <EmailCompanyButton
+              company={startup.name}
+              hasOutreachEmail
+              className="p-1 h-auto w-auto"
+            />
+          )}
         </div>
       </Link>
     );
@@ -178,6 +192,15 @@ export default function StartupCard({ startup, isSelected, onClick, variant = 's
         {startup.fundingStage && startup.fundingStage !== 'unknown' && (
           <span className="text-[9px] text-muted-foreground truncate">
             {formatFundingStage(startup.fundingStage)}
+          </span>
+        )}
+        {startup.hasOutreachEmail && (
+          <span className="ml-auto">
+            <EmailCompanyButton
+              company={startup.name}
+              hasOutreachEmail
+              className="p-1 h-auto w-auto"
+            />
           </span>
         )}
       </div>

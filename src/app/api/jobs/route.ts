@@ -30,6 +30,10 @@ import {
 } from "@/lib/taxonomy";
 import { expandLocationTerms } from "@/lib/location-aliases";
 import { buildStructuredSearchPageSql, type StructuredSearchParams } from "@/lib/search-relevance";
+// `hasOutreachEmail` is resolved on the way OUT (one bounded lookup per
+// response, served by a short in-process cache), never baked into the jobs cache
+// and never carrying an address — see lib/outreach/http.ts.
+import { withOutreachAvailability } from "@/lib/outreach/http";
 
 export const dynamic = "force-dynamic";
 
@@ -299,7 +303,7 @@ export async function GET(req: NextRequest) {
         if (isFresh) {
           incMetric("hit");
           if (tracker.enabled) console.log(`[jobs-cache] key=${cacheKey.slice(0, 60)}.. hit=fresh tier=${cacheTierSuffix} src=${source || 'all'} page=${page}`);
-          const resp = NextResponse.json({ success: true, data: cached.data, hasNext: cached.hasNext, nextCursor: cached.nextCursor, page: cached.page, pageSize: limit });
+          const resp = NextResponse.json({ success: true, data: await withOutreachAvailability(cached.data), hasNext: cached.hasNext, nextCursor: cached.nextCursor, page: cached.page, pageSize: limit });
           resp.headers.set("Cache-Control", "private, no-store");
           resp.headers.set("X-Jobs-Version", globalVersion);
           resp.headers.set("X-Jobs-Source-Version", sourceCat);
@@ -335,7 +339,7 @@ export async function GET(req: NextRequest) {
               page,
             };
           });
-          const resp = NextResponse.json({ success: true, data: cached.data, hasNext: cached.hasNext, nextCursor: cached.nextCursor, page: cached.page, pageSize: limit });
+          const resp = NextResponse.json({ success: true, data: await withOutreachAvailability(cached.data), hasNext: cached.hasNext, nextCursor: cached.nextCursor, page: cached.page, pageSize: limit });
           resp.headers.set("Cache-Control", "private, no-store");
           resp.headers.set("X-Jobs-Version", globalVersion);
           resp.headers.set("X-Jobs-Source-Version", sourceCat);
@@ -352,7 +356,7 @@ export async function GET(req: NextRequest) {
         const waited = await tracker.time("single_flight_wait", () => waitForSingleFlight(cacheKey, lockResult.lockKey));
         if (waited) {
           incMetric("hit");
-          const resp = NextResponse.json({ success: true, data: waited.data, hasNext: waited.hasNext, nextCursor: waited.nextCursor, page: waited.page, pageSize: limit });
+          const resp = NextResponse.json({ success: true, data: await withOutreachAvailability(waited.data), hasNext: waited.hasNext, nextCursor: waited.nextCursor, page: waited.page, pageSize: limit });
           resp.headers.set("Cache-Control", "private, no-store");
           resp.headers.set("X-Jobs-Version", globalVersion);
           resp.headers.set("X-Jobs-Source-Version", sourceCat);
@@ -393,10 +397,12 @@ export async function GET(req: NextRequest) {
         const nextCursor = hasNext && lastRaw ? makeCursor(lastRaw) : null;
 
         const jobs = tracker.timeSync("response_processing", () => (pageRows as unknown as Parameters<typeof mapJobListJob>[0][]).map(mapJobListJob));
+        // Cache the RAW rows: `hasOutreachEmail` is attached per response below,
+        // never stored, so an enrichment run never needs a jobs-cache flush.
         await tracker.time("cache_write", () => setCachedJobs(cacheKey, { data: jobs, hasNext, nextCursor, page, createdAt: Date.now() }));
         tracker.incCacheOp(1);
 
-        const resp = NextResponse.json({ success: true, data: jobs, hasNext, nextCursor, page, pageSize: limit });
+        const resp = NextResponse.json({ success: true, data: await withOutreachAvailability(jobs), hasNext, nextCursor, page, pageSize: limit });
         resp.headers.set("Cache-Control", "private, no-store");
         resp.headers.set("X-Jobs-Version", globalVersion);
         resp.headers.set("X-Jobs-Source-Version", sourceCat);
@@ -537,7 +543,7 @@ export async function GET(req: NextRequest) {
 
     const data = tracker.timeSync("response_processing", () => scoredJobs.map(mapJobListJob));
 
-    return tracker.applyHeaders(NextResponse.json({ success: true, data, hasNext: relHasNext, nextCursor: relNextCursor, page, pageSize: limit }));
+    return tracker.applyHeaders(NextResponse.json({ success: true, data: await withOutreachAvailability(data), hasNext: relHasNext, nextCursor: relNextCursor, page, pageSize: limit }));
 
   } catch (error: unknown) {
     const errorMessage = error instanceof Error ? error.message : "Something went wrong";
