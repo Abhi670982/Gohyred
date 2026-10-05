@@ -9,8 +9,12 @@ import { GovtJobsLang } from '@/lib/govt-jobs-i18n';
 import { getOrRebuildGovtJobsDataset } from '@/lib/govt-jobs-cache';
 
 export const metadata: Metadata = {
-  title: 'All Admissions | Gohyred',
-  description: 'Browse all national entrance examinations, counselling & admissions.',
+  title: 'All Admissions & Entrance Exams | Sarkari Admissions | Gohyred',
+  description: 'Browse all national entrance examinations, university counselling, and admission forms for various courses in India.',
+  keywords: 'admissions, entrance exams, university admissions, sarkari admissions, online admission form, counselling, cuet, jee, neet',
+  alternates: {
+    canonical: 'https://www.gohyred.com/govt-jobs/admissions',
+  },
 };
 
 export const revalidate = 1800;

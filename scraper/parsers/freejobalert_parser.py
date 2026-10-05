@@ -16,7 +16,12 @@ def _is_junk_url(url: str) -> bool:
     if not url or not url.startswith('http'):
         return True
     low = url.lower()
-    return any(d in low for d in JUNK_DOMAINS)
+    from urllib.parse import urlparse
+    try:
+        domain = urlparse(low).netloc
+    except:
+        return True
+    return any(domain == d or domain.endswith(f".{d}") for d in JUNK_DOMAINS)
 
 def _clean_text(text: str) -> str:
     """Remove encoding artifacts and normalize whitespace."""
@@ -406,7 +411,9 @@ class FreeJobAlertParser:
 
             for a in article.find_all('a', href=True):
                 href = a.get('href', '').strip()
-                if not href or href == '#' or _is_junk_url(href):
+                if not href or href == '#':
+                    continue
+                if _is_junk_url(href):
                     continue
                 if href in seen_hrefs:
                     continue
@@ -419,7 +426,7 @@ class FreeJobAlertParser:
                     ctx_text = parent_el.get_text(' ', strip=True) if parent_el else a.get_text(strip=True)
                 
                 ctx_low = ctx_text.lower()
-
+                
                 # Only include links that have a meaningful label keyword
                 if any(kw in ctx_low for kw in LABEL_KEYWORDS):
                     seen_hrefs.add(href)
@@ -436,6 +443,7 @@ class FreeJobAlertParser:
                     label = label.rstrip(':').strip(' -:')
                     if not label:
                         label = _clean_text(a.get_text(strip=True)) or 'Link'
+                    
                     important_links.append({'label': label, 'url': href})
 
             # Identify apply/notification/official urls from the collected links

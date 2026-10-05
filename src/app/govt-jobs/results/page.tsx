@@ -6,8 +6,12 @@ import { govPublicClient } from '@/lib/supabase-gov/public';
 import { getOrSetCache } from '@/lib/server-cache';
 
 export const metadata: Metadata = {
-  title: 'All Results | Gohyred',
-  description: 'Browse all government job results.',
+  title: 'Government Job Results | Sarkari Exam Results | Gohyred',
+  description: 'Check the latest government job exam results, sarkari result, merit lists, and cut-off marks for all major exams in India.',
+  keywords: 'sarkari result, government job results, exam results, merit list, cut off marks, upsc result, ssc result',
+  alternates: {
+    canonical: 'https://www.gohyred.com/govt-jobs/results',
+  },
 };
 
 export const revalidate = 1800;

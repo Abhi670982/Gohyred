@@ -1,31 +1,37 @@
 /**
- * Formats a date string to clean DD/MM/YYYY or descriptive text
+ * Formats a date string to clean DD MMM YYYY or descriptive text
  */
 export function formatGovtDate(rawDate: string | null | undefined): string | null {
   if (!rawDate) return null;
   const trimmed = rawDate.trim();
   if (!trimmed) return null;
 
-  // If DD/MM/YYYY or D/M/YYYY
-  const dmyMatch = trimmed.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
+  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+  // If DD/MM/YYYY or D/M/YYYY or DD.MM.YYYY
+  const dmyMatch = trimmed.match(/^(\d{1,2})[\/\-\.](\d{1,2})[\/\-\.](\d{4})/);
   if (dmyMatch) {
     const day = dmyMatch[1].padStart(2, '0');
-    const month = dmyMatch[2].padStart(2, '0');
+    const monthIdx = parseInt(dmyMatch[2], 10) - 1;
     const year = dmyMatch[3];
-    return `${day}/${month}/${year}`;
+    if (monthIdx >= 0 && monthIdx <= 11) {
+      return `${day} ${MONTHS[monthIdx]} ${year}`;
+    }
   }
 
-  // If YYYY-MM-DD
-  const ymdMatch = trimmed.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})/);
+  // If YYYY-MM-DD or YYYY.MM.DD
+  const ymdMatch = trimmed.match(/^(\d{4})[\/\-\.](\d{1,2})[\/\-\.](\d{1,2})/);
   if (ymdMatch) {
     const year = ymdMatch[1];
-    const month = ymdMatch[2].padStart(2, '0');
+    const monthIdx = parseInt(ymdMatch[2], 10) - 1;
     const day = ymdMatch[3].padStart(2, '0');
-    return `${day}/${month}/${year}`;
+    if (monthIdx >= 0 && monthIdx <= 11) {
+      return `${day} ${MONTHS[monthIdx]} ${year}`;
+    }
   }
 
-  // If contains embedded date like "27/09/2026 (Date Extended)" or "11/03/2026 upto 09 PM"
-  const embeddedDateMatch = trimmed.match(/(\d{1,2}[\/\-]\d{1,2}[\/\-]\d{4})/);
+  // If contains embedded date like "27/09/2026 (Date Extended)" or "11.03.2026 upto 09 PM"
+  const embeddedDateMatch = trimmed.match(/(\d{1,2}[\/\-\.]\d{1,2}[\/\-\.]\d{4})/);
   if (embeddedDateMatch) {
     return formatGovtDate(embeddedDateMatch[1]);
   }
@@ -259,7 +265,21 @@ export function parseGovtDate(dateStr: string | null | undefined): Date | null {
   const formatted = formatGovtDate(dateStr);
   if (!formatted) return null;
 
-  // DD/MM/YYYY
+  // DD MMM YYYY (e.g. "04 Sep 2026")
+  const dMmmY = formatted.match(/^(\d{1,2})\s+([A-Za-z]{3})\s+(\d{4})$/);
+  if (dMmmY) {
+    const day = parseInt(dMmmY[1], 10);
+    const monthStr = dMmmY[2].toLowerCase();
+    const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+    const month = MONTHS.indexOf(monthStr);
+    const year = parseInt(dMmmY[3], 10);
+    if (month !== -1) {
+      const d = new Date(year, month, day, 23, 59, 59, 999);
+      if (!isNaN(d.getTime())) return d;
+    }
+  }
+
+  // DD/MM/YYYY (fallback for safety)
   const dmy = formatted.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
   if (dmy) {
     const day = parseInt(dmy[1], 10);

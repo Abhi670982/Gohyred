@@ -44,6 +44,7 @@ interface GovtJobDetailViewProps {
   isExtended?: boolean;
   verifiedLinks?: Array<{ label: string; url: string }>;
   initialLang?: GovtJobsLang;
+  isExpired?: boolean;
 }
 
 export function GovtJobDetailView({
@@ -59,6 +60,7 @@ export function GovtJobDetailView({
   isExtended,
   verifiedLinks = [],
   initialLang = "en",
+  isExpired = false,
 }: GovtJobDetailViewProps) {
   const searchParams = useSearchParams();
   const urlLang = searchParams?.get("lang") as GovtJobsLang;
@@ -183,6 +185,14 @@ export function GovtJobDetailView({
             </div>
             
             <div className="relative z-10">
+              {isExpired && (
+                <div className="flex items-center gap-2 p-3 mb-4 rounded-xl bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900 text-red-600 dark:text-red-400">
+                  <ShieldCheck className="w-5 h-5 shrink-0" />
+                  <p className="text-sm font-semibold m-0">
+                    Application Closed: The last date to apply for this position has passed.
+                  </p>
+                </div>
+              )}
               {orgName && (
                 <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-semibold bg-primary/10 text-primary border border-primary/20 mb-3">
                   <Building2 className="w-3.5 h-3.5" />

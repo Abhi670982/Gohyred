@@ -1,6 +1,7 @@
 import { ClerkProvider } from '@clerk/nextjs';
 import { GoogleAnalytics } from '@next/third-parties/google'
 import type { Metadata, Viewport } from 'next';
+import Script from 'next/script';
 import { Inter, Plus_Jakarta_Sans } from 'next/font/google';
 import './globals.css';
 import dynamic from 'next/dynamic';
@@ -130,9 +131,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body className={`${inter.variable} ${plusJakarta.variable} font-sans antialiased overflow-x-hidden`} suppressHydrationWarning>
         {/* Schema.org WebSite & Organization structured data — placed in <body> to prevent third-party AdSense head script injections from conflicting with React hydration */}
         <script
-          id="schema-org-structured-data"
           type="application/ld+json"
-          suppressHydrationWarning
           dangerouslySetInnerHTML={{
             __html: JSON.stringify(websiteAndOrgJsonLd).replace(/</g, '\\u003c'),
           }}

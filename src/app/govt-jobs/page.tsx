@@ -2,21 +2,46 @@ import { Metadata } from 'next';
 import { Building2 } from 'lucide-react';
 import { GovtJobsClient } from './jobs-client';
 import { getOrRebuildGovtJobsDataset } from '@/lib/govt-jobs-cache';
-import { cookies } from 'next/headers';
 import { GovtJobsLang } from '@/lib/govt-jobs-i18n';
 
 export const metadata: Metadata = {
-  title: 'Government Jobs | Gohyred',
-  description: 'Find verified government job opportunities, admit cards, and admissions from official sources.',
+  title: 'Government Jobs 2026: Sarkari Naukri, Admit Card & Admission | Gohyred',
+  description: 'Find latest government jobs 2026 for SSC, UPSC, Railway, Bank, State PSC, Defence and Teaching. Verified notifications, last dates and direct apply links.',
+  keywords: 'government jobs, sarkari naukri, govt jobs, sarkari result, admit card, admissions, govt job alerts, upsc, ssc, railway jobs, bank jobs, latest govt jobs, govt job preparation',
+  alternates: {
+    canonical: 'https://www.gohyred.com/govt-jobs',
+  },
+  robots: {
+    index: true,
+    follow: true,
+  },
+  openGraph: {
+    title: 'Government Jobs 2026: Sarkari Naukri, Admit Card & Admission | Gohyred',
+    description: 'Find latest government jobs 2026 for SSC, UPSC, Railway, Bank, State PSC, Defence and Teaching. Verified notifications, last dates and direct apply links.',
+    url: 'https://www.gohyred.com/govt-jobs',
+    type: 'website',
+    images: [
+      {
+        url: 'https://www.gohyred.com/og-image.jpg',
+        width: 1200,
+        height: 630,
+        alt: 'Gohyred Government Jobs',
+      },
+    ],
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: 'Government Jobs 2026: Sarkari Naukri, Admit Card & Admission | Gohyred',
+    description: 'Find latest government jobs 2026 for SSC, UPSC, Railway, Bank, State PSC, Defence and Teaching. Verified notifications, last dates and direct apply links.',
+    images: ['https://www.gohyred.com/og-image.jpg'],
+  },
 };
 
 // Revalidate statically cached page every 30 minutes (1800s)
 export const revalidate = 1800;
 
 export default async function GovtJobsPage() {
-  const cookieStore = await cookies();
-  const cookieLang = cookieStore.get('govt_jobs_lang')?.value;
-  const initialLang: GovtJobsLang = (cookieLang === 'hi' || cookieLang === 'en') ? (cookieLang as GovtJobsLang) : 'en';
+  const initialLang: GovtJobsLang = 'en';
 
   // Retrieve base dataset via 3-Layer Single-Flight Cache (0 redundant DB queries)
   const dataset = await getOrRebuildGovtJobsDataset();
