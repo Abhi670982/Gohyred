@@ -28,17 +28,21 @@ import {
   getGovtJobNotificationUrl,
   getGovtJobOrganization
 } from '@/lib/govt-jobs-utils';
+import { GovtJobsLang, GOVT_I18N } from '@/lib/govt-jobs-i18n';
 
 interface GovtJobDetailModalProps {
   job: GovtJobItem | null;
   isOpen: boolean;
   onClose: () => void;
+  lang?: GovtJobsLang;
 }
 
-export function GovtJobDetailModal({ job, isOpen, onClose }: GovtJobDetailModalProps) {
+export function GovtJobDetailModal({ job, isOpen, onClose, lang = 'en' }: GovtJobDetailModalProps) {
   const [detailedJob, setDetailedJob] = useState<GovtJobItem | null>(job);
   const [loadingDetails, setLoadingDetails] = useState<boolean>(false);
   const [fetchError, setFetchError] = useState<string | null>(null);
+
+  const t = GOVT_I18N[lang].detail;
 
   // Sync state and fetch on-demand if detailed fields (extracted_json) are missing
   useEffect(() => {
@@ -274,7 +278,7 @@ export function GovtJobDetailModal({ job, isOpen, onClose }: GovtJobDetailModalP
             {currentJob.startDate && (
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20 font-medium">
                 <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                <span>Starts: <strong className="text-foreground">{currentJob.startDate}</strong></span>
+                <span>{t.starts} <strong className="text-foreground">{currentJob.startDate}</strong></span>
               </span>
             )}
 
@@ -285,8 +289,8 @@ export function GovtJobDetailModal({ job, isOpen, onClose }: GovtJobDetailModalP
                   : 'bg-rose-500/10 text-rose-700 dark:text-rose-400 border-rose-500/20'
               }`}>
                 <span className={`w-2 h-2 rounded-full ${currentJob.isExtended ? 'bg-amber-500' : 'bg-rose-500'}`} />
-                <span>Last Date: <strong className="text-foreground">{currentJob.lastDate}</strong></span>
-                {currentJob.isExtended && <span className="text-[10px] font-bold text-amber-600 dark:text-amber-400 ml-0.5">(Extended)</span>}
+                <span>{t.ends} <strong className="text-foreground">{currentJob.lastDate}</strong></span>
+                {currentJob.isExtended && <span className="text-[10px] font-bold text-amber-600 dark:text-amber-400 ml-0.5">{t.extended}</span>}
               </span>
             )}
 

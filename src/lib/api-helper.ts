@@ -251,7 +251,7 @@ export async function fetchUserPlanStatus(userId?: string, forceRefresh = false)
       const url = userId && userId !== 'me' ? `/api/user-plan/status?userId=${userId}` : '/api/user-plan/status';
       const res = await fetch(url);
       if (!res.ok) {
-        if (res.status === 401) return null;
+        if (res.status === 401 || res.status === 404) return null;
         throw new Error(`HTTP error! status: ${res.status}`);
       }
       const data = await res.json();
@@ -298,7 +298,7 @@ export async function fetchUserPlanCurrent(userId?: string, forceRefresh = false
       const url = userId && userId !== 'me' ? `/api/user-plan/current?userId=${userId}` : '/api/user-plan/current';
       const res = await fetch(url);
       if (!res.ok) {
-        if (res.status === 401) return null;
+        if (res.status === 401 || res.status === 404) return null;
         throw new Error(`HTTP error! status: ${res.status}`);
       }
       const data = await res.json();
@@ -338,7 +338,7 @@ export async function fetchUserUsage(userId?: string, forceRefresh = false): Pro
       const url = userId && userId !== 'me' ? `/api/user/usage?userId=${userId}` : '/api/user/usage';
       const res = await fetch(url);
       if (!res.ok) {
-        if (res.status === 401) return null;
+        if (res.status === 401 || res.status === 404) return null;
         throw new Error(`HTTP error! status: ${res.status}`);
       }
       const data = await res.json();
@@ -488,7 +488,7 @@ export async function fetchCurrentUser(forceRefresh = false): Promise<DbUser | n
     try {
       const res = await fetch('/api/users');
       if (!res.ok) {
-        if (res.status === 401) {
+        if (res.status === 401 || res.status === 404) {
           cachedUser = null;
           return null;
         }
@@ -682,7 +682,7 @@ export async function fetchApplications(userId?: string, forceRefresh = false): 
       const url = targetKey !== 'me' ? `/api/applications?userId=${targetKey}` : '/api/applications';
       const res = await fetch(url);
       if (!res.ok) {
-        if (res.status === 401) {
+        if (res.status === 401 || res.status === 404) {
           applicationsCache.set(targetKey, { data: [], time: Date.now() });
           return [];
         }
@@ -745,7 +745,7 @@ export async function fetchSavedJobs(userId?: string, forceRefresh = false): Pro
       const url = targetKey !== 'me' ? `/api/saved-jobs?userId=${targetKey}` : '/api/saved-jobs';
       const res = await fetch(url);
       if (!res.ok) {
-        if (res.status === 401) {
+        if (res.status === 401 || res.status === 404) {
           savedJobsCache.set(targetKey, { data: [], time: Date.now() });
           return [];
         }

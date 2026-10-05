@@ -329,7 +329,7 @@ export default function AdminGovtJobsPage() {
                           <Eye className="w-4 h-4" />
                         </a>
                         <Link
-                          href={`/admin/govt-jobs/${job.id}`}
+                          href={`/admin-console/govt-jobs/${job.id}`}
                           className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-700 transition-colors"
                           title="Edit Job"
                         >

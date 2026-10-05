@@ -110,6 +110,16 @@ const nextConfig = {
         destination: '/jobs',
         permanent: true,
       },
+      {
+        source: '/govt-job',
+        destination: '/govt-jobs',
+        permanent: true,
+      },
+      {
+        source: '/govt-job/:path*',
+        destination: '/govt-jobs/:path*',
+        permanent: true,
+      },
     ];
   },
 

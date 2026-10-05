@@ -145,6 +145,8 @@ export default function BlogClient({ initialPostId }: BlogClientProps) {
     const isPricingPost = selectedPostId === 'free-vs-pro-pricing-guide';
     const isComparisonPost = selectedPostId === 'gohyred-vs-linkedin-naukri-indeed-internshala';
     const isRadarPost = selectedPostId === 'delhi-startup-map';
+    const isTopJobPortalsPost = selectedPostId === 'top-5-best-job-portals-in-india-2026';
+    const isGovtJobsPost = selectedPostId === 'government-jobs-2026-complete-guide';
 
     return (
       <div className="min-h-screen pt-12 pb-24 bg-background relative selection:bg-primary/20">
@@ -173,7 +175,7 @@ export default function BlogClient({ initialPostId }: BlogClientProps) {
             </Link>
 
             <div className="hidden sm:flex items-center gap-2 text-xs text-muted-foreground">
-              <span>Published {currentPost.date}</span>
+              <span>{isTopJobPortalsPost ? 'Updated' : 'Published'} {currentPost.date}</span>
               <span>•</span>
               <span>{currentPost.readTime}</span>
             </div>
@@ -884,6 +886,718 @@ export default function BlogClient({ initialPostId }: BlogClientProps) {
                     </div>
                   </section>
                 </>
+              ) : isTopJobPortalsPost ? (
+                <>
+                  <div className="space-y-4 text-muted-foreground leading-relaxed">
+                    <p>
+                      Finding the right job today isn't about sending your resume everywhere. It's about applying on the right platform. With hundreds of job sites out there, job seekers often waste weeks on portals that don't match their skills, location, or career goals.
+                    </p>
+                    <p>
+                      To save you time, we've shortlisted the top 5 job portals worth your attention, based on ease of use, job quality, employer trust, and how quickly they connect candidates with real opportunities.
+                    </p>
+                  </div>
+                  
+                  <div className="p-4 rounded-xl border border-border bg-muted/30 text-sm text-muted-foreground italic my-6">
+                    <strong className="text-foreground font-semibold">Disclosure:</strong> Gohyred is our own platform. We've ranked all five portals on the same criteria and included honest pros and cons for each.
+                  </div>
+                  
+                  <section className="pt-8 border-t border-border space-y-4">
+                    <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
+                      What Makes a Job Portal "The Best"?
+                    </h2>
+                    <p className="text-muted-foreground leading-relaxed">
+                      Before the list, here's what we looked at:
+                    </p>
+                    <ul className="space-y-2.5 text-muted-foreground leading-relaxed">
+                      <li className="flex items-start gap-2.5">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                        <span>Genuine, relevant job listings from trusted sources</span>
+                      </li>
+                      <li className="flex items-start gap-2.5">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                        <span>Easy application process that doesn't waste your time</span>
+                      </li>
+                      <li className="flex items-start gap-2.5">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                        <span>Fresh opportunities across freshers, experienced professionals, and different industries</span>
+                      </li>
+                      <li className="flex items-start gap-2.5">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                        <span>Smart search and filters for role, salary, location, and experience</span>
+                      </li>
+                      <li className="flex items-start gap-2.5">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                        <span>Easy discovery of relevant jobs</span>
+                      </li>
+                      <li className="flex items-start gap-2.5">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                        <span>A clean, mobile-friendly experience</span>
+                      </li>
+                    </ul>
+                  </section>
+                  
+                  {/* #1 GOHYRED */}
+                  <section className="pt-8 border-t border-border space-y-4">
+                    <div className="flex items-center gap-3 mb-2">
+                      <div className="w-10 h-10 rounded-xl bg-primary text-primary-foreground font-bold flex items-center justify-center text-lg">1</div>
+                      <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
+                        Gohyred: Our #1 Pick
+                      </h2>
+                    </div>
+                    <p className="text-sm font-semibold text-primary uppercase tracking-wide">
+                      Best for: Job seekers who want to search multiple job sources in one place with AI-powered matching
+                    </p>
+                    <p className="text-muted-foreground leading-relaxed">
+                      Topping our list is Gohyred, an AI-powered job aggregation platform that brings openings from multiple job boards and company career pages into one search, so you don't have to check five different websites every day.
+                    </p>
+                    <div className="p-5 sm:p-6 rounded-2xl border border-primary/30 bg-primary/[0.03] shadow-sm space-y-4 mt-4">
+                      <h3 className="font-bold text-lg text-foreground">Why Gohyred stands out:</h3>
+                      <ul className="space-y-3 text-sm text-foreground/85">
+                        <li className="flex items-start gap-2.5">
+                          <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                          <span><strong className="text-foreground">One search, many sources:</strong> Discover jobs gathered from top job boards and company career pages in one place.</span>
+                        </li>
+                        <li className="flex items-start gap-2.5">
+                          <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                          <span><strong className="text-foreground">AI Skill Match:</strong> Upload your resume and see how well your skills match each job.</span>
+                        </li>
+                        <li className="flex items-start gap-2.5">
+                          <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                          <span><strong className="text-foreground">ATS resume optimization:</strong> Improve your resume to match job requirements and boost your chances of passing applicant tracking systems.</span>
+                        </li>
+                        <li className="flex items-start gap-2.5">
+                          <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                          <span><strong className="text-foreground"><Link href="/startup-radar" className="text-primary hover:underline font-medium">Startup Radar</Link>:</strong> Explore 350+ verified startups across Delhi NCR on an interactive map and see which ones are hiring.</span>
+                        </li>
+                        <li className="flex items-start gap-2.5">
+                          <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                          <span><strong className="text-foreground">Government Jobs:</strong> Browse the latest <Link href="/govt-jobs" className="text-primary hover:underline font-medium">sarkari naukri notifications</Link> with official apply links.</span>
+                        </li>
+                        <li className="flex items-start gap-2.5">
+                          <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                          <span><strong className="text-foreground">Opportunities across fields:</strong> Strong in tech roles, and also covers finance, marketing, design, healthcare and more.</span>
+                        </li>
+                        <li className="flex items-start gap-2.5">
+                          <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                          <span><strong className="text-foreground">Mobile-friendly:</strong> Search and track jobs from your phone.</span>
+                        </li>
+                        <li className="flex items-start gap-2.5">
+                          <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                          <span><strong className="text-foreground">Free to start:</strong> The free plan includes job search, resume upload and saving up to 20 jobs, with Pro plans for advanced features.</span>
+                        </li>
+                      </ul>
+                      <div className="pt-3 border-t border-primary/10">
+                        <p className="text-sm font-medium text-muted-foreground"><strong className="text-foreground">Pros:</strong> Single search across multiple sources, AI matching, ATS resume tools, Startup Radar, Govt Jobs section.</p>
+                        <p className="text-sm font-medium text-muted-foreground mt-1"><strong className="text-foreground">Cons:</strong> Applications are completed on the original job site or company page, and some advanced features need a Pro plan.</p>
+                      </div>
+                      <Link href="/jobs" className="inline-block mt-4">
+                        <Button size="sm" className="rounded-lg font-bold px-5">Start Your Job Search on Gohyred</Button>
+                      </Link>
+                    </div>
+                  </section>
+                  
+                  {/* #2 NAUKRI */}
+                  <section className="pt-8 border-t border-border space-y-4">
+                    <div className="flex items-center gap-3 mb-2">
+                      <div className="w-10 h-10 rounded-xl border border-border bg-card text-foreground font-bold flex items-center justify-center text-lg">2</div>
+                      <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
+                        Naukri.com
+                      </h2>
+                    </div>
+                    <p className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">
+                      Best for: Experienced professionals and mid-to-senior-level roles
+                    </p>
+                    <p className="text-muted-foreground leading-relaxed">
+                      Naukri is one of India's best-known job portals, with a huge database of employers across almost every industry. Its resume visibility tools and detailed filters make it a go-to for working professionals.
+                    </p>
+                    <div className="pt-2">
+                      <p className="text-sm font-medium text-muted-foreground"><strong className="text-foreground">Pros:</strong> Massive job volume, strong recruiter presence, good for corporate roles</p>
+                      <p className="text-sm font-medium text-muted-foreground mt-1"><strong className="text-foreground">Cons:</strong> Can feel overwhelming, and some premium services are paid</p>
+                    </div>
+                  </section>
+                  
+                  {/* #3 LINKEDIN */}
+                  <section className="pt-8 border-t border-border space-y-4">
+                    <div className="flex items-center gap-3 mb-2">
+                      <div className="w-10 h-10 rounded-xl border border-border bg-card text-foreground font-bold flex items-center justify-center text-lg">3</div>
+                      <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
+                        LinkedIn
+                      </h2>
+                    </div>
+                    <p className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">
+                      Best for: Networking, professional branding, and corporate opportunities
+                    </p>
+                    <p className="text-muted-foreground leading-relaxed">
+                      LinkedIn is more than a job board. It's a professional network where you can connect with recruiters, follow companies, and get discovered. It's especially strong for IT, consulting, and multinational roles.
+                    </p>
+                    <div className="pt-2">
+                      <p className="text-sm font-medium text-muted-foreground"><strong className="text-foreground">Pros:</strong> Networking power, direct recruiter contact, global opportunities</p>
+                      <p className="text-sm font-medium text-muted-foreground mt-1"><strong className="text-foreground">Cons:</strong> Competitive, and some features need a premium subscription</p>
+                    </div>
+                  </section>
+                  
+                  {/* #4 INDEED */}
+                  <section className="pt-8 border-t border-border space-y-4">
+                    <div className="flex items-center gap-3 mb-2">
+                      <div className="w-10 h-10 rounded-xl border border-border bg-card text-foreground font-bold flex items-center justify-center text-lg">4</div>
+                      <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
+                        Indeed
+                      </h2>
+                    </div>
+                    <p className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">
+                      Best for: Wide job variety and quick applications
+                    </p>
+                    <p className="text-muted-foreground leading-relaxed">
+                      Indeed gathers listings from company websites and other job boards, making it a convenient one-stop search engine. You'll find everything from entry-level jobs to specialised roles, along with company reviews and salary insights.
+                    </p>
+                    <div className="pt-2">
+                      <p className="text-sm font-medium text-muted-foreground"><strong className="text-foreground">Pros:</strong> Huge variety, simple search, company reviews</p>
+                      <p className="text-sm font-medium text-muted-foreground mt-1"><strong className="text-foreground">Cons:</strong> Listings can sometimes be duplicated or outdated</p>
+                    </div>
+                  </section>
+                  
+                  {/* #5 APNA */}
+                  <section className="pt-8 border-t border-border space-y-4">
+                    <div className="flex items-center gap-3 mb-2">
+                      <div className="w-10 h-10 rounded-xl border border-border bg-card text-foreground font-bold flex items-center justify-center text-lg">5</div>
+                      <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
+                        Apna
+                      </h2>
+                    </div>
+                    <p className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">
+                      Best for: Freshers, blue-collar, and entry-level jobs
+                    </p>
+                    <p className="text-muted-foreground leading-relaxed">
+                      Apna is popular among job seekers looking for roles in sales, delivery, customer support, and other entry-level fields. Its mobile-first approach makes applying quick and easy.
+                    </p>
+                    <div className="pt-2">
+                      <p className="text-sm font-medium text-muted-foreground"><strong className="text-foreground">Pros:</strong> Great for freshers and local jobs, simple mobile experience</p>
+                      <p className="text-sm font-medium text-muted-foreground mt-1"><strong className="text-foreground">Cons:</strong> Less suited to senior or highly specialised roles</p>
+                    </div>
+                  </section>
+                  
+                  {/* QUICK COMPARISON */}
+                  <section className="pt-8 border-t border-border space-y-5">
+                    <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
+                      Quick Comparison
+                    </h2>
+                    <div className="rounded-2xl border border-border bg-card overflow-hidden shadow-sm my-6">
+                      <div className="overflow-x-auto scrollbar-thin">
+                        <table className="w-full text-left text-xs sm:text-sm border-collapse min-w-[540px]">
+                          <thead>
+                            <tr className="border-b border-border bg-muted/50 text-foreground font-bold uppercase text-[11px] tracking-wider">
+                              <th className="py-3 px-4 font-extrabold">Job Portal</th>
+                              <th className="py-3 px-4 font-extrabold">Best For</th>
+                              <th className="py-3 px-4 font-extrabold">Our Rating</th>
+                              <th className="py-3 px-4 font-extrabold">Ideal Audience</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-border text-muted-foreground">
+                            <tr className="hover:bg-muted/30 transition-colors">
+                              <td className="py-3.5 px-4 font-semibold text-foreground">Gohyred</td>
+                              <td className="py-3.5 px-4">Multi-source search + AI matching</td>
+                              <td className="py-3.5 px-4">⭐⭐⭐⭐⭐</td>
+                              <td className="py-3.5 px-4">All job seekers</td>
+                            </tr>
+                            <tr className="hover:bg-muted/30 transition-colors">
+                              <td className="py-3.5 px-4 font-semibold text-foreground">Naukri</td>
+                              <td className="py-3.5 px-4">Experienced roles</td>
+                              <td className="py-3.5 px-4">⭐⭐⭐⭐</td>
+                              <td className="py-3.5 px-4">Working professionals</td>
+                            </tr>
+                            <tr className="hover:bg-muted/30 transition-colors">
+                              <td className="py-3.5 px-4 font-semibold text-foreground">LinkedIn</td>
+                              <td className="py-3.5 px-4">Networking</td>
+                              <td className="py-3.5 px-4">⭐⭐⭐⭐</td>
+                              <td className="py-3.5 px-4">Corporate and IT</td>
+                            </tr>
+                            <tr className="hover:bg-muted/30 transition-colors">
+                              <td className="py-3.5 px-4 font-semibold text-foreground">Indeed</td>
+                              <td className="py-3.5 px-4">Job variety</td>
+                              <td className="py-3.5 px-4">⭐⭐⭐⭐</td>
+                              <td className="py-3.5 px-4">General job seekers</td>
+                            </tr>
+                            <tr className="hover:bg-muted/30 transition-colors">
+                              <td className="py-3.5 px-4 font-semibold text-foreground">Apna</td>
+                              <td className="py-3.5 px-4">Entry-level jobs</td>
+                              <td className="py-3.5 px-4">⭐⭐⭐⭐</td>
+                              <td className="py-3.5 px-4">Freshers and local jobs</td>
+                            </tr>
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  </section>
+                  
+                  {/* TIPS TO GET HIRED FASTER */}
+                  <section className="pt-8 border-t border-border space-y-4">
+                    <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
+                      Tips to Get Hired Faster on Any Job Portal
+                    </h2>
+                    <ul className="space-y-2.5 text-muted-foreground leading-relaxed">
+                      <li className="flex items-start gap-2.5">
+                        <CheckCircle2 className="w-4 h-4 text-primary shrink-0 mt-0.5" />
+                        <span><strong>Complete your profile 100%.</strong> Profiles with full details get noticed more.</span>
+                      </li>
+                      <li className="flex items-start gap-2.5">
+                        <CheckCircle2 className="w-4 h-4 text-primary shrink-0 mt-0.5" />
+                        <span><strong>Keep your resume updated</strong> and tailored to the role.</span>
+                      </li>
+                      <li className="flex items-start gap-2.5">
+                        <CheckCircle2 className="w-4 h-4 text-primary shrink-0 mt-0.5" />
+                        <span><strong>Use the right keywords</strong> that recruiters search for (or use Gohyred's ATS optimizer).</span>
+                      </li>
+                      <li className="flex items-start gap-2.5">
+                        <CheckCircle2 className="w-4 h-4 text-primary shrink-0 mt-0.5" />
+                        <span><strong>Apply early.</strong> Fresh listings get more attention.</span>
+                      </li>
+                      <li className="flex items-start gap-2.5">
+                        <CheckCircle2 className="w-4 h-4 text-primary shrink-0 mt-0.5" />
+                        <span><strong>Set job alerts</strong> so you never miss a relevant opening.</span>
+                      </li>
+                      <li className="flex items-start gap-2.5">
+                        <CheckCircle2 className="w-4 h-4 text-primary shrink-0 mt-0.5" />
+                        <span><strong>Be careful with scams.</strong> Never pay money to get a job.</span>
+                      </li>
+                    </ul>
+                  </section>
+                  
+                  {/* FINAL VERDICT */}
+                  <section className="pt-8 border-t border-border space-y-4">
+                    <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
+                      Final Verdict
+                    </h2>
+                    <p className="text-muted-foreground leading-relaxed">
+                      Every platform has its strengths, but the best one is the one that gets you results without wasting your time. If you want a fast, simple, and genuine job search experience, <strong className="text-foreground">Gohyred</strong> is the place to begin. Pair it with platforms like Naukri, LinkedIn, Indeed, or Apna to widen your reach.
+                    </p>
+                    <p className="font-bold text-foreground text-base sm:text-lg">
+                      Your next career move could be one click away.
+                    </p>
+                    <div className="pt-4">
+                      <Link href="/jobs">
+                        <Button size="lg" className="rounded-xl font-bold px-8 shadow-md">
+                          Start Your Job Search on Gohyred Today
+                          <ArrowRight className="w-4 h-4 ml-2" />
+                        </Button>
+                      </Link>
+                    </div>
+                  </section>
+                  
+                  {/* FAQs */}
+                  <section className="pt-8 border-t border-border space-y-5">
+                    <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
+                      Frequently Asked Questions
+                    </h2>
+                    <div className="space-y-4">
+                      <div className="p-4 rounded-xl border border-border bg-card">
+                        <h3 className="font-bold text-foreground mb-1">Which is the best job portal in India?</h3>
+                        <p className="text-sm text-muted-foreground">It depends on your profile, but Gohyred, Naukri, LinkedIn, Indeed and Apna are among the top choices in 2026. Gohyred stands out for combining multiple job sources, AI skill matching and Startup Radar in one place.</p>
+                      </div>
+                      <div className="p-4 rounded-xl border border-border bg-card">
+                        <h3 className="font-bold text-foreground mb-1">Is Gohyred free for job seekers?</h3>
+                        <p className="text-sm text-muted-foreground">Yes, you can get started for free with job search, resume upload and saving jobs. Advanced features like higher limits and detailed resume analysis are available on Pro plans.</p>
+                      </div>
+                      <div className="p-4 rounded-xl border border-border bg-card">
+                        <h3 className="font-bold text-foreground mb-1">Which job portal is best for freshers?</h3>
+                        <p className="text-sm text-muted-foreground">Gohyred and Apna are good starting points. Gohyred helps freshers see which jobs match their skills, while Apna focuses on entry-level and local roles.</p>
+                      </div>
+                      <div className="p-4 rounded-xl border border-border bg-card">
+                        <h3 className="font-bold text-foreground mb-1">How can I avoid fake job offers?</h3>
+                        <p className="text-sm text-muted-foreground">Never pay for a job, verify the company on its official website, and be careful with offers that ask for money or personal documents upfront.</p>
+                      </div>
+                    </div>
+                  </section>
+                </>
+              ) : isGovtJobsPost ? (
+                <>
+                  <p className="text-sm font-medium text-muted-foreground mb-6">
+                    Last updated: October 2026
+                  </p>
+                  <div className="space-y-4 text-muted-foreground leading-relaxed">
+                    <p>
+                      A government job is still one of the most trusted career choices in India. Job security, steady growth, a good work-life balance, pension or retirement benefits, and social respect are the reasons lakhs of candidates apply every year.
+                    </p>
+                    <p>
+                      But the process can feel confusing. Notifications are scattered across dozens of websites, eligibility rules differ, and one missed last date can cost you a whole year.
+                    </p>
+                    <p>
+                      This guide explains everything in simple language: the types of government jobs, who can apply, how to apply step by step, how to prepare, and how to avoid common mistakes.
+                    </p>
+                  </div>
+
+                  <section className="pt-8 border-t border-border space-y-4 mt-8">
+                    <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
+                      Why Choose a Government Job?
+                    </h2>
+                    <ul className="space-y-3 text-muted-foreground list-disc pl-5">
+                      <li><strong>Job security:</strong> Permanent posts are far more stable than most private jobs</li>
+                      <li><strong>Regular pay and increments:</strong> Salary structures, allowances, and periodic revisions are clearly defined</li>
+                      <li><strong>Benefits:</strong> Leave, medical benefits, and retirement benefits (they vary by post and department)</li>
+                      <li><strong>Work-life balance:</strong> Fixed working hours in most departments</li>
+                      <li><strong>Career growth:</strong> Defined promotion paths and departmental exams</li>
+                      <li><strong>Respect and stability:</strong> Especially valued in families and communities</li>
+                    </ul>
+                    <p className="text-muted-foreground text-sm italic mt-4">
+                      Benefits depend on the department, post, and current government rules, so always check the official notification.
+                    </p>
+                  </section>
+
+                  <section className="pt-8 border-t border-border space-y-4 mt-8">
+                    <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
+                      Types of Government Jobs in India
+                    </h2>
+                    
+                    <div className="space-y-6 mt-6">
+                      <div className="p-5 rounded-2xl border border-border bg-muted/20">
+                        <h3 className="text-xl font-bold text-foreground mb-2 flex items-center gap-2">
+                          <span className="w-6 h-6 rounded-full bg-primary/10 text-primary flex items-center justify-center text-sm">1</span>
+                          <Link href="/govt-jobs/category/central-government" className="hover:text-primary transition-colors">Central Government Jobs</Link>
+                        </h3>
+                        <p className="text-muted-foreground mb-3 text-sm">Recruited through national bodies and apply across India.</p>
+                        <ul className="space-y-1.5 text-muted-foreground text-sm list-disc pl-5">
+                          <li><strong>SSC (Staff Selection Commission):</strong> CGL, CHSL, MTS, GD Constable, Stenographer, and more</li>
+                          <li><strong>UPSC:</strong> Civil Services, NDA, CDS, Engineering Services, and others</li>
+                          <li><strong>Railways (RRB/RRC):</strong> NTPC, Group D, ALP, Technician, Apprentice</li>
+                          <li><strong>PSUs and organisations:</strong> CSIR, ONGC, and other public sector bodies and central organisations</li>
+                        </ul>
+                      </div>
+
+                      <div className="p-5 rounded-2xl border border-border bg-muted/20">
+                        <h3 className="text-xl font-bold text-foreground mb-2 flex items-center gap-2">
+                          <span className="w-6 h-6 rounded-full bg-primary/10 text-primary flex items-center justify-center text-sm">2</span>
+                          <Link href="/govt-jobs/category/bank" className="hover:text-primary transition-colors">Banking Jobs</Link>
+                        </h3>
+                        <ul className="space-y-1.5 text-muted-foreground text-sm list-disc pl-5">
+                          <li><strong>IBPS:</strong> PO, Clerk, SO, RRB posts</li>
+                          <li><strong>SBI:</strong> PO, Clerk, and specialist posts</li>
+                          <li><strong>RBI and other banks:</strong> Grade B, Assistant, and more</li>
+                        </ul>
+                      </div>
+
+                      <div className="p-5 rounded-2xl border border-border bg-muted/20">
+                        <h3 className="text-xl font-bold text-foreground mb-2 flex items-center gap-2">
+                          <span className="w-6 h-6 rounded-full bg-primary/10 text-primary flex items-center justify-center text-sm">3</span>
+                          <Link href="/govt-jobs/category/state-government" className="hover:text-primary transition-colors">State Government Jobs</Link>
+                        </h3>
+                        <ul className="space-y-1.5 text-muted-foreground text-sm list-disc pl-5">
+                          <li>State PSC exams for senior administrative posts</li>
+                          <li>Subordinate Service Commissions such as UPSSSC and DSSSB for clerical, technical, and support posts</li>
+                          <li>State police, teaching, health, and other departments</li>
+                        </ul>
+                      </div>
+
+                      <div className="p-5 rounded-2xl border border-border bg-muted/20">
+                        <h3 className="text-xl font-bold text-foreground mb-2 flex items-center gap-2">
+                          <span className="w-6 h-6 rounded-full bg-primary/10 text-primary flex items-center justify-center text-sm">4</span>
+                          <Link href="/govt-jobs/category/defence-police" className="hover:text-primary transition-colors">Defence and Police Jobs</Link>
+                        </h3>
+                        <p className="text-muted-foreground text-sm">Army, Navy, Air Force, CRPF, BSF, CISF, state police, and other forces. Many also have sports quota vacancies.</p>
+                      </div>
+
+                      <div className="p-5 rounded-2xl border border-border bg-muted/20">
+                        <h3 className="text-xl font-bold text-foreground mb-2 flex items-center gap-2">
+                          <span className="w-6 h-6 rounded-full bg-primary/10 text-primary flex items-center justify-center text-sm">5</span>
+                          <Link href="/govt-jobs/category/teaching" className="hover:text-primary transition-colors">Teaching Jobs</Link>
+                        </h3>
+                        <p className="text-muted-foreground text-sm">Primary teacher, TGT, PGT, TET and Super TET-based recruitments, KVS, NVS, and university posts.</p>
+                      </div>
+                    </div>
+                  </section>
+
+                  <section className="pt-8 border-t border-border space-y-4 mt-8">
+                    <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
+                      Who Can Apply? (Basic Eligibility)
+                    </h2>
+                    <p className="text-muted-foreground">Requirements change from post to post, but most recruitments look at these things.</p>
+                    
+                    <div className="overflow-x-auto rounded-xl border border-border">
+                      <table className="w-full text-left text-sm">
+                        <thead className="bg-muted/50 border-b border-border">
+                          <tr>
+                            <th className="p-4 font-bold text-foreground">Factor</th>
+                            <th className="p-4 font-bold text-foreground">General Rule</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-border">
+                          <tr>
+                            <td className="p-4 text-muted-foreground font-medium border-b border-border">Nationality</td>
+                            <td className="p-4 text-muted-foreground border-b border-border">Indian citizen for most posts</td>
+                          </tr>
+                          <tr>
+                            <td className="p-4 text-muted-foreground font-medium border-b border-border">Education</td>
+                            <td className="p-4 text-muted-foreground border-b border-border">10th, 12th, graduation, diploma, or a specific degree depending on the post</td>
+                          </tr>
+                          <tr>
+                            <td className="p-4 text-muted-foreground font-medium border-b border-border">Age limit</td>
+                            <td className="p-4 text-muted-foreground border-b border-border">Usually between 18 and 40 years, depending on the post</td>
+                          </tr>
+                          <tr>
+                            <td className="p-4 text-muted-foreground font-medium border-b border-border">Age relaxation</td>
+                            <td className="p-4 text-muted-foreground border-b border-border">Typically available for SC/ST/OBC, PwBD, ex-servicemen and other categories as per government rules</td>
+                          </tr>
+                          <tr>
+                            <td className="p-4 text-muted-foreground font-medium">Other requirements</td>
+                            <td className="p-4 text-muted-foreground">Physical standards for defence/police posts, language or typing tests for some clerical posts</td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+                    <p className="text-muted-foreground text-sm italic mt-2">
+                      Always check the official notification for the exact criteria. A single wrong assumption can get your form rejected.
+                    </p>
+                  </section>
+
+                  <section className="pt-8 border-t border-border space-y-4 mt-8">
+                    <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
+                      How to Apply for a Government Job: Step by Step
+                    </h2>
+                    <div className="space-y-4 mt-6">
+                      <div className="flex gap-4">
+                        <div className="flex flex-col items-center">
+                          <div className="w-8 h-8 rounded-full bg-primary text-primary-foreground flex items-center justify-center font-bold text-sm shrink-0">1</div>
+                          <div className="w-0.5 h-full bg-border mt-2"></div>
+                        </div>
+                        <div className="pb-6">
+                          <h3 className="text-lg font-bold text-foreground">Step 1: Find the right notification.</h3>
+                          <p className="text-muted-foreground text-sm mt-1">Look for vacancies that match your qualification and age. On <a href="https://www.gohyred.com/govt-jobs" className="text-primary hover:underline font-medium">Gohyred's Government Jobs page</a>, you can search by exam, department, or state, filter by last date, and see the latest recruitment notifications in one place.</p>
+                        </div>
+                      </div>
+
+                      <div className="flex gap-4">
+                        <div className="flex flex-col items-center">
+                          <div className="w-8 h-8 rounded-full bg-primary text-primary-foreground flex items-center justify-center font-bold text-sm shrink-0">2</div>
+                          <div className="w-0.5 h-full bg-border mt-2"></div>
+                        </div>
+                        <div className="pb-6">
+                          <h3 className="text-lg font-bold text-foreground">Step 2: Read the official notification carefully.</h3>
+                          <p className="text-muted-foreground text-sm mt-1">Check eligibility, number of vacancies, application fee, important dates, exam pattern, and selection process.</p>
+                        </div>
+                      </div>
+
+                      <div className="flex gap-4">
+                        <div className="flex flex-col items-center">
+                          <div className="w-8 h-8 rounded-full bg-primary text-primary-foreground flex items-center justify-center font-bold text-sm shrink-0">3</div>
+                          <div className="w-0.5 h-full bg-border mt-2"></div>
+                        </div>
+                        <div className="pb-6">
+                          <h3 className="text-lg font-bold text-foreground">Step 3: Keep your documents ready.</h3>
+                          <p className="text-muted-foreground text-sm mt-1 mb-2">Most online forms need:</p>
+                          <ul className="text-muted-foreground text-sm list-disc pl-5 space-y-1">
+                            <li>Aadhaar card and a valid mobile number and email ID</li>
+                            <li>Recent passport-size photo and scanned signature (in the specified size and format)</li>
+                            <li>Educational certificates and marksheets</li>
+                            <li>Category, PwBD, or domicile certificate if applicable</li>
+                          </ul>
+                        </div>
+                      </div>
+
+                      <div className="flex gap-4">
+                        <div className="flex flex-col items-center">
+                          <div className="w-8 h-8 rounded-full bg-primary text-primary-foreground flex items-center justify-center font-bold text-sm shrink-0">4</div>
+                          <div className="w-0.5 h-full bg-border mt-2"></div>
+                        </div>
+                        <div className="pb-6">
+                          <h3 className="text-lg font-bold text-foreground">Step 4: Register on the official website.</h3>
+                          <p className="text-muted-foreground text-sm mt-1">Use the Apply link that goes to the department's official recruitment portal.</p>
+                        </div>
+                      </div>
+
+                      <div className="flex gap-4">
+                        <div className="flex flex-col items-center">
+                          <div className="w-8 h-8 rounded-full bg-primary text-primary-foreground flex items-center justify-center font-bold text-sm shrink-0">5</div>
+                          <div className="w-0.5 h-full bg-border mt-2"></div>
+                        </div>
+                        <div className="pb-6">
+                          <h3 className="text-lg font-bold text-foreground">Step 5: Fill in the form and upload documents.</h3>
+                          <p className="text-muted-foreground text-sm mt-1">Double-check your name, date of birth, category, and qualification. Mistakes are hard to correct later.</p>
+                        </div>
+                      </div>
+
+                      <div className="flex gap-4">
+                        <div className="flex flex-col items-center">
+                          <div className="w-8 h-8 rounded-full bg-primary text-primary-foreground flex items-center justify-center font-bold text-sm shrink-0">6</div>
+                          <div className="w-0.5 h-full bg-border mt-2"></div>
+                        </div>
+                        <div className="pb-6">
+                          <h3 className="text-lg font-bold text-foreground">Step 6: Pay the fee (if applicable).</h3>
+                          <p className="text-muted-foreground text-sm mt-1">Pay only through the official portal. Save the payment receipt.</p>
+                        </div>
+                      </div>
+
+                      <div className="flex gap-4">
+                        <div className="flex flex-col items-center">
+                          <div className="w-8 h-8 rounded-full bg-primary text-primary-foreground flex items-center justify-center font-bold text-sm shrink-0">7</div>
+                          <div className="w-0.5 h-full bg-border mt-2"></div>
+                        </div>
+                        <div className="pb-6">
+                          <h3 className="text-lg font-bold text-foreground">Step 7: Submit and download the confirmation.</h3>
+                          <p className="text-muted-foreground text-sm mt-1">Keep a PDF and a printout of your submitted form for future use.</p>
+                        </div>
+                      </div>
+
+                      <div className="flex gap-4">
+                        <div className="flex flex-col items-center">
+                          <div className="w-8 h-8 rounded-full bg-primary text-primary-foreground flex items-center justify-center font-bold text-sm shrink-0">8</div>
+                        </div>
+                        <div className="pb-2">
+                          <h3 className="text-lg font-bold text-foreground">Step 8: Track the next updates.</h3>
+                          <p className="text-muted-foreground text-sm mt-1">Watch for admit card, exam date, answer key, result, and document verification notices.</p>
+                        </div>
+                      </div>
+                    </div>
+                  </section>
+
+                  <section className="pt-8 border-t border-border space-y-4 mt-8">
+                    <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
+                      Typical Selection Process
+                    </h2>
+                    <p className="text-muted-foreground">Most government recruitments follow some combination of these stages.</p>
+                    <ul className="space-y-3 text-muted-foreground list-disc pl-5">
+                      <li><strong>Written exam (CBT or OMR):</strong> Usually tests reasoning, quantitative aptitude, English or Hindi, and general awareness</li>
+                      <li><strong>Skill test or typing test:</strong> For clerical and data entry posts</li>
+                      <li><strong>Physical test (PET/PST):</strong> For defence, police, and some forest and railway posts</li>
+                      <li><strong>Interview or personality test:</strong> For certain higher posts</li>
+                      <li><strong>Document verification and medical examination:</strong> The final step before joining</li>
+                    </ul>
+                  </section>
+
+                  <section className="pt-8 border-t border-border space-y-4 mt-8">
+                    <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
+                      How to Prepare Smartly
+                    </h2>
+                    <ul className="space-y-3 text-muted-foreground list-disc pl-5">
+                      <li><strong>Know the exam pattern and syllabus first.</strong> Download it from the official notification.</li>
+                      <li><strong>Solve previous year papers.</strong> They show question trends and difficulty level.</li>
+                      <li><strong>Make a realistic timetable.</strong> Study every day, including topic-wise revision.</li>
+                      <li><strong>Take mock tests regularly</strong> and analyse your mistakes.</li>
+                      <li><strong>Stay updated with current affairs.</strong> Read daily news or a reliable monthly summary.</li>
+                      <li><strong>Improve speed and accuracy.</strong> Most exams are time-bound.</li>
+                      <li><strong>Look after your health and sleep.</strong> Burnout hurts more than missing one chapter.</li>
+                    </ul>
+                  </section>
+
+                  <section className="pt-8 border-t border-border space-y-4 mt-8">
+                    <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
+                      Common Mistakes to Avoid
+                    </h2>
+                    <ul className="space-y-3 text-muted-foreground list-disc pl-5">
+                      <li><strong>Missing the last date:</strong> Apply at least 2-3 days early because websites often slow down near the deadline.</li>
+                      <li><strong>Choosing the wrong category or date of birth:</strong> It can lead to cancellation.</li>
+                      <li><strong>Uploading wrongly sized photo or signature:</strong> Check the size and format guidelines.</li>
+                      <li><strong>Ignoring the official notification:</strong> Don't rely only on social media or YouTube videos.</li>
+                      <li><strong>Applying for posts you aren't eligible for:</strong> It wastes your fee and time.</li>
+                      <li><strong>Trusting fake agents:</strong> No one can guarantee selection.</li>
+                    </ul>
+                  </section>
+
+                  <section className="pt-8 border-t border-border space-y-4 mt-8">
+                    <div className="p-6 rounded-2xl border border-destructive/20 bg-destructive/5 space-y-3">
+                      <h3 className="text-xl font-bold text-destructive flex items-center gap-2">
+                        <CheckCircle2 className="w-5 h-5" />
+                        Beware of Fake Job Offers
+                      </h3>
+                      <p className="text-foreground text-sm">Fake websites and agents often target government job aspirants. Remember:</p>
+                      <ul className="space-y-1.5 text-foreground text-sm list-disc pl-5">
+                        <li>Real recruitment never asks for money for "guaranteed selection" or "direct appointment"</li>
+                        <li>Always verify the website domain (most official sites end with <strong>.gov.in</strong> or <strong>.nic.in</strong>)</li>
+                        <li>Be careful with WhatsApp or Telegram messages promising jobs for payment</li>
+                        <li>Pay fees only on the official portal, and keep the receipt</li>
+                      </ul>
+                    </div>
+                  </section>
+
+                  <section className="pt-8 border-t border-border space-y-4 mt-8">
+                    <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
+                      Official Websites to Bookmark
+                    </h2>
+                    <ul className="space-y-2 text-muted-foreground list-disc pl-5">
+                      <li><strong>SSC:</strong> <a href="https://ssc.gov.in" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">ssc.gov.in</a></li>
+                      <li><strong>UPSC:</strong> <a href="https://upsc.gov.in" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">upsc.gov.in</a></li>
+                      <li><strong>IBPS:</strong> <a href="https://ibps.in" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">ibps.in</a></li>
+                      <li><strong>Indian Railways:</strong> <a href="https://indianrailways.gov.in" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">indianrailways.gov.in</a></li>
+                      <li><strong>Supreme Court of India:</strong> <a href="https://sci.gov.in" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">sci.gov.in</a></li>
+                      <li>Respective state commission websites (UPSSSC, DSSSB, and others)</li>
+                    </ul>
+                  </section>
+
+                  <section className="pt-8 border-t border-border space-y-4 mt-8">
+                    <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
+                      How Gohyred Helps You Track Government Jobs
+                    </h2>
+                    <p className="text-muted-foreground leading-relaxed">
+                      Searching every department's website daily isn't practical. That's why Gohyred's Government Jobs page puts the latest notifications in one place:
+                    </p>
+                    <ul className="space-y-3 text-muted-foreground list-disc pl-5">
+                      <li>Browse jobs by department such as SSC, UPSC, Railway, Bank, State PSC, Defence, and Teaching</li>
+                      <li>Check last dates and application status</li>
+                      <li>Use the Hindi and English toggle</li>
+                      <li>Go directly to the official Apply link where available</li>
+                      <li>Find admit card and admission updates</li>
+                    </ul>
+                    <div className="pt-4">
+                      <Link href="https://www.gohyred.com/govt-jobs">
+                        <Button className="rounded-xl px-6 py-5 text-base font-bold flex items-center gap-2 cursor-pointer shadow-md">
+                          Browse Latest Government Jobs
+                          <ArrowRight className="w-4 h-4" />
+                        </Button>
+                      </Link>
+                      <p className="text-muted-foreground text-sm mt-3">👉 Never miss a last date again.</p>
+                    </div>
+                  </section>
+
+                  <section className="pt-8 border-t border-border space-y-6 mt-8">
+                    <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
+                      Frequently Asked Questions
+                    </h2>
+                    <div className="space-y-5">
+                      <div>
+                        <h3 className="text-lg font-bold text-foreground mb-1">Which government job is best after 12th?</h3>
+                        <p className="text-muted-foreground text-sm">Popular options include SSC CHSL, Railway Group D and other RRB posts, defence entries like NDA, police constable, and state-level clerk or assistant posts. The best choice depends on your interests, eligibility, and physical fitness.</p>
+                      </div>
+                      <div>
+                        <h3 className="text-lg font-bold text-foreground mb-1">Which government jobs can I apply for after graduation?</h3>
+                        <p className="text-muted-foreground text-sm">You can apply for SSC CGL, banking exams (IBPS, SBI), UPSC Civil Services, state PSC exams, railway NTPC, teaching posts, and many PSU and department recruitments.</p>
+                      </div>
+                      <div>
+                        <h3 className="text-lg font-bold text-foreground mb-1">Can I apply for more than one government job at the same time?</h3>
+                        <p className="text-muted-foreground text-sm">Yes, as long as you meet the eligibility for each and the exam dates don't clash.</p>
+                      </div>
+                      <div>
+                        <h3 className="text-lg font-bold text-foreground mb-1">Is there any application fee for government jobs?</h3>
+                        <p className="text-muted-foreground text-sm">Many recruitments charge a fee, while some categories such as SC/ST, PwBD, or women candidates may get a fee waiver or concession. It depends on the notification.</p>
+                      </div>
+                      <div>
+                        <h3 className="text-lg font-bold text-foreground mb-1">How do I know if a government job notification is real?</h3>
+                        <p className="text-muted-foreground text-sm">Always verify it on the official website of the recruiting department and check for .gov.in or .nic.in domains.</p>
+                      </div>
+                      <div>
+                        <h3 className="text-lg font-bold text-foreground mb-1">What if a notification says "dates to be announced"?</h3>
+                        <p className="text-muted-foreground text-sm">It means the application window hasn't opened yet. Keep your documents ready and check back regularly for updates.</p>
+                      </div>
+                    </div>
+                  </section>
+
+                  <section className="pt-8 border-t border-border space-y-4 mt-8">
+                    <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
+                      Final Thoughts
+                    </h2>
+                    <p className="text-muted-foreground leading-relaxed">
+                      Cracking a government exam takes patience, planning, and consistency, but it begins with something simple: knowing which vacancies exist and applying correctly and on time. Use trusted sources, read the official notification every time, and prepare with a clear strategy.
+                    </p>
+                    <p className="font-bold text-foreground text-base sm:text-lg">
+                      Your next sarkari naukri could be one notification away. <Link href="/govt-jobs" className="text-primary hover:underline">Start exploring now on Gohyred's Government Jobs page.</Link>
+                    </p>
+                    <div className="pt-6 mt-6 border-t border-border/10">
+                      <p className="text-muted-foreground text-sm italic mb-4">
+                        Disclaimer: Eligibility, dates, fees and vacancies change with every recruitment. Always confirm details on the official notification.
+                      </p>
+                      <h4 className="font-semibold text-foreground mb-2">Related Articles:</h4>
+                      <Link href="/blog/top-5-best-job-portals-in-india-2026" className="text-primary hover:underline text-sm font-medium">
+                        Top 5 Best Job Portals in India (2026)
+                      </Link>
+                    </div>
+                  </section>
+                </>
               ) : (
                 /* ONE SEARCH EVERY OPPORTUNITY ARTICLE */
                 <>
@@ -1114,13 +1828,15 @@ export default function BlogClient({ initialPostId }: BlogClientProps) {
                   Supercharge Your Job Search
                 </Badge>
                 <h3 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-foreground">
-                  {isPricingPost ? 'Ready to Choose Your Plan?' : isRadarPost ? 'Start Exploring the Delhi Startup Map' : 'Start Job Hunting Smarter Today'}
+                  {isPricingPost ? 'Ready to Choose Your Plan?' : isRadarPost ? 'Start Exploring the Delhi Startup Map' : isGovtJobsPost ? 'Find Your Next Sarkari Naukri' : 'Start Job Hunting Smarter Today'}
                 </h3>
                 <p className="text-muted-foreground text-sm sm:text-base leading-relaxed">
                   {isPricingPost
                     ? 'Explore all features with Free or unlock maximum application quotas and AI resume tools with Pro.'
                     : isRadarPost
                     ? 'Discover startups across Delhi NCR on an interactive map, see who is hiring, and explore their open positions.'
+                    : isGovtJobsPost
+                    ? 'Track the latest government job notifications, check eligibility, and get direct application links in one place.'
                     : 'Aggregated live jobs, AI compatibility scores, automated tracking, and ATS optimization tools in one dashboard.'}
                 </p>
 
@@ -1150,6 +1866,20 @@ export default function BlogClient({ initialPostId }: BlogClientProps) {
                       <Link href="/jobs" prefetch={false} className="w-full sm:w-auto">
                         <Button size="lg" variant="outline" className="w-full sm:w-auto rounded-xl font-semibold px-8 cursor-pointer">
                           Browse Jobs
+                        </Button>
+                      </Link>
+                    </>
+                  ) : isGovtJobsPost ? (
+                    <>
+                      <Link href="/govt-jobs" prefetch={false} className="w-full sm:w-auto">
+                        <Button size="lg" className="w-full sm:w-auto rounded-xl font-bold px-8 shadow-md cursor-pointer">
+                          Browse Government Jobs
+                          <ArrowRight className="w-4 h-4 ml-2" />
+                        </Button>
+                      </Link>
+                      <Link href="/jobs" prefetch={false} className="w-full sm:w-auto">
+                        <Button size="lg" variant="outline" className="w-full sm:w-auto rounded-xl font-semibold px-8 cursor-pointer">
+                          All Jobs
                         </Button>
                       </Link>
                     </>

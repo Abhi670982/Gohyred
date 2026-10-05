@@ -6,8 +6,12 @@ import { govPublicClient } from '@/lib/supabase-gov/public';
 import { getOrSetCache } from '@/lib/server-cache';
 
 export const metadata: Metadata = {
-  title: 'All Admit Cards | Gohyred',
-  description: 'Browse all government job admit cards.',
+  title: 'Download Admit Cards | Govt Job Hall Tickets | Gohyred',
+  description: 'Download the latest admit cards and hall tickets for all government job exams and admissions in India.',
+  keywords: 'admit card, hall ticket, government job admit card, sarkari naukri admit card, upsc admit card, ssc admit card',
+  alternates: {
+    canonical: 'https://www.gohyred.com/govt-jobs/admit-cards',
+  },
 };
 
 export const revalidate = 1800;

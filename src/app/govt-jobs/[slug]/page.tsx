@@ -1,5 +1,6 @@
 import { Metadata } from 'next';
-import { notFound } from 'next/navigation';
+import Script from 'next/script';
+import { notFound, redirect } from 'next/navigation';
 import { cookies } from 'next/headers';
 import { govPublicClient } from '@/lib/supabase-gov/public';
 import { format } from 'date-fns';
@@ -297,10 +298,68 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
   if (!job || !job.title) return { title: 'Government Job | Gohyred' };
 
+  const cleanTitle = cleanJobTitle(job.title) || job.title;
+  const orgName = getGovtJobOrganization(job) || '';
+  
+  const dates = extractGovtJobDates(job);
+  const displayEnd = dates.lastDate || (job.application_end ? format(new Date(job.application_end), 'MMM d, yyyy') : null);
+
+  const titleParts = [cleanTitle];
+  if (orgName) titleParts.push(orgName);
+  if (displayEnd) titleParts.push(`Last Date: ${displayEnd}`);
+  const metaTitle = `${titleParts.join(' - ')} | Gohyred`;
+
+  const metaDescription = `Find official government job notification, eligibility, last date to apply, and direct links for ${cleanTitle}${orgName ? ` by ${orgName}` : ''}.${displayEnd ? ` Apply online before ${displayEnd}.` : ''} Verified notifications and direct apply links on Gohyred.`.replace(/\s+/g, ' ').trim();
+
   return {
-    title: `${job.title} | Gohyred Govt Jobs`,
-    description: `Official government job notification for ${job.title} on Gohyred.`,
+    title: metaTitle,
+    description: metaDescription,
+    keywords: `government jobs, sarkari naukri, ${cleanTitle}, ${orgName}, admit card, result, syllabus, notification`,
+    alternates: {
+      canonical: `https://www.gohyred.com/govt-jobs/${slug}`,
+    },
+    robots: {
+      index: true,
+      follow: true,
+    },
+    openGraph: {
+      title: metaTitle,
+      description: metaDescription,
+      url: `https://www.gohyred.com/govt-jobs/${slug}`,
+      type: 'article',
+      images: [
+        {
+          url: 'https://www.gohyred.com/og-image.jpg',
+          width: 1200,
+          height: 630,
+          alt: metaTitle,
+        },
+      ],
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title: metaTitle,
+      description: metaDescription,
+      images: ['https://www.gohyred.com/og-image.jpg'],
+    },
   };
+}
+
+function parseSafeIsoDate(dateStr: string | null | undefined): string | null {
+  if (!dateStr) return null;
+  const lower = dateStr.toLowerCase();
+  if (lower.includes('not specified') || lower.includes('soon') || lower.includes('as per schedule') || lower.includes('available') || lower.includes('later') || lower.includes('notify')) {
+    return null;
+  }
+  try {
+    const d = new Date(dateStr);
+    if (!isNaN(d.getTime())) {
+      return d.toISOString();
+    }
+  } catch (e) {
+    // Ignore invalid dates
+  }
+  return null;
 }
 
 export default async function GovtJobDetailPage({ params, searchParams }: Props) {
@@ -314,6 +373,17 @@ export default async function GovtJobDetailPage({ params, searchParams }: Props)
   const job = await getGovtJobBySlug(slug);
 
   if (!job) {
+    const slugLower = slug.toLowerCase();
+    const categories = ['upsc', 'ssc', 'rrb', 'bank', 'defence', 'teaching', 'police', 'railway', 'bpsc', 'uppsc', 'ukpsc', 'mppsc', 'jpsc', 'hpsc', 'rpsc', 'ossc', 'opsc', 'tspsc', 'appsc', 'tnpsc', 'kpsc'];
+    if (categories.includes(slugLower)) {
+      redirect(`/govt-jobs/category/${slugLower}`);
+    }
+    
+    const states = ['up', 'mp', 'bihar', 'delhi', 'rajasthan', 'haryana', 'uttarakhand', 'jharkhand', 'punjab', 'gujarat', 'maharashtra'];
+    if (states.includes(slugLower)) {
+      redirect(`/govt-jobs/state/${slugLower}`);
+    }
+
     notFound();
   }
 
@@ -377,27 +447,77 @@ export default async function GovtJobDetailPage({ params, searchParams }: Props)
       // Discard syllabus, pattern, instructions, etc.
       const isApply = label.includes('apply') || label.includes('registration') || label.includes('login');
       const isNotification = label.includes('notification') || url.endsWith('.pdf');
+      const isAdmit = label.includes('admit') || label.includes('hall ticket');
+      const isResult = label.includes('result') || label.includes('score card') || label.includes('answer key');
       
-      if (!isApply && !isNotification) {
+      if (!isApply && !isNotification && !isAdmit && !isResult) {
         return false;
       }
       return true;
     });
 
+  const parsedStartDate = parseSafeIsoDate(dates.startDate) || (safeJob.application_start ? new Date(safeJob.application_start).toISOString() : null) || (safeJob.created_at ? new Date(safeJob.created_at).toISOString() : new Date().toISOString());
+  const parsedValidThrough = parseSafeIsoDate(dates.lastDate) || (safeJob.application_end ? new Date(safeJob.application_end).toISOString() : null);
+  const isExpired = parsedValidThrough ? new Date(parsedValidThrough).getTime() < Date.now() : false;
+
+  // Build Schema.org JobPosting structured data
+  const jsonLd: Record<string, any> = {
+    '@context': 'https://schema.org',
+    '@type': 'JobPosting',
+    title: cleanTitle,
+    description: (safeJob.extracted_json as any)?.short_info || `Government job opportunity for ${cleanTitle} by ${orgName || 'Government Sector'}. Apply online before ${displayEnd || 'the last date'}.`,
+    datePosted: parsedStartDate,
+    hiringOrganization: {
+      '@type': 'Organization',
+      name: orgName || 'Government Sector',
+    },
+    jobLocation: {
+      '@type': 'Place',
+      address: {
+        '@type': 'PostalAddress',
+        addressLocality: 'India',
+        addressCountry: 'IN',
+      },
+    },
+    employmentType: 'FULL_TIME',
+    url: `https://www.gohyred.com/govt-jobs/${slug}`,
+    directApply: applyUrl ? (applyUrl.includes('gohyred.com') ? true : false) : false
+  };
+
+  if (safeJob.state) {
+    jsonLd.jobLocation.address.addressRegion = safeJob.state;
+  } else if (safeJob.extracted_json?.state) {
+    jsonLd.jobLocation.address.addressRegion = safeJob.extracted_json.state;
+  }
+
+  if (parsedValidThrough) {
+    jsonLd.validThrough = parsedValidThrough;
+  }
+
+  // Safely serialize JSON-LD to prevent script injection
+  const safeJsonLdString = JSON.stringify(jsonLd).replace(/</g, '\\u003c');
+
   return (
-    <GovtJobDetailView
-      job={safeJob}
-      cleanTitle={cleanTitle}
-      orgName={orgName}
-      applyUrl={applyUrl}
-      notificationUrl={notificationUrl}
-      officialUrl={officialUrl}
-      cleanTables={cleanTables}
-      displayStart={displayStart}
-      displayEnd={displayEnd}
-      isExtended={dates.isExtended}
-      verifiedLinks={verifiedLinks}
-      initialLang={initialLang}
-    />
+    <>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: safeJsonLdString }}
+      />
+      <GovtJobDetailView
+        job={safeJob}
+        cleanTitle={cleanTitle}
+        orgName={orgName}
+        applyUrl={applyUrl}
+        notificationUrl={notificationUrl}
+        officialUrl={officialUrl}
+        cleanTables={cleanTables}
+        displayStart={displayStart}
+        displayEnd={displayEnd}
+        isExtended={dates.isExtended}
+        verifiedLinks={verifiedLinks}
+        initialLang={initialLang}
+        isExpired={isExpired}
+      />
+    </>
   );
 }

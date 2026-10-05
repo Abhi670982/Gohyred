@@ -1,6 +1,5 @@
 import { Metadata } from 'next';
 import Link from 'next/link';
-import { cookies } from 'next/headers';
 import { Button } from '@/components/ui/button';
 import { ArrowLeft, Building2 } from 'lucide-react';
 import { isGovtJobExpired } from '@/lib/govt-jobs-utils';
@@ -9,16 +8,18 @@ import { GovtJobsLang } from '@/lib/govt-jobs-i18n';
 import { getOrRebuildGovtJobsDataset } from '@/lib/govt-jobs-cache';
 
 export const metadata: Metadata = {
-  title: 'All Latest Jobs | Gohyred',
-  description: 'Browse all verified latest government jobs and notifications.',
+  title: 'Latest Government Jobs | Sarkari Naukri Updates | Gohyred',
+  description: 'Browse all verified and latest government jobs, recruitment advertisements, and notifications in India.',
+  keywords: 'latest govt jobs, new sarkari naukri, government jobs 2026, upcoming govt jobs, central govt jobs, state govt jobs',
+  alternates: {
+    canonical: 'https://www.gohyred.com/govt-jobs/latest',
+  },
 };
 
 export const revalidate = 1800;
 
 export default async function LatestJobsPage() {
-  const cookieStore = await cookies();
-  const cookieLang = cookieStore.get('govt_jobs_lang')?.value;
-  const lang: GovtJobsLang = (cookieLang === 'hi' || cookieLang === 'en') ? (cookieLang as GovtJobsLang) : 'en';
+  const lang = 'en' as GovtJobsLang;
 
   // Use cached dataset (0 DB hits)
   const dataset = await getOrRebuildGovtJobsDataset();

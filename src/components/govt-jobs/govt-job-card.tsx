@@ -92,21 +92,37 @@ export function GovtJobCard({
       .replace(/\s*\(.*last date.*\)/i, '')
       .trim();
 
-    // Check for DD/MM/YYYY or DD-MM-YYYY
-    const dmY = cleaned.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})$/);
-    let d: Date;
+    const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+    // Check for DD/MM/YYYY, DD-MM-YYYY, or DD.MM.YYYY
+    const dmY = cleaned.match(/^(\d{1,2})[\/\-\.](\d{1,2})[\/\-\.](\d{2,4})$/);
     if (dmY) {
+      const day = dmY[1].padStart(2, '0');
+      const monthIdx = parseInt(dmY[2], 10) - 1;
       let year = parseInt(dmY[3], 10);
       if (year < 100) year += 2000;
-      d = new Date(year, parseInt(dmY[2], 10) - 1, parseInt(dmY[1], 10));
-    } else {
-      d = new Date(cleaned);
+      if (monthIdx >= 0 && monthIdx <= 11) {
+        return `${day} ${MONTHS[monthIdx]} ${year.toString().slice(-2)}`;
+      }
     }
 
-    // Format to dd month name yy
-    if (!isNaN(d.getTime())) {
-      return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: '2-digit' });
+    // Check if it's already in DD MMM YYYY format from the API
+    const dMmmY = cleaned.match(/^(\d{1,2})\s+([A-Za-z]{3})\s+(\d{4})$/);
+    if (dMmmY) {
+      const day = dMmmY[1].padStart(2, '0');
+      const monthStr = dMmmY[2];
+      const yearStr = dMmmY[3].slice(-2);
+      return `${day} ${monthStr} ${yearStr}`;
     }
+
+    let d = new Date(cleaned);
+    if (!isNaN(d.getTime())) {
+      const day = d.getDate().toString().padStart(2, '0');
+      const monthStr = MONTHS[d.getMonth()];
+      const yearStr = d.getFullYear().toString().slice(-2);
+      return `${day} ${monthStr} ${yearStr}`;
+    }
+
     return cleaned;
   };
 
