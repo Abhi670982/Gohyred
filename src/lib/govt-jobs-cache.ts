@@ -70,8 +70,8 @@ function stripExtractedJson(ej: any): any {
  * Fetch raw published jobs directly from Supabase, stripped of giant table blobs.
  */
 async function fetchPublishedJobsFromDatabase(): Promise<GovtJobItem[]> {
-  if (!supabaseUrl || !supabaseServiceKey) {
-    console.warn('[GovtJobs Cache] Supabase credentials not configured');
+  if (!supabaseUrl || !supabaseServiceKey || supabaseUrl.includes('dummy.supabase.co') || supabaseServiceKey === 'dummy') {
+    console.warn('[GovtJobs Cache] Supabase credentials not configured (dummy values used).');
     return [];
   }
 
