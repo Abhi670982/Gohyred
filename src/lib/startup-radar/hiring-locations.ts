@@ -18,7 +18,8 @@ import { prisma } from "@/lib/prisma";
 import {
   isJobInDelhiNcr,
   isStartupInDelhiNcr,
-  doesJobBelongToStartup,
+  buildStartupJobAssociationIndex,
+  matchJobsToStartupViaIndex,
   formatHiringRoleSummary,
   type HiringRoleSummary,
 } from "./hiring";
@@ -117,7 +118,21 @@ export interface HiringNcrLocationAuditReport {
 export async function getCurrentlyHiringDelhiNcrStartups(options?: {
   search?: string | null;
 }): Promise<QualifyingHiringStartup[]> {
-  // Query 1: Fetch fresh active jobs in ONE single bounded, slim query
+  return (await fetchCurrentlyHiringDelhiNcr(options)).startups;
+}
+
+/**
+ * Same as getCurrentlyHiringDelhiNcrStartups() but also surfaces the total
+ * fresh active job count that the first query already materialised. Callers
+ * that need that number must NOT re-run the aggregate as a second query.
+ */
+export async function fetchCurrentlyHiringDelhiNcr(options?: {
+  search?: string | null;
+}): Promise<{ startups: QualifyingHiringStartup[]; freshActiveJobCount: number }> {
+  // Query 1: Fetch fresh active jobs in ONE single slim query.
+  // NOTE: this is intentionally NOT bounded with `take` — the caller needs the
+  // exact total count of fresh active jobs, so truncating would silently change
+  // the reported numbers.
   const activeJobClause = getStartupRadarActiveJobWhereClause();
   const recentJobs = await prisma.job.findMany({
     where: activeJobClause,
@@ -129,8 +144,6 @@ export async function getCurrentlyHiringDelhiNcrStartups(options?: {
       normalizedCompany: true,
       location: true,
       city: true,
-      country: true,
-      isRemote: true,
       createdAt: true,
       source: true,
       applyUrl: true,
@@ -139,10 +152,11 @@ export async function getCurrentlyHiringDelhiNcrStartups(options?: {
       type: true,
     },
   });
+  const freshActiveJobCount = recentJobs.length;
 
   // Filter to jobs physically located in Delhi NCR
   const ncrJobs = recentJobs.filter(isJobInDelhiNcr);
-  if (ncrJobs.length === 0) return [];
+  if (ncrJobs.length === 0) return { startups: [], freshActiveJobCount };
 
   // Query 2: Fetch active startups in ONE query
   const search = (options?.search || "").trim().toLowerCase();
@@ -183,12 +197,19 @@ export async function getCurrentlyHiringDelhiNcrStartups(options?: {
           source: true,
           locationStatus: true,
           isPrimary: true,
-          precision: true,
         },
         orderBy: [{ isPrimary: "desc" }, { createdAt: "desc" }],
       },
     },
   });
+
+  // Association is an equality join on normalized/raw company keys, so the job
+  // side is indexed ONCE (O(jobs)) and every startup is resolved with a handful
+  // of Map lookups. This replaces a nested startups × jobs scan that re-ran the
+  // normalizer for all ~15k fresh NCR jobs for every startup row.
+  // matchJobsToStartupViaIndex() preserves the previous
+  // `ncrJobs.filter(...)` order and de-duplication exactly.
+  const jobAssociationIndex = buildStartupJobAssociationIndex(ncrJobs);
 
   const qualifying: QualifyingHiringStartup[] = [];
 
@@ -196,7 +217,7 @@ export async function getCurrentlyHiringDelhiNcrStartups(options?: {
     if (!isStartupInDelhiNcr(s)) continue;
 
     // Associate active Delhi NCR jobs matching this startup
-    const matchingNcrJobs = ncrJobs.filter((j) => doesJobBelongToStartup(j, s));
+    const matchingNcrJobs = matchJobsToStartupViaIndex(jobAssociationIndex, ncrJobs, s);
     if (matchingNcrJobs.length === 0) continue;
 
     const primaryLoc =
@@ -255,7 +276,7 @@ export async function getCurrentlyHiringDelhiNcrStartups(options?: {
     });
   }
 
-  return qualifying;
+  return { startups: qualifying, freshActiveJobCount };
 }
 
 export interface EnrichHiringNcrLocationsOptions {
@@ -278,13 +299,15 @@ export async function enrichHiringDelhiNcrLocations(
   const dryRun = Boolean(options.dryRun);
 
   // Retrieve all startups qualifying as Currently Hiring Delhi NCR in 2 bounded queries
-  const allHiringNcr = await getCurrentlyHiringDelhiNcrStartups();
+  const { startups: allHiringNcr, freshActiveJobCount } = await fetchCurrentlyHiringDelhiNcr();
   const activeDelhiNcrHiringStartups = allHiringNcr.length;
 
-  const [totalStartupsInDb, totalFreshActiveJobs] = await Promise.all([
-    prisma.startup.count({ where: { isDeleted: false } }),
-    prisma.job.count({ where: getStartupRadarActiveJobWhereClause() }),
-  ]);
+  const totalStartupsInDb = await prisma.startup.count({ where: { isDeleted: false } });
+  // NOTE: deliberately NOT issuing `prisma.job.count({ where: getStartupRadarActiveJobWhereClause() })`
+  // here. fetchCurrentlyHiringDelhiNcr() already ran that exact query and
+  // returned its row count, so re-running the aggregate re-scanned ~15k rows to
+  // recompute a number already in hand.
+  const totalFreshActiveJobs = freshActiveJobCount;
 
   const totalFreshNcrJobs = allHiringNcr.reduce((acc, s) => acc + s.activeNcrRoleCount, 0);
 

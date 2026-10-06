@@ -8,7 +8,24 @@ import {
 } from '@/lib/careers-freshness';
 import { enqueueCrawlJob } from '@/lib/queue';
 import { queryCareersJobs } from '@/lib/pipeline';
+import { allowUnsafeIntegrationTest } from './_integration-guard';
 import { JobSourceCategory } from "@prisma/client";
+
+// SAFETY: this suite creates and deletes real prisma.fetchLog rows and drives
+// code paths that can enqueue REAL crawl jobs through BullMQ. Run only on
+// explicit opt-in so a blanket test sweep cannot mutate production.
+if (
+  !allowUnsafeIntegrationTest({
+    label: "careers-freshness-refresh (DB writes + crawl enqueue)",
+    reasons: [
+      "creates/deletes prisma.fetchLog rows",
+      "checkAndEnqueueCareersRefresh() can enqueue real BullMQ crawl jobs",
+      "hangs for minutes when pointed at a large/production database",
+    ],
+  })
+) {
+  process.exit(0);
+}
 
 async function runCareersFreshnessTests() {
   console.log("============================================================");
