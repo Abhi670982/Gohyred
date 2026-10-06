@@ -7,6 +7,21 @@ import { JobSourceCategory } from "@prisma/client";
 import { classifySourceCategory, assertCategoryMatch } from "@/lib/source-category";
 import { buildJobsCacheKey } from "@/lib/jobs-cache";
 import { normalizeCrawlKey } from "@/lib/queue";
+import { allowUnsafeIntegrationTest } from "./_integration-guard";
+
+// SAFETY: this suite exercises queue key derivation against the live Redis
+// instance. Explicit opt-in only so a blanket sweep cannot touch production.
+if (
+  !allowUnsafeIntegrationTest({
+    label: "source-separation (live Redis queue key derivation)",
+    reasons: [
+      "derives BullMQ job keys through the live Redis-backed queue module",
+      "depends on real Redis connectivity being available",
+    ],
+  })
+) {
+  process.exit(0);
+}
 
 async function runTests() {
   console.log("------------------------------------------------------------");

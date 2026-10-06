@@ -110,6 +110,7 @@ export async function persistPlaywrightJobs(
       duplicatesSkipped: 0,
       expiredJobsDeactivated: 0,
       datelessJobs: 0,
+      jobsRejectedStale: 0,
     };
   }
 

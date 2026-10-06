@@ -103,41 +103,93 @@ export function getActiveJobWhereClause(additionalWhere: any = {}): any {
 }
 
 /**
- * Periodically identifies and deactivates expired / stale jobs in PostgreSQL.
- * Returns the count of newly expired jobs marked inactive.
+ * Max ids de-activated per UPDATE statement by markExpiredJobsInactive().
+ *
+ * A single unbounded UPDATE over the whole expired population held row locks
+ * (and WAL) for the whole statement — measured at ~3.3s / ~88k rows. Bounding
+ * each statement keeps every lock hold short and lets the sweep interleave with
+ * live reads instead of one long blocking write.
  */
-export async function markExpiredJobsInactive(): Promise<number> {
-  const now = new Date();
-  const maxAgeCutoff = new Date(now.getTime() - MAX_JOB_AGE_DAYS * 24 * 60 * 60 * 1000);
+export const EXPIRY_SWEEP_BATCH_SIZE = 2000;
 
-  try {
-    const res = await prisma.job.updateMany({
-      where: {
-        isActive: true,
-        OR: [
-          { expiresAt: { lte: now } },
-          {
-            AND: [
-              { expiresAt: null },
-              { postedAtDate: { lt: maxAgeCutoff } },
-            ],
-          },
-          {
-            AND: [
-              { expiresAt: null },
-              { postedAtDate: null },
-              { fetchedAt: { lt: maxAgeCutoff } },
-            ],
-          },
+/**
+ * Expired/stale predicate. Shared by the batched id-selection and the UPDATE.
+ *
+ * Requires isActive = true, so already-deactivated rows are never selected and
+ * repeat sweeps are no-ops.
+ *
+ * Exported for unit testing of the three expiry branches.
+ */
+export function expiredJobWhere(now: Date, maxAgeCutoff: Date): any {
+  return {
+    isActive: true,
+    OR: [
+      { expiresAt: { lte: now } },
+      {
+        AND: [
+          { expiresAt: null },
+          { postedAtDate: { lt: maxAgeCutoff } },
         ],
       },
-      data: {
-        isActive: false,
+      {
+        AND: [
+          { expiresAt: null },
+          { postedAtDate: null },
+          { fetchedAt: { lt: maxAgeCutoff } },
+        ],
       },
-    });
+    ],
+  };
+}
 
-    if (res.count > 0) {
-      console.log(`[Job Freshness Cleanup] Marked ${res.count} expired/stale jobs as inactive.`);
+/**
+ * Periodically identifies and deactivates expired / stale jobs in PostgreSQL.
+ *
+ * Runs as a bounded loop: each pass claims at most EXPIRY_SWEEP_BATCH_SIZE ids
+ * that still satisfy the expiry predicate and flips them in one UPDATE. Already
+ * inactive rows are never selected (the predicate requires isActive = true), so
+ * repeat runs are no-ops. Returns the total count de-activated.
+ */
+export async function markExpiredJobsInactive(): Promise<number> {
+  let totalDeactivated = 0;
+
+  try {
+    // Safety valve: bounded passes even if a predicate change ever made rows
+    // re-qualify mid-sweep.
+    const MAX_PASSES = 1000;
+
+    for (let pass = 0; pass < MAX_PASSES; pass++) {
+      // Recompute the cutoff per pass so a long sweep cannot use a stale clock.
+      const now = new Date();
+      const maxAgeCutoff = new Date(now.getTime() - MAX_JOB_AGE_DAYS * 24 * 60 * 60 * 1000);
+      const where = expiredJobWhere(now, maxAgeCutoff);
+
+      // Claim a bounded id set first: this is what bounds the UPDATE.
+      const ids = await prisma.job.findMany({
+        where,
+        select: { id: true },
+        orderBy: { id: "asc" },
+        take: EXPIRY_SWEEP_BATCH_SIZE,
+      });
+
+      if (ids.length === 0) break;
+
+      const idList = ids.map((r) => r.id);
+      // Re-assert the predicate inside the UPDATE so a row that became
+      // non-expired between SELECT and UPDATE is left untouched.
+      const res = await prisma.job.updateMany({
+        where: { AND: [{ id: { in: idList } }, where] },
+        data: { isActive: false },
+      });
+
+      totalDeactivated += res.count;
+
+      // Every claimed id was flipped, so the next pass cannot re-select them.
+      if (ids.length < EXPIRY_SWEEP_BATCH_SIZE) break;
+    }
+
+    if (totalDeactivated > 0) {
+      console.log(`[Job Freshness Cleanup] Marked ${totalDeactivated} expired/stale jobs as inactive.`);
       try {
         const { refreshAllActiveJobCounts } = await import("@/lib/startup-radar/startup-ingestion");
         await refreshAllActiveJobCounts();
@@ -145,9 +197,11 @@ export async function markExpiredJobsInactive(): Promise<number> {
         console.warn("[Job Freshness Cleanup] Startup Radar active job count sync warning:", syncErr?.message || syncErr);
       }
     }
-    return res.count;
+    return totalDeactivated;
   } catch (err: any) {
     console.error("[Job Freshness Cleanup Error]:", err.message || err);
-    return 0;
+    // The loop is bounded, so a late failure can leave earlier batches already
+    // flipped. Report what was actually deactivated rather than a false 0.
+    return totalDeactivated;
   }
 }
