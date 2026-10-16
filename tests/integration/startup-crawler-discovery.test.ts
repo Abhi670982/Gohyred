@@ -17,8 +17,10 @@ import { normalizeDiscoveryItem } from "@/lib/startup-radar/discovery/normalizer
 import { deduplicateAndMatchBatch } from "@/lib/startup-radar/discovery/deduplicator";
 import { runDiscoveryBatch } from "@/lib/startup-radar/discovery/engine";
 import type { RawDiscoveryItem } from "@/lib/startup-radar/discovery/types";
+import { setupMockPrisma } from "../helpers/mock-prisma";
 
 async function runTests() {
+  setupMockPrisma();
   console.log("=== STARTUP CRAWLER / DISCOVERY INTEGRATION TESTS ===\n");
 
   // ── TEST 1: Delhi NCR Ecosystem Source returns structured candidates ──────

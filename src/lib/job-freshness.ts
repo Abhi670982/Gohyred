@@ -152,6 +152,7 @@ export function expiredJobWhere(now: Date, maxAgeCutoff: Date): any {
  */
 export async function markExpiredJobsInactive(): Promise<number> {
   let totalDeactivated = 0;
+  const affectedCompanies = new Set<string>();
 
   try {
     // Safety valve: bounded passes even if a predicate change ever made rows
@@ -165,16 +166,16 @@ export async function markExpiredJobsInactive(): Promise<number> {
       const where = expiredJobWhere(now, maxAgeCutoff);
 
       // Claim a bounded id set first: this is what bounds the UPDATE.
-      const ids = await prisma.job.findMany({
+      const rows = await prisma.job.findMany({
         where,
-        select: { id: true },
+        select: { id: true, company: true, normalizedCompany: true },
         orderBy: { id: "asc" },
         take: EXPIRY_SWEEP_BATCH_SIZE,
       });
 
-      if (ids.length === 0) break;
+      if (rows.length === 0) break;
 
-      const idList = ids.map((r) => r.id);
+      const idList = rows.map((r) => r.id);
       // Re-assert the predicate inside the UPDATE so a row that became
       // non-expired between SELECT and UPDATE is left untouched.
       const res = await prisma.job.updateMany({
@@ -184,15 +185,20 @@ export async function markExpiredJobsInactive(): Promise<number> {
 
       totalDeactivated += res.count;
 
+      for (const r of rows) {
+        if (r.company) affectedCompanies.add(r.company);
+        if (r.normalizedCompany) affectedCompanies.add(r.normalizedCompany);
+      }
+
       // Every claimed id was flipped, so the next pass cannot re-select them.
-      if (ids.length < EXPIRY_SWEEP_BATCH_SIZE) break;
+      if (rows.length < EXPIRY_SWEEP_BATCH_SIZE) break;
     }
 
     if (totalDeactivated > 0) {
-      console.log(`[Job Freshness Cleanup] Marked ${totalDeactivated} expired/stale jobs as inactive.`);
+      console.log(`[Job Freshness Cleanup] Marked ${totalDeactivated} expired/stale jobs as inactive across ${affectedCompanies.size} companies.`);
       try {
         const { refreshAllActiveJobCounts } = await import("@/lib/startup-radar/startup-ingestion");
-        await refreshAllActiveJobCounts();
+        await refreshAllActiveJobCounts(affectedCompanies.size > 0 ? Array.from(affectedCompanies) : undefined);
       } catch (syncErr: any) {
         console.warn("[Job Freshness Cleanup] Startup Radar active job count sync warning:", syncErr?.message || syncErr);
       }

@@ -215,15 +215,16 @@ export async function finalizeOrchestratorRun(
 // ─── Per-pipeline executors (thin wrappers over EXISTING implementations) ────
 
 async function runCompanyCareers(
+  options: OrchestratedRunOptions,
   outcome: PipelineOutcome
 ): Promise<PipelineOutcome> {
   const started = Date.now();
   try {
     const { runCompanyCareersCrawler } = await import("../company-crawler/service");
-    const { COMPANY_CAREER_TRIGGER_GH_ACTIONS } = await import("../company-crawler/constants");
     const res = await runCompanyCareersCrawler({
-      keyword: "software engineer",
-      triggeredBy: COMPANY_CAREER_TRIGGER_GH_ACTIONS,
+      keyword: options.profile.keywords[0] || "software engineer",
+      triggeredBy: options.triggeredBy,
+      crawlerRunId: options.crawlerRunId,
     });
     return {
       ...outcome,
@@ -233,13 +234,15 @@ async function runCompanyCareers(
       jobsUpdated: res.updatedJobs || 0,
       failures: res.companyFailed || 0,
       status:
-        (res.jobsFetched || 0) === 0
-          ? "empty"
-          : (res.companyFailed || 0) > 0 && (res.companySuccess || 0) > 0
-            ? "partial"
-            : (res.companyFailed || 0) > 0
-              ? "failed"
-              : "success",
+        res.status === "SKIPPED"
+          ? "skipped_lock"
+          : (res.jobsFetched || 0) === 0
+            ? "empty"
+            : (res.companyFailed || 0) > 0 && (res.companySuccess || 0) > 0
+              ? "partial"
+              : (res.companyFailed || 0) > 0
+                ? "failed"
+                : "success",
     };
   } catch (err: any) {
     // Lock contention inside the careers service → skipped, not failed.
@@ -447,7 +450,7 @@ export async function executeOrchestratedRun(
     try {
       switch (pipeline) {
         case "company-careers":
-          outcomes[i] = await runCompanyCareers(outcome);
+          outcomes[i] = await runCompanyCareers(options, outcome);
           break;
         case "job-portals":
           outcomes[i] = await runJobPortals(options, outcome);

@@ -440,6 +440,14 @@ export async function safeJsonResponse<T = any>(
         status
       };
     }
+    if (status === 409) {
+      return {
+        success: false,
+        error: "An account with this email address already exists.",
+        code: "IDENTITY_CONFLICT",
+        status
+      };
+    }
     if (status === 429) {
       return {
         success: false,
@@ -488,7 +496,7 @@ export async function fetchCurrentUser(forceRefresh = false): Promise<DbUser | n
     try {
       const res = await fetch('/api/users');
       if (!res.ok) {
-        if (res.status === 401 || res.status === 404) {
+        if (res.status === 401 || res.status === 403 || res.status === 404 || res.status === 409) {
           cachedUser = null;
           return null;
         }
@@ -533,7 +541,7 @@ export async function fetchProfile(userId?: string, forceRefresh = false): Promi
       const url = targetKey !== 'me' ? `/api/profile?userId=${targetKey}` : '/api/profile';
       const res = await fetch(url);
       if (!res.ok) {
-        if (res.status === 401 || res.status === 404) {
+        if (res.status === 401 || res.status === 403 || res.status === 404 || res.status === 409) {
           profileCache.set(targetKey, { data: null, time: Date.now() });
           return null;
         }
@@ -904,15 +912,16 @@ export async function fetchDashboardData(forceRefresh = false): Promise<any> {
   try {
     const res = await fetch('/api/dashboard');
     const data = await safeJsonResponse(res, "We couldn't load your dashboard data right now.");
-    if (data.success) {
+    if (data?.success) {
       dashboardDataCache.data = data;
       dashboardDataCache.time = Date.now();
       return data;
     }
+    return data;
   } catch (error) {
     console.error(`[Frontend API] Error fetching dashboard data:`, error);
+    return { success: false, error: "Network error fetching dashboard data" };
   }
-  return null;
 }
 
 export async function fetchDashboardStats(forceRefresh = false): Promise<any> {
