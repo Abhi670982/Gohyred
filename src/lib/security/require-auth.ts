@@ -12,42 +12,34 @@
  *     that no authentication path may clear.
  */
 
-import { NextResponse } from "next/server";
-import { getOrCreateMongoUser } from "../auth-sync";
+import { NextResponse, type NextRequest } from "next/server";
+import { resolveAuthUser } from "../auth-sync";
 
-export async function requireAuthUser() {
+export async function requireAuthUser(req?: NextRequest | null) {
   try {
-    const user = await getOrCreateMongoUser();
-    if (!user) {
-      return {
-        user: null,
-        errorResponse: NextResponse.json(
-          { success: false, error: "Unauthorized", code: "AUTHENTICATION_REQUIRED" },
-          { status: 401 }
-        ),
-      };
-    }
-    if ((user as { status?: string }).status === "suspended") {
+    const result = await resolveAuthUser({ req });
+    if (!result.success) {
       return {
         user: null,
         errorResponse: NextResponse.json(
           {
             success: false,
-            error: "This account is suspended.",
-            code: "ACCOUNT_SUSPENDED",
+            error: result.error,
+            code: result.code,
+            ...(result.reason ? { reason: result.reason } : {}),
           },
-          { status: 403 }
+          { status: result.status }
         ),
       };
     }
-    return { user, errorResponse: null };
+    return { user: result.user, errorResponse: null };
   } catch (error) {
     console.error("[Security Auth Error]:", error);
     return {
       user: null,
       errorResponse: NextResponse.json(
-        { success: false, error: "Unauthorized", code: "AUTHENTICATION_REQUIRED" },
-        { status: 401 }
+        { success: false, error: "Internal authentication error", code: "IDENTITY_SYNC_ERROR" },
+        { status: 500 }
       ),
     };
   }

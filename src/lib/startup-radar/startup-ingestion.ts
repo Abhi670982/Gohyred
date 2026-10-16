@@ -57,11 +57,21 @@ function isDelhiNcrLocation(location: string | null | undefined): boolean {
 /**
  * Discover unique active company names from Delhi NCR jobs.
  * Enforces the 21-day Startup Radar freshness requirement (FRESH-01).
+ * Limits retrieval to candidate Delhi NCR locations at the database level to prevent excessive egress.
  */
-async function discoverDelhiNcrCompanies(): Promise<DiscoveredCompany[]> {
+export async function discoverDelhiNcrCompanies(): Promise<DiscoveredCompany[]> {
   const { getStartupRadarActiveJobWhereClause } = await import("@/lib/startup-radar/job-freshness");
+
+  // Push Delhi NCR location filter to database query so non-NCR jobs are not transferred over the wire
+  const ncrConditions = DELHI_NCR_KEYWORDS.flatMap((k) => [
+    { location: { contains: k, mode: "insensitive" as const } },
+    { city: { contains: k, mode: "insensitive" as const } },
+  ]);
+
   const activeJobs = await prisma.job.findMany({
-    where: getStartupRadarActiveJobWhereClause(),
+    where: getStartupRadarActiveJobWhereClause({
+      OR: ncrConditions,
+    }),
     select: { company: true, companyLogo: true, location: true, city: true, source: true },
   });
 
@@ -282,31 +292,142 @@ export async function isIngestionNeeded(): Promise<boolean> {
 let refreshInFlight: Promise<{ updated: number }> | null = null;
 
 /**
- * Refresh activeJobCount for ALL startups.
- * Called during batch ingestion or admin-triggered rebuild.
+ * Refresh activeJobCount for startups.
+ * If targetCompanies is provided, only refreshes startups affected by those companies.
+ * Otherwise, refreshes activeJobCount for all existing startups using bounded queries
+ * limited to companies present in the Startup table.
  *
  * Uses precomputed normalizedCompany on Job table for fast matching.
  * Updates are applied in bounded transactions (no per-startup round trips)
  * and a concurrent trigger shares the in-flight run.
  */
-export function refreshAllActiveJobCounts(): Promise<{ updated: number }> {
+export function refreshAllActiveJobCounts(targetCompanies?: string[]): Promise<{ updated: number }> {
   if (refreshInFlight) {
     console.log("[Startup Radar] Refresh already in progress — sharing in-flight run");
     return refreshInFlight;
   }
-  refreshInFlight = doRefreshAllActiveJobCounts().finally(() => {
+  refreshInFlight = doRefreshAllActiveJobCounts(targetCompanies).finally(() => {
     refreshInFlight = null;
   });
   return refreshInFlight;
 }
 
-async function doRefreshAllActiveJobCounts(): Promise<{ updated: number }> {
+export async function doRefreshAllActiveJobCounts(targetCompanies?: string[]): Promise<{ updated: number }> {
   const { getStartupRadarActiveJobWhereClause } = await import("@/lib/startup-radar/job-freshness");
-  const activeJobClause = getStartupRadarActiveJobWhereClause();
 
-  // Get all active jobs with location fields to determine NCR relevance
+  // Targeted mode: only query jobs and update startups for the specified affected companies
+  if (targetCompanies && targetCompanies.length > 0) {
+    const normalizedTargets = Array.from(
+      new Set(targetCompanies.map((c) => normalizeCompanyName(c)).filter(Boolean) as string[])
+    );
+    if (normalizedTargets.length === 0) return { updated: 0 };
+
+    // Fetch candidate startups matching target companies
+    const candidateStartups = await prisma.startup.findMany({
+      where: {
+        OR: normalizedTargets.flatMap((target) => [
+          { name: { equals: target, mode: "insensitive" as const } },
+          { name: { contains: target, mode: "insensitive" as const } },
+        ]),
+      },
+      select: { id: true, name: true, activeJobCount: true },
+    });
+
+    const affectedStartups = candidateStartups.filter((s) => {
+      const sn = normalizeCompanyName(s.name);
+      return sn && normalizedTargets.includes(sn);
+    });
+
+    if (affectedStartups.length === 0) {
+      return { updated: 0 };
+    }
+
+    const affectedRawNames = affectedStartups.map((s) => s.name);
+    const activeJobs = await prisma.job.findMany({
+      where: getStartupRadarActiveJobWhereClause({
+        OR: [
+          { normalizedCompany: { in: normalizedTargets } },
+          { company: { in: affectedRawNames } },
+        ],
+      }),
+      select: {
+        company: true,
+        normalizedCompany: true,
+        location: true,
+        city: true,
+        country: true,
+        isRemote: true,
+        locationType: true,
+      },
+    });
+
+    const jobCountByCompany = new Map<string, number>();
+    for (const job of activeJobs) {
+      if (!isDelhiNcrRelevantJob(job)) continue;
+      const key = normalizeCompanyName(job.normalizedCompany) || normalizeCompanyName(job.company);
+      if (key) {
+        jobCountByCompany.set(key, (jobCountByCompany.get(key) || 0) + 1);
+      }
+    }
+
+    let updated = 0;
+    const changed = affectedStartups.filter((startup) => {
+      const nc = normalizeCompanyName(startup.name);
+      const count = nc ? (jobCountByCompany.get(nc) || 0) : 0;
+      return startup.activeJobCount !== count;
+    });
+
+    const UPDATE_BATCH = 25;
+    for (let i = 0; i < changed.length; i += UPDATE_BATCH) {
+      const chunk = changed.slice(i, i + UPDATE_BATCH);
+      await Promise.all(
+        chunk.map((startup) => {
+          const nc = normalizeCompanyName(startup.name);
+          const count = nc ? (jobCountByCompany.get(nc) || 0) : 0;
+          return prisma.startup.update({
+            where: { id: startup.id },
+            data: { activeJobCount: count },
+          });
+        })
+      );
+      updated += chunk.length;
+    }
+
+    if (updated > 0) {
+      try {
+        await invalidateStartupRadarCache();
+      } catch (cacheErr: any) {
+        console.warn(`[Startup Radar] Cache invalidation after targeted activeJobCount refresh failed: ${cacheErr?.message || cacheErr}`);
+      }
+    }
+
+    console.log(`[Startup Radar] Refreshed activeJobCount for ${updated} targeted startups`);
+    return { updated };
+  }
+
+  // Full refresh: read all startups first so we only fetch active jobs for existing startups
+  const startups = await prisma.startup.findMany({
+    select: { id: true, name: true, activeJobCount: true },
+  });
+
+  if (startups.length === 0) return { updated: 0 };
+
+  const startupNorms = new Set<string>();
+  const startupRawNames: string[] = [];
+  for (const s of startups) {
+    const norm = normalizeCompanyName(s.name);
+    if (norm) startupNorms.add(norm);
+    startupRawNames.push(s.name);
+  }
+
+  // Bounded query: only fetch active jobs for companies that actually exist in Startup table
   const activeJobs = await prisma.job.findMany({
-    where: activeJobClause,
+    where: getStartupRadarActiveJobWhereClause({
+      OR: [
+        { normalizedCompany: { in: Array.from(startupNorms) } },
+        { company: { in: startupRawNames } },
+      ],
+    }),
     select: {
       company: true,
       normalizedCompany: true,
@@ -319,15 +440,9 @@ async function doRefreshAllActiveJobCounts(): Promise<{ updated: number }> {
   });
 
   // Build lookup: normalized company name → count of active NCR-relevant jobs.
-  // We normalize job company names the same way we normalize startup names
-  // so the lookup is consistent.
   const jobCountByCompany = new Map<string, number>();
   for (const job of activeJobs) {
-    // Only count active jobs that are relevant to Delhi NCR Radar
     if (!isDelhiNcrRelevantJob(job)) continue;
-
-    // Use normalizeCompanyName to get the canonical key, matching how
-    // discoverDelhiNcrCompanies() groups companies during ingestion.
     const key = normalizeCompanyName(job.normalizedCompany) || normalizeCompanyName(job.company);
     if (key) {
       jobCountByCompany.set(key, (jobCountByCompany.get(key) || 0) + 1);
@@ -336,41 +451,26 @@ async function doRefreshAllActiveJobCounts(): Promise<{ updated: number }> {
 
   // Update startups with precomputed counts (only rows where count changed)
   let updated = 0;
-  let offset = 0;
-  const READ_BATCH = 500;
+  const changed = startups.filter((startup) => {
+    const nc = normalizeCompanyName(startup.name);
+    const count = nc ? (jobCountByCompany.get(nc) || 0) : 0;
+    return startup.activeJobCount !== count;
+  });
+
   const UPDATE_BATCH = 25;
-
-  while (true) {
-    const startups = await prisma.startup.findMany({
-      take: READ_BATCH,
-      skip: offset,
-      select: { id: true, name: true, activeJobCount: true },
-    });
-
-    if (startups.length === 0) break;
-
-    const changed = startups.filter((startup) => {
-      const nc = normalizeCompanyName(startup.name);
-      const count = jobCountByCompany.get(nc) || 0;
-      return startup.activeJobCount !== count;
-    });
-
-    for (let i = 0; i < changed.length; i += UPDATE_BATCH) {
-      const chunk = changed.slice(i, i + UPDATE_BATCH);
-      await Promise.all(
-        chunk.map((startup) => {
-          const nc = normalizeCompanyName(startup.name);
-          const count = jobCountByCompany.get(nc) || 0;
-          return prisma.startup.update({
-            where: { id: startup.id },
-            data: { activeJobCount: count },
-          });
-        })
-      );
-      updated += chunk.length;
-    }
-
-    offset += startups.length;
+  for (let i = 0; i < changed.length; i += UPDATE_BATCH) {
+    const chunk = changed.slice(i, i + UPDATE_BATCH);
+    await Promise.all(
+      chunk.map((startup) => {
+        const nc = normalizeCompanyName(startup.name);
+        const count = nc ? (jobCountByCompany.get(nc) || 0) : 0;
+        return prisma.startup.update({
+          where: { id: startup.id },
+          data: { activeJobCount: count },
+        });
+      })
+    );
+    updated += chunk.length;
   }
 
   // Invalidate Startup Radar cache layers so fresh counts are served immediately

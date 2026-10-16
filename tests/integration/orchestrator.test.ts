@@ -114,7 +114,7 @@ async function runOrchestratorTests() {
 
   // ── G. Orchestrator module exports & dispatch wiring ──────────────────────
   console.log("\n[G] Orchestrator dispatch wiring...");
-  const runModule = await import("../lib/crawler-orchestrator/run");
+  const runModule = await import("@/lib/crawler-orchestrator/run");
   assert.deepStrictEqual(
     runModule.ALL_PIPELINES,
     ["company-careers", "job-portals", "jobspy", "playwright"],
@@ -124,7 +124,7 @@ async function runOrchestratorTests() {
   assert.ok(runModule.isCrawlerPipeline("company-careers"), "company-careers recognized");
   assert.ok(!runModule.isCrawlerPipeline("startup-radar"), "unknown pipeline rejected");
   // Worker script references the orchestrator entrypoint.
-  const workerScript = fs.readFileSync(path.join(process.cwd(), "src/scripts/run-orchestrator.ts"), "utf-8");
+  const workerScript = fs.readFileSync(path.join(process.cwd(), "scripts/crawler/run-orchestrator.ts"), "utf-8");
   assert.ok(workerScript.includes("executeOrchestratedRun"), "Worker must call executeOrchestratedRun");
   assert.ok(workerScript.includes("acquireOrchestratorRun"), "Worker must acquire the overlap guard");
   const schedulerWf = wf;
@@ -136,12 +136,15 @@ async function runOrchestratorTests() {
 
   // ── H. Manual keyword/location execution shape ────────────────────────────
   console.log("\n[H] Manual keyword/location execution...");
-  const manualScript = fs.readFileSync(path.join(process.cwd(), "src/scripts/run-orchestrator-manual.ts"), "utf-8");
+  const manualScript = fs.readFileSync(path.join(process.cwd(), "scripts/crawler/run-orchestrator-manual.ts"), "utf-8");
   assert.ok(manualScript.includes("--pipeline"), "Manual script accepts a pipeline flag");
   assert.ok(manualScript.includes("--keyword"), "Manual script accepts a keyword flag");
   assert.ok(manualScript.includes("--location"), "Manual script accepts a location flag");
   const apiRoute = fs.readFileSync(path.join(process.cwd(), "src/app/api/admin/crawler-orchestrator/route.ts"), "utf-8");
-  assert.ok(apiRoute.includes("verifyAdmin"), "Manual run API must be admin-gated");
+  assert.ok(
+    apiRoute.includes("requireAdminWithMfa") || apiRoute.includes("verifyAdmin"),
+    "Manual run API must be admin-gated"
+  );
   assert.ok(apiRoute.includes("acquireOrchestratorRun"), "Manual run API must respect the overlap guard");
   assert.ok(apiRoute.includes("keyword"), "Manual run API accepts custom keyword");
   console.log("✅ TEST H PASSED: manual pipeline + keyword + location execution is wired through the same guarded path.");

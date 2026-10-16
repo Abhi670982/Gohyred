@@ -96,29 +96,90 @@ export type ResolvedUser = {
   _isNewUser: boolean;
 };
 
-export const getOrCreateMongoUser = cache(async (): Promise<ResolvedUser | null> => {
-  let clerkId: string | null = null;
+import type { NextRequest } from "next/server";
+
+export type AuthErrorCode =
+  | "AUTHENTICATION_REQUIRED"
+  | "ACCOUNT_SUSPENDED"
+  | "IDENTITY_CONFLICT"
+  | "EMAIL_VERIFICATION_REQUIRED"
+  | "DISPOSABLE_EMAIL_BLOCKED"
+  | "IDENTITY_SYNC_ERROR";
+
+export type AuthResolutionResult =
+  | { success: true; user: ResolvedUser }
+  | {
+      success: false;
+      error: string;
+      code: AuthErrorCode;
+      status: 401 | 403 | 409 | 500;
+      reason?: string;
+    };
+
+const inFlightResolutions = new Map<string, Promise<AuthResolutionResult>>();
+
+async function executeAuthSync(
+  clerkId: string,
+  key: string,
+  options?: { req?: NextRequest | null }
+): Promise<AuthResolutionResult> {
+  let outcome: SyncOutcome;
   try {
-    const authData = await auth();
-    clerkId = authData?.userId || null;
-  } catch (authError) {
-    console.warn("[Auth Sync] Clerk auth() failed or is not configured:", authError);
-    return null;
+    outcome = await syncUserFromIdentity({ req: options?.req ?? null });
+  } catch (syncErr) {
+    console.error("[Auth Sync] Unexpected syncUserFromIdentity error:", syncErr);
+    return {
+      success: false,
+      error: "Authentication synchronization error.",
+      code: "IDENTITY_SYNC_ERROR",
+      status: 500,
+    };
   }
 
-  // Strictly enforce authentication: no mock/guest/seed fallback user.
-  if (!clerkId) return null;
-
-  const key = authzCacheKey(clerkId);
-  const cached = await readCache<ResolvedUser>(key);
-  if (cached?.id) {
-    authzCacheKeys.add(key);
-    return cached;
+  if (outcome.status === "no_identity") {
+    return {
+      success: false,
+      error: "Please sign in or create an account to continue.",
+      code: "AUTHENTICATION_REQUIRED",
+      status: 401,
+    };
   }
 
-  const outcome: SyncOutcome = await syncUserFromIdentity({ req: null });
+  if (outcome.status === "unverified") {
+    return {
+      success: false,
+      error: "Your email address must be verified to continue.",
+      code: "EMAIL_VERIFICATION_REQUIRED",
+      status: 403,
+    };
+  }
+
+  if (outcome.status === "disposable_domain") {
+    return {
+      success: false,
+      error: "Disposable email addresses are not permitted.",
+      code: "DISPOSABLE_EMAIL_BLOCKED",
+      status: 403,
+    };
+  }
+
+  if (outcome.status === "conflict") {
+    return {
+      success: false,
+      error: "An existing account is already associated with this email address. Please sign in with your original method or contact support.",
+      code: "IDENTITY_CONFLICT",
+      status: 409,
+      reason: outcome.reason,
+    };
+  }
+
   if (outcome.status !== "ok") {
-    return null;
+    return {
+      success: false,
+      error: "Authentication synchronization failed.",
+      code: "IDENTITY_SYNC_ERROR",
+      status: 500,
+    };
   }
 
   const user = await prisma.user.findUnique({
@@ -137,14 +198,94 @@ export const getOrCreateMongoUser = cache(async (): Promise<ResolvedUser | null>
       updatedAt: true,
     },
   });
-  if (!user) return null;
 
-  const resolved = {
+  if (!user) {
+    return {
+      success: false,
+      error: "User record not found.",
+      code: "IDENTITY_SYNC_ERROR",
+      status: 500,
+    };
+  }
+
+  if (user.status === "suspended") {
+    return {
+      success: false,
+      error: "This account is suspended.",
+      code: "ACCOUNT_SUSPENDED",
+      status: 403,
+    };
+  }
+
+  const resolved: ResolvedUser = {
     ...user,
     _id: user.id,
     _isNewUser: outcome.isNew,
   };
   authzCacheKeys.add(key);
   await writeCache(key, resolved, authzCacheTtlSeconds());
-  return resolved;
+  return { success: true, user: resolved };
+}
+
+export const resolveAuthUser = cache(async (options?: { req?: NextRequest | null }): Promise<AuthResolutionResult> => {
+  let clerkId: string | null = null;
+  try {
+    const authData = await auth();
+    clerkId = authData?.userId || null;
+  } catch (authError) {
+    console.warn("[Auth Sync] Clerk auth() failed or is not configured:", authError);
+    return {
+      success: false,
+      error: "Please sign in or create an account to continue.",
+      code: "AUTHENTICATION_REQUIRED",
+      status: 401,
+    };
+  }
+
+  // Strictly enforce authentication: no mock/guest/seed fallback user.
+  if (!clerkId) {
+    return {
+      success: false,
+      error: "Please sign in or create an account to continue.",
+      code: "AUTHENTICATION_REQUIRED",
+      status: 401,
+    };
+  }
+
+  const key = authzCacheKey(clerkId);
+  const cached = await readCache<ResolvedUser>(key);
+  if (cached?.id) {
+    if (cached.status === "suspended") {
+      return {
+        success: false,
+        error: "This account is suspended.",
+        code: "ACCOUNT_SUSPENDED",
+        status: 403,
+      };
+    }
+    authzCacheKeys.add(key);
+    return { success: true, user: cached };
+  }
+
+  // Deduplicate concurrent in-flight syncs for this clerkId to avoid parallel Clerk HTTPS round-trips
+  const inFlight = inFlightResolutions.get(clerkId);
+  if (inFlight) {
+    return await inFlight;
+  }
+
+  const resolutionPromise = (async () => {
+    try {
+      return await executeAuthSync(clerkId!, key, options);
+    } finally {
+      inFlightResolutions.delete(clerkId!);
+    }
+  })();
+
+  inFlightResolutions.set(clerkId, resolutionPromise);
+  return await resolutionPromise;
+});
+
+export const getOrCreateMongoUser = cache(async (): Promise<ResolvedUser | null> => {
+  const result = await resolveAuthUser();
+  return result.success ? result.user : null;
 });

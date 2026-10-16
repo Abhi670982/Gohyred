@@ -40,7 +40,7 @@ import {
   verifyAdminMfaSessionFromCookies,
   isWithinStepUpWindow,
 } from "./admin-mfa";
-import { invalidateAuthzCache } from "./auth-sync";
+import { invalidateAuthzCache, resolveAuthUser } from "./auth-sync";
 
 // ── Admin email allowlist ──────────────────────────────────────────────────
 // Hardcoded list is the immutable backstop.
@@ -106,20 +106,43 @@ export async function verifyAdmin() {
     ...normalizedDbEmails,
   ]);
 
-  // 1. Find user in PostgreSQL by clerkId
-  let user = await prisma.user.findUnique({
-    where: { clerkId: userId },
-    select: {
-      id: true,
-      clerkId: true,
-      email: true,
-      emailNormalized: true,
-      fullName: true,
-      profileImage: true,
-      role: true,
-      status: true,
-    },
-  });
+  // 1. Resolve user through centralized auth-sync pipeline (respects safe dev reconciliation)
+  let user: {
+    id: string;
+    clerkId: string | null;
+    email: string;
+    emailNormalized: string | null;
+    fullName: string;
+    profileImage: string | null;
+    role: string;
+    status: string;
+  } | null = null;
+
+  try {
+    const authResult = await resolveAuthUser();
+    if (authResult.success) {
+      user = authResult.user;
+    }
+  } catch (err) {
+    console.warn("[verifyAdmin] resolveAuthUser failed:", err);
+  }
+
+  // Fallback to direct lookup by clerkId or provisioning for brand-new allowlisted identities
+  if (!user) {
+    user = await prisma.user.findUnique({
+      where: { clerkId: userId },
+      select: {
+        id: true,
+        clerkId: true,
+        email: true,
+        emailNormalized: true,
+        fullName: true,
+        profileImage: true,
+        role: true,
+        status: true,
+      },
+    });
+  }
 
   // 2. Provisioning fallback. Only a VERIFIED Clerk email may participate.
   if (!user) {
