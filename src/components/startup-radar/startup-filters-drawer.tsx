@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { X, MapPin, Building2, Rocket, SlidersHorizontal } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { AREAS } from './location-dropdown';
@@ -38,6 +39,11 @@ export default function StartupFiltersDrawer({
   onStageChange,
   onClearAll,
 }: StartupFiltersDrawerProps) {
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
   useEffect(() => {
     if (!open) return;
     const handleKey = (e: KeyboardEvent) => {
@@ -56,20 +62,20 @@ export default function StartupFiltersDrawer({
     };
   }, [open, onClose]);
 
-  if (!open) return null;
+  if (!open || !mounted) return null;
 
   const activeCount =
     (selectedArea !== 'All Areas' ? 1 : 0) +
     (selectedSector !== 'All Sectors' ? 1 : 0) +
     (selectedStage !== 'All Stages' ? 1 : 0);
 
-  return (
+  return createPortal(
     <>
       {/* Backdrop */}
       <div
         aria-hidden="true"
         onClick={onClose}
-        className="fixed inset-0 z-[9998] bg-black/30 animate-in fade-in-0 duration-200"
+        className="fixed inset-0 z-[9998] bg-black/40 backdrop-blur-xs animate-in fade-in-0 duration-200"
       />
 
       {/* Bottom Sheet */}
@@ -163,7 +169,7 @@ export default function StartupFiltersDrawer({
         </div>
 
         {/* Footer */}
-        <div className="flex items-center gap-2 px-4 py-3 border-t border-border/40 dark:border-white/10 flex-shrink-0">
+        <div className="flex items-center gap-2 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-border/40 dark:border-white/10 flex-shrink-0">
           <Button
             type="button"
             variant="outline"
@@ -186,6 +192,7 @@ export default function StartupFiltersDrawer({
           </Button>
         </div>
       </div>
-    </>
+    </>,
+    document.body
   );
 }

@@ -336,8 +336,8 @@ export default function ProfilePage() {
         </Button>
       </div>
 
-      <div className="mb-4 flex items-center justify-between">
-        <div>
+      <div className="mb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="min-w-0 flex-1">
           <h1 className="text-xl sm:text-2xl font-bold" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
             My Profile
           </h1>
@@ -346,7 +346,7 @@ export default function ProfilePage() {
           </p>
         </div>
         {!loading && profile && (
-          <Button onClick={() => setEditOpen(true)} className="rounded-xl gradient-brand text-white border-0 gap-1.5 text-sm h-10 px-4 shadow-md glow-sm btn-press touch-auto">
+          <Button onClick={() => setEditOpen(true)} className="rounded-xl gradient-brand text-white border-0 gap-1.5 text-sm h-10 px-4 shadow-md glow-sm btn-press touch-auto self-start sm:self-auto shrink-0">
             <Edit3 className="w-4 h-4" />
             Edit Profile
           </Button>

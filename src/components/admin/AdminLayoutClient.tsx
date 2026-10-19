@@ -225,7 +225,7 @@ export default function AdminLayoutClient({ children, adminUser }: AdminLayoutCl
   return (
     <div className="dark bg-[#09090b] text-[#f4f4f5] h-screen overflow-hidden flex flex-col lg:flex-row antialiased w-full font-sans">
       {/* Sidebar Mobile Toggle Header */}
-      <div className="lg:hidden flex items-center justify-between px-6 py-4 bg-[#09090b]/80 backdrop-blur-md border-b border-[#27272a] sticky top-0 z-50">
+      <div className="lg:hidden flex items-center justify-between px-4 sm:px-6 py-3.5 bg-[#09090b]/80 backdrop-blur-md border-b border-[#27272a] sticky top-0 z-50 pt-[max(0.875rem,env(safe-area-inset-top))]">
         <div className="flex items-center gap-2">
           <GohyredLogo href="/admin-console/dashboard" size="sm" />
           <span className="text-xs font-semibold text-[#a1a1aa] uppercase tracking-wider ml-1">Admin</span>
@@ -237,6 +237,15 @@ export default function AdminLayoutClient({ children, adminUser }: AdminLayoutCl
           {sidebarOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
         </button>
       </div>
+
+      {/* Sidebar Mobile Backdrop */}
+      {sidebarOpen && (
+        <div
+          onClick={() => setSidebarOpen(false)}
+          className="fixed inset-0 bg-black/60 backdrop-blur-xs z-30 lg:hidden"
+          aria-hidden="true"
+        />
+      )}
 
       {/* Sidebar Navigation */}
       <AnimatePresence>
@@ -307,7 +316,7 @@ export default function AdminLayoutClient({ children, adminUser }: AdminLayoutCl
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
         {/* Top Navbar */}
-        <header className="h-16 px-6 border-b border-[#27272a] bg-[#09090b]/75 backdrop-blur-md flex items-center justify-between sticky top-0 z-30">
+        <header className="h-16 px-3 sm:px-6 border-b border-[#27272a] bg-[#09090b]/75 backdrop-blur-md flex items-center justify-between sticky top-0 z-30">
           {/* Left: Breadcrumbs & Date */}
           <div className="flex items-center gap-4">
             <div className="hidden sm:flex items-center gap-1.5 text-xs text-[#71717a] font-medium">
@@ -338,7 +347,7 @@ export default function AdminLayoutClient({ children, adminUser }: AdminLayoutCl
             {/* Search Box Trigger */}
             <button
               onClick={() => setSearchOpen(true)}
-              className="flex items-center gap-2.5 px-3 py-1.5 rounded-xl bg-[#18181b]/50 border border-[#27272a] text-[#71717a] hover:text-[#a1a1aa] hover:border-[#3f3f46] transition-all text-xs w-44 md:w-56 text-left touch-auto"
+              className="flex items-center gap-2.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-[#18181b]/50 border border-[#27272a] text-[#71717a] hover:text-[#a1a1aa] hover:border-[#3f3f46] transition-all text-xs w-32 sm:w-44 md:w-56 text-left touch-auto"
             >
               <Search className="w-3.5 h-3.5" />
               <span className="flex-1">Search...</span>

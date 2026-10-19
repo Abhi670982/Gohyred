@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useUser } from '@clerk/nextjs';
@@ -77,9 +78,14 @@ export default function MobileNavigationDrawer({
 }) {
   const pathname = usePathname();
   const { isSignedIn, isLoaded } = useUser();
+  const [mounted, setMounted] = useState(false);
   const panelRef = useRef<HTMLDivElement | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
   const previouslyFocusedRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   // Lock background scrolling while the drawer is open.
   useEffect(() => {
@@ -136,7 +142,9 @@ export default function MobileNavigationDrawer({
     pathname === item.href ||
     (item.href !== '/' && pathname.startsWith(item.href + '/'));
 
-  return (
+  if (!mounted) return null;
+
+  return createPortal(
     <AnimatePresence>
       {open && (
         <div id="gohyred-mobile-nav-drawer" className="lg:hidden" role="dialog" aria-modal="true" aria-label="Main navigation">
@@ -159,7 +167,7 @@ export default function MobileNavigationDrawer({
             animate={{ x: 0 }}
             exit={{ x: '-100%' }}
             transition={{ type: 'tween', duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-            className="fixed inset-y-0 left-0 z-[11001] w-[86vw] max-w-[340px] bg-background border-r border-border shadow-2xl flex flex-col overflow-hidden"
+            className="fixed inset-y-0 left-0 z-[11001] w-[86vw] max-w-[340px] h-[100dvh] bg-background border-r border-border shadow-2xl flex flex-col overflow-hidden pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)]"
           >
             {/* Drawer header */}
             <div className="flex items-center justify-between px-4 h-16 border-b border-border shrink-0">
@@ -295,6 +303,7 @@ export default function MobileNavigationDrawer({
           </motion.div>
         </div>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body
   );
 }
