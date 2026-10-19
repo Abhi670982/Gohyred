@@ -25,7 +25,7 @@ export default function MobileHeader() {
 
   return (
     <>
-      <div className="lg:hidden w-full max-w-7xl mx-auto grid grid-cols-[1fr_auto_1fr] items-center gap-2 px-3 h-16">
+      <div className="lg:hidden w-full max-w-7xl mx-auto grid grid-cols-[1fr_auto_1fr] items-center gap-2 px-3 h-16 pt-[env(safe-area-inset-top,0px)]">
         {/* Left — hamburger */}
         <div className="flex items-center justify-start">
           <button

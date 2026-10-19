@@ -449,10 +449,10 @@ export function JobDetailClient({ initialJob, jobId }: JobDetailClientProps) {
           <div className="lg:col-span-2 space-y-6">
             {/* Header Card */}
             <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="card-premium p-6">
-              <div className="flex items-start justify-between gap-4 mb-5">
-                <div className="flex items-start gap-4">
+              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 mb-5">
+                <div className="flex items-start gap-3 sm:gap-4 min-w-0 flex-1">
                   <div
-                    className="w-16 h-16 rounded-2xl flex items-center justify-center text-white text-2xl font-bold shadow-lg flex-shrink-0 overflow-hidden"
+                    className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl flex items-center justify-center text-white text-xl sm:text-2xl font-bold shadow-lg flex-shrink-0 overflow-hidden"
                     style={{ backgroundColor: job.companyColor || '#6366f1' }}
                   >
                     {job.companyLogo && (job.companyLogo.startsWith('http') || job.companyLogo.includes('/')) ? (
@@ -461,8 +461,8 @@ export function JobDetailClient({ initialJob, jobId }: JobDetailClientProps) {
                       job.companyLogo || job.company.charAt(0)
                     )}
                   </div>
-                  <div>
-                    <h1 className="text-xl font-bold mb-1" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>{job.title}</h1>
+                  <div className="min-w-0 flex-1">
+                    <h1 className="text-lg sm:text-xl font-bold mb-1 break-words" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>{job.title}</h1>
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="text-muted-foreground font-medium">{job.company}</span>
                       <span className="text-muted-foreground">·</span>
@@ -473,7 +473,7 @@ export function JobDetailClient({ initialJob, jobId }: JobDetailClientProps) {
                     </div>
                   </div>
                 </div>
-                <div className="flex gap-2">
+                <div className="flex gap-2 shrink-0 self-end sm:self-start">
                   <button
                     onClick={handleSaveToggle}
                     disabled={actionLoading}

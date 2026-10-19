@@ -579,7 +579,7 @@ export default function DashboardPage() {
             )}
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Link href="/jobs">
             <Button size="sm" variant="secondary" className="rounded-xl border border-border/60 font-medium">
               <Briefcase className="w-3.5 h-3.5 mr-1.5" />
