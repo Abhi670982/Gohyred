@@ -115,7 +115,7 @@ export default function FindJobsPromotionCard({
           <div className="w-10 h-10 rounded-lg bg-white/80 dark:bg-white/10 border border-purple-500/20 dark:border-purple-400/20 flex items-center justify-center shrink-0 overflow-hidden">
             {promotion.logoUrl ? (
               // Direct load from Cloudinary CDN
-              // eslint-disable-next-line @next/next/no-img-element
+               
               <img
                 src={promotion.logoUrl}
                 alt={`${promotion.companyName} logo`}

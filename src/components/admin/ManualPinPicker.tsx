@@ -93,18 +93,50 @@ export default function ManualPinPicker({ city, pin, onPinChange }: ManualPinPic
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Sync external pin resets (Cancel / re-open) without re-creating the map.
+  // Sync external pin updates (from typed inputs, Cancel / re-open)
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    if (!pin) {
+
+    const isValid =
+      pin &&
+      typeof pin.latitude === 'number' &&
+      typeof pin.longitude === 'number' &&
+      Number.isFinite(pin.latitude) &&
+      Number.isFinite(pin.longitude) &&
+      pin.latitude >= -90 &&
+      pin.latitude <= 90 &&
+      pin.longitude >= -180 &&
+      pin.longitude <= 180 &&
+      !(pin.latitude === 0 && pin.longitude === 0);
+
+    if (!isValid) {
       if (markerRef.current) {
         map.removeLayer(markerRef.current);
         markerRef.current = null;
       }
       setMoved(false);
+    } else {
+      const lat = pin!.latitude;
+      const lng = pin!.longitude;
+      if (markerRef.current) {
+        const cur = markerRef.current.getLatLng();
+        if (Math.abs(cur.lat - lat) > 1e-6 || Math.abs(cur.lng - lng) > 1e-6) {
+          markerRef.current.setLatLng([lat, lng]);
+          map.panTo([lat, lng]);
+        }
+      } else {
+        const m = L.marker([lat, lng], { icon: pinIcon(), draggable: true }).addTo(map);
+        m.on('dragend', () => {
+          const p = m.getLatLng();
+          setMoved(true);
+          onPinChange({ latitude: p.lat, longitude: p.lng });
+        });
+        markerRef.current = m;
+        map.panTo([lat, lng]);
+      }
     }
-  }, [pin]);
+  }, [pin, onPinChange]);
 
   return (
     <div className="space-y-2">

@@ -751,7 +751,7 @@ export async function crawlPortalJobs(options: CrawlOptions = {}) {
           crawlWindowStart,
           persist: {
             jobsDiscovered: 0, jobsInserted: 0, jobsUpdated: 0, jobsSkippedKnown: 0,
-            duplicatesSkipped: 0, expiredJobsDeactivated: 0, datelessJobs: 0,
+            duplicatesSkipped: 0, expiredJobsDeactivated: 0, datelessJobs: 0, jobsRejectedStale: 0,
           },
           closedJobs: 0,
           error: errMsg,

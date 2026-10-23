@@ -1,5 +1,7 @@
 import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
 import { NextResponse } from "next/server";
+import { assertTrustedOrigin } from "@/lib/security/origin";
+import { getTrustedClientIp } from "@/lib/security/client-ip";
 
 // ── PRODUCTION CONTAINMENT: Block common bot/scanner paths ──────────────
 // These paths are targeted by automated scanners and waste Vercel function
@@ -56,6 +58,7 @@ const isPublicRoute = createRouteMatcher([
   "/api/team-applications(.*)",
   "/api/jobs(.*)",
   "/api/portal-jobs(.*)",
+  "/api/govt-jobs(.*)",
   "/api/proxy-image(.*)",
   "/api/announcement(.*)",
   "/api/suggestions(.*)",
@@ -64,6 +67,15 @@ const isPublicRoute = createRouteMatcher([
   "/api/advertising/active(.*)",
   "/startup-radar(.*)",
   "/pricing(.*)",
+  // Pre-authentication security gates. These run BEFORE a session exists by
+  // design (signup throttling, disposable screening, CAPTCHA challenge, email
+  // dispatch throttling). They are rate-limited and audited, and they return
+  // only non-identifying verdicts.
+  "/api/security/signup-gate(.*)",
+  "/api/security/auth-throttle(.*)",
+  "/api/security/email-dispatch-gate(.*)",
+  "/api/security/auth-event(.*)",
+  "/api/security/captcha-config(.*)",
   // Standalone Gohyred Services page — public, direct-visit only.
   "/services",
 ]);
@@ -107,6 +119,14 @@ export default clerkMiddleware(async (auth, request) => {
 
   const origin = request.headers.get("origin");
 
+  // ── CSRF: reject state-changing requests from untrusted origins ──────────
+  // This runs BEFORE authentication so a cross-site request never reaches a
+  // handler with an ambient cookie. CORS headers alone do not provide this.
+  const csrfFailure = assertTrustedOrigin(request);
+  if (csrfFailure) {
+    return csrfFailure;
+  }
+
   // Handle CORS preflight & origin check
   if (request.method === "OPTIONS") {
     const isAllowed = !origin || allowedOrigins.some((ao) => origin.startsWith(ao));
@@ -140,11 +160,19 @@ export default clerkMiddleware(async (auth, request) => {
 
   const response = NextResponse.next();
 
+  // Never leak the internal identity of a caller to a cross-origin reader.
+  response.headers.set("X-Request-Source", "app");
+
   if (origin) {
     const isAllowed = allowedOrigins.some((ao) => origin.startsWith(ao));
     if (isAllowed) {
       response.headers.set("Access-Control-Allow-Origin", origin);
     }
+  }
+
+  // Expose the trusted client IP for observability hooks that need it.
+  if (process.env.SECURITY_DEBUG_HEADERS === "true") {
+    response.headers.set("X-Debug-Client-Ip", getTrustedClientIp(request));
   }
 
   return response;

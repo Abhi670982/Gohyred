@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { UserButton } from '@clerk/nextjs';
@@ -1006,39 +1007,53 @@ export default function StartupRadarClient({ initialStartups, initialViewMode = 
         />
 
         {/* Mobile List Overlay Sheet */}
-        {showMobileList && (
-          <div className="lg:hidden fixed inset-x-0 bottom-0 z-[9999] flex flex-col bg-background/98 backdrop-blur-xl border-t border-border/80 shadow-2xl rounded-t-2xl max-h-[85vh] transition-all animate-in slide-in-from-bottom duration-200 pointer-events-auto" style={{ height: '75vh' }}>
-            <div className="w-full flex justify-center py-2 cursor-pointer" onClick={() => setShowMobileList(false)}>
-              <div className="w-10 h-1 rounded-full bg-muted-foreground/30" />
-            </div>
-
-            <div className="flex items-center justify-between px-4 pb-3 border-b border-border/40 flex-shrink-0">
-              <div className="flex items-center gap-2">
-                <Building2 className="w-4 h-4 text-primary" />
-                <p className="text-sm font-bold text-foreground">
-                  {filteredStartups.length > 0 ? `${filteredStartups.length.toLocaleString()} startups` : 'Startups in Delhi NCR'}
-                </p>
+        {showMobileList && typeof document !== 'undefined' && createPortal(
+          <>
+            <div
+              className="fixed inset-0 z-[9998] bg-black/40 backdrop-blur-xs animate-in fade-in-0 duration-200 lg:hidden"
+              onClick={() => setShowMobileList(false)}
+              aria-hidden="true"
+            />
+            <div
+              role="dialog"
+              aria-modal="true"
+              className="lg:hidden fixed inset-x-0 bottom-0 z-[9999] flex flex-col bg-background/98 dark:bg-[#0B0F17]/98 backdrop-blur-xl border-t border-border/80 dark:border-white/10 shadow-2xl rounded-t-2xl max-h-[85vh] transition-all animate-in slide-in-from-bottom duration-200 pointer-events-auto pb-[env(safe-area-inset-bottom,0px)]"
+              style={{ height: '75vh' }}
+            >
+              <div className="w-full flex justify-center py-2 cursor-pointer" onClick={() => setShowMobileList(false)}>
+                <div className="w-10 h-1 rounded-full bg-muted-foreground/30 dark:bg-white/20" />
               </div>
-              <button
-                onClick={() => setShowMobileList(false)}
-                className="p-1.5 rounded-lg hover:bg-muted/50 text-muted-foreground transition-colors cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
 
-            <div className="flex-1 overflow-y-auto scrollbar-thin p-3 space-y-2">
-              {filteredStartups.map(startup => (
-                <StartupCard
-                  key={startup.id}
-                  startup={startup}
-                  isSelected={selectedStartup?.id === startup.id}
-                  onClick={() => handleMobileStartupClick(startup)}
-                  variant="sidebar"
-                />
-              ))}
+              <div className="flex items-center justify-between px-4 pb-3 border-b border-border/40 dark:border-white/10 flex-shrink-0">
+                <div className="flex items-center gap-2">
+                  <Building2 className="w-4 h-4 text-primary" />
+                  <p className="text-sm font-bold text-foreground dark:text-[#F5F7FA]">
+                    {filteredStartups.length > 0 ? `${filteredStartups.length.toLocaleString()} startups` : 'Startups in Delhi NCR'}
+                  </p>
+                </div>
+                <button
+                  onClick={() => setShowMobileList(false)}
+                  className="p-1.5 rounded-lg hover:bg-muted/50 dark:hover:bg-white/10 text-muted-foreground dark:text-[#F5F7FA] transition-colors cursor-pointer"
+                  aria-label="Close directory list"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="flex-1 overflow-y-auto scrollbar-thin p-3 space-y-2">
+                {filteredStartups.map(startup => (
+                  <StartupCard
+                    key={startup.id}
+                    startup={startup}
+                    isSelected={selectedStartup?.id === startup.id}
+                    onClick={() => handleMobileStartupClick(startup)}
+                    variant="sidebar"
+                  />
+                ))}
+              </div>
             </div>
-          </div>
+          </>,
+          document.body
         )}
 
         {/* Mobile Filters Bottom Sheet */}

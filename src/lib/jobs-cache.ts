@@ -35,6 +35,14 @@ export const SINGLE_FLIGHT_LOCK_TTL = 30;
 /** Key prefix */
 const PREFIX = "jobs:";
 
+/**
+ * Shared key for the active-careers row count served by /api/company-careers.
+ * Lives in the generic server cache (Redis + in-memory, single-flight), not in
+ * the versioned listing cache, because it is one number rather than a page of
+ * rows. Invalidation happens in invalidateJobsCacheAfterMutation().
+ */
+export const ACTIVE_CAREERS_COUNT_CACHE_KEY = "jobs:careers:active-count";
+
 // ─── Observability Counters (in-memory, per-instance) ────────────────────────
 
 interface CacheMetrics {
@@ -105,12 +113,52 @@ function setDevMemory(key: string, value: string, ttlSeconds: number): void {
 const VERSION_KEY = "jobs:version";
 const SOURCE_VERSION_KEY_PREFIX = "jobs:source-version:";
 
+/**
+ * In-process version micro-cache.
+ *
+ * Every /api/jobs and /api/portal-jobs cache-hit read starts with two Redis
+ * GETs (global version + source version) whose only purpose is to build the
+ * entry cache key. Against a remote Redis (e.g. Upstash over TLS, ~60 ms per
+ * round trip measured) those two GETs dominate the hit latency — and they
+ * precede the key build, so they can never be pipelined with the entry GET.
+ *
+ * The versions ONLY change when a crawler persistence boundary calls
+ * bumpJobsVersion()/bumpSourceVersion(). Caching them in-process for a few
+ * seconds (a) keeps hit reads at ONE Redis round trip, (b) keeps invalidation
+ * correct within VERSION_CACHE_TTL_SECONDS across the version-bumping
+ * process, and (c) never affects other serverless instances, whose own
+ * micro-caches expire on the same short TTL (worst case: a just-crawled job
+ * appears on an instance a few seconds later — bounded, acceptable, and the
+ * instance that DID the crawl sees it immediately because bump*() refreshes
+ * the local cache synchronously).
+ */
+const VERSION_CACHE_TTL_SECONDS = 5;
+const versionMicroCache = new Map<string, { value: string; expiresAt: number }>();
+
+function readVersionMicroCache(key: string): string | null {
+  const hit = versionMicroCache.get(key);
+  if (!hit) return null;
+  if (Date.now() > hit.expiresAt) {
+    versionMicroCache.delete(key);
+    return null;
+  }
+  return hit.value;
+}
+
+function writeVersionMicroCache(key: string, value: string): void {
+  versionMicroCache.set(key, { value, expiresAt: Date.now() + VERSION_CACHE_TTL_SECONDS * 1000 });
+}
+
 export async function getJobsVersion(): Promise<string> {
+  const cached = readVersionMicroCache(VERSION_KEY);
+  if (cached !== null) return cached;
   const redis = getRedisClient();
   if (!redis) return getDevMemory(VERSION_KEY) || "0";
   try {
     const v = await redis.get(VERSION_KEY);
-    return v || "0";
+    const resolved = v || "0";
+    writeVersionMicroCache(VERSION_KEY, resolved);
+    return resolved;
   } catch {
     incMetric("redisError");
     return getDevMemory(VERSION_KEY) || "0";
@@ -126,7 +174,11 @@ export async function bumpJobsVersion(): Promise<string> {
   }
   try {
     const v = await redis.incr(VERSION_KEY);
-    return String(v);
+    const next = String(v);
+    // Refresh the local micro-cache synchronously with the bump so the
+    // process that invalidated can never read back its own stale version.
+    writeVersionMicroCache(VERSION_KEY, next);
+    return next;
   } catch {
     incMetric("redisError");
     return "0";
@@ -134,12 +186,16 @@ export async function bumpJobsVersion(): Promise<string> {
 }
 
 export async function getSourceVersion(source: string): Promise<string> {
-  const redis = getRedisClient();
   const key = `${SOURCE_VERSION_KEY_PREFIX}${source}`;
+  const cached = readVersionMicroCache(key);
+  if (cached !== null) return cached;
+  const redis = getRedisClient();
   if (!redis) return getDevMemory(key) || "0";
   try {
     const v = await redis.get(key);
-    return v || "0";
+    const resolved = v || "0";
+    writeVersionMicroCache(key, resolved);
+    return resolved;
   } catch {
     incMetric("redisError");
     return getDevMemory(key) || "0";
@@ -156,7 +212,10 @@ export async function bumpSourceVersion(source: string): Promise<string> {
   }
   try {
     const v = await redis.incr(key);
-    return String(v);
+    const next = String(v);
+    // Same synchronous refresh contract as bumpJobsVersion().
+    writeVersionMicroCache(key, next);
+    return next;
   } catch {
     incMetric("redisError");
     return "0";
@@ -199,6 +258,11 @@ export async function invalidateJobsCacheAfterMutation(
     await bumpJobsVersion();
     if (careers) {
       await bumpSourceVersion("careers");
+      // The public /api/company-careers endpoint serves its `totalFound` from
+      // this 5-minute shared count (src/lib/pipeline.ts). Drop it on a careers
+      // mutation so a crawl is reflected immediately instead of after the TTL.
+      const { delCache } = await import("@/lib/server-cache");
+      await delCache(ACTIVE_CAREERS_COUNT_CACHE_KEY);
     }
     if (portals) {
       await bumpSourceVersion("portals");

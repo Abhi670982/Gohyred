@@ -181,7 +181,20 @@ export async function GET(req: NextRequest) {
 
     // ── Single job detail (no caching needed) ──────────────────────────
     if (id) {
-      const job = await tracker.time("jobs_findUnique", () => prisma.job.findUnique({ where: { id } }), true);
+      const job = await tracker.time("jobs_findUnique", () => prisma.job.findUnique({ 
+        where: { id },
+        select: {
+          id: true, title: true, company: true, companyLogo: true, companyColor: true,
+          location: true, locationType: true, salary: true, salaryMin: true, salaryMax: true,
+          experience: true, experienceLevel: true, type: true, skills: true, matchScore: true,
+          matchedSkill: true, postedAt: true, postedAtDate: true, description: true,
+          requirements: true, responsibilities: true, benefits: true, applicants: true,
+          featured: true, category: true, source: true, applyUrl: true, sourceId: true,
+          sourceUrl: true, city: true, country: true, isRemote: true, jobType: true,
+          salaryCurrency: true, salaryPeriod: true, expiresAt: true, fetchedAt: true,
+          dedupeHash: true, isActive: true, createdAt: true, updatedAt: true
+        }
+      }), true);
       const { isJobActive } = await import("@/lib/job-freshness");
       if (!job || !isJobActive(job)) {
         return tracker.applyHeaders(NextResponse.json({ success: false, error: "Job not found" }, { status: 404 }));
@@ -227,7 +240,7 @@ export async function GET(req: NextRequest) {
     if (!isRelevanceMode && !isMatchSkillsRequest) {
       // Resolve REAL permissions before the cache key: a Pro-only result set
       // must never be stored under (or served from) an anonymous key.
-      let allowedSources: string[] | null = ["linkedin", "wellfound", "indeed", "internshala", "foundit", "naukri", "careers", "company_career"];
+      let allowedSources: string[] | null = ["linkedin", "wellfound", "indeed", "internshala", "foundit", "naukri", "glassdoor", "careers", "company_career"];
       let cacheTierSuffix = "anon";
       try {
         const { auth } = await import("@clerk/nextjs/server");
@@ -404,7 +417,7 @@ export async function GET(req: NextRequest) {
     const { getPermittedJobSources } = await import("@/lib/subscription");
     const permissionsPromise = authUser
       ? tracker.time("subscription_lookup", () => getPermittedJobSources(authUser.id), true)
-      : Promise.resolve({ isPro: false, allowedSources: ["linkedin", "wellfound", "indeed", "internshala", "foundit", "naukri", "careers", "company_career"] as string[] | null });
+      : Promise.resolve({ isPro: false, allowedSources: ["linkedin", "wellfound", "indeed", "internshala", "foundit", "naukri", "glassdoor", "careers", "company_career"] as string[] | null });
     const profilePromise = authUser
       ? tracker.time("profile_skills_lookup", () => prisma.profile.findUnique({
           where: { userId: authUser.id },
@@ -449,7 +462,7 @@ export async function GET(req: NextRequest) {
       void permissionsResult.isPro;
       allowedSources = permissionsResult.allowedSources;
     } else {
-      allowedSources = ["linkedin", "wellfound", "indeed", "internshala", "foundit", "naukri", "careers", "company_career"];
+      allowedSources = ["linkedin", "wellfound", "indeed", "internshala", "foundit", "naukri", "glassdoor", "careers", "company_career"];
     }
 
     // ── Resolve user skills (for personalized scoring) ─────────────────

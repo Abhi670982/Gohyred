@@ -727,23 +727,28 @@ export default function JobsPage() {
         }
 
         // ── VERSION CHECK: Detect server-side crawler updates ───────────────
+        // Uses the lightweight /api/jobs/version probe (versions only, ~60 B,
+        // no rows) instead of fetching a full page-1 listing just to read two
+        // response headers.
         let serverVersionMismatch = false;
         if (careersCacheRestoredFresh && (storedCareersKey || canonicalCareersCacheKey)) {
           try {
-            const vRes = await fetch('/api/jobs?source=careers&sourceCategory=COMPANY_CAREER&sortBy=latest&order=desc&page=1&limit=1', { signal: AbortSignal.timeout(5000) });
-            const serverVer = vRes.headers.get('X-Jobs-Version');
-            const serverSrcVer = vRes.headers.get('X-Jobs-Source-Version');
-            if (serverVer && lastKnownServerVersion && serverVer !== lastKnownServerVersion) {
-              serverVersionMismatch = true;
-              jobsMemoryCache.delete(canonicalCareersCacheKey);
-              if (storedCareersKey) jobsMemoryCache.delete(storedCareersKey);
-            } else if (serverSrcVer && lastKnownSourceVersion && serverSrcVer !== lastKnownSourceVersion) {
-              serverVersionMismatch = true;
-              jobsMemoryCache.delete(canonicalCareersCacheKey);
-              if (storedCareersKey) jobsMemoryCache.delete(storedCareersKey);
-            } else if (serverVer) {
-              lastKnownServerVersion = serverVer;
-              if (serverSrcVer) lastKnownSourceVersion = serverSrcVer;
+            const vRes = await fetch('/api/jobs/version?source=careers', { signal: AbortSignal.timeout(5000) });
+            if (vRes.ok) {
+              const serverVer = vRes.headers.get('X-Jobs-Version');
+              const serverSrcVer = vRes.headers.get('X-Jobs-Source-Version');
+              if (serverVer && lastKnownServerVersion && serverVer !== lastKnownServerVersion) {
+                serverVersionMismatch = true;
+                jobsMemoryCache.delete(canonicalCareersCacheKey);
+                if (storedCareersKey) jobsMemoryCache.delete(storedCareersKey);
+              } else if (serverSrcVer && lastKnownSourceVersion && serverSrcVer !== lastKnownSourceVersion) {
+                serverVersionMismatch = true;
+                jobsMemoryCache.delete(canonicalCareersCacheKey);
+                if (storedCareersKey) jobsMemoryCache.delete(storedCareersKey);
+              } else if (serverVer) {
+                lastKnownServerVersion = serverVer;
+                if (serverSrcVer) lastKnownSourceVersion = serverSrcVer;
+              }
             }
           } catch {
             // Version probe failed — continue with cached data (safe fallback)
@@ -1339,8 +1344,8 @@ export default function JobsPage() {
         </div>
 
         {/* Hero + Match My Skills — compact, typography-first.
-            Desktop: full AI card beside the hero. Mobile: slim CTA row
-            (Option A) to keep the feed, not the promo, the focus. */}
+            Desktop: full AI card beside the hero. Mobile: Match My Skills lives
+            in the action row below the search surface (never full-width promo). */}
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex flex-col gap-1">
             <h1 className="text-base sm:text-xl font-bold tracking-tight text-foreground" style={{ fontFamily: 'var(--font-jakarta), Plus Jakarta Sans, sans-serif' }}>
@@ -1349,28 +1354,19 @@ export default function JobsPage() {
             <p className="text-xs sm:text-[13px] leading-snug text-muted-foreground" suppressHydrationWarning>
               {FIND_JOBS_SUBHEADING}
             </p>
-          </div>
 
-          {/* Mobile: compact right-aligned CTA — same visual weight as the
-              job-card Apply button (h-7 px-3 gradient), never full-width */}
-          <button
-            type="button"
-            onClick={handleAISearch}
-            disabled={loading || !user || matching}
-            className="lg:hidden self-end inline-flex items-center gap-1.5 h-7 px-3 text-xs font-semibold rounded-lg gradient-brand text-white shadow-sm transition-opacity hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 disabled:opacity-60 shrink-0"
-          >
-            {matching ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <Target className="w-3.5 h-3.5" />
+            {/* Compact live-job count (mobile/tablet only) — dynamic, from the
+                careers dataset; never a hardcoded number. */}
+            {activeTab === 'careers' && effectiveCareersCount > 0 && !loading && !isSearching && (
+              <p className="lg:hidden inline-flex items-center gap-1.5 text-[11px] font-semibold text-primary mt-0.5">
+                <span className="relative flex w-1.5 h-1.5">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-primary opacity-60" />
+                  <span className="relative inline-flex rounded-full w-1.5 h-1.5 bg-primary" />
+                </span>
+                {effectiveCareersCount.toLocaleString()} live openings right now
+              </p>
             )}
-            {matching ? 'Matching…' : 'Match My Skills'}
-          </button>
-          {skillWarning && (
-            <p className="text-red-500 text-[11px] font-semibold lg:hidden">
-              Please <Link href="/resume" className="underline font-bold hover:text-red-600 transition-colors">add your skills</Link> in the resume section first!
-            </p>
-          )}
+          </div>
 
           {/* Desktop: full premium AI card */}
           <div className="relative hidden lg:block overflow-hidden rounded-xl border border-primary/20 bg-gradient-to-r from-primary/[0.06] via-card/90 to-primary/[0.04] p-2.5 shadow-sm shrink-0 lg:w-[320px]">
@@ -1465,6 +1461,44 @@ export default function JobsPage() {
             </div>
           </div>
         </div>
+
+        {/* ─── Primary action row (mobile/tablet only) — Match My Skills +
+            Filters sit together right under the search surface so the two
+            most important actions never require a scroll. ── */}
+        <div className="lg:hidden grid grid-cols-2 gap-2">
+          <Button
+            onClick={handleAISearch}
+            disabled={loading || !user || matching}
+            aria-pressed={skillMatchActive || undefined}
+            className="h-11 rounded-xl gradient-brand text-white border-0 font-semibold text-sm shadow-md btn-press w-full gap-2 disabled:opacity-60"
+          >
+            {matching ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Target className="w-4 h-4" />
+            )}
+            {matching ? 'Matching…' : 'Match My Skills'}
+          </Button>
+          <Button
+            variant="outline"
+            onClick={() => setMobileFilters(true)}
+            aria-haspopup="dialog"
+            className="h-11 rounded-xl gap-2 text-sm font-semibold relative border-input"
+          >
+            <SlidersHorizontal className="w-4 h-4" />
+            Filters
+            {activeFilterCount > 0 && (
+              <span className="absolute -top-1.5 -right-1.5 min-w-5 h-5 px-1 rounded-full bg-primary text-primary-foreground text-[11px] font-bold flex items-center justify-center leading-none shadow-sm">
+                {activeFilterCount}
+              </span>
+            )}
+          </Button>
+        </div>
+        {skillWarning && (
+          <p className="lg:hidden text-red-500 text-[11px] font-semibold -mt-1">
+            Please <Link href="/resume" className="underline font-bold hover:text-red-600 transition-colors">add your skills</Link> in the resume section first!
+          </p>
+        )}
 
         {/* ─── Tab Switcher — compact segmented control, Job Portals default ── */}
         <div className="relative flex items-center justify-center">
@@ -1651,22 +1685,6 @@ export default function JobsPage() {
                   {/* Toolbar — Filters (mobile) / Show-Hide (desktop) + Clear. */}
                   <div className="flex items-center justify-between gap-2">
 
-                    {/* Mobile Filter toggle button */}
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setMobileFilters(true)}
-                      className="lg:hidden rounded-lg gap-1.5 h-8 text-xs relative"
-                    >
-                      <SlidersHorizontal className="w-3.5 h-3.5" />
-                      <span>Filters</span>
-                      {activeFilterCount > 0 && (
-                        <span className="ml-0.5 px-1.5 py-0.2 text-[10px] font-bold rounded-full bg-primary text-primary-foreground">
-                          {activeFilterCount}
-                        </span>
-                      )}
-                    </Button>
-
                     {/* Desktop Filter toggle button */}
                     <Button
                       variant="outline"
@@ -1693,6 +1711,24 @@ export default function JobsPage() {
                       ) : null}
                     </div>
                   </div>
+
+                  {/* Results meta line (mobile/tablet only) — dynamic job
+                      count + static sorting descriptor. Sorting controls were
+                      intentionally removed; the API ranks by relevance when a
+                      query is set and recency otherwise, so this line only
+                      DESCRIBES the order. */}
+                  {activeTab === 'careers' && effectiveCareersCount > 0 && (
+                    <div className="lg:hidden flex items-center justify-between gap-2 text-[11px] text-muted-foreground px-0.5">
+                      <span className="font-medium">
+                        <span className="font-bold text-foreground tracking-tight">{effectiveCareersCount.toLocaleString()}</span>{' '}
+                        jobs
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        <span className="w-1 h-1 rounded-full bg-border" />
+                        {activeQuery.trim() ? 'Ranked by relevance' : 'Most recent'}
+                      </span>
+                    </div>
+                  )}
 
                   {/* Main Jobs Listing — the active tab decides which results
                       render; the shared filter system above is untouched. */}

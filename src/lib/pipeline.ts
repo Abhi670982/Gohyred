@@ -23,6 +23,11 @@ import {
   ParsedQueryIntent,
   parseQueryIntent,
 } from "./taxonomy";
+import { getOrSetCache } from "./server-cache";
+import { ACTIVE_CAREERS_COUNT_CACHE_KEY } from "./jobs-cache";
+
+/** TTL for the shared active careers count (see the guard at the count call). */
+const CAREERS_COUNT_TTL_SECONDS = 300;
 
 
 // Helper to clean HTML from descriptions
@@ -131,6 +136,34 @@ export const LIGHT_JOB_LIST_SELECT = {
 
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 
+// ─── Crawler identity-lookup projections (read amplification guard) ──────────
+// The crawler identity lookup runs ONCE PER CRAWLED JOB (26,110 executions in
+// the 91-day pg_stat_statements window). Without a `select`, Prisma emits
+// `SELECT job.<all 47 columns>`, which detoasts `description` (~4.8 kB avg) for
+// every single candidate — ~130 MB of DB egress and 88 s of DB time for data
+// that is then compared field-by-field against 5-7 values.
+//
+// These projections are the exact set of columns the two identity-lookup call
+// sites actually read (see hasChanges / updateData below). Keep them in sync if
+// those blocks change.
+const CAREERS_IDENTITY_LOOKUP_SELECT = {
+  id: true,
+  applyUrl: true,
+  sourceUrl: true,
+  postedAtDate: true,
+  description: true,
+  department: true,
+  isActive: true,
+} as const;
+
+const PORTAL_IDENTITY_LOOKUP_SELECT = {
+  id: true,
+  applyUrl: true,
+  sourceUrl: true,
+  postedAtDate: true,
+  isActive: true,
+} as const;
+
 function sanitizeApplyUrl(url: string | null | undefined, source: string): string | null {
   if (!url) return null;
   const cleaned = url.trim();
@@ -219,11 +252,25 @@ export async function queryCareersJobs(params: {
   });
 
   if (sortMode === 'latest' || sortMode === 'oldest') {
-    // Run COUNT and findMany in parallel — both are read-only and
-    // PostgreSQL supports concurrent readers, so this halves the DB round-trip
-    // time on the careers fast-path.
+    // DB-LOAD GUARD (2026-09-29 audit, finding RC-7): `prisma.job.count` on
+    // this branch has NO index-only path — EXPLAIN (plain) shows
+    // `Aggregate -> Seq Scan on jobs` over the whole active set. It was
+    // uncached on a PUBLIC endpoint, which produced 566 executions in the
+    // 91-day pg_stat_statements window at a 0.6-1.2 s mean (510 s of DB time
+    // for a single number).
+    //
+    // `baseWhere` is CONSTANT for this branch (no user search terms), so the
+    // result only changes when the crawler does. A 5-minute shared cache with
+    // single-flight collapses that to at most ~12 COUNTs/hour while returning
+    // the exact same number and the exact same totalPages contract. The value
+    // is deliberately NOT taken from getGlobalJobCounts(): that helper counts a
+    // different predicate (it ORs sourceCategory regardless of `source` and
+    // skips the expiresAt gate), so substituting it would silently change
+    // `totalFound`.
     const [totalFound, dbJobs] = await Promise.all([
-      prisma.job.count({ where: baseWhere }),
+      getOrSetCache<number>(ACTIVE_CAREERS_COUNT_CACHE_KEY, CAREERS_COUNT_TTL_SECONDS, () =>
+        prisma.job.count({ where: baseWhere })
+      ),
       prisma.job.findMany({
         where: baseWhere,
         select: LIGHT_JOB_LIST_SELECT,
@@ -540,7 +587,7 @@ export async function runSourceSync(
     let retentionDeactivated = 0;
     const rejectedNoDate = 0;
     let rejectedTooOld = 0;
-    let rejectedNoSkill = 0;
+    const rejectedNoSkill = 0;
     // Careers jobs missing mandatory identity fields (title/company) are rejected
     // BEFORE any DB write but still counted — nothing silently passes through.
     let rejectedByValidation = 0;
@@ -710,6 +757,7 @@ export async function runSourceSync(
                   ? { sourceJobKey: identity.sourceJobKey }
                   : { fingerprint },
                 orderBy: [{ isActive: "desc" }, { fetchedAt: "desc" }],
+                select: CAREERS_IDENTITY_LOOKUP_SELECT,
               });
 
               if (existingJob) {
@@ -1004,6 +1052,7 @@ export async function runSourceSync(
               ? { sourceJobKey: identity.sourceJobKey }
               : { fingerprint },
             orderBy: [{ isActive: "desc" }, { fetchedAt: "desc" }],
+            select: PORTAL_IDENTITY_LOOKUP_SELECT,
           });
 
           if (existingJob) {

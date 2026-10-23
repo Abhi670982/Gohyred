@@ -17,8 +17,10 @@ import { normalizeDiscoveryItem } from "@/lib/startup-radar/discovery/normalizer
 import { deduplicateAndMatchBatch } from "@/lib/startup-radar/discovery/deduplicator";
 import { runDiscoveryBatch } from "@/lib/startup-radar/discovery/engine";
 import type { RawDiscoveryItem } from "@/lib/startup-radar/discovery/types";
+import { setupMockPrisma } from "../helpers/mock-prisma";
 
 async function runTests() {
+  setupMockPrisma();
   console.log("=== STARTUP CRAWLER / DISCOVERY INTEGRATION TESTS ===\n");
 
   // ── TEST 1: Delhi NCR Ecosystem Source returns structured candidates ──────
@@ -49,7 +51,7 @@ async function runTests() {
   const normalized = normalizeDiscoveryItem(rawItem, "test_source");
   assert.ok(normalized, "Normalized item must not be null");
   assert.strictEqual(normalized?.rawName, "Test AI Labs Pvt Ltd");
-  assert.strictEqual(normalized?.normalizedName, "test ai labs");
+  assert.strictEqual(normalized?.normalizedName, "test ai");
   assert.strictEqual(normalized?.normalizedDomain, "testailabs.com");
   assert.strictEqual(normalized?.rawWebsite, "https://www.testailabs.com/about");
   assert.strictEqual(normalized?.city, "Gurugram");

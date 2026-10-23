@@ -621,7 +621,7 @@ async function main() {
   }
 
   // Phase 1: Crawl
-  let crawlStats: CrawlStats = {
+  const crawlStats: CrawlStats = {
     totalFetched: 0,
     accepted: 0,
     rejected: 0,

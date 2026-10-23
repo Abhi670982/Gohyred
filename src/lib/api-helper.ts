@@ -251,7 +251,7 @@ export async function fetchUserPlanStatus(userId?: string, forceRefresh = false)
       const url = userId && userId !== 'me' ? `/api/user-plan/status?userId=${userId}` : '/api/user-plan/status';
       const res = await fetch(url);
       if (!res.ok) {
-        if (res.status === 401) return null;
+        if (res.status === 401 || res.status === 404) return null;
         throw new Error(`HTTP error! status: ${res.status}`);
       }
       const data = await res.json();
@@ -298,7 +298,7 @@ export async function fetchUserPlanCurrent(userId?: string, forceRefresh = false
       const url = userId && userId !== 'me' ? `/api/user-plan/current?userId=${userId}` : '/api/user-plan/current';
       const res = await fetch(url);
       if (!res.ok) {
-        if (res.status === 401) return null;
+        if (res.status === 401 || res.status === 404) return null;
         throw new Error(`HTTP error! status: ${res.status}`);
       }
       const data = await res.json();
@@ -338,7 +338,7 @@ export async function fetchUserUsage(userId?: string, forceRefresh = false): Pro
       const url = userId && userId !== 'me' ? `/api/user/usage?userId=${userId}` : '/api/user/usage';
       const res = await fetch(url);
       if (!res.ok) {
-        if (res.status === 401) return null;
+        if (res.status === 401 || res.status === 404) return null;
         throw new Error(`HTTP error! status: ${res.status}`);
       }
       const data = await res.json();
@@ -440,6 +440,14 @@ export async function safeJsonResponse<T = any>(
         status
       };
     }
+    if (status === 409) {
+      return {
+        success: false,
+        error: "An account with this email address already exists.",
+        code: "IDENTITY_CONFLICT",
+        status
+      };
+    }
     if (status === 429) {
       return {
         success: false,
@@ -488,7 +496,7 @@ export async function fetchCurrentUser(forceRefresh = false): Promise<DbUser | n
     try {
       const res = await fetch('/api/users');
       if (!res.ok) {
-        if (res.status === 401) {
+        if (res.status === 401 || res.status === 403 || res.status === 404 || res.status === 409) {
           cachedUser = null;
           return null;
         }
@@ -533,7 +541,7 @@ export async function fetchProfile(userId?: string, forceRefresh = false): Promi
       const url = targetKey !== 'me' ? `/api/profile?userId=${targetKey}` : '/api/profile';
       const res = await fetch(url);
       if (!res.ok) {
-        if (res.status === 401 || res.status === 404) {
+        if (res.status === 401 || res.status === 403 || res.status === 404 || res.status === 409) {
           profileCache.set(targetKey, { data: null, time: Date.now() });
           return null;
         }
@@ -682,7 +690,7 @@ export async function fetchApplications(userId?: string, forceRefresh = false): 
       const url = targetKey !== 'me' ? `/api/applications?userId=${targetKey}` : '/api/applications';
       const res = await fetch(url);
       if (!res.ok) {
-        if (res.status === 401) {
+        if (res.status === 401 || res.status === 404) {
           applicationsCache.set(targetKey, { data: [], time: Date.now() });
           return [];
         }
@@ -745,7 +753,7 @@ export async function fetchSavedJobs(userId?: string, forceRefresh = false): Pro
       const url = targetKey !== 'me' ? `/api/saved-jobs?userId=${targetKey}` : '/api/saved-jobs';
       const res = await fetch(url);
       if (!res.ok) {
-        if (res.status === 401) {
+        if (res.status === 401 || res.status === 404) {
           savedJobsCache.set(targetKey, { data: [], time: Date.now() });
           return [];
         }
@@ -904,15 +912,16 @@ export async function fetchDashboardData(forceRefresh = false): Promise<any> {
   try {
     const res = await fetch('/api/dashboard');
     const data = await safeJsonResponse(res, "We couldn't load your dashboard data right now.");
-    if (data.success) {
+    if (data?.success) {
       dashboardDataCache.data = data;
       dashboardDataCache.time = Date.now();
       return data;
     }
+    return data;
   } catch (error) {
     console.error(`[Frontend API] Error fetching dashboard data:`, error);
+    return { success: false, error: "Network error fetching dashboard data" };
   }
-  return null;
 }
 
 export async function fetchDashboardStats(forceRefresh = false): Promise<any> {

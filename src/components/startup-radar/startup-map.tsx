@@ -651,7 +651,7 @@ export default function StartupMap({
 
       {/* ─── Consolidated Map Status Overlay ─────────────────────────────── */}
       <div className={cn(
-        'absolute left-2.5 sm:left-3.5 z-[1000] flex items-center gap-1.5 sm:gap-2 transition-all duration-200 pointer-events-auto max-w-[calc(100%-20px)] sm:max-w-none overflow-x-auto scrollbar-none',
+        'absolute left-2.5 sm:left-3.5 z-[1000] flex flex-wrap items-center gap-1.5 sm:gap-2 transition-all duration-200 pointer-events-auto max-w-[calc(100%-52px)] sm:max-w-none',
         showFilters ? 'top-[145px] md:top-[115px]' : 'top-2.5 sm:top-3.5'
       )}>
         <div className="backdrop-blur-md bg-background/90 dark:bg-[#0B0F17]/90 px-3 py-1 text-xs border border-border/70 dark:border-white/10 rounded-xl shadow-xs flex items-center gap-2 shrink-0 whitespace-nowrap h-7 sm:h-8">
@@ -716,7 +716,7 @@ export default function StartupMap({
         
         @media (max-width: 1023px) {
           .leaflet-top.leaflet-right .leaflet-control-zoom {
-            margin-top: 42px !important;
+            margin-top: 78px !important;
             margin-right: 8px !important;
           }
         }

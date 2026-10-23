@@ -10,6 +10,22 @@ import {
   getLastSuccessfulCareersCrawlTime,
 } from '@/lib/careers-freshness';
 import { enqueueCrawlJob, getCrawlQueue } from '@/lib/queue';
+import { allowUnsafeIntegrationTest } from './_integration-guard';
+
+// SAFETY: this suite registers/inspects live BullMQ scheduler state and can
+// enqueue real crawl jobs. Explicit opt-in only.
+if (
+  !allowUnsafeIntegrationTest({
+    label: "scheduled-acquisition (live BullMQ scheduler state + crawl enqueue)",
+    reasons: [
+      "calls registerCareersScheduler() against the real Redis instance",
+      "calls getCrawlQueue() and inspects/mutates live repeatable-job state",
+      "checkAndEnqueueCareersRefresh() can enqueue real crawl jobs",
+    ],
+  })
+) {
+  process.exit(0);
+}
 import { queryCareersJobs, runSourceSync } from '@/lib/pipeline';
 import { JobSourceCategory } from "@prisma/client";
 

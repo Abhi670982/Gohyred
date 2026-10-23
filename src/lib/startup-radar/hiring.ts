@@ -255,6 +255,107 @@ export function doesJobBelongToStartup(
 }
 
 /**
+ * JOB-side derived keys of the association rule.
+ *
+ * Deliberately declared here, next to doesJobBelongToStartup(), so the indexed
+ * batch path and the canonical single-pair rule cannot drift apart: any future
+ * change to the rule has to be made in one place to keep them equal.
+ *
+ * Mirrors doesJobBelongToStartup() exactly — it requires BOTH sides of a
+ * comparison to be non-empty, so empty/blank keys are dropped here too.
+ */
+function jobAssociationKeys(job: {
+  company?: string | null;
+  normalizedCompany?: string | null;
+}): string[] {
+  const keys: string[] = [];
+  const push = (value: string | null | undefined) => {
+    if (value && !keys.includes(value)) keys.push(value);
+  };
+  push(normalizeCompanyName(job.normalizedCompany || job.company));
+  push((job.company || "").toLowerCase().trim());
+  push((job.normalizedCompany || "").toLowerCase().trim());
+  return keys;
+}
+
+/** STARTUP-side derived keys of the association rule. */
+function startupAssociationKeys(startup: { name?: string | null }): string[] {
+  const keys: string[] = [];
+  const push = (value: string | null | undefined) => {
+    if (value && !keys.includes(value)) keys.push(value);
+  };
+  const name = startup?.name;
+  if (!name) return keys; // matches doesJobBelongToStartup()'s !startup?.name guard
+  push(normalizeCompanyName(name));
+  push(name.toLowerCase().trim());
+  return keys;
+}
+
+/**
+ * Index one side of the startup↔job association so batch callers do not run a
+ * nested startups × jobs scan.
+ *
+ * doesJobBelongToStartup() is a pure equality rule over the keys above, so the
+ * nested scan is really an equality join. Building one Map per key turns
+ * O(startups × jobs) association checks into O(startups + jobs).
+ *
+ * The map holds ORIGINAL ARRAY INDICES (not the job objects) so a lookup can
+ * restore input order exactly like Array.prototype.filter() did.
+ */
+export function buildStartupJobAssociationIndex<
+  T extends { company?: string | null; normalizedCompany?: string | null },
+>(jobs: readonly T[]): Map<string, number[]> {
+  const index = new Map<string, number[]>();
+  for (let i = 0; i < jobs.length; i++) {
+    for (const key of jobAssociationKeys(jobs[i])) {
+      const bucket = index.get(key);
+      if (bucket) {
+        bucket.push(i);
+      } else {
+        index.set(key, [i]);
+      }
+    }
+  }
+  return index;
+}
+
+/**
+ * Returns every job associated with `startup`, in the SAME order as the
+ * equivalent `jobs.filter((j) => doesJobBelongToStartup(j, startup))` scan:
+ * a job matched through more than one key appears exactly once.
+ */
+export function matchJobsToStartupViaIndex<
+  T extends { company?: string | null; normalizedCompany?: string | null },
+>(index: Map<string, number[]>, jobs: readonly T[], startup: { name?: string | null }): T[] {
+  const keys = startupAssociationKeys(startup);
+  if (keys.length === 0 || jobs.length === 0) return [];
+
+  let matched: number[] | null = null;
+  for (const key of keys) {
+    const bucket = index.get(key);
+    if (!bucket || bucket.length === 0) continue;
+    if (matched === null) {
+      matched = bucket.slice();
+    } else {
+      for (const i of bucket) matched.push(i);
+    }
+  }
+  if (matched === null || matched.length === 0) return [];
+
+  // Sort + dedupe adjacent to keep input order and collapse jobs that matched
+  // under more than one key, matching filter() semantics exactly.
+  if (matched.length > 1) matched.sort((a, b) => a - b);
+  const out: T[] = [];
+  let previous = -1;
+  for (const i of matched) {
+    if (i === previous) continue;
+    previous = i;
+    out.push(jobs[i]);
+  }
+  return out;
+}
+
+/**
  * Detailed evaluation helper for debugging / audit logs.
  */
 export function evaluateJobHiringEligibility(

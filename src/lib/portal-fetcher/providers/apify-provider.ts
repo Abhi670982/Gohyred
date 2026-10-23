@@ -45,8 +45,8 @@ export class ApifyProvider implements JobProvider {
       input = { searchUrl: founditUrl, maxJobs: 30 };
     }
 
-    let requestCount = 1;
-    let retryCount = 0;
+    const requestCount = 1;
+    const retryCount = 0;
 
     try {
       console.log(`[ApifyProvider] Launching Actor "${actorId}" for ${source} (Query: "${keywordStr}", Page: ${page})...`);

@@ -117,7 +117,7 @@ async function main() {
   if ((crawlRes.metrics.jobsInserted || 0) > 0 || (crawlRes.metrics.jobsUpdated || 0) > 0) {
     try {
       console.log("[Crawl Runner] New/updated jobs detected — triggering automatic Startup Radar sync...");
-      const { ingestStartupsFromJobs, refreshAllActiveJobCounts } = await import("../lib/startup-radar/startup-ingestion");
+      const { ingestStartupsFromJobs, refreshAllActiveJobCounts } = await import("@/lib/startup-radar/startup-ingestion");
       const ingestRes = await ingestStartupsFromJobs();
       await refreshAllActiveJobCounts();
       console.log(`[Crawl Runner] Startup Radar sync complete: ${ingestRes.created} new startups created.`);

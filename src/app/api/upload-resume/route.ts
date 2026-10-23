@@ -18,7 +18,7 @@ export async function POST(req: NextRequest) {
     const userId = mongoUser.id;
 
     // Rate limit: 10 uploads per 15 minutes per user
-    const rateLimitError = checkRateLimit(req, { limit: 10, windowMs: 15 * 60 * 1000, identifier: userId });
+    const rateLimitError = await checkRateLimit(req, { limit: 10, windowMs: 15 * 60 * 1000, identifier: userId });
     if (rateLimitError) return rateLimitError;
 
     const formData = await req.formData();

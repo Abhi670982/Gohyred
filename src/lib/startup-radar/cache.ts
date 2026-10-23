@@ -26,7 +26,14 @@ const FRESH_TTL_SECONDS = 6 * 60 * 60;
 // NOTE: rebuild functions passed to getOrRebuildPublicStartups MUST use the
 // registry marker projection (see /api/map/startups buildPublicEntries) — a
 // raw row projection would re-serve legacy centroid values from DB columns.
+/** Redis key for the public startup radar dataset */
+// v3: coordinates for crawler startups now come exclusively from the verified
+// location registry (legacy job-city centroids are no longer served).
+// NOTE: rebuild functions passed to getOrRebuildPublicStartups MUST use the
+// registry marker projection (see /api/map/startups buildPublicEntries) — a
+// raw row projection would re-serve legacy centroid values from DB columns.
 const CACHE_KEY = "startup_radar:public_dataset:v3";
+const VERSION_KEY = "startup_radar:public_dataset:version";
 
 // ── In-Memory L1 Cache ─────────────────────────────────────────────────────
 
@@ -49,6 +56,25 @@ let rebuildPromise: Promise<any> | null = null;
  * Returns the data if available (fresh or stale), null if no cache exists.
  */
 export async function getCachedPublicStartups<T>(): Promise<T | null> {
+  const redis = getRedisClient();
+
+  // Cross-process validation: If Redis is available and we have an L1 in-memory cache,
+  // ensure another worker hasn't invalidated the dataset since this worker cached it.
+  if (redis && memoryCache) {
+    try {
+      const ver = await redis.get(VERSION_KEY);
+      if (ver) {
+        const verNum = parseInt(ver, 10);
+        if (Number.isFinite(verNum) && verNum > memoryCache.cachedAt) {
+          // L1 memoryCache is stale from another worker's invalidation/update
+          memoryCache = null;
+        }
+      }
+    } catch {
+      // Preserve local L1 on transient Redis connection failure
+    }
+  }
+
   // L1: In-memory (instant)
   if (memoryCache) {
     return memoryCache.data as T;
@@ -56,7 +82,6 @@ export async function getCachedPublicStartups<T>(): Promise<T | null> {
 
   // L2: Redis
   try {
-    const redis = getRedisClient();
     if (redis) {
       const raw = await redis.get(CACHE_KEY);
       if (raw) {
@@ -124,7 +149,8 @@ export async function setCachedPublicStartups<T>(data: T): Promise<void> {
     return;
   }
 
-  const entry: CacheEntry<T> = { data, cachedAt: Date.now() };
+  const now = Date.now();
+  const entry: CacheEntry<T> = { data, cachedAt: now };
 
   // L1: In-memory
   memoryCache = entry;
@@ -134,6 +160,7 @@ export async function setCachedPublicStartups<T>(data: T): Promise<void> {
     const redis = getRedisClient();
     if (redis) {
       await redis.set(CACHE_KEY, JSON.stringify(entry), "EX", FRESH_TTL_SECONDS);
+      await redis.set(VERSION_KEY, now.toString(), "EX", FRESH_TTL_SECONDS);
     }
   } catch (err: any) {
     console.warn("[Startup Radar Cache] Redis write error:", err?.message || err);
@@ -152,6 +179,7 @@ export async function invalidateStartupRadarCache(): Promise<void> {
     const redis = getRedisClient();
     if (redis) {
       await redis.del(CACHE_KEY);
+      await redis.set(VERSION_KEY, Date.now().toString(), "EX", FRESH_TTL_SECONDS);
     }
   } catch (err: any) {
     console.warn("[Startup Radar Cache] Redis invalidate error:", err?.message || err);

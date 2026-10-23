@@ -34,7 +34,7 @@ export default function LayoutWrapper({ children }: { children: React.ReactNode 
   // both render their own standalone shell (no user sidebar/navbar/footer).
   // /services is the standalone Gohyred Services page — own header/footer,
   // direct-visit only (never linked from the site navigation).
-  const isPortalRoute = !['/sign-in', '/sign-up', '/onboarding', '/auth', '/sso-callback', '/test-upload', '/', '/admin-console', '/admin-mfa', '/pricing', '/services'].some(
+  const isPortalRoute = !['/sign-in', '/sign-up', '/onboarding', '/auth', '/sso-callback', '/test-upload', '/', '/admin-console', '/admin-mfa', '/pricing', '/services', '/govt-jobs/preview'].some(
     (path) => pathname === path || (path !== '/' && pathname.startsWith(path + '/'))
   );
 
@@ -43,10 +43,12 @@ export default function LayoutWrapper({ children }: { children: React.ReactNode 
 
   // Check if current route is a public content page (about, blog, legal, contact, company, shared-job, short /j URLs, startup detail)
   // These should render a normal navbar without the dashboard sidebar, even if logged in.
+  const normalizedPath = pathname.endsWith('/') && pathname.length > 1 ? pathname.slice(0, -1) : pathname;
+
   const isPublicContentRoute =
-    pathname.startsWith('/startup-radar/') ||
-    ['/about', '/features', '/blog', '/privacy-policy', '/terms-of-service', '/cookie-policy', '/gdpr-compliance', '/refund-policy', '/contact', '/company', '/shared-job', '/j'].some(
-      (path) => pathname === path || pathname.startsWith(path + '/')
+    normalizedPath.startsWith('/startup-radar/') ||
+    ['/govt-jobs', '/admin-gov', '/about', '/features', '/blog', '/privacy-policy', '/terms-of-service', '/cookie-policy', '/gdpr-compliance', '/refund-policy', '/contact', '/company', '/shared-job', '/j'].some(
+      (path) => normalizedPath === path || normalizedPath.startsWith(path + '/')
     );
 
   if (!isPortalRoute) {
@@ -63,7 +65,7 @@ export default function LayoutWrapper({ children }: { children: React.ReactNode 
           <Sidebar />
           <div className="flex-1 flex flex-col min-w-0 h-screen relative">
             <Navbar hideLogoOnDesktop={true} />
-            <main className="flex-1 flex flex-col min-h-0 pb-16 lg:pb-0 overflow-hidden">
+            <main className="flex-1 flex flex-col min-h-0 pb-[calc(4rem+env(safe-area-inset-bottom,0px))] lg:pb-0 overflow-hidden">
               {children}
             </main>
             <MobileBottomNav />
@@ -111,7 +113,7 @@ export default function LayoutWrapper({ children }: { children: React.ReactNode 
         <Sidebar />
         <div className="flex-1 flex flex-col min-w-0 h-screen relative">
           <Navbar hideLogoOnDesktop={true} />
-          <main className="flex-1 flex flex-col min-h-0 pb-16 lg:pb-0 overflow-y-auto">
+          <main className="flex-1 flex flex-col min-h-0 pb-[calc(4rem+env(safe-area-inset-bottom,0px))] lg:pb-0 overflow-y-auto">
             {children}
           </main>
           <MobileBottomNav />
@@ -126,7 +128,7 @@ export default function LayoutWrapper({ children }: { children: React.ReactNode 
       <Sidebar />
       <div className="flex-1 flex flex-col min-w-0 h-screen relative">
         <Navbar hideLogoOnDesktop={true} />
-        <main className="flex-1 flex flex-col min-h-0 pb-16 lg:pb-0 overflow-y-auto">
+        <main className="flex-1 flex flex-col min-h-0 pb-[calc(4rem+env(safe-area-inset-bottom,0px))] lg:pb-0 overflow-y-auto">
           {children}
         </main>
         <MobileBottomNav />

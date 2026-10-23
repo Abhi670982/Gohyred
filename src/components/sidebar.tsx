@@ -7,7 +7,7 @@ import { useUser } from '@clerk/nextjs';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   LayoutDashboard, Briefcase, FileText, Settings,
-  ChevronLeft, ChevronRight, Bookmark, HelpCircle, Map, Crown, CircleUserRound, UserPlus
+  ChevronLeft, ChevronRight, Bookmark, HelpCircle, Map, Crown, CircleUserRound, UserPlus, Building2
 } from 'lucide-react';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
@@ -26,13 +26,16 @@ interface NavItem {
   badge?: number;
 }
 
+const isGovtJobsEnabled = process.env.NEXT_PUBLIC_ENABLE_GOVT_JOBS === 'true';
+
 const navItems: NavItem[] = [
-  { href: '/dashboard',         label: 'Dashboard',        icon: LayoutDashboard },
-  { href: '/jobs',              label: 'Find Jobs',         icon: Briefcase },
-  { href: '/startup-radar',     label: 'Startup Radar',    icon: Map },
-  { href: '/jobs/saved',        label: 'Saved Jobs',        icon: Bookmark },
-  { href: '/resume',            label: 'Resume',            icon: FileText },
-  { href: '/pricing',           label: 'Upgrade to Pro',     icon: Crown },
+  { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
+  { href: '/jobs', label: 'Find Jobs', icon: Briefcase },
+  { href: '/startup-radar', label: 'Startup Radar', icon: Map },
+  ...(isGovtJobsEnabled ? [{ href: '/govt-jobs', label: 'Govt Jobs', icon: Building2 }] : []),
+  { href: '/jobs/saved', label: 'Saved Jobs', icon: Bookmark },
+  { href: '/resume', label: 'Resume', icon: FileText },
+  { href: '/pricing', label: 'Upgrade to Pro', icon: Crown },
 ];
 
 const bottomItems: NavItem[] = [
@@ -46,9 +49,9 @@ function NavLink({ item, collapsed, pathname, onClick }: {
   const allItems = [...navItems, ...bottomItems];
   const isActive = pathname === item.href || (
     pathname.startsWith(item.href + '/') &&
-    !allItems.some(other => 
-      other.href !== item.href && 
-      other.href.startsWith(item.href + '/') && 
+    !allItems.some(other =>
+      other.href !== item.href &&
+      other.href.startsWith(item.href + '/') &&
       (pathname === other.href || pathname.startsWith(other.href + '/'))
     )
   );
@@ -159,7 +162,7 @@ export default function Sidebar() {
           setIsPro(statusPro);
           sessionStorage.setItem('gohyred_is_pro', String(statusPro));
         }
-      }).catch(() => {});
+      }).catch(() => { });
     };
 
     loadUserAndPlan();
@@ -213,7 +216,7 @@ export default function Sidebar() {
         ))}
       </div>
 
-{/* Upgrade Pro is surfaced compactly in the sidebar nav (Upgrade to Pro) */}
+      {/* Upgrade Pro is surfaced compactly in the sidebar nav (Upgrade to Pro) */}
 
 
       {/* ── ANONYMOUS ACCOUNT CTA ─────────────────────────────────────────── */}
@@ -323,68 +326,25 @@ export default function Sidebar() {
   );
 
   return (
-    <>
-      {/* Desktop Sidebar */}
-      <motion.aside
-        initial={false}
-        animate={{ width: collapsed ? 68 : 236 }}
-        transition={{ duration: 0.25, ease: [0.4, 0, 0.2, 1] }}
-        className="relative hidden lg:flex flex-col h-screen sticky top-0 bg-sidebar border-r border-sidebar-border overflow-hidden flex-shrink-0"
+    <motion.aside
+      initial={false}
+      animate={{ width: collapsed ? 68 : 236 }}
+      transition={{ duration: 0.25, ease: [0.4, 0, 0.2, 1] }}
+      className="relative hidden lg:flex flex-col h-screen sticky top-0 bg-sidebar border-r border-sidebar-border overflow-hidden flex-shrink-0"
+    >
+      {sidebarContent}
+      <button
+        onClick={() => {
+          const next = !collapsed;
+          setCollapsed(next);
+          if (!isStartupRadar) {
+            localStorage.setItem('sidebar_collapsed', String(next));
+          }
+        }}
+        className="absolute -right-3 top-[72px] w-6 h-6 rounded-full bg-background border border-border shadow-md flex items-center justify-center hover:bg-accent hover:border-primary/30 transition-all z-20 touch-auto"
       >
-        {sidebarContent}
-        <button
-          onClick={() => {
-            const next = !collapsed;
-            setCollapsed(next);
-            if (!isStartupRadar) {
-              localStorage.setItem('sidebar_collapsed', String(next));
-            }
-          }}
-          className="absolute -right-3 top-[72px] w-6 h-6 rounded-full bg-background border border-border shadow-md flex items-center justify-center hover:bg-accent hover:border-primary/30 transition-all z-20 touch-auto"
-        >
-          {collapsed ? <ChevronRight className="w-3 h-3" /> : <ChevronLeft className="w-3 h-3" />}
-        </button>
-      </motion.aside>
-
-      {/* Mobile Bottom Nav */}
-      <nav className="fixed bottom-0 left-0 right-0 z-40 lg:hidden bg-background/90 backdrop-blur-xl border-t border-border/70 flex items-center justify-around px-1 py-1.5 shadow-2xl">
-        {navItems.slice(0, 5).map((item) => {
-          const Icon = item.icon;
-          const isActive = pathname === item.href || (item.href !== '/jobs' && pathname.startsWith(item.href + '/'));
-          const labels: Record<string, string> = {
-            'Dashboard': 'Home',
-            'Find Jobs': 'Jobs',
-            'Saved Jobs': 'Saved',
-            'Resume': 'Resume',
-          };
-
-          return (
-            <Link
-              key={item.href}
-              href={item.href}
-              className={cn(
-                'flex flex-col items-center justify-center gap-0.5 py-1 px-3 rounded-xl min-w-[52px] relative transition-all duration-200',
-                isActive ? 'text-primary' : 'text-muted-foreground hover:text-foreground'
-              )}
-            >
-              {isActive && (
-                <motion.div
-                  layoutId="mobile-active"
-                  className="absolute inset-0 rounded-xl bg-primary/10"
-                  transition={{ type: 'spring', stiffness: 400, damping: 30 }}
-                />
-              )}
-              <Icon className="w-5 h-5 flex-shrink-0 relative z-10" />
-              <span className="text-[9px] font-semibold leading-none mt-0.5 relative z-10">
-                {labels[item.label] || item.label}
-              </span>
-              {item.badge !== undefined && item.badge > 0 && (
-                <span className="absolute top-0.5 right-1.5 w-2 h-2 rounded-full bg-primary" />
-              )}
-            </Link>
-          );
-        })}
-      </nav>
-    </>
+        {collapsed ? <ChevronRight className="w-3 h-3" /> : <ChevronLeft className="w-3 h-3" />}
+      </button>
+    </motion.aside>
   );
 }

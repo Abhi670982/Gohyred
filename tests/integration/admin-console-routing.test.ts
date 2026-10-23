@@ -139,13 +139,22 @@ async function run() {
   const setupApi = readSrc("app/api/admin/mfa/setup/route.ts");
   assert(/export\s+async\s+function\s+POST\s*\(/.test(setupApi), "MFA setup route must export POST");
   const authIdx = setupApi.indexOf("await verifyAdmin()");
-  const rateIdx = setupApi.indexOf("checkRateLimit(req");
+  // Phase 31 replaced the per-instance `checkRateLimit(req, …)` with the
+  // distributed, Redis-backed limiter, so assert the new call shape AND that it
+  // is still applied before enrollment begins.
+  const rateIdx = Math.max(
+    setupApi.indexOf("consumeRateLimit({"),
+    setupApi.indexOf("enforceIpRateLimit({"),
+  );
+  const rateLimitDenied = setupApi.indexOf("rateLimitResponse(");
   const enrollIdx2 = setupApi.indexOf("await beginAdminMfaEnrollment(");
   assert(authIdx !== -1, "MFA setup must verify admin authorization");
   assert(enrollIdx2 !== -1 && enrollIdx2 > authIdx, "MFA setup must authorize BEFORE any enrollment begins");
   assert(rateIdx !== -1, "MFA setup must remain rate-limited");
+  assert(rateLimitDenied !== -1, "MFA setup must return 429 when its budget is exhausted");
+  assert(rateIdx < enrollIdx2, "MFA setup must consume its rate-limit budget BEFORE enrollment begins");
   assert(setupApi.includes("status: 403"), "MFA setup must reject non-admins with 403");
-  console.log("✓ POST handler exists; verifyAdmin() runs before enrollment; non-admins get 403\n");
+  console.log("✓ POST handler exists; verifyAdmin() + rate limit run before enrollment; non-admins get 403\n");
 
   // ── 9. Cross-admin MFA session binding stays intact ──────────────────────
   console.log("[9] MFA session/identity binding checks remain in place...");

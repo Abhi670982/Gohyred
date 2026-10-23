@@ -12,6 +12,14 @@ import { Label } from '@/components/ui/label';
 import { Checkbox } from '@/components/ui/checkbox';
 import { mapSignInError } from '@/lib/auth-errors';
 import { validateEmailInput, validatePasswordInput } from '@/lib/auth-validation';
+import TurnstileChallenge from '@/components/security/turnstile-challenge';
+import {
+  getAuthSecurityConfig,
+  requestSignInPermit,
+  reportSignInFailure,
+  requestEmailDispatchPermit,
+  reportAuthEvent,
+} from '@/lib/security/client-gates';
 import { GohyredLogo } from '@/components/ui/gohyred-logo';
 import { AuthIllustration } from '@/components/auth-illustration';
 
@@ -58,9 +66,20 @@ export default function CustomSignInPage() {
   const [emailError, setEmailError] = useState('');
   const [passwordError, setPasswordError] = useState('');
 
-  // Lockout / Brute force state
-  const [isLockedOut, setIsLockedOut] = useState(false);
-  const [lockoutRemaining, setLockoutRemaining] = useState(0);
+  // Brute-force throttling state.
+  //
+  // SECURITY: this used to be a `localStorage` counter + lockout timer, which is
+  // not a control at all — clearing site data (or any other browser) produced a
+  // fresh budget, and the client decided whether to call Clerk. The budget is
+  // now owned by the server (`/api/security/auth-throttle`, Redis-backed, keyed
+  // on the TRUSTED client IP and the canonical email). This component only asks,
+  // then obeys.
+  const [isThrottled, setIsThrottled] = useState(false);
+  const [throttleRetryAfter, setThrottleRetryAfter] = useState(0);
+  const [captchaRequired, setCaptchaRequired] = useState(false);
+  const [captchaToken, setCaptchaToken] = useState('');
+  const [captchaSiteKey, setCaptchaSiteKey] = useState<string | null>(null);
+  const isLockedOut = isThrottled;
 
   // Verification step state (for needs_client_trust / needs_second_factor)
   const [verificationStep, setVerificationStep] = useState(false);
@@ -75,85 +94,85 @@ export default function CustomSignInPage() {
   const reqSpecial = /[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?]/.test(password);
   const isPasswordValid = reqMinLen && reqUpper && reqLower && reqNum && reqSpecial;
 
-  // Load initial Remember Me preference and check existing Lockout on mount
+  // Load the Remember Me preference and the server-side challenge configuration.
+  //
+  // NOTE: no lockout is restored from local storage any more. A throttle that
+  // the client can erase is not a throttle, so the only state kept here is a
+  // cosmetic preference.
   useEffect(() => {
     const savedRemember = localStorage.getItem('jf_remember_me');
     if (savedRemember === 'true') {
       setRememberMe(true);
     }
-
-    const checkLockout = () => {
-      const untilStr = localStorage.getItem('jf_lockout_until');
-      if (untilStr) {
-        const until = parseInt(untilStr, 10);
-        const now = Date.now();
-        if (until > now) {
-          const diff = Math.ceil((until - now) / 1000);
-          setIsLockedOut(true);
-          setLockoutRemaining(diff);
-        } else {
-          setIsLockedOut(false);
-          setLockoutRemaining(0);
-          localStorage.removeItem('jf_lockout_until');
-          localStorage.removeItem('jf_failed_login_attempts');
-        }
-      }
-    };
-
-    checkLockout();
+    void getAuthSecurityConfig().then((config) => {
+      if (!config) return;
+      setCaptchaSiteKey(config.siteKey ?? null);
+      setCaptchaRequired(config.requiresCaptcha.login);
+    });
   }, []);
 
-  // Timer interval for Lockout countdown
+  // Server-driven throttle countdown (display only — enforcement is server-side).
   useEffect(() => {
-    if (!isLockedOut) return;
-
+    if (!isThrottled || throttleRetryAfter <= 0) return;
     const interval = setInterval(() => {
-      const untilStr = localStorage.getItem('jf_lockout_until');
-      if (!untilStr) {
-        setIsLockedOut(false);
-        setLockoutRemaining(0);
-        return;
-      }
-      const until = parseInt(untilStr, 10);
-      const now = Date.now();
-      const remaining = Math.ceil((until - now) / 1000);
-
-      if (remaining <= 0) {
-        setIsLockedOut(false);
-        setLockoutRemaining(0);
-        localStorage.removeItem('jf_lockout_until');
-        localStorage.removeItem('jf_failed_login_attempts');
-        clearInterval(interval);
-      } else {
-        setLockoutRemaining(remaining);
-      }
+      setThrottleRetryAfter((prev) => {
+        if (prev <= 1) {
+          setIsThrottled(false);
+          return 0;
+        }
+        return prev - 1;
+      });
     }, 1000);
-
     return () => clearInterval(interval);
-  }, [isLockedOut]);
+  }, [isThrottled, throttleRetryAfter]);
 
-  // Handle failed login attempt tracking
-  const handleFailedAttempt = () => {
-    const current = parseInt(localStorage.getItem('jf_failed_login_attempts') || '0', 10) + 1;
-    localStorage.setItem('jf_failed_login_attempts', String(current));
+  /**
+   * Consult the server before the credential ever leaves the browser. Returns
+   * true when Clerk may be called.
+   */
+  const ensureSignInPermit = async (targetEmail: string, token?: string): Promise<boolean> => {
+    const verdict = await requestSignInPermit(targetEmail, token);
 
-    if (current >= 8) {
-      const lockoutUntil = Date.now() + 180000; // 3 minutes (180 seconds) lockout
-      localStorage.setItem('jf_lockout_until', String(lockoutUntil));
-      setIsLockedOut(true);
-      setLockoutRemaining(180);
+    if (verdict.unreachable) {
+      setError('Unable to verify your request right now. Please try again in a moment.');
+      return false;
     }
+    if (verdict.requiresCaptcha && !token) {
+      setCaptchaRequired(true);
+      setError('Please complete the security verification to continue.');
+      return false;
+    }
+    if (!verdict.allowed) {
+      setIsThrottled(true);
+      setThrottleRetryAfter(verdict.retryAfter ?? 60);
+      setError('Too many sign-in attempts. Please wait a moment and try again.');
+      return false;
+    }
+    setIsThrottled(false);
+    setThrottleRetryAfter(0);
+    setCaptchaRequired(false);
+    // Turnstile tokens are single-use; the server burns them, so the browser
+    // must not hold a spent one for a later attempt.
+    setCaptchaToken('');
+    return true;
   };
 
-  // Clear failed attempt tracking on success
-  const handleSuccessfulAuth = () => {
-    localStorage.removeItem('jf_failed_login_attempts');
-    localStorage.removeItem('jf_lockout_until');
+  // Handle a failed sign-in: report it so the server trail and risk counters
+  // observe the failure. The lockout itself is the server's decision.
+  const handleFailedAttempt = (targetEmail?: string) => {
+    const target = (targetEmail ?? email).trim();
+    if (target) void reportSignInFailure(target);
+  };
+
+  // Clear per-session state on success.
+  const handleSuccessfulAuth = async () => {
     if (rememberMe) {
       localStorage.setItem('jf_remember_me', 'true');
     } else {
       localStorage.removeItem('jf_remember_me');
     }
+    const target = email.trim();
+    if (target) void reportAuthEvent('LOGIN_SUCCESS', target);
   };
 
   // Redirect if already signed in
@@ -166,7 +185,7 @@ export default function CustomSignInPage() {
   // Helper to finalize sign-in and navigate
   const finalizeAndNavigate = async () => {
     if (!signIn) return;
-    handleSuccessfulAuth();
+    await handleSuccessfulAuth();
     sessionStorage.setItem('auth_action', 'login');
     sessionStorage.setItem('auth_method', 'email');
     await signIn.finalize({
@@ -233,7 +252,6 @@ export default function CustomSignInPage() {
     handleFailedAttempt();
     setLoading(false);
   };
-
   const handleGoogleSignIn = async () => {
     if (!signIn || isLockedOut) return;
     setLoading(true);
@@ -300,6 +318,14 @@ export default function CustomSignInPage() {
     setLoading(true);
 
     try {
+      // Server-side budget check BEFORE the credential is submitted. A source
+      // or account that has exhausted its budget never reaches Clerk.
+      const permitted = await ensureSignInPermit(email.trim(), captchaToken || undefined);
+      if (!permitted) {
+        setLoading(false);
+        return;
+      }
+
       const { error: signInErr } = await signIn.password({
         identifier: email.trim(),
         password: password,
@@ -307,7 +333,7 @@ export default function CustomSignInPage() {
 
       if (signInErr) {
         setError(mapSignInError(signInErr));
-        handleFailedAttempt();
+        handleFailedAttempt(email.trim());
         setLoading(false);
         return;
       }
@@ -316,7 +342,7 @@ export default function CustomSignInPage() {
     } catch (err: any) {
       console.error('Email sign-in error:', err);
       setError(mapSignInError(err));
-      handleFailedAttempt();
+      handleFailedAttempt(email.trim());
       setLoading(false);
     }
   };
@@ -327,6 +353,19 @@ export default function CustomSignInPage() {
 
     setLoading(true);
     setError('');
+
+    // Bound verification-code guessing server-side (the browser holds no
+    // counter of its own any more).
+    const codePermit = await requestEmailDispatchPermit('code_attempt', email.trim());
+    if (!codePermit.allowed) {
+      setError(
+        codePermit.retryAfter
+          ? `Too many verification attempts. Please wait ${codePermit.retryAfter}s and try again.`
+          : codePermit.message
+      );
+      setLoading(false);
+      return;
+    }
 
     try {
       let verifyResult;
@@ -365,6 +404,19 @@ export default function CustomSignInPage() {
   const handleResendCode = async () => {
     if (!signIn) return;
     setError('');
+
+    // Server-side resend budget: a client cooldown is trivially bypassed, so
+    // the recipient/IP budget is enforced here instead.
+    const permit = await requestEmailDispatchPermit('signin_code', email.trim());
+    if (!permit.allowed) {
+      setError(
+        permit.retryAfter
+          ? `A code was already sent. Please wait ${permit.retryAfter}s before requesting another.`
+          : permit.message
+      );
+      return;
+    }
+
     try {
       if (verificationMethod === 'phone') {
         if (signIn.status === 'needs_first_factor') {
@@ -498,24 +550,26 @@ export default function CustomSignInPage() {
                 <p className="text-xs xl:text-sm text-muted-foreground">Sign in to your account to continue</p>
               </div>
 
-              {/* ── BRUTE FORCE LOCKOUT NOTIFICATION CARD ── */}
-              {isLockedOut ? (
+              {/* ── SERVER-SIDE THROTTLE NOTIFICATION ── */}
+              {isThrottled ? (
                 <div className="p-3.5 mb-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-foreground space-y-2 animate-fade-in">
                   <div className="flex items-center gap-2 text-amber-600 dark:text-amber-400 font-bold text-xs xl:text-sm">
                     <ShieldAlert className="w-4.5 h-4.5 flex-shrink-0" />
                     <h2>Too Many Login Attempts</h2>
                   </div>
                   <p className="text-[11px] xl:text-xs text-muted-foreground leading-relaxed">
-                    We noticed several unsuccessful sign-in attempts. For your account&apos;s security, login has been temporarily paused for 3 minutes. Please verify your credentials and try again shortly.
+                    We noticed several unsuccessful sign-in attempts. For your account&apos;s security, further attempts are temporarily paused. Please verify your credentials and try again shortly.
                   </p>
                   <div className="flex items-center justify-between pt-1.5 border-t border-amber-500/20 text-[11px] xl:text-xs">
                     <span className="flex items-center gap-1 text-amber-600 dark:text-amber-400 font-semibold">
                       <Clock className="w-3.5 h-3.5 animate-spin" />
-                      Login Temporarily Paused
+                      Sign-in Temporarily Paused
                     </span>
-                    <span className="font-mono font-bold text-amber-600 dark:text-amber-400 bg-amber-500/15 px-2 py-0.5 rounded-full">
-                      {lockoutRemaining}s remaining
-                    </span>
+                    {throttleRetryAfter > 0 && (
+                      <span className="font-mono font-bold text-amber-600 dark:text-amber-400 bg-amber-500/15 px-2 py-0.5 rounded-full">
+                        {throttleRetryAfter}s remaining
+                      </span>
+                    )}
                   </div>
                 </div>
               ) : error ? (
@@ -656,10 +710,20 @@ export default function CustomSignInPage() {
                   </Link>
                 </div>
 
+                {/* ── SERVER-VERIFIED HUMAN CHALLENGE ── */}
+                {captchaRequired && (
+                  <TurnstileChallenge
+                    siteKey={captchaSiteKey}
+                    action="login"
+                    onToken={setCaptchaToken}
+                    onError={setError}
+                  />
+                )}
+
                 <Button
                   type="submit"
                   className="w-full h-9.5 xl:h-10 rounded-xl gradient-brand text-white border-0 font-semibold text-xs xl:text-sm hover:opacity-90 shadow-md hover:shadow-lg transition-all mt-1"
-                  disabled={loading || fetchStatus === 'fetching' || !signIn || isLockedOut}
+                  disabled={loading || fetchStatus === 'fetching' || !signIn || isLockedOut || (captchaRequired && !captchaToken)}
                 >
                   {loading ? (
                     <div className="w-4 h-4 rounded-full border-2 border-white border-t-transparent animate-spin" />

@@ -3,6 +3,7 @@ import { getResendClient, RESEND_FROM_EMAIL } from "./resend-client";
 import {
   buildWelcomeEmail,
   buildJobAlertEmail,
+  buildEmailAddressChangedEmail,
   JobAlertItem,
 } from "./email-templates";
 
@@ -164,8 +165,34 @@ export async function sendWelcomeEmail(
   }
 }
 
-// ─── Send Job Alert Email ─────────────────────────────────────────────────────
+// ─── Email Address Changed (security notification to the OLD address) ─────────
 
+/**
+ * Sent after a verified email change commits. The recipient is the PREVIOUS
+ * address, which is the whole point: the person who owned the account learns
+ * about the change even if the new address belongs to an attacker.
+ *
+ * Best-effort: a notification failure must not fail the change itself (the
+ * caller logs the error), but the outcome is recorded in the email log.
+ */
+export async function notifyEmailAddressChanged(params: {
+  to: string;
+  newEmail: string;
+  fullName: string;
+}): Promise<boolean> {
+  const { subject, html } = buildEmailAddressChangedEmail({
+    fullName: params.fullName,
+    newEmail: params.newEmail,
+    timestamp: new Date().toISOString().replace("T", " ").slice(0, 19),
+  });
+  const result = await sendEmail(params.to, subject, html);
+  if (!result.success) {
+    console.warn("[Email] Failed to send email-change notification:", result.error);
+  }
+  return result.success;
+}
+
+// ─── Send Job Alert Email ─────────────────────────────────────────────────────
 export async function sendJobAlertEmail(
   userId: string,
   userName: string,

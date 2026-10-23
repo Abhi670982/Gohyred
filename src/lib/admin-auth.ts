@@ -5,22 +5,42 @@
  *
  * Security layers:
  *  Layer 1 — Clerk authentication  (handled by Clerk session cookies)
- *  Layer 2 — Admin role + email allowlist  (verifyAdmin — unchanged)
- *  Layer 3 — MFA elevation session  (requireAdminWithMfa — NEW)
- *  Layer 4 — Step-up for sensitive actions  (requireAdminWithStepUp — NEW)
+ *  Layer 2 — Admin authorization  (verifyAdmin: DB role + email allowlist,
+ *            where allowlist matching REQUIRES a verified Clerk identity and a
+ *            verified mirror email)
+ *  Layer 3 — MFA elevation session  (requireAdminWithMfa)
+ *  Layer 4 — Step-up for sensitive actions  (requireAdminWithStepUp)
  *
  * Fail-closed:  every helper returns null / error response on ANY failure.
  * Never fail open.
+ *
+ * ── Hardened invariants (previously violated) ────────────────────────────────
+ *  I1. Authorization NEVER depends on a client-writable field. `User.email` is
+ *      a server-managed mirror written only by src/lib/security/identity.ts.
+ *  I2. An allowlist match only counts when the address is a VERIFIED Clerk
+ *      email for the CURRENT identity. An unverified address attached to an
+ *      account can never confer admin.
+ *  I3. Authentication NEVER mutates authorization state for its own sake:
+ *      `status` is never flipped from `suspended`, and role elevation only
+ *      happens for an identity that already satisfies I2 (audited).
+ *  I4. Every provisioning / elevation / suspension is a security event.
  */
 
 import { auth, currentUser } from "@clerk/nextjs/server";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "./prisma";
+import { canonicalEmailOrNull } from "./security/email";
+import {
+  recordSecurityEvent,
+  SecurityEventType,
+} from "./security/security-events";
+import { ensureProfileForUser } from "./security/identity";
 import {
   verifyAdminMfaSession,
   verifyAdminMfaSessionFromCookies,
   isWithinStepUpWindow,
 } from "./admin-mfa";
+import { invalidateAuthzCache, resolveAuthUser } from "./auth-sync";
 
 // ── Admin email allowlist ──────────────────────────────────────────────────
 // Hardcoded list is the immutable backstop.
@@ -35,16 +55,28 @@ export const ALLOWED_ADMIN_EMAILS = [
   "abhi@gmail.com",
 ];
 
+/** Canonical, lowercased hardcoded backstop. */
+const HARDCODED_ADMIN_EMAILS_Canonical: ReadonlySet<string> = new Set(
+  ALLOWED_ADMIN_EMAILS.map((e) => canonicalEmailOrNull(e)).filter((e): e is string => !!e),
+);
+
 // ── Layer 2: existing verifyAdmin ──────────────────────────────────────────
 
 /**
- * Layer 2 check — confirms the Clerk session maps to an admin user with a
- * valid email in the allowlist. Does NOT check MFA elevation.
+ * Layer 2 check — confirms the Clerk session maps to an admin user.
  *
- * Used by:
- *  - /admin-console/layout.tsx (combined with MFA check)
- *  - /api/admin/* routes
- *  - requireAdminWithMfa() below
+ * Authorization sources, in order:
+ *   1. `users.role === "admin"` in Postgres (server-controlled; assigned only
+ *      by an explicit admin action, or by the verified-allowlist reconciliation
+ *      below which requires a VERIFIED Clerk email).
+ *   2. The verified-allowlist reconciliation: a brand-new identity whose
+ *      VERIFIED primary email is allowlisted is provisioned once (audited).
+ *      An EXISTING non-admin row is never silently elevated on email match
+ *      alone; it is elevated only because the match is proven by a verified
+ *      identity claim, and the elevation is audited. A row whose `status` is
+ *      `suspended` is never reactivated here.
+ *
+ * Does NOT check MFA elevation (Layer 3).
  *
  * Returns the admin user object or null.
  */
@@ -59,101 +91,108 @@ export async function verifyAdmin() {
   try {
     const globalSettings = await prisma.settings.findUnique({
       where: { settingsId: "global" },
+      select: { allowedAdminEmails: true },
     });
     dbEmails = (globalSettings?.allowedAdminEmails as string[]) || [];
   } catch (err) {
     console.warn("[verifyAdmin] Failed to load global settings:", err);
   }
 
-  const hardcodedEmails = ALLOWED_ADMIN_EMAILS.map((e) => e.trim().toLowerCase());
-  const normalizedDbEmails = dbEmails.map((e) => e.trim().toLowerCase());
-  const allAllowedEmails = new Set([...hardcodedEmails, ...normalizedDbEmails]);
+  const normalizedDbEmails = dbEmails
+    .map((e) => canonicalEmailOrNull(e))
+    .filter((e): e is string => !!e);
+  const allAllowedEmails: ReadonlySet<string> = new Set([
+    ...HARDCODED_ADMIN_EMAILS_Canonical,
+    ...normalizedDbEmails,
+  ]);
 
-  // 1. Find user in PostgreSQL by clerkId
-  let user = await prisma.user.findUnique({
-    where: { clerkId: userId },
-  });
+  // 1. Resolve user through centralized auth-sync pipeline (respects safe dev reconciliation)
+  let user: {
+    id: string;
+    clerkId: string | null;
+    email: string;
+    emailNormalized: string | null;
+    fullName: string;
+    profileImage: string | null;
+    role: string;
+    status: string;
+  } | null = null;
 
-  // 2. If user is not found by clerkId, attempt fallback by checking authenticated Clerk user's email
-  if (!user) {
-    try {
-      const clerkUser = await currentUser();
-      if (clerkUser && clerkUser.emailAddresses?.length) {
-        const userEmails = clerkUser.emailAddresses.map((e: { emailAddress: string }) => e.emailAddress.trim().toLowerCase());
-        const matchingAdminEmail = userEmails.find((email: string) => allAllowedEmails.has(email));
-
-        if (matchingAdminEmail) {
-          // Check if user already exists in DB by email
-          const existingUser = await prisma.user.findFirst({
-            where: { email: { equals: matchingAdminEmail, mode: "insensitive" } },
-          });
-
-          if (existingUser) {
-            user = await prisma.user.update({
-              where: { id: existingUser.id },
-              data: {
-                clerkId: userId,
-                role: "admin",
-                status: existingUser.status === "suspended" ? "active" : existingUser.status,
-                profileImage: existingUser.profileImage || clerkUser.imageUrl || "",
-                fullName: existingUser.fullName || `${clerkUser.firstName || ""} ${clerkUser.lastName || ""}`.trim() || "Admin",
-              },
-            });
-          } else {
-            const crypto = await import("crypto");
-            const generatedId = crypto.randomBytes(12).toString("hex");
-            user = await prisma.user.create({
-              data: {
-                id: generatedId,
-                clerkId: userId,
-                email: matchingAdminEmail,
-                fullName: `${clerkUser.firstName || ""} ${clerkUser.lastName || ""}`.trim() || "Admin",
-                profileImage: clerkUser.imageUrl || "",
-                role: "admin",
-                status: "active",
-              },
-            });
-
-            await prisma.profile.create({
-              data: {
-                user: { connect: { id: user.id } },
-                resumeText: "",
-                resumeSkillMode: "merge",
-                resumeCategory: "",
-                resumeSummary: "",
-              },
-            });
-          }
-        }
-      }
-    } catch (clerkErr) {
-      console.warn("[verifyAdmin] Failed to lookup Clerk user during admin verification:", clerkErr);
+  try {
+    const authResult = await resolveAuthUser();
+    if (authResult.success) {
+      user = authResult.user;
     }
+  } catch (err) {
+    console.warn("[verifyAdmin] resolveAuthUser failed:", err);
   }
 
-  // 3. User must exist and have an email
-  if (!user || !user.email) {
-    return null;
-  }
-
-  const userEmailLower = user.email.trim().toLowerCase();
-  const isAllowlisted = allAllowedEmails.has(userEmailLower);
-
-  // User must either have email in allowlist OR have role === "admin" in DB
-  if (!isAllowlisted && user.role?.toLowerCase() !== "admin") {
-    return null;
-  }
-
-  // Auto-sync: if email is in allowlist but DB role was "jobseeker", elevate to "admin"
-  if (isAllowlisted && user.role?.toLowerCase() !== "admin") {
-    user = await prisma.user.update({
-      where: { id: user.id },
-      data: { role: "admin" },
+  // Fallback to direct lookup by clerkId or provisioning for brand-new allowlisted identities
+  if (!user) {
+    user = await prisma.user.findUnique({
+      where: { clerkId: userId },
+      select: {
+        id: true,
+        clerkId: true,
+        email: true,
+        emailNormalized: true,
+        fullName: true,
+        profileImage: true,
+        role: true,
+        status: true,
+      },
     });
   }
 
-  // Suspended admin accounts are blocked
-  if (user.status === "suspended") {
+  // 2. Provisioning fallback. Only a VERIFIED Clerk email may participate.
+  if (!user) {
+    user = await provisionAdminFromVerifiedIdentity(
+      userId,
+      allAllowedEmails,
+    );
+  }
+  if (!user) {
+    return null;
+  }
+
+  const isRoleAdmin = (user.role || "").toLowerCase() === "admin";
+  const userEmail = canonicalEmailOrNull(user.emailNormalized || user.email);
+
+  if (!isRoleAdmin) {
+    // Elevation is permitted ONLY when the allowlist match is proven by the
+    // identity provider for THIS session. A mirror row that merely contains an
+    // allowlisted string (e.g. written by an older, weaker code path) is not
+    // sufficient.
+    const verified = userEmail ? await hasVerifiedClerkEmail(userId, userEmail) : false;
+    if (!userEmail || !allAllowedEmails.has(userEmail) || !verified) {
+      return null;
+    }
+    await recordSecurityEvent({
+      type: SecurityEventType.ADMIN_ROLE_GRANTED,
+      outcome: "success",
+      userId: user.id,
+      clerkUserId: userId,
+      identifier: userEmail,
+      metadata: { reason: "verified_allowlist_reconciliation" },
+    });
+    user = await prisma.user.update({
+      where: { id: user.id },
+      data: { role: "admin" },
+      select: {
+        id: true,
+        clerkId: true,
+        email: true,
+        emailNormalized: true,
+        fullName: true,
+        profileImage: true,
+        role: true,
+        status: true,
+      },
+    });
+  }
+
+  // Suspended accounts are blocked and NEVER reactivated by this function.
+  if (user.status !== "active") {
     return null;
   }
 
@@ -166,6 +205,126 @@ export async function verifyAdmin() {
     role: user.role,
     status: user.status,
   };
+}
+
+/**
+ * True when `email` is a VERIFIED address on the given Clerk user.
+ * This is the trust anchor that makes allowlist matching safe.
+ */
+async function hasVerifiedClerkEmail(clerkUserId: string, email: string): Promise<boolean> {
+  try {
+    const clerkUser = await currentUser();
+    if (!clerkUser || clerkUser.id !== clerkUserId) return false;
+    return (clerkUser.emailAddresses || []).some(
+      (e) =>
+        e.verification?.status === "verified" && canonicalEmailOrNull(e.emailAddress) === email,
+    );
+  } catch {
+    // Fail closed: an unreadable identity claim cannot authorize anything.
+    return false;
+  }
+}
+
+/**
+ * One-time provisioning of an admin account for a brand-new identity whose
+ * VERIFIED primary email is allowlisted. Audited. Never touches an existing
+ * non-admin row, and never reactivates a suspended row.
+ */
+async function provisionAdminFromVerifiedIdentity(
+  clerkUserId: string,
+  allAllowedEmails: ReadonlySet<string>,
+) {
+  try {
+    const clerkUser = await currentUser();
+    if (!clerkUser || clerkUser.id !== clerkUserId) return null;
+
+    const verifiedEmails = (clerkUser.emailAddresses || [])
+      .filter((e) => e.verification?.status === "verified")
+      .map((e) => canonicalEmailOrNull(e.emailAddress))
+      .filter((e): e is string => !!e);
+
+    const matchingAdminEmail = verifiedEmails.find((e) => allAllowedEmails.has(e));
+    if (!matchingAdminEmail) return null;
+
+    const existing = await prisma.user.findFirst({
+      where: { emailNormalized: matchingAdminEmail },
+      select: { id: true, role: true, status: true, fullName: true, profileImage: true, clerkId: true },
+    });
+
+    if (existing) {
+      if (existing.clerkId && existing.clerkId !== clerkUserId) {
+        // The address already belongs to a different identity — refuse rather
+        // than re-point a privileged row.
+        await recordSecurityEvent({
+          type: SecurityEventType.SUSPICIOUS_ACTIVITY,
+          outcome: "denied",
+          clerkUserId,
+          identifier: matchingAdminEmail,
+          metadata: { reason: "admin_email_owned_by_other_identity" },
+        });
+        return null;
+      }
+      if (existing.status !== "active") return null; // never revive a suspended row
+      return existing.clerkId
+        ? null
+        : await prisma.user.update({
+            where: { id: existing.id },
+            data: { clerkId: clerkUserId, email: matchingAdminEmail, emailNormalized: matchingAdminEmail },
+            select: {
+              id: true,
+              clerkId: true,
+              email: true,
+              emailNormalized: true,
+              fullName: true,
+              profileImage: true,
+              role: true,
+              status: true,
+            },
+          });
+    }
+
+    const crypto = await import("crypto");
+    const generatedId = crypto.randomBytes(12).toString("hex");
+    const created = await prisma.user.create({
+      data: {
+        id: generatedId,
+        clerkId: clerkUserId,
+        email: matchingAdminEmail,
+        emailNormalized: matchingAdminEmail,
+        emailVerifiedAt: new Date(),
+        fullName: `${clerkUser.firstName || ""} ${clerkUser.lastName || ""}`.trim() || "Admin",
+        profileImage: clerkUser.imageUrl || "",
+        role: "admin",
+        status: "active",
+      },
+      select: {
+        id: true,
+        clerkId: true,
+        email: true,
+        emailNormalized: true,
+        fullName: true,
+        profileImage: true,
+        role: true,
+        status: true,
+      },
+    });
+    await ensureProfileForUser(created.id);
+    await recordSecurityEvent({
+      type: SecurityEventType.ADMIN_PROVISIONED,
+      outcome: "success",
+      userId: created.id,
+      clerkUserId,
+      identifier: matchingAdminEmail,
+      metadata: { reason: "verified_allowlist_provisioning" },
+    });
+    return created;
+  } catch (clerkErr) {
+    console.warn(
+      "[verifyAdmin] Failed to lookup Clerk user during admin verification:",
+      (clerkErr as Error)?.message || clerkErr,
+    );
+    return null;
+  }
 }
 
 // ── Layer 3: MFA elevation check (Route Handlers) ─────────────────────────
@@ -213,10 +372,21 @@ export async function requireAdminWithMfa(
   // Staged rollout switch (fail-closed): when explicitly "false", admins who
   // have not enrolled yet pass through, but ANY admin with a confirmed MFA
   // credential must present a valid elevation session.  Never fail open for
-  // enrolled admins.
+  // enrolled admins, and never for a suspended account (Layer 2 already
+  // rejected those). Every bypass is recorded as a security event so the
+  // rollout state is visible in the audit trail rather than implicit.
   if (process.env.ADMIN_MFA_ENFORCEMENT === "false") {
     const { getAdminMfaEnrollmentState } = await import("./admin-mfa");
     if ((await getAdminMfaEnrollmentState(admin.id)) === "none") {
+      await recordSecurityEvent({
+        type: SecurityEventType.ADMIN_STEP_UP,
+        outcome: "info",
+        userId: admin.id,
+        clerkUserId: admin.clerkId,
+        metadata: { mfa: "bypassed_enforcement_disabled", enrollment: "none" },
+        dedupeKey: `mfa-bypass:${admin.id}`,
+        dedupeWindowMs: 5 * 60 * 1000,
+      });
       return { admin, mfaSession: null, errorResponse: null };
     }
   }
@@ -322,6 +492,15 @@ export async function getAdminMfaGateStatus(): Promise<AdminMfaGateStatus> {
     // Staged rollout switch (fail-closed): only when explicitly "false" may
     // unenrolled admins skip MFA; enrolled/pending admins always gate.
     if (process.env.ADMIN_MFA_ENFORCEMENT === "false") {
+      await recordSecurityEvent({
+        type: SecurityEventType.ADMIN_STEP_UP,
+        outcome: "info",
+        userId: admin.id,
+        clerkUserId: admin.clerkId,
+        metadata: { mfa: "bypassed_enforcement_disabled", enrollment: "none", surface: "page" },
+        dedupeKey: `mfa-bypass-page:${admin.id}`,
+        dedupeWindowMs: 5 * 60 * 1000,
+      });
       return { gate: "granted", admin };
     }
     return { gate: "enroll", admin };
@@ -385,4 +564,179 @@ export async function requireAdminWithStepUp(
   }
 
   return { allowed: true, admin: base.admin, errorResponse: null };
+}
+
+// ── Explicit, audited administrative state transitions ───────────────────────
+//
+// Role grants/revocations and suspensions are the highest-impact state changes
+// in the product, so they live here (not in ad-hoc route handlers) and every
+// one of them writes a security event. `verifyAdmin()` never performs them
+// implicitly.
+
+export type AdminStateChangeResult =
+  | { ok: true; userId: string }
+  | { ok: false; error: string; status: number };
+
+/**
+ * Drop the cached authorization snapshot after a privilege change.
+ *
+ * Without this, a suspended or demoted account keeps whatever the cached
+ * snapshot says (role + status) for up to AUTHZ_CACHE_TTL_SECONDS, so a revoked
+ * admin could keep using admin APIs for minutes. When the target has no Clerk
+ * id we flush the whole cache — over-invalidating is the safe direction.
+ */
+async function invalidateTarget(target: { clerkId: string | null }): Promise<void> {
+  try {
+    await invalidateAuthzCache(target.clerkId ?? undefined);
+  } catch {
+    // Cache invalidation is best-effort; correctness is bounded by the TTL.
+  }
+}
+
+export async function grantAdminRole(params: {
+  targetUserId: string;
+  actorAdminId: string;
+  reason?: string;
+}): Promise<AdminStateChangeResult> {
+  const target = await prisma.user.findUnique({
+    where: { id: params.targetUserId },
+    select: { id: true, clerkId: true, emailNormalized: true, role: true, status: true },
+  });
+  if (!target) return { ok: false, error: "User not found", status: 404 };
+  if ((target.role || "").toLowerCase() === "admin") {
+    return { ok: true, userId: target.id };
+  }
+
+  await prisma.user.update({
+    where: { id: target.id },
+    data: { role: "admin" },
+    select: { id: true },
+  });
+  await recordSecurityEvent({
+    type: SecurityEventType.ADMIN_ROLE_GRANTED,
+    outcome: "success",
+    userId: target.id,
+    clerkUserId: target.clerkId,
+    identifier: target.emailNormalized,
+    metadata: { actorAdminId: params.actorAdminId, reason: params.reason ?? "admin_action" },
+  });
+  await invalidateTarget(target);
+  return { ok: true, userId: target.id };
+}
+
+export async function revokeAdminRole(params: {
+  targetUserId: string;
+  actorAdminId: string;
+  reason?: string;
+}): Promise<AdminStateChangeResult> {
+  const target = await prisma.user.findUnique({
+    where: { id: params.targetUserId },
+    select: { id: true, clerkId: true, emailNormalized: true, role: true },
+  });
+  if (!target) return { ok: false, error: "User not found", status: 404 };
+  if ((target.role || "").toLowerCase() !== "admin") {
+    return { ok: true, userId: target.id };
+  }
+
+  await prisma.user.update({
+    where: { id: target.id },
+    data: { role: "jobseeker" },
+    select: { id: true },
+  });
+  // Revoking privilege must also drop any live elevation sessions.
+  await prisma.adminMfaSession.updateMany({
+    where: { userId: target.id, revokedAt: null },
+    data: { revokedAt: new Date() },
+  });
+  await recordSecurityEvent({
+    type: SecurityEventType.ADMIN_ROLE_REVOKED,
+    outcome: "success",
+    userId: target.id,
+    clerkUserId: target.clerkId,
+    identifier: target.emailNormalized,
+    metadata: { actorAdminId: params.actorAdminId, reason: params.reason ?? "admin_action" },
+  });
+  await invalidateTarget(target);
+  return { ok: true, userId: target.id };
+}
+
+export async function suspendUser(params: {
+  targetUserId: string;
+  actorAdminId: string;
+  reason?: string;
+}): Promise<AdminStateChangeResult> {
+  const target = await prisma.user.findUnique({
+    where: { id: params.targetUserId },
+    select: { id: true, clerkId: true, emailNormalized: true, role: true, status: true },
+  });
+  if (!target) return { ok: false, error: "User not found", status: 404 };
+  if (target.status === "suspended") return { ok: true, userId: target.id };
+
+  const now = new Date();
+  await prisma.user.update({
+    where: { id: target.id },
+    data: { status: "suspended", suspendedAt: now, suspendedReason: params.reason ?? null },
+    select: { id: true },
+  });
+  await prisma.adminMfaSession.updateMany({
+    where: { userId: target.id, revokedAt: null },
+    data: { revokedAt: now },
+  });
+  await recordSecurityEvent({
+    type: SecurityEventType.ACCOUNT_SUSPENDED,
+    outcome: "success",
+    userId: target.id,
+    clerkUserId: target.clerkId,
+    identifier: target.emailNormalized,
+    metadata: { actorAdminId: params.actorAdminId, reason: params.reason ?? "admin_action" },
+  });
+  await invalidateTarget(target);
+  return { ok: true, userId: target.id };
+}
+
+export async function reinstateUser(params: {
+  targetUserId: string;
+  actorAdminId: string;
+  reason?: string;
+}): Promise<AdminStateChangeResult> {
+  const target = await prisma.user.findUnique({
+    where: { id: params.targetUserId },
+    select: { id: true, clerkId: true, emailNormalized: true, status: true },
+  });
+  if (!target) return { ok: false, error: "User not found", status: 404 };
+  if (target.status === "active") return { ok: true, userId: target.id };
+
+  await prisma.user.update({
+    where: { id: target.id },
+    data: { status: "active", suspendedAt: null, suspendedReason: null },
+    select: { id: true },
+  });
+  await recordSecurityEvent({
+    type: SecurityEventType.ACCOUNT_REINSTATED,
+    outcome: "success",
+    userId: target.id,
+    clerkUserId: target.clerkId,
+    identifier: target.emailNormalized,
+    metadata: { actorAdminId: params.actorAdminId, reason: params.reason ?? "admin_action" },
+  });
+  return { ok: true, userId: target.id };
+}
+
+/**
+ * Prune expired / revoked admin MFA elevation sessions and used recovery codes.
+ * Retention + cleanup so the table cannot grow without bound and stale
+ * elevations are physically removed.
+ */
+export async function pruneMfaArtifacts(olderThanDays = 30): Promise<{
+  sessions: number;
+  recoveryCodes: number;
+}> {
+  const cutoff = new Date(Date.now() - olderThanDays * 24 * 60 * 60 * 1000);
+  const sessions = await prisma.adminMfaSession.deleteMany({
+    where: { OR: [{ expiresAt: { lt: cutoff } }, { revokedAt: { lt: cutoff } }] },
+  });
+  const recoveryCodes = await prisma.adminMfaRecoveryCode.deleteMany({
+    where: { usedAt: { lt: cutoff } },
+  });
+  return { sessions: sessions.count, recoveryCodes: recoveryCodes.count };
 }

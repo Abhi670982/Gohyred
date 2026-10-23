@@ -86,6 +86,40 @@ export const BLOG_POSTS: BlogPost[] = [
     metaTitle: 'Delhi Startup Map | Explore Startups & Jobs',
     metaDescription: 'Explore the Delhi Startup Map with Gohyred Startup Radar. Discover startups across Delhi NCR and find startup jobs and internships in a new way.',
   },
+  {
+    id: 'top-5-best-job-portals-in-india-2026',
+    slug: 'top-5-best-job-portals-in-india-2026',
+    title: 'Top 5 Best Job Portals in India (2026): Find Your Dream Job Faster',
+    subtitle: 'Discover the top 5 best job portals in India for 2026. See why Gohyred ranks #1 and how to land your dream job faster.',
+    excerpt: 'Finding the right job today isn\'t about sending your resume everywhere. It\'s about applying on the right platform. We short-listed the top 5 job portals worth your attention.',
+    category: 'Career Strategy',
+    readTime: '6 min read',
+    date: 'October 5, 2026',
+    author: {
+      name: 'Gohyred Team',
+      role: 'Career Insights',
+      avatar: 'GT',
+    },
+    metaTitle: 'Top 5 Best Job Portals in India (2026) | Gohyred',
+    metaDescription: 'Looking for a job? Discover the top 5 best job portals in India for 2026. See why Gohyred ranks #1 and how to land your dream job faster.',
+  },
+  {
+    id: 'government-jobs-2026-complete-guide',
+    slug: 'government-jobs-2026-complete-guide',
+    title: 'Government Jobs 2026: How to Find, Apply and Get Selected (Complete Guide)',
+    subtitle: 'A complete guide to navigating government jobs in India — from types of jobs and eligibility to step-by-step applications and smart preparation strategies.',
+    excerpt: 'Everything you need to know about getting a government job in 2026. Discover the types of Sarkari Naukri, how to apply correctly, avoid common mistakes, and track latest notifications on Gohyred.',
+    category: 'Career Strategy',
+    readTime: '8 min read',
+    date: 'October 5, 2026',
+    author: {
+      name: 'Gohyred Team',
+      role: 'Career Insights',
+      avatar: 'GT',
+    },
+    metaTitle: 'Government Jobs 2026: Complete Guide to Apply & Get Selected | Gohyred',
+    metaDescription: 'Looking for a sarkari naukri? Learn types of government jobs, eligibility, how to apply step by step, preparation tips and latest notifications on Gohyred.',
+  },
 ];
 
 /**

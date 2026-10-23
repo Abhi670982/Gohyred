@@ -246,11 +246,20 @@ export async function runCompanyCareersCrawler(
   const execution = resolveCompanyCrawlExecution(keyword);
   console.log(`[Company Crawler] Mode: ${execution.mode}`);
 
-  // Reuse an admin pre-created run (RUNNING) or create a fresh one.
+  // Reuse an admin or orchestrator pre-created run (RUNNING) or create a fresh one.
   const run =
     options.crawlerRunId
       ? await prisma.crawlerRun.findUnique({ where: { id: options.crawlerRunId } })
       : null;
+
+  const isOrchestratedRun = Boolean(
+    run &&
+    run.status === "RUNNING" &&
+    (run.triggeredBy === "ORCHESTRATOR_SCHEDULED" ||
+     run.triggeredBy === "ORCHESTRATOR_MANUAL" ||
+     triggeredBy === "ORCHESTRATOR_SCHEDULED" ||
+     triggeredBy === "ORCHESTRATOR_MANUAL")
+  );
 
   const crawlerRun =
     run && run.status === "RUNNING"
@@ -273,11 +282,13 @@ export async function runCompanyCareersCrawler(
     console.log(
       `[Company Crawler] Lock held by "${lock.owner}" — skipping run ${runId} (single-crawl-at-a-time).`
     );
-    await finalizeRun(runId, "SKIPPED", 0, {
-      kickedOff: false,
-      error: `Another company careers crawl (${lock.owner}) is already in progress.`,
-      errorCount: 0,
-    });
+    if (!isOrchestratedRun) {
+      await finalizeRun(runId, "SKIPPED", 0, {
+        kickedOff: false,
+        error: `Another company careers crawl (${lock.owner}) is already in progress.`,
+        errorCount: 0,
+      });
+    }
     return buildResult(
       runId,
       "SKIPPED",
@@ -370,25 +381,27 @@ export async function runCompanyCareersCrawler(
       errorMessage = `${s.failed} of ${s.attempted} attempted ${s.isBoardMode ? "boards" : "companies"} failed to fetch.${s.partial > 0 ? ` ${s.partial} more returned incomplete boards.` : ""}`;
     }
 
-    await finalizeRun(
-      runId,
-      status,
-      Date.now() - startTime,
-      {
-        kickedOff: true,
-        jobsFetched: s.rawFetched || res.count || 0,
-        newJobs,
-        updatedJobs,
-        duplicateJobs: s.duplicateJobs,
-        rejectedJobs: s.rejected,
-        skippedKnownJobs: res.metrics?.existingUnchanged ?? 0,
-        successfulSources: s.successfulSources,
-        failedSources: s.failedSources,
-        totalSources: s.totalSources,
-        error: errorMessage,
-        errorCount: s.failedSources,
-      }
-    );
+    if (!isOrchestratedRun) {
+      await finalizeRun(
+        runId,
+        status,
+        Date.now() - startTime,
+        {
+          kickedOff: true,
+          jobsFetched: s.rawFetched || res.count || 0,
+          newJobs,
+          updatedJobs,
+          duplicateJobs: s.duplicateJobs,
+          rejectedJobs: s.rejected,
+          skippedKnownJobs: res.metrics?.existingUnchanged ?? 0,
+          successfulSources: s.successfulSources,
+          failedSources: s.failedSources,
+          totalSources: s.totalSources,
+          error: errorMessage,
+          errorCount: s.failedSources,
+        }
+      );
+    }
 
     const scopeLabel = s.isBoardMode
       ? `boards discovered=${s.boardsDiscovered} attempted=${s.attempted} success=${s.success} empty=${s.empty} partial=${s.partial} failed=${s.failed} rate-limited=${s.rateLimited} unsupported=${s.unsupported} fresh-skipped=${s.skippedFresh}`
@@ -450,11 +463,13 @@ export async function runCompanyCareersCrawler(
   } catch (err: any) {
     errorMessage = err?.message || "Company careers crawl crashed";
     console.error(`[Company Crawler] Run ${runId} crashed (mode=${execution.mode}):`, errorMessage);
-    await finalizeRun(runId, "FAILED", Date.now() - startTime, {
-      kickedOff: true,
-      error: errorMessage,
-      errorCount: 1,
-    });
+    if (!isOrchestratedRun) {
+      await finalizeRun(runId, "FAILED", Date.now() - startTime, {
+        kickedOff: true,
+        error: errorMessage,
+        errorCount: 1,
+      });
+    }
     await finalizeCompanyCrawlerLiveRun({
       status: "FAILED",
       mode: execution.mode,

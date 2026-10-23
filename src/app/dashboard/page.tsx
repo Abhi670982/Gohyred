@@ -7,7 +7,8 @@ import {
   TrendingUp, Briefcase, Bookmark, Eye,
   CheckCircle2, XCircle,
   Calendar, Star, ChevronRight, Zap, Code2, FileText, User,
-  CreditCard, Send, FileCode
+  CreditCard, Send, FileCode,
+  AlertTriangle, LogOut, RefreshCw, ShieldAlert
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -319,8 +320,14 @@ function formatTime(dateStr?: string) {
 
 export default function DashboardPage() {
   const router = useRouter();
-  const { isSignedIn, isLoaded } = useAuth();
+  const { isSignedIn, isLoaded, signOut } = useAuth();
   const [loading, setLoading] = useState(true);
+  const [authError, setAuthError] = useState<{
+    type: 'conflict' | 'suspended' | 'unverified' | 'generic';
+    title: string;
+    message: string;
+    code?: string;
+  } | null>(null);
   const [user, setUser] = useState<DbUser | null>(null);
   const [profile, setProfile] = useState<DbProfile | null>(null);
   const [stats, setStats] = useState<any>({ visitedCount: 0, skillsCount: 0, savedCount: 0, appliedCount: 0, todayJobVisits: 0 });
@@ -355,7 +362,8 @@ export default function DashboardPage() {
       try {
         const dash = await fetchDashboardData();
 
-        if (dash?.user) {
+        if (dash?.success && dash?.user) {
+          setAuthError(null);
           setUser(dash.user);
           if (dash.profile?.isOnboarded === false) { router.push('/onboarding'); return; }
           setProfile(dash.profile);
@@ -374,13 +382,48 @@ export default function DashboardPage() {
               sessionStorage.setItem('gohyred_is_pro', String(isPro));
             }
           } catch { }
-        } else {
+        } else if (dash?.code === 'IDENTITY_CONFLICT' || dash?.status === 409) {
+          setAuthError({
+            type: 'conflict',
+            title: 'Account Identity Conflict',
+            message: dash.error || 'An account with this email address already exists under another sign-in method or instance. To protect your account security, automatic merging is not permitted.',
+            code: dash.code,
+          });
+        } else if (dash?.code === 'ACCOUNT_SUSPENDED' || dash?.status === 403) {
+          setAuthError({
+            type: 'suspended',
+            title: 'Account Suspended',
+            message: dash.error || 'This account has been suspended. Please contact support.',
+            code: dash.code,
+          });
+        } else if (dash?.code === 'EMAIL_VERIFICATION_REQUIRED') {
+          setAuthError({
+            type: 'unverified',
+            title: 'Email Verification Required',
+            message: dash.error || 'Please verify your email address to access your dashboard.',
+            code: dash.code,
+          });
+        } else if (!isSignedIn) {
           router.push('/sign-in');
+        } else {
+          // Authenticated Clerk session, but API returned an error: DO NOT redirect to /sign-in
+          setAuthError({
+            type: 'generic',
+            title: 'Unable to Load Dashboard',
+            message: dash?.error || 'A temporary server error occurred while retrieving your dashboard data. Please retry.',
+            code: dash?.code || 'FETCH_FAILED',
+          });
         }
       } catch (error) {
         console.error("Dashboard Load Error", error);
-        if (!hasCache) {
+        if (!isSignedIn) {
           router.push('/sign-in');
+        } else {
+          setAuthError({
+            type: 'generic',
+            title: 'Unable to Load Dashboard',
+            message: 'A temporary network or server error occurred. Please try again.',
+          });
         }
       } finally {
         setLoading(false);
@@ -430,6 +473,85 @@ export default function DashboardPage() {
     return <DashboardLoadingSkeleton />;
   }
 
+  if (authError) {
+    return (
+      <div className="flex-1 p-4 sm:p-6 lg:p-8 max-w-2xl w-full mx-auto flex items-center justify-center min-h-[60vh]">
+        <div className="w-full card-premium p-6 sm:p-8 rounded-2xl border border-destructive/30 bg-destructive/5 space-y-6 text-center">
+          <div className="w-12 h-12 rounded-full bg-destructive/15 text-destructive flex items-center justify-center mx-auto">
+            {authError.type === 'conflict' ? (
+              <ShieldAlert className="w-6 h-6" />
+            ) : (
+              <AlertTriangle className="w-6 h-6" />
+            )}
+          </div>
+          <div className="space-y-2">
+            <h2 className="text-xl font-bold text-foreground">
+              {authError.title}
+            </h2>
+            <p className="text-sm text-muted-foreground leading-relaxed max-w-md mx-auto">
+              {authError.message}
+            </p>
+            {authError.code && (
+              <span className="inline-block text-[11px] font-mono px-2 py-0.5 rounded bg-muted text-muted-foreground mt-2">
+                Code: {authError.code}
+              </span>
+            )}
+          </div>
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
+            <Button
+              variant="default"
+              className="w-full sm:w-auto rounded-xl gap-2 font-medium"
+              onClick={() => signOut({ redirectUrl: '/sign-in' })}
+            >
+              <LogOut className="w-4 h-4" />
+              Sign Out & Switch Account
+            </Button>
+            <Button
+              variant="outline"
+              className="w-full sm:w-auto rounded-xl gap-2 border-border"
+              onClick={() => {
+                setLoading(true);
+                setAuthError(null);
+                void fetchDashboardData(true).then((data) => {
+                  if (data?.success && data?.user) {
+                    setUser(data.user);
+                    setProfile(data.profile);
+                    setUsage(data.usage || null);
+                    setSubscription(data.subscription || null);
+                    if (data.stats) setStats(data.stats);
+                    if (data.recentActivities) setActivities(data.recentActivities);
+                    if (data.chartData) setChartData(data.chartData);
+                  } else if (data?.code === 'IDENTITY_CONFLICT' || data?.status === 409) {
+                    setAuthError({
+                      type: 'conflict',
+                      title: 'Account Identity Conflict',
+                      message: data.error || 'An account with this email address already exists.',
+                      code: data.code,
+                    });
+                  } else {
+                    setAuthError({
+                      type: 'generic',
+                      title: 'Unable to Load Dashboard',
+                      message: data?.error || 'Failed to refresh dashboard data.',
+                      code: data?.code,
+                    });
+                  }
+                  setLoading(false);
+                });
+              }}
+            >
+              <RefreshCw className="w-4 h-4" />
+              Retry
+            </Button>
+          </div>
+          <div className="text-xs text-muted-foreground">
+            Need assistance? <Link href="/contact" className="underline hover:text-foreground">Contact Support</Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <motion.div
       initial={{ opacity: 0, y: 8 }}
@@ -457,7 +579,7 @@ export default function DashboardPage() {
             )}
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Link href="/jobs">
             <Button size="sm" variant="secondary" className="rounded-xl border border-border/60 font-medium">
               <Briefcase className="w-3.5 h-3.5 mr-1.5" />

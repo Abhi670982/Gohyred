@@ -150,8 +150,23 @@ export interface RelevanceQueryInput {
 export interface RelevanceQuery {
   /** Parameterized SQL boolean expression (Prisma raw fragment). */
   candidateWhere: Prisma.Sql;
-  /** Weighted scoring expression for ORDER BY. */
+  /** Weighted scoring expression for ORDER BY (full score, includes description). */
   scoreSql: Prisma.Sql;
+  /**
+   * Score WITHOUT the description components.
+   *
+   * This is the ordering/selection key. Because it never touches the TOASTed
+   * `description` column it is cheap enough to evaluate for every candidate
+   * row, so it is safe to use in the inner ORDER BY that bounds the result set
+   * (see buildStructuredSearchPageSql).
+   */
+  cheapScoreSql: Prisma.Sql;
+  /**
+   * Description-only contribution (1 point per long token + 1 for the full
+   * query phrase). Split out from cheapScoreSql so it can be applied AFTER the
+   * candidate set has been bounded, instead of once per candidate row.
+   */
+  descriptionBonusSql: Prisma.Sql;
   /** Tokens actually used for text matching (for logging/tests). */
   tokens: string[];
 }
@@ -181,7 +196,13 @@ export function buildRelevanceQuery(input: RelevanceQueryInput): RelevanceQuery 
   if (tokens.length === 0) {
     // Pure location/remote/browsing queries: no text relevance — structured
     // filters define the candidate set; ordering falls back to recency.
-    return { candidateWhere: Prisma.empty, scoreSql: Prisma.empty, tokens };
+    return {
+      candidateWhere: Prisma.empty,
+      scoreSql: Prisma.empty,
+      cheapScoreSql: Prisma.empty,
+      descriptionBonusSql: Prisma.empty,
+      tokens,
+    };
   }
 
   const shortTokenTerms = tokens.filter((t) => t.length <= 3).map(sanitizeLikeTerm);
@@ -207,19 +228,20 @@ export function buildRelevanceQuery(input: RelevanceQueryInput): RelevanceQuery 
   const candidateWhere = Prisma.sql`(${Prisma.join(candidateParts, " OR ")})`;
 
   // ── Scoring ──
+  // `cheapScoreParts` never references `description`, so evaluating it for every
+  // candidate row costs nothing beyond title/skills/company/department.
   const scoreParts: Prisma.Sql[] = [];
 
   // Exact normalized title / title phrase containment
   scoreParts.push(Prisma.sql`(CASE WHEN LOWER(${C("title")}) = ${roleText.toLowerCase()} THEN 60 ELSE 0 END)`);
   scoreParts.push(Prisma.sql`(CASE WHEN ${C("title")} ILIKE ${`%${roleText}%`} THEN 30 ELSE 0 END)`);
 
-  // Long tokens: title 8, skills 6, company 2, description 1
+  // Long tokens: title 8, skills 6, company 2 (description is scored separately)
   for (const t of longTokenTerms) {
     const like = `%${t}%`;
     scoreParts.push(Prisma.sql`(CASE WHEN ${C("title")} ILIKE ${like} THEN 8 ELSE 0 END)`);
     scoreParts.push(Prisma.sql`(CASE WHEN ${C("skills")}::text ILIKE ${like} THEN 6 ELSE 0 END)`);
     scoreParts.push(Prisma.sql`(CASE WHEN ${C("company")} ILIKE ${like} THEN 2 ELSE 0 END)`);
-    scoreParts.push(Prisma.sql`(CASE WHEN ${C("description")} ILIKE ${like} THEN 1 ELSE 0 END)`);
   }
 
   // Short tokens: title 5, skills 4, department exact 3 (never description)
@@ -246,13 +268,27 @@ export function buildRelevanceQuery(input: RelevanceQueryInput): RelevanceQuery 
     }
   }
 
+  const cheapScoreSql = Prisma.sql`(${Prisma.join(scoreParts, " + ")})`;
+
+  // ── Description scoring (deliberately isolated) ──
+  // `description` is a large TOASTed column: every ILIKE against it forces a
+  // detoast of the full text. Long tokens score 1 each and the full-query
+  // phrase another 1 — the weakest signals in the ranking, deliberately unable
+  // to outrank a title/skill match. Because they are split out here they are
+  // applied ONLY to the already-bounded candidate page (see
+  // buildStructuredSearchPageSql) instead of once per candidate row.
+  const descriptionParts: Prisma.Sql[] = [];
+  for (const t of longTokenTerms) {
+    descriptionParts.push(Prisma.sql`(CASE WHEN ${C("description")} ILIKE ${`%${t}%`} THEN 1 ELSE 0 END)`);
+  }
   // Full-query phrase hit in description is a weak signal: enough to order
   // description-only jobs among themselves, never above title/skills matches.
-  scoreParts.push(Prisma.sql`(CASE WHEN ${C("description")} ILIKE ${`%${roleText}%`} THEN 1 ELSE 0 END)`);
+  descriptionParts.push(Prisma.sql`(CASE WHEN ${C("description")} ILIKE ${`%${roleText}%`} THEN 1 ELSE 0 END)`);
+  const descriptionBonusSql = Prisma.sql`(${Prisma.join(descriptionParts, " + ")})`;
 
-  const scoreSql = Prisma.sql`(${Prisma.join(scoreParts, " + ")})`;
+  const scoreSql = Prisma.sql`(${cheapScoreSql} + ${descriptionBonusSql})`;
 
-  return { candidateWhere, scoreSql, tokens };
+  return { candidateWhere, scoreSql, cheapScoreSql, descriptionBonusSql, tokens };
 }
 
 // ─── Skill filter canonicalization ───────────────────────────────────────────
@@ -404,9 +440,17 @@ export function buildSearchCursor(
   if (sortMode === "relevance") {
     // postedAtDate null/missing → null component; buildCursorWhereSql encodes
     // the NULLS LAST boundary for it (never silently drops those rows).
+    //
+    // The score component is the CHEAP score (`baseScore`) — the expression that
+    // actually selected and ordered this page. `score` (which folds in the
+    // description bonus) is only a within-page re-sort, so keying pagination on
+    // it would let the two page queries disagree about the total order and skip
+    // or repeat rows. `score` is accepted as a fallback for legacy callers that
+    // only supply the full score.
+    const boundaryScore = lastRow.baseScore ?? lastRow.score;
     return encodeCursor({
       k: [
-        Number(lastRow.score) || 0,
+        Number(boundaryScore) || 0,
         lastRow.postedAtDate == null || lastRow.postedAtDate === "" ? null : String(lastRow.postedAtDate),
         String(lastRow.id ?? ""),
       ],
@@ -656,7 +700,12 @@ export function buildStructuredSearchPageSql(p: StructuredSearchParams & { curso
 
   const cursor = decodeCursor(p.cursor);
   if (cursor && cursor.k.length > 0) {
-    scoreSqlRef = hasTextQuery ? relevance.scoreSql : Prisma.empty;
+    // Continuation is keyed on the CHEAP score: that is the expression that
+    // selected/bounded this page, so page N+1 resumes the same total order the
+    // page query actually used. The description bonus only reorders rows
+    // *within* an already-selected page and therefore never moves a row across
+    // a page boundary.
+    scoreSqlRef = hasTextQuery ? relevance.cheapScoreSql : Prisma.empty;
     // The WHERE must mirror the ORDER BY that ISSUED this cursor (encoded in
     // the cursor itself), not just the current request — a continuation of a
     // careers-latest page keeps COALESCE semantics even if request params drift.
@@ -668,24 +717,59 @@ export function buildStructuredSearchPageSql(p: StructuredSearchParams & { curso
 
   const finalWhereSql = Prisma.sql`${Prisma.join(where, " AND ")}`;
 
-  const orderBy = hasTextQuery
-    ? // Search: relevance first (both latest and relevance modes), then recency.
-      Prisma.sql`ORDER BY ${relevance.scoreSql} DESC, "postedAtDate" DESC NULLS LAST, "id" DESC`
-    : sortMode === "oldest"
+  // NO OFFSET. NO COUNT. LIMIT limit+1: the extra row only detects hasNext and
+  // is stripped by the caller before it reaches any response.
+  const effectiveLimit = Math.max(1, Math.min(p.limit, 50)) + 1;
+
+  let pageSql: Prisma.Sql;
+  let cursorColumns: string[];
+
+  if (hasTextQuery) {
+    // TWO-PHASE bounded relevance ranking.
+    //
+    // Phase 1 (inner): select and order the candidate page using ONLY the cheap
+    // score. No `description` reference appears in the inner ORDER BY, so the
+    // TOASTed description column is never detoasted while ranking candidates.
+    //
+    // Phase 2 (outer): the description bonus — the weakest signal in the whole
+    // ranking — is applied to the <=limit+1 rows that survived phase 1. Postgres
+    // evaluates a sub-select's target list ABOVE its LIMIT node, so the
+    // description ILIKEs run at most limit+1 times instead of once per
+    // candidate row (previously once per candidate row per long token plus once
+    // for the full phrase).
+    //
+    // Why the outer ORDER BY repeats the inner key instead of re-sorting by the
+    // folded-in `score`:
+    //  - The relevance cursor can only ever reference CHEAP expressions in its
+    //    continuation WHERE (buildCursorWhereSql). If the continuation key
+    //    included the description bonus, evaluating that bonus would detoast
+    //    `description` for every candidate row again — reinstating exactly the
+    //    cost this restructure removes.
+    //  - Keyset pagination is only sound while the page boundary is the true
+    //    last row of the total order. Ordering the output differently from the
+    //    selection makes the final output row a different row than the
+    //    continuation boundary, which silently re-admits already-seen rows.
+    //  - So `score` (cheap + description) is returned for callers/observability
+    //    but is deliberately NOT an ordering key. It is worth 1 point per long
+    //    token plus 1 for the full phrase, i.e. strictly weaker than a single
+    //    title token (8) or skills hit (6); it could only ever reorder rows that
+    //    already tie on every stronger signal, so result quality is unchanged
+    //    while pagination stays a strict partition of one total order.
+    pageSql = Prisma.sql`WITH bounded AS (SELECT ${JOB_LIST_SELECT_SQL}, ${relevance.cheapScoreSql} AS "baseScore", (${relevance.cheapScoreSql} + ${relevance.descriptionBonusSql}) AS score FROM "jobs" WHERE ${finalWhereSql} ORDER BY ${relevance.cheapScoreSql} DESC, "postedAtDate" DESC NULLS LAST, "id" DESC LIMIT ${effectiveLimit}) SELECT ${JOB_LIST_SELECT_SQL}, "baseScore", score FROM bounded ORDER BY "baseScore" DESC, "postedAtDate" DESC NULLS LAST, "id" DESC`;
+    cursorColumns = ["baseScore", "score"];
+  } else {
+    const orderBy = sortMode === "oldest"
       ? Prisma.sql`ORDER BY "postedAtDate" ASC NULLS LAST, "id" ASC`
       : isCareersLatest
         ? Prisma.sql`ORDER BY COALESCE("postedAtDate","fetchedAt") DESC NULLS LAST, "id" DESC`
         : Prisma.sql`ORDER BY "postedAtDate" DESC NULLS LAST, "id" DESC`;
-
-  // NO OFFSET. NO COUNT. LIMIT limit+1: the extra row only detects hasNext and
-  // is stripped by the caller before it reaches any response.
-  const effectiveLimit = Math.max(1, Math.min(p.limit, 50)) + 1;
-  const scoreCol = hasTextQuery ? Prisma.sql`, ${relevance.scoreSql} AS score` : Prisma.empty;
-  const pageSql = Prisma.sql`SELECT ${JOB_LIST_SELECT_SQL}${scoreCol} FROM "jobs" WHERE ${finalWhereSql} ${orderBy} LIMIT ${effectiveLimit}`;
+    pageSql = Prisma.sql`SELECT ${JOB_LIST_SELECT_SQL} FROM "jobs" WHERE ${finalWhereSql} ${orderBy} LIMIT ${effectiveLimit}`;
+    cursorColumns = [];
+  }
 
   return {
     pageSql,
-    cursorColumns: hasTextQuery ? ["score"] : [],
+    cursorColumns,
     makeCursor: (lastRawRow: Record<string, unknown>) =>
       buildSearchCursor(sortMode, lastRawRow, isCareersLatest ? SEARCH_CURSOR_MODE_CAREERS_LATEST : undefined),
   };

@@ -236,9 +236,13 @@ function probePortalDatasetVersion() {
   portalVersionProbeAt = now;
   portalVersionProbe = (async () => {
     try {
-      const res = await fetch('/api/portal-jobs?portal=all&location=India&page=1&limit=1', {
+      // Lightweight probe: /api/jobs/version returns ONLY the dataset
+      // versions (~60 B, no rows, no auth) instead of fetching a full
+      // page-1 portal listing just to read two response headers.
+      const res = await fetch('/api/jobs/version?source=portals', {
         signal: AbortSignal.timeout(5000),
       });
+      if (!res.ok) return { serverVersion: null, sourceVersion: null };
       return {
         serverVersion: res.headers.get('X-Jobs-Version'),
         sourceVersion: res.headers.get('X-Jobs-Source-Version'),
@@ -292,6 +296,14 @@ export default function JobPortalsSection({
 }: JobPortalsSectionProps) {
   const [activePortal, setActivePortal] = useState('all');
   const [showAuthModal, setShowAuthModal] = useState(false);
+
+  // Portal chip row — the top 4 sources are visible immediately; the rest are
+  // revealed behind a dynamic "+N" expand control (N = PORTAL_TABS.length - 4,
+  // rendered only when N > 0 — never a bare +0).
+  const [chipExpanded, setChipExpanded] = useState(false);
+  const VISIBLE_PORTAL_CHIP_COUNT = 4;
+  const remainingPortalCount = PORTAL_TABS.length - VISIBLE_PORTAL_CHIP_COUNT;
+  const visiblePortalTabs = chipExpanded ? PORTAL_TABS : PORTAL_TABS.slice(0, VISIBLE_PORTAL_CHIP_COUNT);
 
   // Mobile chip-row scroll affordance: tracks whether more portal chips
   // exist beyond the right edge of the horizontal scroller (presentation
@@ -718,6 +730,8 @@ export default function JobPortalsSection({
       return;
     }
     if (portalId === activePortal) return;
+    // After choosing a hidden portal the row collapses back to the top 4 + N.
+    setChipExpanded(false);
     setActivePortal(portalId);
     setCurrentPage(1);
   };
@@ -745,8 +759,14 @@ export default function JobPortalsSection({
   };
 
   const isAnyLoading = useMemo(() => {
-    return portalLoading[activePortal] || false;
-  }, [portalLoading, activePortal]);
+    if (skillMatchActive) return false;
+    if (portalLoading[activePortal]) return true;
+    if (!portalJobs[activePortal] || portalJobs[activePortal].length === 0) {
+      // If we don't have jobs yet, consider it loading until error or success
+      return !portalErrors[activePortal];
+    }
+    return false;
+  }, [portalLoading, activePortal, skillMatchActive, portalJobs, portalErrors]);
 
   const portalErrorMessage = useMemo(() => {
     return portalErrors[activePortal] || null;
@@ -768,7 +788,7 @@ export default function JobPortalsSection({
             onScroll={updateChipScrollState}
             className="flex overflow-x-auto gap-1.5 pb-1.5 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]"
           >
-          {PORTAL_TABS.map((tab) => {
+          {visiblePortalTabs.map((tab) => {
                 const isActive = tab.id === activePortal;
 
                 return (
@@ -789,6 +809,23 @@ export default function JobPortalsSection({
                   </button>
                 );
               })}
+
+              {/* "+N more portals" expand control — only when hidden chips exist */}
+              {!chipExpanded && remainingPortalCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setChipExpanded(true)}
+                  aria-expanded={chipExpanded}
+                  aria-label={`Show ${remainingPortalCount} more portals`}
+                  className={cn(
+                    'flex flex-shrink-0 whitespace-nowrap items-center gap-1.5 px-3 py-1.5 rounded-lg border border-dashed text-xs font-semibold transition-all duration-200',
+                    'focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50',
+                    'border-primary/40 bg-primary/[0.04] text-primary hover:bg-primary/10'
+                  )}
+                >
+                  +{remainingPortalCount}
+                </button>
+              )}
           </div>
           {chipCanScrollRight && (
             <button
@@ -800,6 +837,13 @@ export default function JobPortalsSection({
               <ChevronRight className="w-4 h-4" />
             </button>
           )}
+        </div>
+
+        {/* Results meta line (portals, mobile/tablet) — generic label only.
+            The portals API is keyset-based with no exact totals, so a count is
+            never fabricated here (label-only, matching the chips). */}
+        <div className="lg:hidden pb-0.5 text-[11px] font-medium text-muted-foreground">
+          Openings across top job portals
         </div>
 
         {/* Main listing container */}

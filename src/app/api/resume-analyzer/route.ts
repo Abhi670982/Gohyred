@@ -18,7 +18,7 @@ export async function POST(req: NextRequest) {
     if (errorResponse) return errorResponse;
 
     // Rate limit: 10 analysis calls per 15 minutes per user
-    const rateLimitError = checkRateLimit(req, { limit: 10, windowMs: 15 * 60 * 1000, identifier: mongoUser.id });
+    const rateLimitError = await checkRateLimit(req, { limit: 10, windowMs: 15 * 60 * 1000, identifier: mongoUser.id });
     if (rateLimitError) return rateLimitError;
 
     const subscription = await prisma.subscription.findUnique({

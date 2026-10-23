@@ -1,6 +1,12 @@
 import { NextResponse } from "next/server";
 import { getResendClient, RESEND_FROM_EMAIL } from "@/lib/notifications/resend-client";
 import { z } from "zod";
+import { assertTrustedOrigin } from "@/lib/security/origin";
+import { consumeRateLimit, rateLimitResponse } from "@/lib/security/rate-limit";
+import { resolveRule } from "@/lib/security/policy";
+import { getTrustedClientIp } from "@/lib/security/client-ip";
+import { hashIdentifier } from "@/lib/security/email";
+import { recordSecurityEvent, SecurityEventType } from "@/lib/security/security-events";
 
 const contactSchema = z.object({
   fullName: z.string().min(1, "Name is required").max(100),
@@ -18,31 +24,34 @@ const contactSchema = z.object({
   honeypot: z.string().max(0).optional(), // Must be empty
 });
 
-// Basic in-memory rate limiting map (IP -> timestamp array)
-const rateLimitMap = new Map<string, number[]>();
-const RATE_LIMIT_WINDOW = 60 * 60 * 1000; // 1 hour
-const MAX_REQUESTS_PER_WINDOW = 5;
-
-function isRateLimited(ip: string): boolean {
-  const now = Date.now();
-  const requests = rateLimitMap.get(ip) || [];
-  const validRequests = requests.filter((time) => now - time < RATE_LIMIT_WINDOW);
-  if (validRequests.length >= MAX_REQUESTS_PER_WINDOW) {
-    return true;
-  }
-  validRequests.push(now);
-  rateLimitMap.set(ip, validRequests);
-  return false;
-}
+// Rate limiting is now the shared distributed limiter (Redis-backed) keyed on
+// the TRUSTED client IP. The previous in-process Map was per-instance and was
+// keyed on the raw, unsplit X-Forwarded-For value, so rotating the header
+// produced a fresh bucket on every request.
+const RATE_LIMIT_BUCKET = "services-contact-ip";
 
 export async function POST(req: Request) {
   try {
-    const ip = req.headers.get("x-forwarded-for") || "unknown";
-    if (isRateLimited(ip)) {
-      return NextResponse.json(
-        { success: false, message: "Too many requests. Please try again later." },
-        { status: 429 }
-      );
+    const csrf = assertTrustedOrigin(req);
+    if (csrf) return csrf;
+
+    const ip = getTrustedClientIp(req);
+    const limited = await consumeRateLimit({
+      bucket: RATE_LIMIT_BUCKET,
+      rule: resolveRule("contactIp"),
+      identifier: `ip:${hashIdentifier(ip)}`,
+      req: req as never,
+    });
+    if (!limited.allowed) {
+      await recordSecurityEvent({
+        type: SecurityEventType.RATE_LIMIT_BLOCKED,
+        outcome: "blocked",
+        identifier: `ip:${ip}`,
+        ip,
+        metadata: { bucket: RATE_LIMIT_BUCKET, surface: "services_contact" },
+        dedupeKey: `services-contact:${ip}`,
+      });
+      return rateLimitResponse(limited, "Too many requests. Please try again later.");
     }
 
     const body = await req.json();

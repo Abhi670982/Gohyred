@@ -97,7 +97,7 @@ export default function AnnouncementBanner() {
     return () => {
       if (timerRef.current) clearTimeout(timerRef.current);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+     
   }, [visible]);
 
   /* ── Periodic shimmer sweep ── */
@@ -124,7 +124,7 @@ export default function AnnouncementBanner() {
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+     
   }, [visible]);
 
   /* ── Variants ── */

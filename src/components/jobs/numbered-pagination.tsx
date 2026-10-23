@@ -36,14 +36,21 @@ type PageItem = { kind: 'page'; page: number } | { kind: 'ellipsis' } | { kind: 
  */
 function buildPageItems(current: number, maxKnown: number, minWindow: number): PageItem[] {
   const max = Math.max(1, maxKnown);
-  if (max <= Math.max(4, minWindow)) {
+  if (max <= Math.max(7, minWindow)) {
     // Small attested range → render every real page.
     return Array.from({ length: max }, (_, i) => ({ kind: 'page' as const, page: i + 1 }));
   }
   const items: PageItem[] = [{ kind: 'page', page: 1 }];
   const windowStart = Math.max(2, current - 1);
+  const windowEnd = Math.min(max - 1, current + 1);
+
   if (windowStart > 2) items.push({ kind: 'lead-ellipsis' });
-  for (let p = windowStart; p <= max; p++) items.push({ kind: 'page', page: p });
+  for (let p = windowStart; p <= windowEnd; p++) {
+    items.push({ kind: 'page', page: p });
+  }
+  if (windowEnd < max - 1) items.push({ kind: 'ellipsis' });
+  
+  items.push({ kind: 'page', page: max });
   return items;
 }
 

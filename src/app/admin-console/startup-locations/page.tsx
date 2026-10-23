@@ -30,6 +30,9 @@ import {
   Compass,
   CheckCircle2,
   Activity,
+  Layers,
+  Database,
+  Info,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
@@ -38,6 +41,7 @@ import {
   type CoreStartupCategory,
   type StartupLifecycleState,
 } from '@/lib/startup-radar/classification';
+import type { LocationStatusType } from '@/lib/startup-radar/location-status';
 
 interface AdminStartupItem {
   id: string;
@@ -50,6 +54,8 @@ interface AdminStartupItem {
   latitude: number | null;
   longitude: number | null;
   address: string | null;
+  locationStatus: LocationStatusType;
+  locationSource: string | null;
   category: CoreStartupCategory;
   categoryLabel: string;
   categoryBadgeClass: string;
@@ -78,6 +84,15 @@ interface AdminStartupItem {
   updatedAt: string;
 }
 
+interface HiringDataQualityStats {
+  totalHiring: number;
+  hiringWithVerifiedLocation: number;
+  hiringWithUnverifiedLocation: number;
+  hiringWithAddress: number;
+  hiringWithCoordinates: number;
+  hiringWithBoth: number;
+}
+
 interface ListResponse {
   success: boolean;
   data?: {
@@ -85,6 +100,7 @@ interface ListResponse {
     nextCursor: string | null;
     total: number;
     categoryCounts: Record<StartupRadarCategory, number>;
+    hiringDataQuality?: HiringDataQualityStats;
     pageSize: number;
   };
   error?: string;
@@ -95,7 +111,7 @@ const ManualPinPicker = dynamic(() => import('@/components/admin/ManualPinPicker
   ssr: false,
   loading: () => (
     <div className="w-full h-64 rounded-xl border border-border bg-muted/40 flex items-center justify-center text-xs text-muted-foreground">
-      Loading map…
+      Loading map preview…
     </div>
   ),
 });
@@ -107,11 +123,22 @@ export default function AdminStartupLocations() {
     ALL: 0,
     VERIFIED: 0,
     UNVERIFIED: 0,
+    HIRING_STARTUPS: 0,
+    HIRING_VERIFIED: 0,
+    HIRING_UNVERIFIED: 0,
     UNVERIFIED_WEBSITE: 0,
     MISSING_ADDRESS: 0,
-    HIRING_STARTUPS: 0,
     SUSPICIOUS: 0,
     HISTORY: 0,
+  });
+
+  const [hiringStats, setHiringStats] = useState<HiringDataQualityStats>({
+    totalHiring: 0,
+    hiringWithVerifiedLocation: 0,
+    hiringWithUnverifiedLocation: 0,
+    hiringWithAddress: 0,
+    hiringWithCoordinates: 0,
+    hiringWithBoth: 0,
   });
 
   // ── Data & Pagination State ──────────────────────────────────────────────
@@ -133,11 +160,12 @@ export default function AdminStartupLocations() {
   const [selected, setSelected] = useState<AdminStartupItem | null>(null);
   const [address, setAddress] = useState('');
   const [sourceUrl, setSourceUrl] = useState('');
+  const [locationStatusInput, setLocationStatusInput] = useState<string>('VERIFIED');
+  const [locationSourceInput, setLocationSourceInput] = useState<string>('ADMIN');
   const [manualPin, setManualPin] = useState<{ latitude: number; longitude: number } | null>(null);
   const [latInput, setLatInput] = useState('');
   const [lngInput, setLngInput] = useState('');
-  const [pinMode, setPinMode] = useState(false);
-  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [pinMode, setPinMode] = useState(true);
   const [saving, setSaving] = useState(false);
   const [reviewError, setReviewError] = useState<string | null>(null);
 
@@ -192,6 +220,9 @@ export default function AdminStartupLocations() {
           if (data.data.categoryCounts) {
             setCategoryCounts(data.data.categoryCounts);
           }
+          if (data.data.hiringDataQuality) {
+            setHiringStats(data.data.hiringDataQuality);
+          }
         } else {
           setListError(data.error || 'Failed to load startups.');
         }
@@ -232,8 +263,8 @@ export default function AdminStartupLocations() {
 
   // ── Make Live / Take Offline ─────────────────────────────────────────────
   const handleToggleLive = async (item: AdminStartupItem, makeLive: boolean) => {
-    if (makeLive && (item.latitude == null || item.longitude == null)) {
-      showToast('error', 'Latitude and longitude are required before this startup can be made live.');
+    if (makeLive && (item.latitude == null || item.longitude == null || (item.latitude === 0 && item.longitude === 0))) {
+      showToast('error', 'Valid latitude and longitude coordinates are required before a startup can be made live.');
       openReview(item);
       return;
     }
@@ -380,7 +411,9 @@ export default function AdminStartupLocations() {
     setSelected(item);
     setAddress(item.address || '');
     setSourceUrl('');
-    if (item.latitude != null && item.longitude != null) {
+    setLocationStatusInput(item.locationStatus || 'VERIFIED');
+    setLocationSourceInput(item.locationSource || 'ADMIN');
+    if (item.latitude != null && item.longitude != null && !(item.latitude === 0 && item.longitude === 0)) {
       setManualPin({ latitude: item.latitude, longitude: item.longitude });
       setLatInput(String(item.latitude));
       setLngInput(String(item.longitude));
@@ -389,9 +422,8 @@ export default function AdminStartupLocations() {
       setManualPin(null);
       setLatInput('');
       setLngInput('');
-      setPinMode(false);
+      setPinMode(true);
     }
-    setConfirmOpen(false);
     setReviewError(null);
   };
 
@@ -402,8 +434,7 @@ export default function AdminStartupLocations() {
     setManualPin(null);
     setLatInput('');
     setLngInput('');
-    setPinMode(false);
-    setConfirmOpen(false);
+    setPinMode(true);
     setReviewError(null);
   };
 
@@ -412,7 +443,11 @@ export default function AdminStartupLocations() {
     setSaving(true);
     setReviewError(null);
     try {
-      const body: Record<string, unknown> = { address: address.trim() };
+      const body: Record<string, unknown> = {
+        address: address.trim(),
+        locationSource: locationSourceInput || 'ADMIN',
+        locationStatus: locationStatusInput || 'VERIFIED',
+      };
       if (sourceUrl.trim()) body.sourceUrl = sourceUrl.trim();
       if (manualPin) {
         body.latitude = manualPin.latitude;
@@ -432,7 +467,6 @@ export default function AdminStartupLocations() {
         const msg = data.error || 'Location could not be verified.';
         showToast('error', msg);
         setReviewError(msg);
-        if (data.code === 'geocode_failed' && !pinMode) setPinMode(true);
       }
     } catch {
       const msg = 'Network error while saving the location.';
@@ -440,7 +474,6 @@ export default function AdminStartupLocations() {
       setReviewError(msg);
     } finally {
       setSaving(false);
-      setConfirmOpen(false);
     }
   };
 
@@ -479,6 +512,7 @@ export default function AdminStartupLocations() {
     const lo = parseFloat(lng.trim());
     if (!Number.isFinite(la) || !Number.isFinite(lo)) return null;
     if (la < -90 || la > 90 || lo < -180 || lo > 180) return null;
+    if (la === 0 && lo === 0) return null;
     return { latitude: la, longitude: lo };
   }
 
@@ -496,12 +530,12 @@ export default function AdminStartupLocations() {
     if (lg && !Number.isFinite(lo)) return 'Longitude must be a valid number (e.g. 77.0266).';
     if (Number.isFinite(la) && (la < -90 || la > 90)) return 'Latitude must be between −90 and 90.';
     if (Number.isFinite(lo) && (lo < -180 || lo > 180)) return 'Longitude must be between −180 and 180.';
+    if (Number.isFinite(la) && Number.isFinite(lo) && la === 0 && lo === 0) return '0,0 is not a valid business location.';
     return null;
   })();
 
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const canSave = Boolean(address.trim()) && !saving;
-  const canSavePin = canSave && Boolean(manualPin);
 
   return (
     <div className="space-y-5 pb-12">
@@ -533,10 +567,10 @@ export default function AdminStartupLocations() {
         <div>
           <h1 className="text-xl font-bold text-foreground flex items-center gap-2">
             <MapPin className="w-5 h-5 text-primary" />
-            Startup Radar — Locations & Classification
+            Startup Locations & Verification
           </h1>
           <p className="text-[11px] text-muted-foreground mt-0.5">
-            Manage company coordinates, classification categories, live radar eligibility, and verification queues.
+            Manage real physical addresses, exact coordinates, verification status, and data sources for hiring startups.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -577,7 +611,115 @@ export default function AdminStartupLocations() {
         </div>
       </div>
 
-      {/* ── Category Navigation Tabs (EXACT ORDER ENFORCED) ── */}
+      {/* ── Hiring + Location Data Quality KPI Banner ── */}
+      <div className="bg-card/70 border border-border/80 rounded-2xl p-4 shadow-sm space-y-3">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Activity className="w-4 h-4 text-purple-400" />
+            <h2 className="text-xs font-bold uppercase tracking-wider text-foreground">
+              Hiring Startups — Location Quality & Coverage
+            </h2>
+          </div>
+          <span className="text-[11px] text-muted-foreground font-mono">
+            {hiringStats.totalHiring} Total Hiring Startups
+          </span>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+          {/* Card 1: Hiring Startups */}
+          <div
+            onClick={() => setSelectedCategory('HIRING_STARTUPS')}
+            className={`p-3 rounded-xl border transition-all cursor-pointer ${
+              selectedCategory === 'HIRING_STARTUPS'
+                ? 'bg-purple-500/15 border-purple-500/50 ring-1 ring-purple-500/30'
+                : 'bg-background/80 border-border/60 hover:bg-muted/40'
+            }`}
+          >
+            <div className="text-[10px] text-muted-foreground uppercase font-semibold flex items-center gap-1">
+              <Sparkles className="w-3 h-3 text-purple-400" /> Hiring Total
+            </div>
+            <div className="text-lg font-bold font-mono text-purple-300 mt-1">
+              {hiringStats.totalHiring}
+            </div>
+            <div className="text-[9px] text-muted-foreground mt-0.5">Active job postings</div>
+          </div>
+
+          {/* Card 2: Hiring + Verified */}
+          <div
+            onClick={() => setSelectedCategory('HIRING_VERIFIED')}
+            className={`p-3 rounded-xl border transition-all cursor-pointer ${
+              selectedCategory === 'HIRING_VERIFIED'
+                ? 'bg-emerald-500/15 border-emerald-500/50 ring-1 ring-emerald-500/30'
+                : 'bg-background/80 border-border/60 hover:bg-muted/40'
+            }`}
+          >
+            <div className="text-[10px] text-emerald-400 uppercase font-semibold flex items-center gap-1">
+              <CheckCircle2 className="w-3 h-3 text-emerald-400" /> Hiring + Verified
+            </div>
+            <div className="text-lg font-bold font-mono text-emerald-400 mt-1">
+              {hiringStats.hiringWithVerifiedLocation}
+            </div>
+            <div className="text-[9px] text-emerald-400/80 mt-0.5">
+              {hiringStats.totalHiring > 0
+                ? `${((hiringStats.hiringWithVerifiedLocation / hiringStats.totalHiring) * 100).toFixed(0)}% verified`
+                : '0%'}
+            </div>
+          </div>
+
+          {/* Card 3: Hiring + Unverified */}
+          <div
+            onClick={() => setSelectedCategory('HIRING_UNVERIFIED')}
+            className={`p-3 rounded-xl border transition-all cursor-pointer ${
+              selectedCategory === 'HIRING_UNVERIFIED'
+                ? 'bg-amber-500/15 border-amber-500/50 ring-1 ring-amber-500/30'
+                : 'bg-background/80 border-border/60 hover:bg-muted/40'
+            }`}
+          >
+            <div className="text-[10px] text-amber-400 uppercase font-semibold flex items-center gap-1">
+              <AlertCircle className="w-3 h-3 text-amber-400" /> Hiring + Unverified
+            </div>
+            <div className="text-lg font-bold font-mono text-amber-400 mt-1">
+              {hiringStats.hiringWithUnverifiedLocation}
+            </div>
+            <div className="text-[9px] text-amber-400/80 mt-0.5">Needs location review</div>
+          </div>
+
+          {/* Card 4: Address Present */}
+          <div className="p-3 rounded-xl border bg-background/80 border-border/60">
+            <div className="text-[10px] text-muted-foreground uppercase font-semibold flex items-center gap-1">
+              <Building2 className="w-3 h-3 text-sky-400" /> Address Present
+            </div>
+            <div className="text-lg font-bold font-mono text-sky-300 mt-1">
+              {hiringStats.hiringWithAddress}
+            </div>
+            <div className="text-[9px] text-muted-foreground mt-0.5">Physical address text</div>
+          </div>
+
+          {/* Card 5: Coordinates Present */}
+          <div className="p-3 rounded-xl border bg-background/80 border-border/60">
+            <div className="text-[10px] text-muted-foreground uppercase font-semibold flex items-center gap-1">
+              <MapPinned className="w-3 h-3 text-indigo-400" /> Coordinates Present
+            </div>
+            <div className="text-lg font-bold font-mono text-indigo-300 mt-1">
+              {hiringStats.hiringWithCoordinates}
+            </div>
+            <div className="text-[9px] text-muted-foreground mt-0.5">Valid Lat/Lng pair</div>
+          </div>
+
+          {/* Card 6: Both Present (Complete) */}
+          <div className="p-3 rounded-xl border bg-background/80 border-border/60">
+            <div className="text-[10px] text-emerald-400 uppercase font-semibold flex items-center gap-1">
+              <Layers className="w-3 h-3 text-emerald-400" /> Both (Complete)
+            </div>
+            <div className="text-lg font-bold font-mono text-emerald-300 mt-1">
+              {hiringStats.hiringWithBoth}
+            </div>
+            <div className="text-[9px] text-muted-foreground mt-0.5">Address + Coords</div>
+          </div>
+        </div>
+      </div>
+
+      {/* ── Category Navigation Tabs (Filter Architecture) ── */}
       <div className="flex items-center gap-1.5 overflow-x-auto pb-1 border-b border-border/60 scrollbar-none">
         {CATEGORY_TABS.map((tab) => {
           const isActive = selectedCategory === tab.id;
@@ -593,7 +735,7 @@ export default function AdminStartupLocations() {
               }`}
               title={tab.description}
             >
-              {tab.id === 'HIRING_STARTUPS' && <Sparkles className="w-3.5 h-3.5 text-purple-400" />}
+              {tab.id.startsWith('HIRING') && <Sparkles className="w-3.5 h-3.5 text-purple-400" />}
               {tab.id === 'SUSPICIOUS' && <ShieldAlert className="w-3.5 h-3.5 text-red-400" />}
               {tab.id === 'HISTORY' && <History className="w-3.5 h-3.5 text-zinc-400" />}
               <span>{tab.label}</span>
@@ -652,12 +794,10 @@ export default function AdminStartupLocations() {
               {debouncedSearch ? 'No matching startups found.' : `No startups in ${selectedCategory}.`}
             </p>
             <p className="text-xs text-muted-foreground">
-              {selectedCategory === 'HIRING_STARTUPS'
+              {selectedCategory.startsWith('HIRING')
                 ? 'Click "Discover Hiring Startups" above to scan active job postings for candidate hiring startups.'
                 : selectedCategory === 'VERIFIED'
-                ? 'Startups with both website and verified coordinates will appear here.'
-                : selectedCategory === 'MISSING_ADDRESS'
-                ? 'Startups with a website needing physical coordinates appear here.'
+                ? 'Startups with verified real-world address and coordinates will appear here.'
                 : 'Use search or switch categories to explore other records.'}
             </p>
           </div>
@@ -666,19 +806,19 @@ export default function AdminStartupLocations() {
             <table className="w-full text-left text-xs">
               <thead className="bg-muted/40 text-muted-foreground uppercase text-[10px] tracking-wider font-semibold border-b border-border/60">
                 <tr>
-                  <th className="py-2.5 px-4">Company</th>
-                  <th className="py-2.5 px-4">Location & Coordinates</th>
-                  <th className="py-2.5 px-4">Category</th>
+                  <th className="py-2.5 px-4">Startup</th>
+                  <th className="py-2.5 px-4">Physical Address</th>
+                  <th className="py-2.5 px-4">Coordinates</th>
+                  <th className="py-2.5 px-4">Location Status</th>
+                  <th className="py-2.5 px-4">Source</th>
                   <th className="py-2.5 px-4">Live Status</th>
-                  <th className="py-2.5 px-4">Provenance</th>
-                  <th className="py-2.5 px-4">Audit / History</th>
                   <th className="py-2.5 px-4 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/40 text-foreground">
                 {items.map((item) => {
                   const isBusy = actionInProgress === item.id;
-                  const hasCoords = item.latitude != null && item.longitude != null;
+                  const hasCoords = item.latitude != null && item.longitude != null && !(item.latitude === 0 && item.longitude === 0);
                   const hasHiring = (item.hiringRoleCount ?? 0) > 0;
 
                   return (
@@ -688,7 +828,7 @@ export default function AdminStartupLocations() {
                         item.isDeleted ? 'opacity-60 bg-red-950/10' : ''
                       }`}
                     >
-                      {/* Company & Website & Hiring Roles */}
+                      {/* Startup & Website & Hiring Roles */}
                       <td className="py-3 px-4 min-w-[200px]">
                         <div className="font-semibold text-foreground flex items-center gap-1.5">
                           {item.name}
@@ -724,28 +864,44 @@ export default function AdminStartupLocations() {
                             </div>
                             {item.latestHiringRole && (
                               <div className="text-[10px] text-muted-foreground/80 truncate max-w-[200px]" title={item.latestHiringRole}>
-                                Latest: {item.latestHiringRole}
-                              </div>
-                            )}
-                            {item.jobLocations && item.jobLocations.length > 0 && (
-                              <div className="text-[9px] text-muted-foreground/60 truncate max-w-[200px]">
-                                Loc: {item.jobLocations.join(', ')}
+                                Role: {item.latestHiringRole}
                               </div>
                             )}
                           </div>
                         )}
                       </td>
 
-                      {/* Location & Coordinates */}
-                      <td className="py-3 px-4 min-w-[180px]">
+                      {/* Real Physical Address */}
+                      <td className="py-3 px-4 min-w-[220px]">
+                        {item.address ? (
+                          <div className="space-y-0.5">
+                            <div className="text-xs font-medium text-foreground line-clamp-2" title={item.address}>
+                              {item.address}
+                            </div>
+                            {item.city && (
+                              <div className="text-[10px] text-muted-foreground">
+                                City: {item.city}
+                              </div>
+                            )}
+                          </div>
+                        ) : (
+                          <div className="text-muted-foreground text-[11px] italic flex items-center gap-1">
+                            <Building2 className="w-3 h-3 text-muted-foreground/60" />
+                            {item.city ? `City only: ${item.city}` : 'No address provided'}
+                          </div>
+                        )}
+                      </td>
+
+                      {/* Coordinates (Latitude & Longitude) */}
+                      <td className="py-3 px-4 min-w-[160px] whitespace-nowrap">
                         {hasCoords ? (
                           <div className="space-y-0.5">
                             <div className="font-mono text-[11px] text-emerald-400 font-semibold flex items-center gap-1">
                               <MapPinned className="w-3 h-3 text-emerald-400" />
                               {item.latitude?.toFixed(4)}, {item.longitude?.toFixed(4)}
                             </div>
-                            <div className="text-[10px] text-muted-foreground truncate max-w-[200px]">
-                              {item.address || item.city || 'NCR Location'}
+                            <div className="text-[9px] text-muted-foreground font-mono">
+                              Lat: {item.latitude?.toFixed(6)} | Lng: {item.longitude?.toFixed(6)}
                             </div>
                           </div>
                         ) : (
@@ -756,30 +912,33 @@ export default function AdminStartupLocations() {
                         )}
                       </td>
 
-                      {/* Classification Category Badge */}
+                      {/* Location Status Badge (VERIFIED, INCOMPLETE, UNVERIFIED) */}
                       <td className="py-3 px-4 whitespace-nowrap">
-                        <span
-                          className={`px-2 py-0.5 rounded-full border text-[10px] font-bold uppercase tracking-wider ${item.categoryBadgeClass}`}
-                        >
-                          {item.categoryLabel}
-                        </span>
-                        {item.isSuspicious && (
-                          <div className="mt-1 flex flex-wrap gap-1">
-                            {item.isSuspiciousWebsite && (
-                              <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-red-500/10 text-red-400 border border-red-500/30">
-                                SUSPECT SITE
-                              </span>
-                            )}
-                            {item.isSuspiciousLocation && (
-                              <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-amber-500/10 text-amber-400 border border-amber-500/30">
-                                SUSPECT LOCATION
-                              </span>
-                            )}
-                          </div>
+                        {item.locationStatus === 'VERIFIED' ? (
+                          <span className="px-2 py-0.5 rounded-full border text-[10px] font-bold uppercase tracking-wider bg-emerald-500/10 text-emerald-400 border-emerald-500/30 flex items-center gap-1 w-fit">
+                            <CheckCircle2 className="w-2.5 h-2.5 text-emerald-400" />
+                            VERIFIED
+                          </span>
+                        ) : item.locationStatus === 'INCOMPLETE' ? (
+                          <span className="px-2 py-0.5 rounded-full border text-[10px] font-bold uppercase tracking-wider bg-amber-500/10 text-amber-400 border-amber-500/30 flex items-center gap-1 w-fit">
+                            <AlertCircle className="w-2.5 h-2.5 text-amber-400" />
+                            INCOMPLETE
+                          </span>
+                        ) : (
+                          <span className="px-2 py-0.5 rounded-full border text-[10px] font-bold uppercase tracking-wider bg-zinc-500/10 text-zinc-400 border-zinc-500/30 flex items-center gap-1 w-fit">
+                            UNVERIFIED
+                          </span>
                         )}
-                        {item.needsReviewReason && (
-                          <div className="text-[9px] text-amber-400 mt-0.5 max-w-[140px] truncate" title={item.needsReviewReason}>
-                            {item.needsReviewReason}
+                      </td>
+
+                      {/* Location Source */}
+                      <td className="py-3 px-4 whitespace-nowrap text-[11px]">
+                        <span className="px-2 py-0.5 rounded bg-muted font-semibold text-foreground/80 border border-border/60 text-[10px]">
+                          {item.locationSource || item.source || item.dataSource || 'UNKNOWN'}
+                        </span>
+                        {item.lastVerifiedAt && (
+                          <div className="text-[9px] text-emerald-400/80 mt-0.5">
+                            {new Date(item.lastVerifiedAt).toLocaleDateString()}
                           </div>
                         )}
                       </td>
@@ -802,36 +961,6 @@ export default function AdminStartupLocations() {
                         )}
                       </td>
 
-                      {/* Source / Provenance */}
-                      <td className="py-3 px-4 whitespace-nowrap text-[11px] text-muted-foreground">
-                        <span className="font-semibold text-foreground/80">{item.source || item.dataSource || 'CRAWLER'}</span>
-                        {item.attempts > 0 && (
-                          <div className="text-[10px] text-muted-foreground mt-0.5">
-                            {item.attempts} attempt{item.attempts === 1 ? '' : 's'}
-                          </div>
-                        )}
-                      </td>
-
-                      {/* Audit / History */}
-                      <td className="py-3 px-4 text-[10px] text-muted-foreground min-w-[140px]">
-                        <div>Added: {new Date(item.createdAt).toLocaleDateString()}</div>
-                        {item.lastVerifiedAt && (
-                          <div className="text-emerald-400/80">
-                            Verified: {new Date(item.lastVerifiedAt).toLocaleDateString()}
-                          </div>
-                        )}
-                        {item.verifiedByAdminEmail && (
-                          <div className="truncate max-w-[130px]" title={item.verifiedByAdminEmail}>
-                            By: {item.verifiedByAdminEmail}
-                          </div>
-                        )}
-                        {item.isDeleted && item.deletedAt && (
-                          <div className="text-red-400">
-                            Archived: {new Date(item.deletedAt).toLocaleDateString()}
-                          </div>
-                        )}
-                      </td>
-
                       {/* Action Buttons */}
                       <td className="py-3 px-4 text-right whitespace-nowrap">
                         <div className="flex items-center justify-end gap-1.5">
@@ -840,10 +969,10 @@ export default function AdminStartupLocations() {
                             disabled={isBusy}
                             onClick={() => openReview(item)}
                             className="px-2.5 py-1 rounded-lg bg-indigo-500/10 text-indigo-400 border border-indigo-500/30 hover:bg-indigo-500 hover:text-white transition-all text-xs font-semibold flex items-center gap-1"
-                            title="Verify or adjust coordinates"
+                            title="Edit physical address & coordinates"
                           >
                             <MapPin className="w-3 h-3" />
-                            {hasCoords ? 'Edit Location' : 'Add Location'}
+                            {hasCoords && item.address ? 'Edit Location' : 'Verify Location'}
                           </button>
 
                           {/* Make Live / Take Offline Toggle */}
@@ -928,7 +1057,7 @@ export default function AdminStartupLocations() {
         )}
       </div>
 
-      {/* ── Location Verification Modal (Exact Pin / Coordinate Picker) ── */}
+      {/* ── Location Editor & Map Preview Modal ── */}
       <AnimatePresence>
         {selected && (
           <div className="fixed inset-0 z-[100000] flex items-center justify-center p-4 bg-background/80 backdrop-blur-md">
@@ -936,14 +1065,15 @@ export default function AdminStartupLocations() {
               initial={{ opacity: 0, scale: 0.96 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.96 }}
-              className={`bg-card border border-border rounded-2xl w-full shadow-2xl flex flex-col max-h-[96vh] transition-all duration-200 ${
-                pinMode ? 'max-w-3xl' : 'max-w-md'
-              }`}
+              className="bg-card border border-border rounded-2xl w-full max-w-3xl shadow-2xl flex flex-col max-h-[96vh]"
             >
               {/* Modal Header */}
               <div className="flex items-start justify-between px-5 pt-4 pb-3 border-b border-border/60 flex-shrink-0">
                 <div className="min-w-0">
-                  <h3 className="text-sm font-bold text-foreground truncate">{selected.name}</h3>
+                  <h3 className="text-sm font-bold text-foreground truncate flex items-center gap-2">
+                    <MapPin className="w-4 h-4 text-primary" />
+                    Manage Location — {selected.name}
+                  </h3>
                   <div className="flex items-center gap-2 mt-0.5 flex-wrap">
                     {selected.city && (
                       <span className="text-[11px] text-muted-foreground">{selected.city}</span>
@@ -984,109 +1114,156 @@ export default function AdminStartupLocations() {
                   </div>
                 )}
 
-                {/* Office Address (Optional label) */}
+                {/* Real Physical Address Input */}
                 <div className="space-y-1.5">
                   <label className="text-xs font-semibold text-foreground flex items-center justify-between">
-                    <span>Office Address</span>
+                    <span className="flex items-center gap-1">
+                      <Building2 className="w-3.5 h-3.5 text-primary" />
+                      Physical Business Address
+                      <span className="text-red-400 font-bold">*</span>
+                    </span>
                     <span className="text-[10px] text-muted-foreground font-normal">
-                      Optional metadata
+                      Building, Street, Locality, City, PIN Code
                     </span>
                   </label>
                   <textarea
                     rows={2}
                     value={address}
                     onChange={(e) => setAddress(e.target.value)}
-                    placeholder="e.g. Tower A, DLF Cyber City, Phase 2, Gurugram, Haryana 122002"
+                    placeholder="e.g. WeWork Galaxy, 43 Residency Road, Ashok Nagar, Bengaluru, Karnataka 560025, India"
                     className="w-full text-xs px-3 py-2 rounded-xl bg-background border border-border focus:outline-none focus:ring-1 focus:ring-primary/50 text-foreground placeholder:text-muted-foreground resize-none"
                   />
+                  <p className="text-[10px] text-muted-foreground flex items-center gap-1">
+                    <Info className="w-3 h-3 text-muted-foreground" />
+                    Provide a full human-readable address with office/building, street, and PIN code.
+                  </p>
                 </div>
 
-                {/* Pin Placement Mode Toggle */}
-                <div className="space-y-2">
+                {/* Coordinate & Status Inputs Grid */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {/* Coordinates Controls */}
+                  <div className="space-y-2 bg-muted/20 p-3 rounded-xl border border-border/60">
+                    <label className="text-xs font-semibold text-foreground flex items-center justify-between">
+                      <span className="flex items-center gap-1">
+                        <MapPinned className="w-3.5 h-3.5 text-primary" /> Coordinates
+                      </span>
+                      <span className="text-[10px] text-muted-foreground font-mono">
+                        {manualPin ? `${manualPin.latitude.toFixed(4)}, ${manualPin.longitude.toFixed(4)}` : 'None'}
+                      </span>
+                    </label>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="text-[10px] text-muted-foreground block mb-0.5">
+                          Latitude (−90 to 90)
+                        </label>
+                        <input
+                          type="text"
+                          value={latInput}
+                          onChange={(e) => {
+                            setLatInput(e.target.value);
+                            handleLatLngInput(e.target.value, lngInput);
+                          }}
+                          placeholder="12.9352"
+                          className="w-full text-xs px-2.5 py-1.5 font-mono rounded-lg bg-background border border-border focus:outline-none focus:ring-1 focus:ring-primary/50 text-foreground"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[10px] text-muted-foreground block mb-0.5">
+                          Longitude (−180 to 180)
+                        </label>
+                        <input
+                          type="text"
+                          value={lngInput}
+                          onChange={(e) => {
+                            setLngInput(e.target.value);
+                            handleLatLngInput(latInput, e.target.value);
+                          }}
+                          placeholder="77.6245"
+                          className="w-full text-xs px-2.5 py-1.5 font-mono rounded-lg bg-background border border-border focus:outline-none focus:ring-1 focus:ring-primary/50 text-foreground"
+                        />
+                      </div>
+                    </div>
+
+                    {latLngInputError && (
+                      <p className="text-[11px] text-red-400 font-medium">{latLngInputError}</p>
+                    )}
+                  </div>
+
+                  {/* Status & Source Controls */}
+                  <div className="space-y-2 bg-muted/20 p-3 rounded-xl border border-border/60">
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="text-[10px] text-muted-foreground block mb-0.5 font-semibold">
+                          Location Status
+                        </label>
+                        <select
+                          value={locationStatusInput}
+                          onChange={(e) => setLocationStatusInput(e.target.value)}
+                          className="w-full text-xs px-2.5 py-1.5 rounded-lg bg-background border border-border text-foreground font-semibold focus:outline-none"
+                        >
+                          <option value="VERIFIED">VERIFIED</option>
+                          <option value="UNVERIFIED">UNVERIFIED</option>
+                          <option value="INCOMPLETE">INCOMPLETE</option>
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="text-[10px] text-muted-foreground block mb-0.5 font-semibold">
+                          Location Source
+                        </label>
+                        <select
+                          value={locationSourceInput}
+                          onChange={(e) => setLocationSourceInput(e.target.value)}
+                          className="w-full text-xs px-2.5 py-1.5 rounded-lg bg-background border border-border text-foreground font-semibold focus:outline-none"
+                        >
+                          <option value="ADMIN">ADMIN (Manual Entry)</option>
+                          <option value="OFFICIAL_WEBSITE">OFFICIAL_WEBSITE</option>
+                          <option value="OFFICIAL_CONTACT_PAGE">OFFICIAL_CONTACT_PAGE</option>
+                          <option value="WEBSITE_JSONLD">WEBSITE_JSONLD</option>
+                          <option value="GOOGLE_PLACES">GOOGLE_PLACES</option>
+                          <option value="GEOCODER">GEOCODER</option>
+                          <option value="MANUAL">MANUAL</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="text-[10px] text-muted-foreground block mb-0.5">
+                        Source Evidence URL (Optional)
+                      </label>
+                      <input
+                        type="url"
+                        value={sourceUrl}
+                        onChange={(e) => setSourceUrl(e.target.value)}
+                        placeholder="https://company.com/contact-us"
+                        className="w-full text-xs px-2.5 py-1.5 rounded-lg bg-background border border-border focus:outline-none focus:ring-1 focus:ring-primary/50 text-foreground"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Interactive Map Preview */}
+                <div className="space-y-2 rounded-xl border border-border/80 bg-background/50 p-3">
                   <div className="flex items-center justify-between">
                     <label className="text-xs font-semibold text-foreground flex items-center gap-1.5">
-                      <MapPinned className="w-3.5 h-3.5 text-primary" />
-                      Map Coordinates (Latitude & Longitude)
-                      <span className="text-red-400 font-bold">*</span>
+                      <Compass className="w-3.5 h-3.5 text-primary" />
+                      Map Preview & Pin Adjuster
                     </label>
-                    <button
-                      type="button"
-                      onClick={() => setPinMode(!pinMode)}
-                      className="text-[11px] text-primary hover:underline font-medium flex items-center gap-1"
-                    >
-                      {pinMode ? 'Hide interactive map' : 'Open interactive map picker'}
-                    </button>
+                    <span className="text-[10px] text-muted-foreground">
+                      Click or drag marker on map to set coordinates
+                    </span>
                   </div>
-
-                  {pinMode && (
-                    <div className="space-y-2 rounded-xl border border-border/80 bg-background/50 p-2.5">
-                      <p className="text-[11px] text-muted-foreground">
-                        Click on the map to set exact coordinates or adjust the numbers below. Manual coordinates are authoritative and will be rendered exactly on Startup Radar.
-                      </p>
-                      <ManualPinPicker
-                        city={selected.city}
-                        pin={manualPin}
-                        onPinChange={(pin: { latitude: number; longitude: number } | null) => {
-                          setManualPin(pin);
-                          if (pin) {
-                            setLatInput(String(pin.latitude));
-                            setLngInput(String(pin.longitude));
-                          }
-                        }}
-                      />
-                    </div>
-                  )}
-
-                  {/* Manual Coordinate Text Inputs */}
-                  <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <label className="text-[10px] text-muted-foreground block mb-0.5">
-                        Latitude (−90 to 90)
-                      </label>
-                      <input
-                        type="text"
-                        value={latInput}
-                        onChange={(e) => {
-                          setLatInput(e.target.value);
-                          handleLatLngInput(e.target.value, lngInput);
-                        }}
-                        placeholder="28.4595"
-                        className="w-full text-xs px-2.5 py-1.5 font-mono rounded-lg bg-background border border-border focus:outline-none focus:ring-1 focus:ring-primary/50 text-foreground"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[10px] text-muted-foreground block mb-0.5">
-                        Longitude (−180 to 180)
-                      </label>
-                      <input
-                        type="text"
-                        value={lngInput}
-                        onChange={(e) => {
-                          setLngInput(e.target.value);
-                          handleLatLngInput(latInput, e.target.value);
-                        }}
-                        placeholder="77.0266"
-                        className="w-full text-xs px-2.5 py-1.5 font-mono rounded-lg bg-background border border-border focus:outline-none focus:ring-1 focus:ring-primary/50 text-foreground"
-                      />
-                    </div>
-                  </div>
-
-                  {latLngInputError && (
-                    <p className="text-[11px] text-red-400">{latLngInputError}</p>
-                  )}
-                </div>
-
-                {/* Evidence URL (Optional) */}
-                <div className="space-y-1">
-                  <label className="text-[11px] font-semibold text-foreground">
-                    Evidence / Source URL (Optional)
-                  </label>
-                  <input
-                    type="url"
-                    value={sourceUrl}
-                    onChange={(e) => setSourceUrl(e.target.value)}
-                    placeholder="https://company.com/contact"
-                    className="w-full text-xs px-3 py-1.5 rounded-lg bg-background border border-border focus:outline-none focus:ring-1 focus:ring-primary/50 text-foreground placeholder:text-muted-foreground"
+                  <ManualPinPicker
+                    city={selected.city}
+                    pin={manualPin}
+                    onPinChange={(pin: { latitude: number; longitude: number } | null) => {
+                      setManualPin(pin);
+                      if (pin) {
+                        setLatInput(String(pin.latitude));
+                        setLngInput(String(pin.longitude));
+                      }
+                    }}
                   />
                 </div>
               </div>
@@ -1150,7 +1327,7 @@ export default function AdminStartupLocations() {
               </div>
 
               <p className="text-xs text-muted-foreground">
-                Runs background location discovery on startups missing physical office markers. Scrapes contact/career pages, parses addresses, and geocodes verified street-level locations.
+                Runs background location discovery on startups missing physical office markers. Scrapes contact/career pages, parses addresses, and geocodes verified street-level locations without overwriting higher-priority admin entries.
               </p>
 
               <div className="space-y-3 bg-muted/30 p-3 rounded-xl border border-border/60 text-xs">
@@ -1344,92 +1521,6 @@ export default function AdminStartupLocations() {
                         <span className="text-sm font-bold text-amber-400 font-mono">{discoveryResult.totalNeedsReview}</span>
                       </div>
                     </div>
-
-                    {/* Data Quality Breakdown */}
-                    {discoveryResult.dataQuality && (
-                      <div className="bg-zinc-900/90 rounded-xl p-3 border border-zinc-800 space-y-2.5">
-                        <div className="flex items-center justify-between">
-                          <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-300 flex items-center gap-1.5">
-                            <Activity className="w-3.5 h-3.5 text-indigo-400" />
-                            Data Quality Breakdown
-                          </span>
-                          <span className="text-[10px] text-zinc-400 font-mono">
-                            Denominator: {discoveryResult.totalDiscovered} candidates
-                          </span>
-                        </div>
-
-                        {/* Mutually Exclusive Breakdown Grid */}
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-                          <div className="bg-zinc-950/80 rounded-lg p-2 border border-emerald-500/20">
-                            <span className="text-[10px] text-emerald-400 block font-medium">Website + Address</span>
-                            <div className="flex items-baseline justify-between mt-0.5">
-                              <span className="text-sm font-bold text-white font-mono">
-                                {discoveryResult.dataQuality.websiteAndAddress ?? discoveryResult.dataQuality.both}
-                              </span>
-                              <span className="text-[10px] text-emerald-400 font-mono font-semibold">
-                                {discoveryResult.dataQuality.bothPct ?? 0}%
-                              </span>
-                            </div>
-                          </div>
-
-                          <div className="bg-zinc-950/80 rounded-lg p-2 border border-sky-500/20">
-                            <span className="text-[10px] text-sky-400 block font-medium">Website only</span>
-                            <div className="flex items-baseline justify-between mt-0.5">
-                              <span className="text-sm font-bold text-white font-mono">
-                                {discoveryResult.dataQuality.websiteOnly}
-                              </span>
-                              <span className="text-[10px] text-sky-400 font-mono font-semibold">
-                                {discoveryResult.totalDiscovered > 0
-                                  ? Number(((discoveryResult.dataQuality.websiteOnly / discoveryResult.totalDiscovered) * 100).toFixed(1))
-                                  : 0}%
-                              </span>
-                            </div>
-                          </div>
-
-                          <div className="bg-zinc-950/80 rounded-lg p-2 border border-amber-500/20">
-                            <span className="text-[10px] text-amber-400 block font-medium">Address only</span>
-                            <div className="flex items-baseline justify-between mt-0.5">
-                              <span className="text-sm font-bold text-white font-mono">
-                                {discoveryResult.dataQuality.addressOnly}
-                              </span>
-                              <span className="text-[10px] text-amber-400 font-mono font-semibold">
-                                {discoveryResult.totalDiscovered > 0
-                                  ? Number(((discoveryResult.dataQuality.addressOnly / discoveryResult.totalDiscovered) * 100).toFixed(1))
-                                  : 0}%
-                              </span>
-                            </div>
-                          </div>
-
-                          <div className="bg-zinc-950/80 rounded-lg p-2 border border-zinc-700/40">
-                            <span className="text-[10px] text-zinc-400 block font-medium">Neither</span>
-                            <div className="flex items-baseline justify-between mt-0.5">
-                              <span className="text-sm font-bold text-zinc-300 font-mono">
-                                {discoveryResult.dataQuality.neitherWebsiteNorAddress ?? discoveryResult.dataQuality.neither}
-                              </span>
-                              <span className="text-[10px] text-zinc-400 font-mono font-semibold">
-                                {discoveryResult.dataQuality.neitherPct ?? 0}%
-                              </span>
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* Aggregate Presence Bars */}
-                        <div className="grid grid-cols-2 gap-2 pt-1 text-[11px] border-t border-zinc-800/80">
-                          <div className="flex items-center justify-between px-2 py-1.5 rounded-lg bg-zinc-950/60 border border-zinc-800/60">
-                            <span className="text-zinc-400">Website Present:</span>
-                            <span className="font-mono font-bold text-indigo-300">
-                              {discoveryResult.dataQuality.websitePresent} / {discoveryResult.totalDiscovered} ({discoveryResult.dataQuality.websitePresentPct ?? 0}%)
-                            </span>
-                          </div>
-                          <div className="flex items-center justify-between px-2 py-1.5 rounded-lg bg-zinc-950/60 border border-zinc-800/60">
-                            <span className="text-zinc-400">Address Present:</span>
-                            <span className="font-mono font-bold text-emerald-300">
-                              {discoveryResult.dataQuality.addressPresent} / {discoveryResult.totalDiscovered} ({discoveryResult.dataQuality.addressPresentPct ?? 0}%)
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-                    )}
 
                     <div className="text-[11px] text-zinc-400 pt-1 font-mono">
                       Batch ID: <span className="text-zinc-300">{discoveryResult.batchId}</span>
