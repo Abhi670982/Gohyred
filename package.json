@@ -29,7 +29,6 @@
     "crawl:govt": "npx tsx --env-file=.env scripts/crawler/run-govt-jobs-crawler.ts"
   },
   "dependencies": {
-    "@base-ui/react": "^1.5.0",
     "@clerk/nextjs": "^7.4.3",
     "@next/third-parties": "^16.2.10",
     "@prisma/adapter-pg": "^7.8.0",
@@ -74,7 +73,6 @@
     "react": "19.2.4",
     "react-dom": "19.2.4",
     "react-is": "^19.2.7",
-    "react-leaflet": "^5.0.0",
     "recharts": "^3.8.1",
     "resend": "^6.21.0",
     "sanitize-html": "^2.17.6",
