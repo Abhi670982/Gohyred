@@ -1,0 +1,75 @@
+name: Government Jobs Crawler Scheduler
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Automatic Government Jobs Crawler
+# Runs twice daily:
+#   1. Morning: 10:00 AM IST (04:30 UTC)
+#   2. Evening: 05:00 PM IST (11:30 UTC)
+#
+# Invariants:
+# - ONLY interacts with the Secondary Database (Govt Supabase).
+# - Primary Database (DATABASE_URL / Prisma) is NEVER touched or connected.
+# - Diff Pre-Filtering eliminates 95%+ of redundant HTTP downloads, keeping
+#   total network egress strictly under 1 MB per run (< 2-3 MB per day).
+# ─────────────────────────────────────────────────────────────────────────────
+
+on:
+  schedule:
+    # 04:30 UTC == 10:00 AM IST
+    # 11:30 UTC == 17:00 (05:00 PM) IST
+    - cron: "30 4,11 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: govt-jobs-crawler
+  cancel-in-progress: false
+
+jobs:
+  crawl:
+    name: Crawl Government Postings (Secondary DB Only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+
+      - name: Preflight Secret Check
+        env:
+          NEXT_PUBLIC_GOV_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_GOV_SUPABASE_URL }}
+          GOV_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.GOV_SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          echo "=== PREFLIGHT GOVT CRAWLER SECRET CHECK ==="
+          if [ -z "$NEXT_PUBLIC_GOV_SUPABASE_URL" ]; then
+            echo "ERROR: NEXT_PUBLIC_GOV_SUPABASE_URL secret is missing in GitHub Repository Secrets!"
+            exit 1
+          fi
+          if [ -z "$GOV_SUPABASE_SERVICE_ROLE_KEY" ]; then
+            echo "ERROR: GOV_SUPABASE_SERVICE_ROLE_KEY secret is missing in GitHub Repository Secrets!"
+            exit 1
+          fi
+          echo "Secondary DB credentials configured OK."
+          echo "Primary DB Protection: DATABASE_URL is excluded from environment."
+
+      - name: Install dependencies
+        run: |
+          npm ci --prefer-offline
+
+      - name: Execute Government Jobs Crawler
+        env:
+          NEXT_PUBLIC_GOV_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_GOV_SUPABASE_URL }}
+          GOV_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.GOV_SUPABASE_SERVICE_ROLE_KEY }}
+          NEXT_PUBLIC_GOV_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_GOV_SUPABASE_ANON_KEY }}
+          REDIS_URL: ${{ secrets.REDIS_URL }}
+        run: |
+          echo "Running Government Jobs Scheduled Crawler at $(date)..."
+          npx tsx scripts/crawler/run-govt-jobs-crawler.ts

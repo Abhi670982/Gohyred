@@ -25,7 +25,8 @@
     "jobspy:setup:force": "node scripts/crawler/setup-jobspy-env.mjs --force",
     "jobspy:check": "node scripts/crawler/setup-jobspy-env.mjs --check",
     "crawl:jobspy": "npx tsx --env-file=.env scripts/crawler/run-jobspy-bulk.ts",
-    "crawl:jobspy:write": "npx tsx --env-file=.env scripts/crawler/run-jobspy-bulk.ts --write"
+    "crawl:jobspy:write": "npx tsx --env-file=.env scripts/crawler/run-jobspy-bulk.ts --write",
+    "crawl:govt": "npx tsx --env-file=.env scripts/crawler/run-govt-jobs-crawler.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.5.0",
