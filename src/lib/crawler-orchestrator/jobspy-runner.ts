@@ -24,6 +24,7 @@ import {
 import { jobSpyScriptPath, resolveJobSpyPython } from "./jobspy-env";
 import { JobSpyError } from "./jobspy-errors";
 import { parseSitesArg, partitionSites, type SiteReport } from "./jobspy-normalize";
+import type { CrawlerRunFinalizer } from "./run-finalizer";
 
 export interface JobSpyRunOptions {
   keywords: string[];
@@ -34,6 +35,8 @@ export interface JobSpyRunOptions {
   resultsWanted?: number;
   /** Persist to DB (false = dry-run). */
   write?: boolean;
+  /** Run-level finalizer (orchestrator only) — defers enrich/cache to end-of-run. */
+  finalizer?: CrawlerRunFinalizer | null;
 }
 
 export interface JobSpyRunResult extends JobSpyIngestStats {
@@ -175,7 +178,10 @@ export async function runJobSpyBulk(options: JobSpyRunOptions): Promise<JobSpyRu
     }
   }
 
-  const stats = await ingestJobSpyOutputs(outputs, { write });
+  const stats = await ingestJobSpyOutputs(outputs, {
+    write,
+    finalizer: options.finalizer,
+  });
   return {
     ...stats,
     siteReports: [...siteReports, ...stats.siteReports],

@@ -2,6 +2,27 @@ import { prisma } from "./prisma";
 import type { CompanyCrawlerCompanyOutcome } from "./company-crawler/live-status";
 
 /**
+ * Safety guard against a single incomplete crawl mass-closing a source's
+ * inventory. A truncated/partial fetch can silently report success; closing
+ * ~all currently-active rows in that case is far more likely to be a crawl
+ * failure than genuine board turnover. Small sources/turnover are unaffected.
+ */
+export const RECONCILE_MASS_CLOSE_RATIO = 0.8;
+export const RECONCILE_MIN_CANDIDATES_FOR_GUARD = 20;
+
+export function shouldSkipMassClosure(
+  candidateCount: number,
+  toCloseCount: number,
+  options: { maxCloseRatio?: number; minCandidates?: number } = {}
+): boolean {
+  const maxRatio = options.maxCloseRatio ?? RECONCILE_MASS_CLOSE_RATIO;
+  const minCandidates = options.minCandidates ?? RECONCILE_MIN_CANDIDATES_FOR_GUARD;
+  if (toCloseCount <= 0) return false;
+  if (candidateCount < minCandidates) return false;
+  return toCloseCount / candidateCount > maxRatio;
+}
+
+/**
  * Source reconciliation — detects jobs the source no longer lists.
  *
  * After a successful crawl that covered postings down to `crawlWindowStart`,
@@ -43,6 +64,14 @@ export async function reconcileSourceJobs(
     const toClose = candidates.filter((j) => !seenSourceJobKeys.has(j.sourceJobKey as string));
 
     if (toClose.length === 0) return 0;
+
+    if (shouldSkipMassClosure(candidates.length, toClose.length)) {
+      console.warn(
+        `[Reconciliation] ${source}: SKIPPED mass closure (${toClose.length}/${candidates.length} candidates would be closed, ` +
+        `> ${Math.round(RECONCILE_MASS_CLOSE_RATIO * 100)}%) — treating this run as an incomplete fetch rather than source truth.`
+      );
+      return 0;
+    }
 
     const closed = await prisma.job.updateMany({
       where: { id: { in: toClose.map((j) => j.id) } },
@@ -142,6 +171,13 @@ export function selectCompanyReconcileTargets(
  * company is a trusted target AND whose stable key was NOT seen for THAT
  * company. Per-company bucketing makes cross-company sourceJobKey collisions
  * strictly safer (a collision can only cause a missed close, never a wrong one).
+ *
+ * MASS-CLOSE GUARD (per company, mirrors the board crawler's guard): a trusted
+ * board that reports but whose unseen-active ratio exceeds the mass-close
+ * threshold is treated as an incomplete fetch, not source truth — its closures
+ * are skipped and reported as `SKIPPED_MASS_CLOSURE` instead of deactivating
+ * ~all of the board's active jobs. Small boards (below the min-candidate
+ * threshold) are unaffected.
  */
 export function planCompanyClosures(
   candidates: CompanyReconcileCandidate[],
@@ -155,7 +191,7 @@ export function planCompanyClosures(
     perCompany[company] = { reconciled: true, scanned: 0, closed: 0, reason: "RECONCILED" };
   }
 
-  const toClose: { id: string; company: string }[] = [];
+  const closeIdsByCompany = new Map<string, string[]>();
   for (const row of candidates) {
     if (!row.company) continue;
     const target = targetMap.get(row.company);
@@ -163,15 +199,38 @@ export function planCompanyClosures(
     const entry = perCompany[row.company];
     entry.scanned++;
     if (!row.sourceJobKey || !target.seenKeys.has(row.sourceJobKey)) {
-      toClose.push({ id: row.id, company: row.company });
-      entry.closed++;
+      const ids = closeIdsByCompany.get(row.company) ?? [];
+      ids.push(row.id);
+      closeIdsByCompany.set(row.company, ids);
     }
   }
 
+  const toClose: { id: string; company: string }[] = [];
+  for (const [company, ids] of closeIdsByCompany) {
+    const entry = perCompany[company];
+    if (shouldSkipMassClosure(entry.scanned, ids.length)) {
+      entry.reconciled = false;
+      entry.reason = "SKIPPED_MASS_CLOSURE";
+      console.warn(
+        `[Reconciliation] careers: SKIPPED mass closure for "${company}" ` +
+        `(${ids.length}/${entry.scanned} active candidates would be closed).`
+      );
+      continue;
+    }
+    for (const id of ids) toClose.push({ id, company });
+    entry.closed = ids.length;
+  }
+
   for (const entry of Object.values(perCompany)) {
-    if (entry.closed > 0) entry.reason = "CLOSED_UNLISTED_JOBS";
-    else if (entry.scanned === 0) entry.reason = "NO_ACTIVE_JOBS_IN_WINDOW";
-    else entry.reason = "ALL_JOBS_RELISTED";
+    if (entry.reason === "SKIPPED_MASS_CLOSURE") {
+      // Guard-failed board: reason already set, its jobs were never closed.
+    } else if (entry.closed > 0) {
+      entry.reason = "CLOSED_UNLISTED_JOBS";
+    } else if (entry.scanned === 0) {
+      entry.reason = "NO_ACTIVE_JOBS_IN_WINDOW";
+    } else {
+      entry.reason = "ALL_JOBS_RELISTED";
+    }
   }
 
   return { toClose, perCompany };

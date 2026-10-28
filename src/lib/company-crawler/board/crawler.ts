@@ -67,9 +67,24 @@ import type {
   BoardRunMetrics,
   CareerBoardRow,
 } from "./types";
+import type { CrawlerRunFinalizer } from "../../crawler-orchestrator/run-finalizer";
+import { createCrawlerRunFinalizer } from "../../crawler-orchestrator/run-finalizer";
+import { shouldSkipMassClosure } from "../../job-reconciliation";
 
 export interface BoardCrawlOptions {
   triggeredBy?: string;
+  /**
+   * Run-level finalizer from the orchestrator. When absent (standalone
+   * worker/admin run) the board crawl self-finalizes exactly once at the end
+   * (enrich changed jobs → refresh counts if rows closed → one cache bump).
+   */
+  finalizer?: CrawlerRunFinalizer | null;
+}
+
+/** Collector threaded through concurrent crawlOneBoard calls (single-threaded JS). */
+interface BoardChangeCollector {
+  /** Changed jobs for Startup Radar enrichment (company/location/city). */
+  changed: Array<{ company: string; location: string; city: string | null; source: string }>;
 }
 
 export function emptyMetrics(): BoardRunMetrics {
@@ -215,7 +230,8 @@ export async function crawlOneBoard(
   now: Date,
   metrics: BoardRunMetrics,
   counters: RunCounters,
-  requestBudget: number
+  requestBudget: number,
+  collector: BoardChangeCollector
 ): Promise<void> {
   const provider = normalizeProviderName(board.provider);
   const key = boardKey(board);
@@ -327,6 +343,14 @@ export async function crawlOneBoard(
       created = persisted.created;
       updated = persisted.updated;
       reactivated = persisted.reactivated;
+      for (const w of persisted.changed) {
+        collector.changed.push({
+          company: w.company,
+          location: w.location || "Remote",
+          city: w.city ?? null,
+          source: "careers",
+        });
+      }
     } catch (err: any) {
       persistFailed = true;
       console.error(`[Board Crawler] Persist failed for ${board.boardId}: ${err?.message}`);
@@ -352,7 +376,16 @@ export async function crawlOneBoard(
       }
       const boardRows = await fetchBoardRowsForReconciliation(board);
       const closeIds = planBoardClosures(boardRows, seenSourceIds);
-      if (closeIds.length > 0) {
+      const activeCandidates = boardRows.filter((r) => r.isActive).length;
+      if (closeIds.length > 0 && shouldSkipMassClosure(activeCandidates, closeIds.length)) {
+        // A FULL_SUCCESS/EMPTY outcome that would close ~all active rows of a
+        // meaningful board is far more likely a fetch/diff failure than real
+        // turnover — skip the closure, re-verify next run instead.
+        console.warn(
+          `[Board Crawler] ${board.boardId}: SKIPPED mass closure (${closeIds.length}/${activeCandidates} active rows).`
+        );
+        metrics.reconcileSkipped++;
+      } else if (closeIds.length > 0) {
         closedJobs = await closeBoardRows(closeIds);
         metrics.closedJobs += closedJobs;
       }
@@ -426,6 +459,14 @@ export async function runBoardCrawl(options?: BoardCrawlOptions): Promise<BoardC
   const requestBudget = getBoardMaxRequestsPerRun();
   const careersUrls = await collectCareersUrlsForDiscovery();
 
+  // Run-level finalization: when the orchestrator supplies a finalizer, report
+  // mutations into it (it owns enrichment/counts/cache for the WHOLE run).
+  // Standalone runs own a private finalizer and finalize before returning.
+  const finalizer = options?.finalizer ?? createCrawlerRunFinalizer();
+  const ownsFinalizer = !options?.finalizer;
+  if (ownsFinalizer) await finalizer.begin();
+  const collector: BoardChangeCollector = { changed: [] };
+
   // 1. Incremental, cheap discovery (registry maintenance — no live API hits).
   try {
     const discovery = await discoverCareerBoards({ careersUrls });
@@ -441,7 +482,7 @@ export async function runBoardCrawl(options?: BoardCrawlOptions): Promise<BoardC
 
   await withConcurrentLimit(due, getBoardCrawlConcurrency(), async (board) => {
     try {
-      await crawlOneBoard(board, now, metrics, counters, requestBudget);
+      await crawlOneBoard(board, now, metrics, counters, requestBudget, collector);
     } catch (err: any) {
       console.error(`[Board Crawler] Unhandled error for ${boardKey(board)}: ${err?.message}`);
     }
@@ -491,7 +532,25 @@ export async function runBoardCrawl(options?: BoardCrawlOptions): Promise<BoardC
     console.warn(`[Board Crawler] FetchLog write failed: ${err?.message}`);
   }
 
-  void options;
+  // Report run-level mutations. When a finalizer is supplied, it performs the
+  // single enrichment/counts/cache pass at end-of-run for the whole crawl; a
+  // standalone board run finalizes HERE (enrich changed → counts if closed →
+  // one cache invalidation), replacing the previous zero invalidation.
+  const mutations =
+    metrics.newInserted +
+    metrics.existingUpdated +
+    metrics.existingReactivated +
+    metrics.closedJobs;
+  if (mutations > 0) {
+    finalizer.markCareersMutated();
+    finalizer.markChangedJobs(
+      collector.changed.map((j) => ({ ...j, title: null, id: null, source: "careers" }))
+    );
+    finalizer.markReconciliationClosed(metrics.closedJobs);
+  }
+  if (ownsFinalizer) {
+    await finalizer.finalize();
+  }
   return {
     success,
     count: metrics.rawFetched,

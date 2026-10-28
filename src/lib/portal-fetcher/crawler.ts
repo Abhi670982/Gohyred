@@ -15,6 +15,7 @@ import {
   DEFAULT_CRAWL_WINDOW_DAYS,
 } from "../crawler-checkpoint";
 import { reconcileSourceJobs } from "../job-reconciliation";
+import type { CrawlerRunFinalizer } from "../crawler-orchestrator/run-finalizer";
 
 export interface CrawlOptions {
   portal?: JobPortalSource | "all";
@@ -33,6 +34,11 @@ export interface CrawlOptions {
   /** Set to false to disable source reconciliation (marking closed jobs). */
   reconcile?: boolean;
   userId?: string;
+  /**
+   * Run-level finalizer (orchestrator only). Defers expiry + the single
+   * jobs-cache bump to the whole run instead of this per-source crawl.
+   */
+  finalizer?: CrawlerRunFinalizer | null;
 }
 
 export interface PerSourceCrawlResult {
@@ -614,7 +620,8 @@ export async function crawlPortalJobs(options: CrawlOptions = {}) {
           unifiedPortalJobs,
           options.userId,
           options.skills || [],
-          crawlerRunId
+          crawlerRunId,
+          options.finalizer
         );
 
         // ── SOURCE RECONCILIATION: mark jobs the source no longer lists ─────
@@ -791,7 +798,14 @@ export async function crawlPortalJobs(options: CrawlOptions = {}) {
         mutatedPortals.add(r.portal);
       }
     }
-    if (runMutatedJobs) {
+    if (runMutatedJobs && options.finalizer) {
+      // Defer to the run-level finalizer: it performs ONE cache bump (plus
+      // changed-jobs enrichment + count refresh) after ALL pipelines finish.
+      for (const portal of mutatedPortals) options.finalizer.markPortalMutated(portal);
+      options.finalizer.markReconciliationClosed(
+        perSourceResults.reduce((s, r) => s + (r.closedJobs || 0), 0)
+      );
+    } else if (runMutatedJobs) {
       try {
         const { invalidateJobsCacheAfterMutation } = await import("../jobs-cache");
         await invalidateJobsCacheAfterMutation({ portals: true, portalSources: Array.from(mutatedPortals) });
