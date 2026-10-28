@@ -28,6 +28,7 @@ import { ACTIVE_CAREERS_COUNT_CACHE_KEY } from "./jobs-cache";
 
 /** TTL for the shared active careers count (see the guard at the count call). */
 const CAREERS_COUNT_TTL_SECONDS = 300;
+import type { CrawlerRunFinalizer } from "./crawler-orchestrator/run-finalizer";
 
 
 // Helper to clean HTML from descriptions
@@ -505,8 +506,10 @@ export async function queryUserJobs(
 // Fetch and process jobs for a specific source
 export async function runSourceSync(
   source: JobSource,
-  keywords: string[]
+  keywords: string[],
+  options: { finalizer?: CrawlerRunFinalizer | null } = {}
 ): Promise<{ success: boolean; count: number; addedJobs?: number; updatedJobs?: number; skippedJobs?: number; newJobs?: any[]; metrics?: any; error?: string }> {
+  const runFinalizer = options.finalizer ?? null;
   try {
     console.log(`[Pipeline] Starting sync for source: ${source}`);
     const startTime = Date.now();
@@ -600,6 +603,7 @@ export async function runSourceSync(
     let freshWithin168hCount = 0;
     let duplicatesRemovedCount = 0;
     const newJobsList: any[] = [];
+    const changedJobsList: any[] = [];
     // Stable source identities seen in this run — used for reconciliation.
     const seenSourceJobKeys = new Set<string>();
     // Same identities bucketed PER COMPANY (careers) — enables per-company
@@ -821,6 +825,13 @@ export async function runSourceSync(
                 } else {
                   jobsReactivated++;
                 }
+                changedJobsList.push({
+                  id: existingJob.id,
+                  company: unified.company,
+                  location: unified.location,
+                  city: unified.city ?? null,
+                  source,
+                });
 
                 console.log(
                   `[Pipeline] Updated existing job (${hasChanges ? "modified" : "unchanged"}): ${unified.title} at ${unified.company} (${source})`
@@ -1101,6 +1112,13 @@ export async function runSourceSync(
               data: updateData,
             });
             jobsUpdated++;
+            changedJobsList.push({
+              id: existingJob.id,
+              company: unified.company,
+              location: unified.location,
+              city: unified.city ?? null,
+              source,
+            });
             console.log(
               `[Pipeline] Updated existing job: ${unified.title} at ${unified.company} (${source})`
             );
@@ -1324,7 +1342,15 @@ export async function runSourceSync(
       jobsReactivated > 0 ||
       closedJobs > 0 ||
       retentionDeactivated > 0;
-    if (mutatedAnything) {
+    if (mutatedAnything && runFinalizer) {
+      // Defer the single cache bump + enrichment to the run-level finalizer:
+      // one version bump for the WHOLE orchestrated run, not per source.
+      if (source === "careers") runFinalizer.markCareersMutated();
+      else runFinalizer.markPortalMutated(source);
+      runFinalizer.markChangedJobs([...newJobsList, ...changedJobsList]);
+      runFinalizer.markReconciliationClosed(closedJobs);
+      if (retentionDeactivated > 0) runFinalizer.markCountsDirty();
+    } else if (mutatedAnything) {
       try {
         const { invalidateJobsCacheAfterMutation } = await import("./jobs-cache");
         await invalidateJobsCacheAfterMutation({
@@ -1338,12 +1364,15 @@ export async function runSourceSync(
     }
 
     // ── STARTUP RADAR ENRICHMENT (post-persistence, non-blocking) ────
-    if (jobsAdded > 0 || jobsUpdated > 0) {
+    // When a run-level finalizer is present, enrichment is deferred so the
+    // WHOLE run enriches once over the union of changed jobs. Standalone runs
+    // enrich ONLY the jobs that changed this run (inserted + updated), never
+    // the full raw batch.
+    const changedJobsForEnrichment = [...newJobsList, ...changedJobsList];
+    if (changedJobsForEnrichment.length > 0 && !runFinalizer) {
       try {
         const { syncStartupsFromJobBatch } = await import("./startup-radar/batch-enrichment");
-        const enrichedJobs = newJobsList.length > 0 ? newJobsList : [];
-        // Also include updated jobs from the allRawJobs list if available
-        const enrichmentResult = await syncStartupsFromJobBatch(enrichedJobs);
+        const enrichmentResult = await syncStartupsFromJobBatch(changedJobsForEnrichment);
         if (enrichmentResult.startupsCreated > 0 || enrichmentResult.startupsUpdated > 0) {
           console.log(
             `[Pipeline] Startup Radar enrichment: ${enrichmentResult.startupsCreated} created, ` +

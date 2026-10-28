@@ -16,11 +16,16 @@
  *    same mechanism the manual admin trigger and the portal crawler use) plus
  *    the existing company-crawler distributed lock for the careers pipeline.
  *  - Manual runs can target a single pipeline with custom keyword/location.
- *  - Cache invalidation: each pipeline already invalidates once at its own
- *    persistence boundary (no per-job bumps); the orchestrator adds nothing.
+ *  - Run-level finalization: the orchestrator performs the cross-cutting side
+ *    effects EXACTLY ONCE for the whole run (single expiry sweep, changed-jobs
+ *    Startup Radar enrichment, activeJobCount refresh when closures/expiry
+ *    changed counts, and ONE jobs-cache version bump). Individual pipelines
+ *    report mutations into a CrawlerRunFinalizer instead of each bumping the
+ *    cache / enriching per source.
  */
 
 import { prisma } from "../prisma";
+import { createCrawlerRunFinalizer, type CrawlerRunFinalizer } from "./run-finalizer";
 
 // ─── Pipeline identity ───────────────────────────────────────────────────────
 
@@ -216,7 +221,8 @@ export async function finalizeOrchestratorRun(
 
 async function runCompanyCareers(
   options: OrchestratedRunOptions,
-  outcome: PipelineOutcome
+  outcome: PipelineOutcome,
+  finalizer: CrawlerRunFinalizer
 ): Promise<PipelineOutcome> {
   const started = Date.now();
   try {
@@ -225,6 +231,7 @@ async function runCompanyCareers(
       keyword: options.profile.keywords[0] || "software engineer",
       triggeredBy: options.triggeredBy,
       crawlerRunId: options.crawlerRunId,
+      finalizer,
     });
     return {
       ...outcome,
@@ -255,7 +262,8 @@ async function runCompanyCareers(
 
 async function runJobPortals(
   options: OrchestratedRunOptions,
-  outcome: PipelineOutcome
+  outcome: PipelineOutcome,
+  finalizer: CrawlerRunFinalizer
 ): Promise<PipelineOutcome> {
   const started = Date.now();
   try {
@@ -267,6 +275,7 @@ async function runJobPortals(
       maxPages: options.maxPages,
       triggeredBy: options.triggeredBy,
       crawlerRunId: options.crawlerRunId,
+      finalizer,
     });
 
     if (res.metrics.status === "DAILY_LIMIT_REACHED") {
@@ -299,7 +308,8 @@ async function runJobPortals(
 
 async function runJobSpy(
   options: OrchestratedRunOptions,
-  outcome: PipelineOutcome
+  outcome: PipelineOutcome,
+  finalizer: CrawlerRunFinalizer
 ): Promise<PipelineOutcome> {
   const started = Date.now();
   try {
@@ -309,6 +319,7 @@ async function runJobSpy(
       location: options.profile.location,
       sites: options.profile.jobspySites,
       write: true,
+      finalizer,
     });
     // A board can be blocked without raising in the Node layer, so site-level
     // failures are counted alongside `errors`. Without this a run in which
@@ -354,7 +365,8 @@ async function runJobSpy(
 
 async function runPlaywright(
   options: OrchestratedRunOptions,
-  outcome: PipelineOutcome
+  outcome: PipelineOutcome,
+  finalizer: CrawlerRunFinalizer
 ): Promise<PipelineOutcome> {
   const started = Date.now();
   try {
@@ -374,7 +386,7 @@ async function runPlaywright(
     const validJobs = crawl.deduplicatedJobs;
     let persistMetrics = { jobsInserted: 0, jobsUpdated: 0, duplicatesSkipped: 0, jobsSkippedKnown: 0, expiredJobsDeactivated: 0 };
     if (validJobs.length > 0) {
-      const m = await persistPlaywrightJobs(validJobs, [], options.crawlerRunId);
+      const m = await persistPlaywrightJobs(validJobs, [], options.crawlerRunId, true, finalizer);
       persistMetrics = {
         jobsInserted: m.jobsInserted,
         jobsUpdated: m.jobsUpdated,
@@ -442,30 +454,46 @@ export async function executeOrchestratedRun(
     failures: 0,
   }));
 
+  // Run-level finalization: one expiry sweep before pipelines persist, then a
+  // single enrichment/counts/cache pass after ALL pipelines finish. Pipelines
+  // report mutations into this finalizer rather than self-finalizing.
+  const finalizer = createCrawlerRunFinalizer();
+  await finalizer.begin();
+
   // Sequential execution keeps load identical to today's behavior (no
   // concurrency increase). One pipeline failing does not stop the others.
-  for (let i = 0; i < pipelines.length; i++) {
-    const pipeline = pipelines[i];
-    const outcome = { ...outcomes[i], pipeline };
-    try {
-      switch (pipeline) {
-        case "company-careers":
-          outcomes[i] = await runCompanyCareers(options, outcome);
-          break;
-        case "job-portals":
-          outcomes[i] = await runJobPortals(options, outcome);
-          break;
-        case "jobspy":
-          outcomes[i] = await runJobSpy(options, outcome);
-          break;
-        case "playwright":
-          outcomes[i] = await runPlaywright(options, outcome);
-          break;
+  try {
+    for (let i = 0; i < pipelines.length; i++) {
+      const pipeline = pipelines[i];
+      const outcome = { ...outcomes[i], pipeline };
+      try {
+        switch (pipeline) {
+          case "company-careers":
+            outcomes[i] = await runCompanyCareers(options, outcome, finalizer);
+            break;
+          case "job-portals":
+            outcomes[i] = await runJobPortals(options, outcome, finalizer);
+            break;
+          case "jobspy":
+            outcomes[i] = await runJobSpy(options, outcome, finalizer);
+            break;
+          case "playwright":
+            outcomes[i] = await runPlaywright(options, outcome, finalizer);
+            break;
+        }
+      } catch (err: any) {
+        outcomes[i] = { ...outcome, status: "failed", error: err?.message || String(err) };
       }
-    } catch (err: any) {
-      outcomes[i] = { ...outcome, status: "failed", error: err?.message || String(err) };
+      console.log(`[Orchestrator] ${pipeline}: ${outcomes[i].status} (${outcomes[i].jobsFound} found, +${outcomes[i].jobsInserted} new)`);
     }
-    console.log(`[Orchestrator] ${pipeline}: ${outcomes[i].status} (${outcomes[i].jobsFound} found, +${outcomes[i].jobsInserted} new)`);
+  } finally {
+    // Always finalize (expiry/enrichment/counts/cache) even if a pipeline threw.
+    const summary = await finalizer.finalize();
+    console.log(
+      `[Orchestrator] Run finalization: ${summary.expiredDeactivated} expired, ` +
+      `${summary.changedJobs} changed jobs enriched=${summary.enrichmentRan}, counts=${summary.countsRefreshed}, ` +
+      `cache=${summary.cacheInvalidated}`
+    );
   }
 
   const failed = outcomes.filter((o) => o.status === "failed" || o.status === "dispatch_failed").length;

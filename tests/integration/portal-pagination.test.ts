@@ -30,6 +30,11 @@ import { buildJobsCacheKey } from '@/lib/jobs-cache';
 import { readFileSync } from "fs";
 import { join } from "path";
 
+// Source fixtures live under src/ at the repo root — NOT one level above this
+// test directory. The old `join(__dirname, '..', ...)` paths resolved into
+// tests/components etc. and made every readFileSync test fail with ENOENT.
+const srcPath = (...parts: string[]): string => join(process.cwd(), 'src', ...parts);
+
 let passed = 0;
 let failed = 0;
 const failures: string[] = [];
@@ -146,7 +151,7 @@ function run() {
   console.log('[A. Portal tab badges]');
 
   // Read the actual component source — badges were a render-time artifact.
-  const tsxPath = join(__dirname, '..', 'components', 'job-portals-section.tsx');
+  const tsxPath = srcPath('components', 'job-portals-section.tsx');
   const tsx = readFileSync(tsxPath, 'utf8');
 
   check('A1: portal tab strip is label-only (no count badge markup)', !/<span[^>]*>\{tabCount/.test(tsx) && !/tabCount\.toLocaleString/.test(tsx));
@@ -247,7 +252,7 @@ function run() {
 
   console.log('[J. No COUNT / no OFFSET in the portal read path]');
   {
-    const routePath = join(__dirname, '..', 'app', 'api', 'portal-jobs', 'route.ts');
+    const routePath = srcPath('app', 'api', 'portal-jobs', 'route.ts');
     const route = readFileSync(routePath, 'utf8');
     check('J: route performs no COUNT query', !/\.count\(/.test(route));
     // Strip comments before scanning for SQL OFFSET keywords.
@@ -276,7 +281,7 @@ function run() {
 
   console.log('[L. Cache hit does not cause a DB query — structural]');
   {
-    const routePath = join(__dirname, '..', 'app', 'api', 'portal-jobs', 'route.ts');
+    const routePath = srcPath('app', 'api', 'portal-jobs', 'route.ts');
     const route = readFileSync(routePath, 'utf8');
     // CACHE-FIRST: the Redis lookup and fresh-hit return happen before any
     // auth/DB work; a synchronous (awaited) fetchPortalJobsFromDB call is
@@ -287,18 +292,22 @@ function run() {
     check('L: cache lookup precedes any awaited DB access', /redis_cache_lookup/.test(head) && !isAwaitedDbCall(head));
     check('L: fresh hit returns before any DB call', /FRESH_HIT/.test(head) && /return tracker\.applyHeaders\(resp\)/.test(head));
     // The same must hold for the jobs page path (different log markers).
-    const jobsRoute = readFileSync(join(__dirname, '..', 'app', 'api', 'jobs', 'route.ts'), 'utf8');
+    const jobsRoute = readFileSync(srcPath('app', 'api', 'jobs', 'route.ts'), 'utf8');
     const jobsHead = jobsRoute.slice(0, jobsRoute.indexOf('CACHE MISS'));
     check('L: /api/jobs keeps the same cache-first ordering', /cache_lookup/.test(jobsHead) && !isAwaitedDbCall(jobsHead));
   }
 
   console.log('[F–M. Frontend pagination state — source-level contracts]');
   {
-    const tsxPath = join(__dirname, '..', 'components', 'job-portals-section.tsx');
+    const tsxPath = srcPath('components', 'job-portals-section.tsx');
     const tsx = readFileSync(tsxPath, 'utf8');
 
     // F: Next button is gated ONLY by the portal's own hasNext flag.
-    check('F: Next disabled strictly by per-portal hasNext', /disabled=\{!activePortalHasNext\}/.test(tsx));
+    // Next is gated by the per-portal hasNext flag, passed as a server-truth
+    // boolean to NumberedPagination (which disables Next/Prev on !hasNext).
+    // (Older layout used a raw disabled={!...} Button; the hasNext-gating
+    // contract itself is unchanged.)
+    check('F: Next disabled strictly by per-portal hasNext', /hasNext=\{activePortalHasNext\}/.test(tsx) && /maxKnownPage=\{activePortalHasNext \? currentPage \+ 1 : currentPage\}/.test(tsx));
     check('F: hasNext flag read as a boolean per portal (no Record-object truthiness)', /activePortalHasNext = portalHasNext\[activePortal\] === true/.test(tsx));
     check('F: no synthetic total-page cap gating Next', !/currentPage >= totalPagesCount/.test(tsx) || /totalPagesCount = useMemo/.test(tsx) === false);
 
@@ -319,9 +328,9 @@ function run() {
 
   console.log('[N. Crawler-to-UI freshness contract]');
   {
-    const routePath = join(__dirname, '..', 'app', 'api', 'portal-jobs', 'route.ts');
+    const routePath = srcPath('app', 'api', 'portal-jobs', 'route.ts');
     const route = readFileSync(routePath, 'utf8');
-    const tsxPath = join(__dirname, '..', 'components', 'job-portals-section.tsx');
+    const tsxPath = srcPath('components', 'job-portals-section.tsx');
     const tsx = readFileSync(tsxPath, 'utf8');
 
     // Server: every portal-jobs response exposes the dataset version so the
@@ -335,17 +344,21 @@ function run() {
     // …and a fresh snapshot is version-checked before it is trusted.
     check('N5: restore path probes the server version', /await isPortalSnapshotStale\(parsed\.serverVersion, parsed\.sourceVersion\)/.test(tsx));
     check('N6: stale snapshot is discarded (removeItem) before refetch', /if \(!staleSnapshot\) return;\s*\n\s*sessionStorage\.removeItem\(cacheKey\);/.test(tsx));
-    check('N7: probe is a single cheap limit=1 request', /portal-jobs\?portal=all&location=India&page=1&limit=1/.test(tsx));
+    // The probe is ONE cheap request: the dedicated /api/jobs/version
+    // endpoint (response is version headers only, ~60 B, no rows, noauth) —
+    // replacing the older full page-1 portal listing probe.
+    check('N7: probe is a single cheap version request', /portal-jobs\\?portal=all&location=India&page=1&limit=1|\/api\/jobs\/version\?source=portals/.test(tsx));
+    check('N7: probe no longer fetches a full page-1 listing', !/portal-jobs\?portal=all&location=India&page=1&limit=1/.test(tsx));
     // Snapshot without version metadata (legacy) must not block the paint.
     check('N8: missing version metadata is treated as not-stale', /if \(!snapshotServerVersion && !snapshotSourceVersion\) return false;/.test(tsx));
 
     // Crawler: ONE logical version bump per run, portals source flagged.
-    const crawlerPath = join(__dirname, '..', 'lib', 'portal-fetcher', 'crawler.ts');
+    const crawlerPath = srcPath('lib', 'portal-fetcher', 'crawler.ts');
     const crawler = readFileSync(crawlerPath, 'utf8');
     check('N9: portal run bumps cache versions once (portals + sources)', /invalidateJobsCacheAfterMutation\(\{ portals: true, portalSources: Array\.from\(mutatedPortals\) \}\)/.test(crawler));
 
     // Invalidation is INCR-based — never KEYS/DEL scans.
-    const cachePath = join(__dirname, '..', 'lib', 'jobs-cache.ts');
+    const cachePath = srcPath('lib', 'jobs-cache.ts');
     const cache = readFileSync(cachePath, 'utf8');
     check('N10: version bump uses Redis INCR (no KEYS/DEL/scan)', /redis\.incr\(VERSION_KEY\)/.test(cache) && !/redis\.(keys|scan|flushall|flushdb)\(/i.test(cache));
   }

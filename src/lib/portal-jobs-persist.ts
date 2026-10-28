@@ -12,6 +12,7 @@ import {
 import { identityColumnsAvailable } from "@/lib/identity-support";
 import { classifyJobDepartment } from "@/lib/departments";
 import { normalizeCompanyName } from "@/lib/startup-radar/company-normalizer";
+import type { CrawlerRunFinalizer } from "@/lib/crawler-orchestrator/run-finalizer";
 
 export interface PersistMetrics {
   jobsDiscovered: number;
@@ -505,10 +506,15 @@ export async function persistPortalJobs(
   jobs: any[],
   userId?: string,
   userSkills: string[] = [],
-  crawlerRunId?: string | null
+  crawlerRunId?: string | null,
+  finalizer?: CrawlerRunFinalizer | null
 ): Promise<PersistMetrics> {
-  // Always clean up expired/stale jobs in DB during persist pass
-  const expiredJobsDeactivated = await markExpiredJobsInactive();
+  // Always clean up expired/stale jobs in DB during persist pass. When a
+  // run-level finalizer owns the sweep, this per-source sweep is skipped (it
+  // would run once per source/pipeline instead of once per orchestrated run).
+  const expiredJobsDeactivated = finalizer
+    ? 0
+    : await markExpiredJobsInactive();
 
   const emptyMetrics: PersistMetrics = {
     jobsDiscovered: 0,
@@ -541,6 +547,8 @@ export async function persistPortalJobs(
   let duplicatesSkipped = 0;
   let datelessJobs = 0;
   let jobsRejectedStale = 0;
+  // Inserted/updated jobs, projected only for Startup Radar enrichment.
+  const changedJobs: any[] = [];
 
   const lowerSkills = userSkills.map(s => s.toLowerCase().trim());
   const BATCH_SIZE = 10;
@@ -748,6 +756,14 @@ export async function persistPortalJobs(
 
             await tx.job.update({ where: { id: existing.id }, data: { ...updateData, isActive: true } });
             jobsUpdated++;
+            changedJobs.push({
+              id: existing.id,
+              company: job.company,
+              location: job.location,
+              city,
+              source: job.source || "linkedin",
+              companyLogo: job.companyLogo || job.logo || "",
+            });
           } else {
             // Dateless → store NULL (never crawl time)
             if (!parsedPostedDate) {
@@ -777,6 +793,14 @@ export async function persistPortalJobs(
               const created = await tx.job.create({ data: createData });
               dbJobId = created.id;
               jobsInserted++;
+              changedJobs.push({
+                id: created.id,
+                company: job.company,
+                location: job.location,
+                city,
+                source: job.source || "linkedin",
+                companyLogo: job.companyLogo || job.logo || "",
+              });
             } catch (createErr: any) {
               // Race with a concurrent crawl inserting the SAME identity: the
               // partial unique indexes reject the duplicate create — update the
@@ -787,6 +811,14 @@ export async function persistPortalJobs(
                   await tx.job.update({ where: { id: winner.id }, data: { ...updateData, isActive: true } });
                   dbJobId = winner.id;
                   jobsUpdated++;
+                  changedJobs.push({
+                    id: winner.id,
+                    company: job.company,
+                    location: job.location,
+                    city,
+                    source: job.source || "linkedin",
+                    companyLogo: job.companyLogo || job.logo || "",
+                  });
                 } else {
                   throw createErr;
                 }
@@ -829,24 +861,32 @@ export async function persistPortalJobs(
   }
 
   // ── STARTUP RADAR ENRICHMENT (post-persistence, non-blocking) ────
-  // Sync startup records from the newly persisted job batch.
-  // Runs AFTER all job transactions complete — if enrichment fails,
-  // jobs are already safe in DB. Never couples job persistence to
-  // optional startup enrichment.
-  if (jobsInserted > 0 || jobsUpdated > 0) {
-    try {
-      const { syncStartupsFromJobBatch } = await import("./startup-radar/batch-enrichment");
-      const enrichedJobs = jobs.filter(j => j && j.title && j.company);
-      const enrichmentResult = await syncStartupsFromJobBatch(enrichedJobs);
-      if (enrichmentResult.startupsCreated > 0 || enrichmentResult.startupsUpdated > 0) {
-        console.log(
-          `[Persist] Startup Radar enrichment: ${enrichmentResult.startupsCreated} created, ` +
-          `${enrichmentResult.startupsUpdated} updated, ${enrichmentResult.enrichmentQueued} queued for location enrichment`
-        );
+  // Sync startup records ONLY from the jobs that actually changed this run
+  // (inserted/updated). Runs AFTER all job transactions complete — if
+  // enrichment fails, jobs are already safe in DB.
+  if (changedJobs.length > 0) {
+    if (finalizer) {
+      // Defer to the run-level finalizer: enrich changed jobs + invalidate
+      // the jobs cache ONCE after all pipelines finish (not per source).
+      finalizer.markChangedJobs(changedJobs);
+      for (const j of changedJobs) {
+        const s = typeof j?.source === "string" ? j.source : "";
+        if (s && s !== "careers") finalizer.markPortalMutated(s);
       }
-    } catch (enrichErr: any) {
-      // NON-FATAL: startup enrichment failure must never lose persisted jobs
-      console.warn(`[Persist] Startup Radar enrichment failed (jobs are safe):`, enrichErr.message);
+    } else {
+      try {
+        const { syncStartupsFromJobBatch } = await import("./startup-radar/batch-enrichment");
+        const enrichmentResult = await syncStartupsFromJobBatch(changedJobs);
+        if (enrichmentResult.startupsCreated > 0 || enrichmentResult.startupsUpdated > 0) {
+          console.log(
+            `[Persist] Startup Radar enrichment: ${enrichmentResult.startupsCreated} created, ` +
+            `${enrichmentResult.startupsUpdated} updated, ${enrichmentResult.enrichmentQueued} queued for location enrichment`
+          );
+        }
+      } catch (enrichErr: any) {
+        // NON-FATAL: startup enrichment failure must never lose persisted jobs
+        console.warn(`[Persist] Startup Radar enrichment failed (jobs are safe):`, enrichErr.message);
+      }
     }
   }
 

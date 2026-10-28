@@ -28,11 +28,18 @@ import {
   type CompanyCrawlerCompanyRunInfo,
   type CompanyCrawlerRunStatus,
 } from "./live-status";
+import type { CrawlerRunFinalizer } from "../crawler-orchestrator/run-finalizer";
 
 export interface CompanyCrawlerRunOptions {
   keyword: string;
   triggeredBy?: string;
   crawlerRunId?: string;
+  /**
+   * Run-level finalizer (orchestrator only). When present the careers crawl
+   * reports mutations instead of self-finalizing, so the whole run enriches/
+   * invalidates exactly once.
+   */
+  finalizer?: CrawlerRunFinalizer | null;
 }
 
 export interface CompanyCrawlerRunResult {
@@ -335,8 +342,8 @@ export async function runCompanyCareersCrawler(
     // scheduler or infra.
     const res =
       execution.executor === "runBoardCrawl"
-        ? await runBoardCrawl({ triggeredBy })
-        : await runSourceSync("careers", [execution.keyword]);
+        ? await runBoardCrawl({ triggeredBy, finalizer: options.finalizer })
+        : await runSourceSync("careers", [execution.keyword], { finalizer: options.finalizer });
 
     const s = summarizeCompanyCrawl(res, execution.mode);
 

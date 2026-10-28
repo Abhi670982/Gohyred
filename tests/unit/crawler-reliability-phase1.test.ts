@@ -222,8 +222,11 @@ async function runPhase1Tests() {
     path.resolve(process.cwd(), "src/lib/crawler-orchestrator/run.ts"),
     "utf-8"
   );
+  // The executor signature grew a trailing finalizer argument when run-level
+  // finalization landed — match the prefix so options propagation stays the
+  // contract under test regardless of additonal tail parameters.
   assert.ok(
-    runFileContent.includes("runCompanyCareers(options, outcome)"),
+    runFileContent.includes("runCompanyCareers(options, outcome"),
     "executeOrchestratedRun must pass options to runCompanyCareers"
   );
   assert.ok(

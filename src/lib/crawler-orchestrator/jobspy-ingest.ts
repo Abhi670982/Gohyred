@@ -31,6 +31,8 @@ import {
   type SiteReport,
 } from "./jobspy-normalize";
 import { JobSpyError } from "./jobspy-errors";
+import { normalizeCompanyName } from "../startup-radar/company-normalizer";
+import type { CrawlerRunFinalizer } from "./run-finalizer";
 
 // ─── Classification helpers (unchanged product rules) ──────────────────────
 
@@ -163,6 +165,11 @@ export interface IngestOptions {
    * up so the ingest can skip its own read; omit it to let the ingest query.
    */
   preloadedDuplicateKeys?: Set<string>;
+  /**
+   * Run-level finalizer (orchestrator only). When supplied, Startup Radar
+   * enrichment and cache invalidation are deferred to one end-of-run pass.
+   */
+  finalizer?: CrawlerRunFinalizer | null;
 }
 
 /**
@@ -235,6 +242,7 @@ export async function ingestJobSpyOutputs(
   options: IngestOptions
 ): Promise<JobSpyIngestStats> {
   const { write } = options;
+  const finalizer = options.finalizer ?? null;
   const nowFn = options.now ?? (() => Date.now());
   const referenceNow = nowFn();
   const fetchedAt = new Date(referenceNow);
@@ -413,13 +421,17 @@ export async function ingestJobSpyOutputs(
 
   // ── Persistence ────────────────────────────────────────────────────────
   const persistedRaws: Array<Record<string, unknown>> = [];
+  // Persisted Job rows (wide projection) — the run-level finalizer enriches
+  // ONLY these actually-changed records, never the whole raw batch.
+  const persistedCreated: any[] = [];
   if (write) {
     for (const { job, experienceLevel, jobType } of toPersist) {
       try {
-        await prisma.job.create({
+        const created = await prisma.job.create({
           data: {
             title: job.title,
             company: job.company,
+            normalizedCompany: normalizeCompanyName(job.company),
             location: job.location,
             locationType: job.isRemote ? LocationType.remote : LocationType.onsite,
             isRemote: job.isRemote,
@@ -449,6 +461,7 @@ export async function ingestJobSpyOutputs(
         stats.persistedCount++;
         stats.persistedSources.add(job.source);
         persistedRaws.push(job.raw);
+        persistedCreated.push(created);
       } catch (insertErr: any) {
         if (insertErr?.code === "P2002") {
           // Lost a race with a concurrent writer on the unique indexes.
@@ -464,7 +477,13 @@ export async function ingestJobSpyOutputs(
     }
 
     // ── Startup Radar enrichment (only for jobs that were actually stored) ──
-    if (persistedRaws.length > 0) {
+    // With a run-level finalizer, enrichment and cache invalidation are
+    // deferred to ONE pass for the whole orchestrated run; standalone callers
+    // keep their existing self-finalizing behavior.
+    if (finalizer && stats.persistedCount > 0) {
+      finalizer.markChangedJobs(persistedCreated);
+      for (const s of stats.persistedSources) finalizer.markPortalMutated(s);
+    } else if (persistedRaws.length > 0) {
       try {
         const { syncStartupsFromJobBatch } = await import("../startup-radar/batch-enrichment");
         const enrichmentResult = await syncStartupsFromJobBatch(persistedRaws);
@@ -480,7 +499,9 @@ export async function ingestJobSpyOutputs(
     }
 
     // ── Centralized cache invalidation ───────────────────────────────────
-    if (stats.persistedCount > 0) {
+    // Standalone callers only: the run-level finalizer performs ONE bump for
+    // the entire ingest, and only if jobs were actually persisted.
+    if (!finalizer && stats.persistedCount > 0) {
       try {
         const { invalidateJobsCacheAfterMutation } = await import("../jobs-cache");
         await invalidateJobsCacheAfterMutation({

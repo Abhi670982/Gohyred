@@ -78,6 +78,26 @@ export async function POST(req: NextRequest) {
     const { pruneExpiredMfaSessions } = await import("@/lib/admin-mfa");
     const prunedMfaSessions = await pruneExpiredMfaSessions();
 
+    // Step 5: Invalidate the jobs cache + refresh Startup Radar counts after
+    // job rows changed. Previously this route mutated jobs with NO cache bump,
+    // so freshly-expired/deleted jobs kept serving from cache.
+    if (softExpired.count > 0 || deletedJobs.count > 0) {
+      try {
+        const { invalidateJobsCacheAfterMutation } = await import("@/lib/jobs-cache");
+        await invalidateJobsCacheAfterMutation({ careers: true, portals: true });
+      } catch (cacheErr: any) {
+        console.warn("[Cleanup Cron] Jobs cache invalidation failed:", cacheErr?.message);
+      }
+    }
+    if (softExpired.count > 0 || deletedJobs.count > 0) {
+      try {
+        const { refreshAllActiveJobCounts } = await import("@/lib/startup-radar/startup-ingestion");
+        await refreshAllActiveJobCounts();
+      } catch (countErr: any) {
+        console.warn("[Cleanup Cron] Startup Radar count refresh failed:", countErr?.message);
+      }
+    }
+
     console.log(`[Cleanup Cron] Complete. Soft-expired ${softExpired.count} jobs (${MAX_JOB_AGE_DAYS}-day canonical rule). Hard-deleted ${deletedJobs.count} jobs and ${deletedUserJobs.count} user associations (30-day rule). Pruned ${prunedMfaSessions} MFA sessions.`);
 
     return NextResponse.json({
