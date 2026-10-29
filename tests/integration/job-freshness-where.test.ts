@@ -13,6 +13,9 @@ import assert from "assert";
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { isJobActive, getActiveJobWhereClause, MAX_JOB_AGE_DAYS } from "@/lib/job-freshness";
+import { PrismaClient, PrismaClientValidationError } from "@prisma/client";
+import { PrismaPg } from "@prisma/adapter-pg";
+import { Pool } from "pg";
 import {
   shouldSkipMassClosure,
   RECONCILE_MASS_CLOSE_RATIO,
@@ -138,6 +141,104 @@ async function runTests() {
   assert.strictEqual(shouldSkipMassClosure(50, 41), true, "81% of a large source is suspicious");
   assert.strictEqual(shouldSkipMassClosure(50, 50), true, "100% closure of a large board is skipped");
   assert.strictEqual(shouldSkipMassClosure(19, 19), false, "below the min-candidate floor the guard stays off");
+
+  // ── 6. REGRESSION: getActiveJobWhereClause() must pass Prisma 7 client     ─
+  //    validation. Prisma 7 rejects a literal `null` compared against a
+  //    non-nullable field with PrismaClientValidationError
+  //    ("Argument `fetchedAt` is missing") BEFORE any DB round trip — that bug
+  //    made every jobs listing fall back to "No jobs found" (commit history:
+  //    a leaf `{ postedAtDate: null, fetchedAt: null }` was added under
+  //    Prisma 7; fetchedAt is NOT NULL DEFAULT now() so that state cannot
+  //    exist). We run the GENERATED client's own validation over the exact
+  //    query shapes the site issues, against an unreachable local endpoint:
+  //    a successful validation attempt can only fail with a CONNECTION error,
+  //    never a structural PrismaClientValidationError.
+  const valPool = new Pool({
+    connectionString: "postgresql://invalid:invalid@127.0.0.1:1/none",
+    connectionTimeoutMillis: 300,
+  });
+  const valClient = new PrismaClient({ adapter: new PrismaPg(valPool) } as any);
+
+  const nowMs = Date.now();
+  const validationQueries: Array<{ name: string; args: Record<string, unknown> }> = [
+    {
+      name: "bare active clause (__ clarity) → findMany",
+      args: { where: getActiveJobWhereClause(), take: 1 },
+    },
+    {
+      name: "portal-jobs first-page query shape (clause + source filter)",
+      args: {
+        where: getActiveJobWhereClause({ source: "linkedin" }),
+        orderBy: [{ postedAtDate: { sort: "desc", nulls: "last" } }, { id: "desc" }],
+        take: 21,
+      },
+    },
+    {
+      name: "portal-jobs cursor-continuation query shape (keyset where ANDed)",
+      args: {
+        where: {
+          AND: [
+            getActiveJobWhereClause({ source: "linkedin" }),
+            {
+              OR: [
+                {
+                  AND: [
+                    { postedAtDate: { not: null } },
+                    {
+                      OR: [
+                        { postedAtDate: { lt: new Date(nowMs - DAY) } },
+                        { postedAtDate: new Date(nowMs - DAY), id: { lt: "cursor-id" } },
+                      ],
+                    },
+                  ],
+                },
+                { postedAtDate: null },
+              ],
+            },
+          ],
+        },
+        orderBy: [{ postedAtDate: { sort: "desc", nulls: "last" } }, { id: "desc" }],
+        take: 21,
+      },
+    },
+    {
+      name: "portal counts shape → groupBy",
+      args: {
+        by: ["source"],
+        where: { AND: [getActiveJobWhereClause({ source: { in: ["linkedin", "indeed", "glassdoor"] } })] },
+        _count: { id: true },
+      },
+    },
+  ];
+
+  for (const q of validationQueries) {
+    const isGroupBy = q.args.by !== undefined;
+    try {
+      // No DB is reachable — a passing validation attempt rejects with a
+      // connection error, and that (NOT a validation error) is the only
+      // acceptable failure mode.
+      const exec = isGroupBy
+        ? (valClient.job.groupBy as any)(q.args)
+        : (valClient.job.findMany as any)(q.args);
+      await exec;
+      assert.fail(`${q.name}: unreachable-DB query must not succeed`);
+    } catch (err: any) {
+      assert.ok(
+        !(err instanceof PrismaClientValidationError),
+        `${q.name}: clause failed Prisma 7 client validation → ${String(err?.message || err).split("\n").filter(Boolean).slice(-1)[0]}`
+      );
+    }
+  }
+
+  // Structural dead-leaf guard: no literal `null` may be compared against
+  // fetchedAt (a non-nullable column) anywhere in the emitted clause.
+  const dump = JSON.stringify(where);
+  assert.ok(!dump.includes('"fetchedAt":null'), "emitted clause must never compare fetchedAt to literal null");
+
+  try {
+    await valClient.$disconnect();
+    await valPool.end();
+  } catch { /* unreachable endpoint teardown is best-effort */ }
 
   console.log(`job-freshness-where.test.ts: all assertions passed`);
 }

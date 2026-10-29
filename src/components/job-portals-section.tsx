@@ -297,13 +297,10 @@ export default function JobPortalsSection({
   const [activePortal, setActivePortal] = useState('all');
   const [showAuthModal, setShowAuthModal] = useState(false);
 
-  // Portal chip row — the top 4 sources are visible immediately; the rest are
-  // revealed behind a dynamic "+N" expand control (N = PORTAL_TABS.length - 4,
-  // rendered only when N > 0 — never a bare +0).
-  const [chipExpanded, setChipExpanded] = useState(false);
-  const VISIBLE_PORTAL_CHIP_COUNT = 4;
-  const remainingPortalCount = PORTAL_TABS.length - VISIBLE_PORTAL_CHIP_COUNT;
-  const visiblePortalTabs = chipExpanded ? PORTAL_TABS : PORTAL_TABS.slice(0, VISIBLE_PORTAL_CHIP_COUNT);
+  // Portal chip row — ALL portal tabs render directly in the horizontally
+  // scrollable row (no "+N" expand control hiding providers). The scroller
+  // itself guarantees reachability on narrow viewports via the mobile
+  // right-arrow affordance below; on desktop the full row is visible inline.
 
   // Mobile chip-row scroll affordance: tracks whether more portal chips
   // exist beyond the right edge of the horizontal scroller (presentation
@@ -730,8 +727,6 @@ export default function JobPortalsSection({
       return;
     }
     if (portalId === activePortal) return;
-    // After choosing a hidden portal the row collapses back to the top 4 + N.
-    setChipExpanded(false);
     setActivePortal(portalId);
     setCurrentPage(1);
   };
@@ -786,9 +781,9 @@ export default function JobPortalsSection({
           <div
             ref={chipScrollerRef}
             onScroll={updateChipScrollState}
-            className="flex overflow-x-auto gap-1.5 pb-1.5 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]"
+            className="flex overflow-x-auto gap-1.5 pb-1.5 lg:flex-wrap lg:pb-0 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]"
           >
-          {visiblePortalTabs.map((tab) => {
+          {PORTAL_TABS.map((tab) => {
                 const isActive = tab.id === activePortal;
 
                 return (
@@ -810,22 +805,6 @@ export default function JobPortalsSection({
                 );
               })}
 
-              {/* "+N more portals" expand control — only when hidden chips exist */}
-              {!chipExpanded && remainingPortalCount > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setChipExpanded(true)}
-                  aria-expanded={chipExpanded}
-                  aria-label={`Show ${remainingPortalCount} more portals`}
-                  className={cn(
-                    'flex flex-shrink-0 whitespace-nowrap items-center gap-1.5 px-3 py-1.5 rounded-lg border border-dashed text-xs font-semibold transition-all duration-200',
-                    'focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50',
-                    'border-primary/40 bg-primary/[0.04] text-primary hover:bg-primary/10'
-                  )}
-                >
-                  +{remainingPortalCount}
-                </button>
-              )}
           </div>
           {chipCanScrollRight && (
             <button

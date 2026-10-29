@@ -25,7 +25,12 @@ export default function MobileHeader() {
 
   return (
     <>
-      <div className="lg:hidden w-full max-w-7xl mx-auto grid grid-cols-[1fr_auto_1fr] items-center gap-2 px-3 h-16 pt-[env(safe-area-inset-top,0px)]">
+      {/* Content-sized flanks (auto/auto) with a single flexible center:
+          the wider right cluster (theme-toggle + Sign In / profile) no longer
+          forces the left column to match it, so the header cannot overflow
+          and clip Sign In at 320–390px. The lockup sits optically centered
+          and leans slightly left whenever the right cluster is wider. */}
+      <div className="lg:hidden w-full max-w-7xl mx-auto grid grid-cols-[auto_1fr_auto] items-center gap-2 px-3 h-16 pt-[env(safe-area-inset-top,0px)] min-w-0">
         {/* Left — hamburger */}
         <div className="flex items-center justify-start">
           <button
@@ -49,14 +54,14 @@ export default function MobileHeader() {
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }
           }}
-          className="justify-self-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-lg"
+          className="justify-self-center min-w-0 overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-lg"
           aria-label="Gohyred home"
         >
           <GohyredLogo size={30} />
         </Link>
 
         {/* Right — theme toggle + account */}
-        <div className="flex items-center justify-end gap-0.5 sm:gap-1">
+        <div className="flex items-center justify-end gap-0.5 sm:gap-1 flex-shrink-0">
           {mounted && (
             <Button
               variant="ghost"
@@ -74,7 +79,7 @@ export default function MobileHeader() {
             <Link
               href="/sign-in"
               prefetch={false}
-              className="inline-flex items-center h-10 px-3.5 rounded-xl text-[13px] font-semibold text-primary bg-primary/10 hover:bg-primary/15 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring outline-none"
+              className="inline-flex flex-shrink-0 items-center h-10 px-3 rounded-xl text-[13px] font-semibold text-primary bg-primary/10 hover:bg-primary/15 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring outline-none"
             >
               Sign In
             </Link>

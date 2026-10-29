@@ -105,9 +105,13 @@ export function getActiveJobWhereClause(additionalWhere: any = {}): any {
           { expiresAt: { not: null } },
           { postedAtDate: { gte: maxAgeCutoff } },
           { postedAtDate: null, fetchedAt: { gte: maxAgeCutoff } },
-          // Dateless AND never fetched: no basis to judge staleness (mirrors
-          // isJobActive(), which only bounds dateless jobs when fetchedAt set).
-          { postedAtDate: null, fetchedAt: null },
+          // NOTE: no "dateless AND never fetched" leaf here. fetchedAt is
+          // NOT NULL @default(now()), so that state cannot exist, and under
+          // Prisma 7 comparing a non-nullable field to literal null is a
+          // client-side PrismaClientValidationError
+          // ("Argument `fetchedAt` is missing") that killed every query using
+          // this clause. Dateless jobs are fully covered by the fetchedAt
+          // branch above (fetchedAt is always set).
         ],
       },
     ],
