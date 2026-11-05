@@ -195,13 +195,7 @@ export async function markExpiredJobsInactive(): Promise<number> {
     }
 
     if (totalDeactivated > 0) {
-      console.log(`[Job Freshness Cleanup] Marked ${totalDeactivated} expired/stale jobs as inactive across ${affectedCompanies.size} companies.`);
-      try {
-        const { refreshAllActiveJobCounts } = await import("@/lib/startup-radar/startup-ingestion");
-        await refreshAllActiveJobCounts(affectedCompanies.size > 0 ? Array.from(affectedCompanies) : undefined);
-      } catch (syncErr: any) {
-        console.warn("[Job Freshness Cleanup] Startup Radar active job count sync warning:", syncErr?.message || syncErr);
-      }
+      console.log(`[Job Freshness Cleanup] Marked ${totalDeactivated} expired/stale jobs as inactive.`);
     }
     return totalDeactivated;
   } catch (err: any) {

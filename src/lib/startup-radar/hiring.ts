@@ -17,6 +17,7 @@
  */
 
 import { prisma } from "@/lib/prisma";
+import type { Prisma } from "@prisma/client";
 import { REGIONS } from "./constants";
 import { canonicalNcrCity, mentionsNcrCity } from "./address";
 import { normalizeCompanyName } from "./company-normalizer";
@@ -462,35 +463,64 @@ export async function computeStartupHiringMap(
   const ncrStartupNames = new Set<string>();
   const startupByNormName = new Map<string, typeof startups[0][]>();
 
+  const candidateNormalizedNames = new Set<string>();
+  const candidateRawLowerNames = new Set<string>();
+
+  const COMMON_LEGAL_SUFFIXES_RE = /\b(private limited|pvt ltd|pvt\. ltd\.?|pvt limited|limited|ltd\.?|inc\.?|incorporated|llc|l\.l\.c\.|corp\.?|corporation|llp|l\.l\.p\.)\s*$/i;
+
   for (const s of ncrStartups) {
     const norm = normalizeCompanyName(s.name);
     const raw = s.name.toLowerCase().trim();
     if (norm) {
       ncrStartupNames.add(norm);
+      candidateNormalizedNames.add(norm);
       const list = startupByNormName.get(norm) || [];
       list.push(s);
       startupByNormName.set(norm, list);
     }
     if (raw) {
       ncrStartupNames.add(raw);
+      candidateRawLowerNames.add(raw);
+      const stripped = raw.replace(COMMON_LEGAL_SUFFIXES_RE, "").trim();
+      if (stripped && stripped !== raw) {
+        candidateRawLowerNames.add(stripped);
+      }
       const list = startupByNormName.get(raw) || [];
       list.push(s);
       startupByNormName.set(raw, list);
     }
   }
 
-  // If no Delhi NCR startups, return empty hiring status for all
-  if (ncrStartups.length === 0) {
+  // If no Delhi NCR startups or candidate company names, return empty hiring status for all
+  if (ncrStartups.length === 0 || (candidateNormalizedNames.size === 0 && candidateRawLowerNames.size === 0)) {
     for (const s of startups) {
       result.set(s.id, { currentlyHiring: false, hiringRoleCount: 0, hiringRoles: [] });
     }
     return result;
   }
 
-  // 2. Fetch fresh, active jobs in ONE single bounded query
+  // 2. Fetch fresh, active jobs bounded to candidate startups in ONE single query
   const activeJobClause = getStartupRadarActiveJobWhereClause();
+
+  const companyFilters: Prisma.JobWhereInput[] = [];
+  const normList = Array.from(candidateNormalizedNames);
+  if (normList.length > 0) {
+    companyFilters.push({ normalizedCompany: { in: normList } });
+    companyFilters.push({ company: { in: normList, mode: "insensitive" } });
+  }
+  const rawList = Array.from(candidateRawLowerNames);
+  if (rawList.length > 0) {
+    companyFilters.push({ normalizedCompany: { in: rawList } });
+    companyFilters.push({ company: { in: rawList, mode: "insensitive" } });
+  }
+
   const recentJobs = await prisma.job.findMany({
-    where: activeJobClause,
+    where: {
+      AND: [
+        activeJobClause,
+        { OR: companyFilters },
+      ],
+    },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     select: {
       id: true,

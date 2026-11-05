@@ -1337,24 +1337,6 @@ export async function runSourceSync(
       }
     }
 
-    // ── STARTUP RADAR ENRICHMENT (post-persistence, non-blocking) ────
-    if (jobsAdded > 0 || jobsUpdated > 0) {
-      try {
-        const { syncStartupsFromJobBatch } = await import("./startup-radar/batch-enrichment");
-        const enrichedJobs = newJobsList.length > 0 ? newJobsList : [];
-        // Also include updated jobs from the allRawJobs list if available
-        const enrichmentResult = await syncStartupsFromJobBatch(enrichedJobs);
-        if (enrichmentResult.startupsCreated > 0 || enrichmentResult.startupsUpdated > 0) {
-          console.log(
-            `[Pipeline] Startup Radar enrichment: ${enrichmentResult.startupsCreated} created, ` +
-            `${enrichmentResult.startupsUpdated} updated, ${enrichmentResult.enrichmentQueued} queued for location enrichment`
-          );
-        }
-      } catch (enrichErr: any) {
-        // NON-FATAL: startup enrichment failure must never lose persisted jobs
-        console.warn(`[Pipeline] Startup Radar enrichment failed (jobs are safe):`, enrichErr.message);
-      }
-    }
 
     const metrics = {
       rawFetched: rawFetchedCount,

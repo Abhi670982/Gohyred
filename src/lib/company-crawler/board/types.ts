@@ -147,6 +147,16 @@ export interface BoardRunMetrics {
   httpRequests: number;
   retries: number;
   durationMs: number;
+  /** Egress optimization instrumentation */
+  identityQueries?: number;
+  identityRowsReturned?: number;
+  descriptionHashQueries?: number;
+  descriptionCandidateCount?: number;
+  descriptionHashCandidates?: number;
+  descriptionHashesReturned?: number;
+  descriptionsFetched?: number;
+  reconciliationQueries?: number;
+  reconciliationRowsReturned?: number;
   companyRunInfo: Record<
     string,
     { outcome: BoardCrawlOutcome; reconciled: boolean; closedJobs: number; error?: string | null }

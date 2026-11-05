@@ -15,6 +15,7 @@ export const KNOWN_JOB_PORTAL_PROVIDERS = new Set([
   "foundit",
   "glassdoor",
   "ziprecruiter",
+  "zip_recruiter",
   "aggregator",
   "jooble",
   "adzuna",
@@ -103,6 +104,9 @@ export function classifySourceCategory(
   }
   if (sourceStr.includes("himalayas")) {
     return { category: JobSourceCategory.JOB_PORTAL, provider: "HIMALAYAS", isVerified: true };
+  }
+  if (sourceStr.includes("ziprecruiter") || sourceStr.includes("zip_recruiter")) {
+    return { category: JobSourceCategory.JOB_PORTAL, provider: "ZIPRECRUITER", isVerified: true };
   }
   if (sourceStr.includes("glassdoor")) {
     return { category: JobSourceCategory.JOB_PORTAL, provider: "GLASSDOOR", isVerified: true };

@@ -463,21 +463,6 @@ export async function ingestJobSpyOutputs(
       }
     }
 
-    // ── Startup Radar enrichment (only for jobs that were actually stored) ──
-    if (persistedRaws.length > 0) {
-      try {
-        const { syncStartupsFromJobBatch } = await import("../startup-radar/batch-enrichment");
-        const enrichmentResult = await syncStartupsFromJobBatch(persistedRaws);
-        if (enrichmentResult.startupsCreated > 0 || enrichmentResult.startupsUpdated > 0) {
-          console.log(
-            `[JobSpy Enrichment] Startup Radar: ${enrichmentResult.startupsCreated} created, ` +
-              `${enrichmentResult.startupsUpdated} updated, ${enrichmentResult.enrichmentQueued} geocoded`
-          );
-        }
-      } catch (enrichErr: any) {
-        console.warn("[JobSpy Enrichment] Startup Radar enrichment failed (jobs are safe):", enrichErr?.message);
-      }
-    }
 
     // ── Centralized cache invalidation ───────────────────────────────────
     if (stats.persistedCount > 0) {

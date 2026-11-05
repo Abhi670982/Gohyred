@@ -19,18 +19,36 @@ async function main() {
   console.log("=== MANUAL CONTROLLED CAREERS ACQUISITION TRIGGER ===");
   console.log("============================================================");
 
-  const mode = process.argv[2] || "direct"; // "direct" or "queue"
+  const rawArg = process.argv[2] || "direct"; // "direct", "queue", "dry-run", "diagnostic"
+  const isDryRun =
+    process.argv.includes("--dry-run") ||
+    rawArg === "dry-run" ||
+    rawArg === "diagnostic" ||
+    rawArg === "--dry-run";
+  const maxBoardsArg = process.argv.find((a) => a.startsWith("--max-boards="));
+  const maxBoards = maxBoardsArg
+    ? parseInt(maxBoardsArg.split("=")[1], 10)
+    : (isDryRun ? 5 : undefined);
 
-  if (mode === "queue") {
+  if (isDryRun) {
+    console.log("=== EXECUTION MODE: DRY-RUN / DIAGNOSTIC (NO DATABASE WRITES) ===");
+    console.log(`Diagnostic limit: max ${maxBoards ?? "all"} boards will be crawled.\n`);
+  }
+
+  if (rawArg === "queue") {
     const res = await triggerManualScheduledCrawl();
     console.log(`[Trigger] Enqueued background crawl into BullMQ:`, res);
   } else {
-    console.log("[Trigger] Running controlled Company Careers acquisition via shared crawler service...");
+    console.log(
+      `[Trigger] Running controlled Company Careers acquisition via shared crawler service (${isDryRun ? "DRY-RUN" : "PRODUCTION"})...`
+    );
     // Unifies GH Actions cron with the 8h scheduler & admin button: same
     // service → same distributed lock → same CrawlerRun telemetry.
     const res = await runCompanyCareersCrawler({
       keyword: "software engineer",
-      triggeredBy: COMPANY_CAREER_TRIGGER_GH_ACTIONS,
+      triggeredBy: isDryRun ? "MANUAL_DIAGNOSTIC_DRY_RUN" : COMPANY_CAREER_TRIGGER_GH_ACTIONS,
+      dryRun: isDryRun,
+      maxBoards,
     });
     console.log("[Trigger] Acquisition execution complete. Run:", {
       runId: res.runId,
@@ -42,17 +60,6 @@ async function main() {
       companyEmpty: res.companyEmpty,
       companyFailed: res.companyFailed,
     });
-    if (res.newJobs > 0) {
-      try {
-        console.log("[Trigger] New jobs inserted — syncing Startup Radar...");
-        const { ingestStartupsFromJobs, refreshAllActiveJobCounts } = await import("@/lib/startup-radar/startup-ingestion");
-        await ingestStartupsFromJobs();
-        await refreshAllActiveJobCounts();
-        console.log("[Trigger] Startup Radar sync complete.");
-      } catch (syncErr: any) {
-        console.warn("[Trigger] Startup Radar sync warning:", syncErr.message);
-      }
-    }
   }
 
   await prisma.$disconnect();

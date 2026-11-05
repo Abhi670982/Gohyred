@@ -25,6 +25,8 @@ import fs from "fs";
 import path from "path";
 import {
   IDENTITY_SELECT,
+  LIGHTWEIGHT_IDENTITY_SELECT,
+  DESCRIPTION_SELECT,
   RECONCILE_SELECT,
   identityLookupQueryCount,
   identityLookupSourceConstraint,
@@ -86,7 +88,6 @@ function runEgressSuite(): void {
       "applyUrl",
       "company",
       "dedupeHash",
-      "description",
       "fingerprint",
       "id",
       "isActive",
@@ -100,10 +101,12 @@ function runEgressSuite(): void {
     ],
     "identity projection changed — re-audit planner column usage"
   );
-  // description IS required (content-change detection in jobRowChanged).
-  assert.ok("description" in IDENTITY_SELECT, "description required for unchanged-detection");
+  // description is omitted from Stage 1 identity lookup to save egress.
+  assert.ok(!("description" in IDENTITY_SELECT), "description omitted from Stage 1 IDENTITY_SELECT");
+  assert.ok("description" in DESCRIPTION_SELECT, "description fetched on-demand in Stage 2");
   // The heavy / unused fields must NEVER be projected for identity checks.
   const forbiddenIdentityColumns = [
+    "description",
     "requirements",
     "responsibilities",
     "benefits",
@@ -131,7 +134,7 @@ function runEgressSuite(): void {
       `identity lookup must not project '${col}'`
     );
   }
-  console.log("✅ TEST 1 PASSED: 14 columns; description only content field; 0 large blobs.");
+  console.log("✅ TEST 1 PASSED: 13 columns in Stage 1; description fetched on-demand in Stage 2.");
 
   // ── TEST 2: RECONCILIATE PROJECTION — identity + activity only ───────────
   console.log("\n[2] RECONCILE_SELECT = { id, sourceId, isActive } only...");
@@ -160,18 +163,18 @@ function runEgressSuite(): void {
   for (const n of [1, 7, 999, 1000, 1001, 1500, 2500, 5000, 20000]) {
     const writes = Array.from({ length: n }, (_, i) => writeStub(i));
     const count = identityLookupQueryCount(writes);
-    const expected = 3 * Math.ceil(n / BOARD_WRITE_CHUNK);
+    const expected = Math.ceil(n / BOARD_WRITE_CHUNK);
     assert.strictEqual(count, expected, `${n} writes → ${expected} round trips`);
   }
-  // A pathological per-write pattern (N+1) would be 7500 for 2500 writes; we are 9.
+  // A pathological per-write pattern (N+1) would be 7500 for 2500 writes; consolidated OR is 3.
   const big = Array.from({ length: 2500 }, (_, i) => writeStub(i));
-  assert.strictEqual(identityLookupQueryCount(big), 9, "2500 writes → 9 queries, NOT 7500");
-  assert.strictEqual(identityLookupQueryCount(big, 100), 75, "smaller chunk → still linear in chunks");
+  assert.strictEqual(identityLookupQueryCount(big), 3, "2500 writes → 3 queries, NOT 7500");
+  assert.strictEqual(identityLookupQueryCount(big, 100), 25, "smaller chunk → still linear in chunks");
   const vals = collectIdentityLookupValues(big);
   assert.strictEqual(vals.keys.length, 2500);
   assert.strictEqual(vals.hashes.length, 2500);
   assert.strictEqual(vals.fingerprints.length, 2500);
-  console.log("✅ TEST 3 PASSED: round trips = 3 × ceil(n/chunk); never per-write.");
+  console.log("✅ TEST 3 PASSED: round trips = 1 × ceil(n/chunk); consolidated OR query.");
 
   // ── TEST 4: PERSIST SOURCE is statically batch-read-safe ──────────────────
   console.log("\n[4] persist.ts statics — no COUNT / OFFSET / per-job reads...");
@@ -184,22 +187,25 @@ function runEgressSuite(): void {
   );
   assert.ok(/createMany/.test(persistSrc), "batched createMany present");
   assert.ok(/updateMany/.test(persistSrc), "batched updateMany present");
-  // Exactly two read sites, both bounded and index-backed:
-  //   (a) identity IN-lists  -> prisma.job.findMany (chunked)
-  //   (b) board-scoped reconciliation -> prisma.$queryRaw with a bound
-  //       `sourceId >= prefix AND sourceId < upper` RANGE (2026-09-29 audit
-  //       RC-6: the previous `startsWith` compiled to LIKE ($1||$2), which the
-  //       planner cannot range-seek, so that read degraded to a 1,378 ms seq
-  //       scan on every board on every crawl).
+  // One bounded Prisma findMany read site: Stage 1 identity OR-lists
+  // Two bounded raw query sites: (a) Stage 2 database-side description hashing, (b) board-scoped reconciliation
   const findManyCount = (persistSrc.match(/prisma\.job\.findMany\s*\(/g) ?? []).length;
   const rawQueryCount = (persistSrc.match(/prisma\.\$queryRaw\s*</g) ?? []).length;
   assert.strictEqual(findManyCount, 1, `expected exactly 1 prisma.job.findMany read site, got ${findManyCount}`);
-  assert.strictEqual(rawQueryCount, 1, `expected exactly 1 prisma.$queryRaw read site, got ${rawQueryCount}`);
+  assert.strictEqual(rawQueryCount, 2, `expected exactly 2 prisma.$queryRaw read sites, got ${rawQueryCount}`);
   assert.ok(
-    /"sourceId" >=/.test(persistSrc) && /"sourceId" </.test(persistSrc),
-    "reconciliation read is an index-seekable bound range, not LIKE ($1||$2)"
+    /"sourceId" >=/.test(persistSrc) && /"sourceId" </.test(persistSrc) && /"isActive" = true/.test(persistSrc),
+    "reconciliation read is an index-seekable bound range filtering active rows only"
   );
-  console.log("✅ TEST 4 PASSED: 2 bounded read sites; writes batched; zero COUNT/OFFSET/per-row reads.");
+  assert.ok(
+    /MD5\(REGEXP_REPLACE/.test(persistSrc),
+    "Stage 2 uses database-side MD5 hashing of normalized descriptions"
+  );
+  assert.ok(
+    !/select:\s*DESCRIPTION_SELECT/.test(persistSrc),
+    "Stage 2 comparison never selects full descriptions in persist flow"
+  );
+  console.log("✅ TEST 4 PASSED: 1 bounded findMany site + 2 bounded raw queries; writes batched; zero COUNT/OFFSET/per-row reads; zero full description reads.");
 
   // ── TEST 5: SOURCE-SCOPED IDENTITY AXES ──────────────────────────────────
   console.log("\n[5] identity axis source constraints...");

@@ -931,7 +931,7 @@ export default function DashboardPage() {
                     <div className="text-right flex-shrink-0 space-y-0.5">
                       {act.type === 'applied' && <Badge variant="secondary" className="text-[10px] rounded-full block">Applied</Badge>}
                       {act.type === 'interview' && <Badge className="text-[10px] rounded-full block badge-emerald border">Interview</Badge>}
-                      {act.type === 'offer' && <Badge className="text-[10px] rounded-full block badge-amber border">Offer</Badge>}
+                      {act.type === 'offer' && <Badge className="text-[10px] rounde d-full block badge-amber border">Offer</Badge>}
                       <p className="text-[10px] text-muted-foreground">{formatTime(act.createdAt)}</p>
                     </div>
                   </div>

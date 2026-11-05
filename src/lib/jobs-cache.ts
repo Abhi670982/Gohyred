@@ -13,6 +13,9 @@
  * - Lightweight observability counters
  */
 
+import fs from "fs";
+import os from "os";
+import path from "path";
 import { getRedisClient } from "./redis";
 
 // ─── Constants ───────────────────────────────────────────────────────────────
@@ -42,6 +45,7 @@ const PREFIX = "jobs:";
  * rows. Invalidation happens in invalidateJobsCacheAfterMutation().
  */
 export const ACTIVE_CAREERS_COUNT_CACHE_KEY = "jobs:careers:active-count";
+export const PORTAL_COUNTS_CACHE_KEY = "jobs:portal-counts";
 
 // ─── Observability Counters (in-memory, per-instance) ────────────────────────
 
@@ -108,6 +112,25 @@ function setDevMemory(key: string, value: string, ttlSeconds: number): void {
   devMemoryStore.set(key, { value, expiresAt: Date.now() + ttlSeconds * 1000 });
 }
 
+const DEV_VERSION_FILE = path.join(os.tmpdir(), "gohyred-dev-jobs-version.json");
+
+function readDevVersionFile(): Record<string, string> {
+  try {
+    if (fs.existsSync(DEV_VERSION_FILE)) {
+      return JSON.parse(fs.readFileSync(DEV_VERSION_FILE, "utf-8")) || {};
+    }
+  } catch {}
+  return {};
+}
+
+function writeDevVersionFile(key: string, value: string): void {
+  try {
+    const existing = readDevVersionFile();
+    existing[key] = value;
+    fs.writeFileSync(DEV_VERSION_FILE, JSON.stringify(existing), "utf-8");
+  } catch {}
+}
+
 // ─── Dataset Versioning ─────────────────────────────────────────────────────
 
 const VERSION_KEY = "jobs:version";
@@ -153,7 +176,14 @@ export async function getJobsVersion(): Promise<string> {
   const cached = readVersionMicroCache(VERSION_KEY);
   if (cached !== null) return cached;
   const redis = getRedisClient();
-  if (!redis) return getDevMemory(VERSION_KEY) || "0";
+  if (!redis) {
+    const fileVersions = readDevVersionFile();
+    const memV = parseInt(getDevMemory(VERSION_KEY) || "0", 10);
+    const fileV = parseInt(fileVersions[VERSION_KEY] || "0", 10);
+    const resolved = String(Math.max(memV, fileV));
+    writeVersionMicroCache(VERSION_KEY, resolved);
+    return resolved;
+  }
   try {
     const v = await redis.get(VERSION_KEY);
     const resolved = v || "0";
@@ -168,7 +198,12 @@ export async function getJobsVersion(): Promise<string> {
 export async function bumpJobsVersion(): Promise<string> {
   const redis = getRedisClient();
   if (!redis) {
-    const curr = parseInt(getDevMemory(VERSION_KEY) || "0", 10) + 1;
+    const fileVersions = readDevVersionFile();
+    const memV = parseInt(getDevMemory(VERSION_KEY) || "0", 10);
+    const fileV = parseInt(fileVersions[VERSION_KEY] || "0", 10);
+    const curr = Math.max(memV, fileV) + 1;
+    writeDevVersionFile(VERSION_KEY, String(curr));
+    writeVersionMicroCache(VERSION_KEY, String(curr));
     setDevMemory(VERSION_KEY, String(curr), 86400 * 30);
     return String(curr);
   }
@@ -190,7 +225,14 @@ export async function getSourceVersion(source: string): Promise<string> {
   const cached = readVersionMicroCache(key);
   if (cached !== null) return cached;
   const redis = getRedisClient();
-  if (!redis) return getDevMemory(key) || "0";
+  if (!redis) {
+    const fileVersions = readDevVersionFile();
+    const memV = parseInt(getDevMemory(key) || "0", 10);
+    const fileV = parseInt(fileVersions[key] || "0", 10);
+    const resolved = String(Math.max(memV, fileV));
+    writeVersionMicroCache(key, resolved);
+    return resolved;
+  }
   try {
     const v = await redis.get(key);
     const resolved = v || "0";
@@ -206,7 +248,12 @@ export async function bumpSourceVersion(source: string): Promise<string> {
   const redis = getRedisClient();
   const key = `${SOURCE_VERSION_KEY_PREFIX}${source}`;
   if (!redis) {
-    const curr = parseInt(getDevMemory(key) || "0", 10) + 1;
+    const fileVersions = readDevVersionFile();
+    const memV = parseInt(getDevMemory(key) || "0", 10);
+    const fileV = parseInt(fileVersions[key] || "0", 10);
+    const curr = Math.max(memV, fileV) + 1;
+    writeDevVersionFile(key, String(curr));
+    writeVersionMicroCache(key, String(curr));
     setDevMemory(key, String(curr), 86400 * 30);
     return String(curr);
   }
@@ -266,6 +313,8 @@ export async function invalidateJobsCacheAfterMutation(
     }
     if (portals) {
       await bumpSourceVersion("portals");
+      const { delCache } = await import("@/lib/server-cache");
+      await delCache(PORTAL_COUNTS_CACHE_KEY);
     }
     for (const portal of sourceSet) {
       await bumpSourceVersion(portal);

@@ -5,9 +5,9 @@ import "dotenv/config";
  *
  * Standalone script to run the Playwright-based job fetcher.
  * Usage:
- *   npx tsx scripts/run-playwright-crawl.ts --query "react developer" --location "Bangalore"
- *   npx tsx scripts/run-playwright-crawl.ts --sources naukri,foundit
- *   npx tsx scripts/run-playwright-crawl.ts --all
+ *   npx tsx scripts/crawler/run-playwright-crawl.ts --query "react developer" --location "Bangalore"
+ *   npx tsx scripts/crawler/run-playwright-crawl.ts --sources naukri,foundit
+ *   npx tsx scripts/crawler/run-playwright-crawl.ts --all
  */
 
 import { crawlPlaywrightJobs } from '@/lib/playwright-crawler';
@@ -51,7 +51,7 @@ async function main() {
     }
     console.log("[DB] Database configuration detected.");
     try {
-      const { prisma } = await import("../src/lib/prisma");
+      const { prisma } = await import("@/lib/prisma");
       await prisma.$queryRaw`SELECT 1`;
       console.log("[DB] Database connection successful.");
     } catch (err: any) {
