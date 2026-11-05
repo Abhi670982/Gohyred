@@ -29,6 +29,7 @@ import {
   type CompanyCrawlerCompanyRunInfo,
   type CompanyCrawlerRunStatus,
 } from "./live-status";
+import type { CrawlerRunFinalizer } from "../crawler-orchestrator/run-finalizer";
 
 export interface CompanyCrawlerRunOptions {
   keyword: string;
@@ -36,6 +37,7 @@ export interface CompanyCrawlerRunOptions {
   crawlerRunId?: string;
   dryRun?: boolean;
   maxBoards?: number;
+  finalizer?: CrawlerRunFinalizer | null;
 }
 
 export interface CompanyCrawlerRunResult {
@@ -356,8 +358,9 @@ export async function runCompanyCareersCrawler(
             triggeredBy,
             dryRun: options.dryRun,
             maxBoards: options.maxBoards,
+            finalizer: options.finalizer,
           })
-        : await runSourceSync("careers", [execution.keyword]);
+        : await runSourceSync("careers", [execution.keyword], { finalizer: options.finalizer });
 
     const s = summarizeCompanyCrawl(res, execution.mode);
 

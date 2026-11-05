@@ -26,7 +26,7 @@
  *  I4. Every provisioning / elevation / suspension is a security event.
  */
 
-import { auth, currentUser } from "@clerk/nextjs/server";
+import { auth, currentUser, clerkClient } from "@clerk/nextjs/server";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "./prisma";
 import { canonicalEmailOrNull } from "./security/email";
@@ -226,6 +226,56 @@ async function hasVerifiedClerkEmail(clerkUserId: string, email: string): Promis
 }
 
 /**
+ * Whether a verified allowlisted identity may take over an existing admin row
+ * whose stored Clerk id belongs to a DIFFERENT identity.
+ *
+ * Only live Clerk instances may relink an existing admin row, and only when the
+ * previously stored identity no longer exists in that instance. This heals the
+ * deadlock where an admin row was provisioned in a test Clerk instance but
+ * production runs with live keys, without letting a test/dev identity claim a
+ * live admin account.
+ */
+export function canRelinkVerifiedAdminIdentity(params: {
+  isLiveInstance: boolean;
+  existingRole: string | null | undefined;
+  existingStatus: string | null | undefined;
+  storedIdentityExists: boolean | null;
+}): boolean {
+  return (
+    params.isLiveInstance &&
+    (params.existingRole || "").toLowerCase() === "admin" &&
+    params.existingStatus === "active" &&
+    params.storedIdentityExists === false
+  );
+}
+
+function isLiveClerkInstance(): boolean {
+  const publishable = process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY || "";
+  const secret = process.env.CLERK_SECRET_KEY || "";
+  return publishable.startsWith("pk_live_") || secret.startsWith("sk_live_");
+}
+
+/**
+ * Check whether a Clerk user id still exists in the CURRENT Clerk instance.
+ * Returns null when the lookup itself fails so callers can fail closed.
+ */
+async function storedClerkIdentityExists(clerkUserId: string): Promise<boolean | null> {
+  try {
+    const client = await clerkClient();
+    await client.users.getUser(clerkUserId);
+    return true;
+  } catch (err) {
+    const status = (err as { status?: number })?.status;
+    if (status === 404) return false;
+    console.warn(
+      "[verifyAdmin] Could not verify stored Clerk identity:",
+      status || (err as Error)?.message || err,
+    );
+    return null;
+  }
+}
+
+/**
  * One-time provisioning of an admin account for a brand-new identity whose
  * VERIFIED primary email is allowlisted. Audited. Never touches an existing
  * non-admin row, and never reactivates a suspended row.
@@ -253,6 +303,59 @@ async function provisionAdminFromVerifiedIdentity(
 
     if (existing) {
       if (existing.clerkId && existing.clerkId !== clerkUserId) {
+        const liveInstance = isLiveClerkInstance();
+        const isActiveAdmin =
+          (existing.role || "").toLowerCase() === "admin" && existing.status === "active";
+        const previousIdentityExists =
+          liveInstance && isActiveAdmin
+            ? await storedClerkIdentityExists(existing.clerkId)
+            : null;
+
+        if (
+          canRelinkVerifiedAdminIdentity({
+            isLiveInstance: liveInstance,
+            existingRole: existing.role,
+            existingStatus: existing.status,
+            storedIdentityExists: previousIdentityExists,
+          })
+        ) {
+          // The stored identity is gone from THIS live Clerk instance, and the
+          // current identity proves the allowlisted address. Heal the row.
+          const relinked = await prisma.user.update({
+            where: { id: existing.id },
+            data: {
+              clerkId: clerkUserId,
+              email: matchingAdminEmail,
+              emailNormalized: matchingAdminEmail,
+              emailVerifiedAt: new Date(),
+            },
+            select: {
+              id: true,
+              clerkId: true,
+              email: true,
+              emailNormalized: true,
+              fullName: true,
+              profileImage: true,
+              role: true,
+              status: true,
+            },
+          });
+          await invalidateAuthzCache(existing.clerkId);
+          await invalidateAuthzCache(clerkUserId);
+          await recordSecurityEvent({
+            type: SecurityEventType.ADMIN_PROVISIONED,
+            outcome: "success",
+            userId: existing.id,
+            clerkUserId,
+            identifier: matchingAdminEmail,
+            metadata: {
+              reason: "verified_allowlist_identity_relink",
+              previousClerkUserId: existing.clerkId,
+            },
+          });
+          return relinked;
+        }
+
         // The address already belongs to a different identity — refuse rather
         // than re-point a privileged row.
         await recordSecurityEvent({

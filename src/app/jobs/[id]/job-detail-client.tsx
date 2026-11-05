@@ -1,4 +1,4 @@
-'use client';
+﻿'use client';
 
 import { useState, useEffect } from 'react';
 import { useParams, useRouter } from 'next/navigation';
@@ -39,6 +39,7 @@ import {
 } from '@/lib/api-helper';
 
 import { useAuthGuard } from '@/hooks/use-auth-guard';
+import { AuthRequiredModal } from '@/components/auth-required-modal';
 
 function JobDetailSkeleton() {
   return (
@@ -120,6 +121,7 @@ export function JobDetailClient({ initialJob, jobId }: JobDetailClientProps) {
   const [resumeFile, setResumeFile] = useState<File | null>(null);
   const [modalError, setModalError] = useState<string | null>(null);
   const [showSuccessToast, setShowSuccessToast] = useState(false);
+  const [showAuthModal, setShowAuthModal] = useState(false);
   const [toastMessage, setToastMessage] = useState('');
 
   useEffect(() => {
@@ -290,6 +292,12 @@ export function JobDetailClient({ initialJob, jobId }: JobDetailClientProps) {
 
   const handleApply = () => {
     if (!job || actionLoading) return;
+
+    // Require sign-in — guests must log in before applying.
+    if (!user) {
+      setShowAuthModal(true);
+      return;
+    }
 
     const applyUrl = job.applyUrl || getPortalSearchUrl(job.source || 'Google Jobs', job.title, job.company);
 
@@ -813,6 +821,12 @@ export function JobDetailClient({ initialJob, jobId }: JobDetailClientProps) {
           </motion.div>
         )}
       </AnimatePresence>
+      <AuthRequiredModal
+        open={showAuthModal}
+        onOpenChange={setShowAuthModal}
+        title="Sign In to Apply"
+        description="Please sign in or create an account to apply for this job."
+      />
     </>
   );
 }

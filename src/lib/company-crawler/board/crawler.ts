@@ -68,11 +68,13 @@ import type {
   BoardRunMetrics,
   CareerBoardRow,
 } from "./types";
+import type { CrawlerRunFinalizer } from "../../crawler-orchestrator/run-finalizer";
 
 export interface BoardCrawlOptions {
   triggeredBy?: string;
   dryRun?: boolean;
   maxBoards?: number;
+  finalizer?: CrawlerRunFinalizer | null;
 }
 
 export interface CrawlOneBoardOptions {
@@ -367,6 +369,7 @@ export async function crawlOneBoard(
       created = persisted.created;
       updated = persisted.updated;
       reactivated = persisted.reactivated;
+
     } catch (err: any) {
       persistFailed = true;
       console.error(`[Board Crawler] Persist failed for ${board.boardId}: ${err?.message}`);
@@ -506,6 +509,8 @@ export async function runBoardCrawl(options?: BoardCrawlOptions): Promise<BoardC
   const requestBudget = getBoardMaxRequestsPerRun();
   const careersUrls = await collectCareersUrlsForDiscovery();
 
+
+
   // 1. Incremental, cheap discovery (registry maintenance — no live API hits).
   try {
     const discovery = await discoverCareerBoards({ careersUrls });
@@ -597,7 +602,17 @@ export async function runBoardCrawl(options?: BoardCrawlOptions): Promise<BoardC
     }
   }
 
-  void options;
+  if (options?.finalizer) {
+    const mutations =
+      metrics.newInserted +
+      metrics.existingUpdated +
+      metrics.existingReactivated +
+      metrics.closedJobs;
+    if (mutations > 0) {
+      options.finalizer.markCareersMutated();
+      options.finalizer.markReconciliationClosed(metrics.closedJobs);
+    }
+  }
   return {
     success,
     count: metrics.rawFetched,

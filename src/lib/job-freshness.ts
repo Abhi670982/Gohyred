@@ -73,9 +73,12 @@ export function isJobActive(job: JobFreshnessInput | null | undefined): boolean 
 }
 
 /**
- * Returns a standardized Prisma WHERE clause to ensure expired/stale jobs are
- * NEVER returned. Dateless jobs (postedAtDate NULL) are included while their
- * fetchedAt is fresh.
+ * Returns a standardized Prisma WHERE clause that mirrors isJobActive()
+ * EXACTLY and ensures expired/stale jobs are NEVER returned:
+ *   - isActive = true and not explicitly expired
+ *   - future-dated postings (>1h skew) are rejected
+ *   - without an explicit expiry: dated jobs must be <= MAX_JOB_AGE_DAYS old
+ *   - dateless jobs are allowed while their fetchedAt is fresh
  */
 export function getActiveJobWhereClause(additionalWhere: any = {}): any {
   const now = new Date();
@@ -84,9 +87,33 @@ export function getActiveJobWhereClause(additionalWhere: any = {}): any {
 
   const activeCondition = {
     isActive: true,
-    OR: [
-      { expiresAt: null },
-      { expiresAt: { gt: now } },
+    AND: [
+      // Explicit expiry in the past always wins.
+      { OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
+      // Never serve suspicious future-dated postings (same 1h tolerance).
+      {
+        OR: [
+          { postedAtDate: null },
+          { postedAtDate: { lte: futureCutoff } },
+        ],
+      },
+      // Freshness: an explicit (future) expiry bypasses the age bound, exactly
+      // like isJobActive(); otherwise dated jobs are age-bounded and dateless
+      // jobs are bounded by crawl time.
+      {
+        OR: [
+          { expiresAt: { not: null } },
+          { postedAtDate: { gte: maxAgeCutoff } },
+          { postedAtDate: null, fetchedAt: { gte: maxAgeCutoff } },
+          // NOTE: no "dateless AND never fetched" leaf here. fetchedAt is
+          // NOT NULL @default(now()), so that state cannot exist, and under
+          // Prisma 7 comparing a non-nullable field to literal null is a
+          // client-side PrismaClientValidationError
+          // ("Argument `fetchedAt` is missing") that killed every query using
+          // this clause. Dateless jobs are fully covered by the fetchedAt
+          // branch above (fetchedAt is always set).
+        ],
+      },
     ],
   };
 
@@ -149,8 +176,14 @@ export function expiredJobWhere(now: Date, maxAgeCutoff: Date): any {
  * that still satisfy the expiry predicate and flips them in one UPDATE. Already
  * inactive rows are never selected (the predicate requires isActive = true), so
  * repeat runs are no-ops. Returns the total count de-activated.
+ *
+ * `refreshCounts: false` skips the Startup Radar activeJobCount recompute so a
+ * run-level finalizer can do it exactly once for the whole crawl.
  */
-export async function markExpiredJobsInactive(): Promise<number> {
+export async function markExpiredJobsInactive(
+  options: { refreshCounts?: boolean } = {}
+): Promise<number> {
+  const shouldRefreshCounts = options.refreshCounts !== false;
   let totalDeactivated = 0;
   const affectedCompanies = new Set<string>();
 

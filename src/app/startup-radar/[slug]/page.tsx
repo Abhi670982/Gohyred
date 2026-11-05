@@ -1,4 +1,4 @@
-'use client';
+﻿'use client';
 
 import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 import { useAuthGuard } from '@/hooks/use-auth-guard';
+import { AuthRequiredModal } from '@/components/auth-required-modal';
 import { openJob } from '@/lib/open-job';
 import { formatFundingStage } from '@/components/startup-radar/startup-utils';
 import StartupLogo from '@/components/startup-radar/startup-logo';
@@ -112,6 +113,7 @@ export default function StartupDetailPage() {
   const [error, setError] = useState<string | null>(null);
   const [isSaved, setIsSaved] = useState(false);
   const [saveLoading, setSaveLoading] = useState(false);
+  const [showAuthModal, setShowAuthModal] = useState(false);
 
   /* ─── Fetch startup ──────────────────────────────────────────────────── */
   const fetchStartup = useCallback(async () => {
@@ -197,8 +199,13 @@ export default function StartupDetailPage() {
   /* ─── Apply for Job ──────────────────────────────────────────────────── */
   // Guests can apply directly — no login wall for application links.
   const handleApply = useCallback((url: string | null, source?: string | null) => {
+    // Guests must sign in before being redirected to the application URL.
+    if (!isSignedIn) {
+      setShowAuthModal(true);
+      return;
+    }
     openJob(url, source || undefined);
-  }, []);
+  }, [isSignedIn, setShowAuthModal]);
 
   /* ─── Loading state ──────────────────────────────────────────────────── */
   if (loading) {
@@ -251,6 +258,7 @@ export default function StartupDetailPage() {
 
   /* ─── Render ─────────────────────────────────────────────────────────── */
   return (
+    <>
     <main className="min-h-screen bg-background">
       {/* Back Nav */}
       <div className="border-b border-border/60 bg-card/40 backdrop-blur-md sticky top-0 z-10">
@@ -553,5 +561,12 @@ export default function StartupDetailPage() {
         </div>
       </div>
     </main>
+      <AuthRequiredModal
+        open={showAuthModal}
+        onOpenChange={setShowAuthModal}
+        title="Sign In to Apply"
+        description="Please sign in or create an account to apply for this job."
+      />
+    </>
   );
 }

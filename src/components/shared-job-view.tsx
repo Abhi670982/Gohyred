@@ -1,4 +1,4 @@
-'use client';
+﻿'use client';
 
 /**
  * SharedJobView — Client Component rendered by both:
@@ -38,7 +38,7 @@ import { useAuthGuard } from '@/hooks/use-auth-guard';
 import SaveJobButton from '@/components/job-card-actions/SaveJobButton';
 import ShareJobButton from '@/components/job-card-actions/ShareJobButton';
 import { openJob } from '@/lib/open-job';
-import { ApplyPromptDialog } from '@/components/apply-prompt-dialog';
+import { AuthRequiredModal } from '@/components/auth-required-modal';
 import { fetchCurrentUser, fetchSavedJobs } from '@/lib/api-helper';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -90,7 +90,7 @@ export default function SharedJobView({ job }: SharedJobViewProps) {
   const { isSignedIn: hasClerkSession } = useAuth();
 
   // Guest sign-in prompt (only shown to unauthenticated Apply-Now clicks)
-  const [showApplyPrompt, setShowApplyPrompt] = useState(false);
+  const [showAuthModal, setShowAuthModal] = useState(false);
 
   // Save state — fetched asynchronously, never blocks rendering
   const [isSaved, setIsSaved]         = useState(false);
@@ -141,23 +141,9 @@ export default function SharedJobView({ job }: SharedJobViewProps) {
       return;
     }
     if (!hasClerkSession) {
-      setShowApplyPrompt(true);
+      setShowAuthModal(true);
       return;
     }
-    openApplyLink();
-  };
-
-  // Prompt actions — reuse the existing Gohyred auth flow + job-link opening.
-  const handlePromptLoginSignUp = () => {
-    setShowApplyPrompt(false);
-    const currentPath = typeof window !== 'undefined'
-      ? window.location.pathname + window.location.search
-      : '';
-    router.push(`/sign-in?redirect_url=${encodeURIComponent(currentPath)}`);
-  };
-
-  const handlePromptGoToJobLink = () => {
-    setShowApplyPrompt(false);
     openApplyLink();
   };
 
@@ -379,12 +365,12 @@ export default function SharedJobView({ job }: SharedJobViewProps) {
 
       </div>
 
-      {/* Guest Apply-Now prompt — authenticated users never reach it */}
-      <ApplyPromptDialog
-        open={showApplyPrompt}
-        onOpenChange={setShowApplyPrompt}
-        onLoginSignUp={handlePromptLoginSignUp}
-        onGoToJobLink={handlePromptGoToJobLink}
+      {/* Auth Required Modal — shown to unauthenticated users who click Apply */}
+      <AuthRequiredModal
+        open={showAuthModal}
+        onOpenChange={setShowAuthModal}
+        title="Sign In to Apply"
+        description="Please sign in or create an account to apply for this job."
       />
     </div>
   );

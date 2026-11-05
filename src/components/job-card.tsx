@@ -1,4 +1,4 @@
-'use client';
+﻿'use client';
 
 import { useState } from 'react';
 import { motion } from 'framer-motion';
@@ -18,6 +18,7 @@ import { useAuth } from '@clerk/nextjs';
 import SaveJobButton from '@/components/job-card-actions/SaveJobButton';
 import ShareJobButton from '@/components/job-card-actions/ShareJobButton';
 import { ApplyResumeWarningModal } from '@/components/apply-resume-warning-modal';
+import { AuthRequiredModal } from '@/components/auth-required-modal';
 import { SourceLogo } from '@/components/source-logo';
 import { hasSourceLogo } from '@/lib/source-config';
 import { CompanyLogo } from '@/components/company-logo';
@@ -48,6 +49,7 @@ export default function JobCard({
   const { isSignedIn: clerkSignedIn, isLoaded } = useAuth();
   const isGuest = isLoaded && !clerkSignedIn;
   const [showResumeWarningModal, setShowResumeWarningModal] = useState(false);
+  const [showAuthModal, setShowAuthModal] = useState(false);
   const [pendingApplyEvent, setPendingApplyEvent] = useState<React.MouseEvent | null>(null);
 
   const processJobApply = async (e: React.MouseEvent) => {
@@ -55,6 +57,12 @@ export default function JobCard({
     trackVisitedJob(job);
     if (userId) {
       logActivity({ type: 'viewed', jobId: job._id, jobTitle: job.title, company: job.company }).catch(() => {});
+    }
+
+    // Guest / unauthenticated users must sign in before applying.
+    if (isGuest) {
+      setShowAuthModal(true);
+      return;
     }
 
     // Open loading tab immediately to bypass popup blocker and improve user responsiveness
@@ -136,25 +144,9 @@ export default function JobCard({
       const payload = { jobId: job._id, source: job.source, sourceCategory: job.sourceCategory };
 
       if (isGuest) {
-        // Anonymous users apply directly — skip the subscription entitlement
-        // gate (entitlements only apply to signed-in account holders).
-        trackGAEvent('apply_job', {
-          job_id: job._id,
-          job_title: job.title,
-          company: job.company,
-          location: job.location,
-          application_source: job.source || 'careers'
-        });
-        if (job.applyUrl) {
-          if (newTab) {
-            newTab.location.href = job.applyUrl || '';
-          } else {
-            openJob(job.applyUrl);
-          }
-        } else {
-          if (newTab) newTab.close();
-          router.push(`/jobs/${job._id}`);
-        }
+        // Guest guard already caught before opening the tab — close it and show the modal.
+        if (newTab) newTab.close();
+        setShowAuthModal(true);
         return;
       }
 
@@ -165,24 +157,11 @@ export default function JobCard({
       });
       const data = await res.json();
 
-      // Signed-out visitor bounced by apply-gate's auth guard — redirect
-      // straight to the source instead of denying.
+      // If the apply-gate returns 401 the user is not authenticated.
+      // We already gated guests above, so surface the auth modal as a safety net.
       if (res.status === 401 || data?.code === 'AUTHENTICATION_REQUIRED') {
-        const guestFallbackUrl = data?.applyUrl || job.applyUrl;
-        trackGAEvent('apply_job', {
-          job_id: job._id,
-          job_title: job.title,
-          company: job.company,
-          location: job.location,
-          application_source: job.source || 'careers'
-        });
-        if (guestFallbackUrl) {
-          if (newTab) newTab.location.href = guestFallbackUrl || '';
-          else openJob(guestFallbackUrl);
-        } else {
-          if (newTab) newTab.close();
-          router.push(`/jobs/${job._id}`);
-        }
+        if (newTab) newTab.close();
+        setShowAuthModal(true);
         return;
       }
 
@@ -482,6 +461,13 @@ export default function JobCard({
         onUploadResume={() => {
           router.push('/resume');
         }}
+      />
+
+      <AuthRequiredModal
+        open={showAuthModal}
+        onOpenChange={setShowAuthModal}
+        title="Sign In to Apply"
+        description="Please sign in or create an account to apply for this job."
       />
     </motion.article>
   );

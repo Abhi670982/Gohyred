@@ -21,6 +21,7 @@ import { persistPortalJobs } from "@/lib/portal-jobs-persist";
 import type { PersistMetrics } from "@/lib/portal-jobs-persist";
 import { parsePostedDateStrict } from "@/lib/parse-posted-date";
 import { resolveApplyUrls } from "@/lib/crawler-orchestrator/apply-url";
+import type { CrawlerRunFinalizer } from "@/lib/crawler-orchestrator/run-finalizer";
 
 /**
  * Map Playwright source names to the source string used in the Job table.
@@ -99,7 +100,8 @@ export async function persistPlaywrightJobs(
   jobs: NormalizedJob[],
   userSkills: string[] = [],
   crawlerRunId?: string,
-  invalidateCache: boolean = true
+  invalidateCache: boolean = true,
+  finalizer?: CrawlerRunFinalizer | null
 ): Promise<PersistMetrics> {
   if (jobs.length === 0) {
     return {
@@ -120,20 +122,26 @@ export async function persistPlaywrightJobs(
 
   const persistJobs = jobs.map(toPersistFormat);
 
-  const metrics = await persistPortalJobs(persistJobs, undefined, userSkills, crawlerRunId);
+  const metrics = await persistPortalJobs(persistJobs, undefined, userSkills, crawlerRunId, finalizer);
 
   // Single centralized cache invalidation at the persistence boundary — only
-  // when real DB mutations were committed. No per-job version bumps, no Redis
-  // deletes: old cache entries simply become unreachable via the new version.
+  // when real DB mutations were committed. When the orchestrator owns a
+  // run-level finalizer, cache mutation is reported there instead (one bump for
+  // the whole run) rather than per pipeline.
+  const persistedSources = new Set<string>();
+  for (const job of jobs) {
+    const s = (job.source || "").trim();
+    if (s) persistedSources.add(s);
+  }
+  if (finalizer && (metrics.jobsInserted > 0 || metrics.jobsUpdated > 0)) {
+    finalizer.markPortalMutated();
+    for (const s of persistedSources) finalizer.markPortalMutated(s);
+  }
   if (
+    !finalizer &&
     invalidateCache &&
     (metrics.jobsInserted > 0 || metrics.jobsUpdated > 0 || metrics.expiredJobsDeactivated > 0)
   ) {
-    const persistedSources = new Set<string>();
-    for (const job of jobs) {
-      const s = (job.source || "").trim();
-      if (s) persistedSources.add(s);
-    }
     try {
       const { invalidateJobsCacheAfterMutation } = await import("../jobs-cache");
       await invalidateJobsCacheAfterMutation({

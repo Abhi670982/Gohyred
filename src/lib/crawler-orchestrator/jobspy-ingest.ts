@@ -31,6 +31,8 @@ import {
   type SiteReport,
 } from "./jobspy-normalize";
 import { JobSpyError } from "./jobspy-errors";
+import { normalizeCompanyName } from "../startup-radar/company-normalizer";
+import type { CrawlerRunFinalizer } from "./run-finalizer";
 
 // ─── Classification helpers (unchanged product rules) ──────────────────────
 
@@ -163,6 +165,11 @@ export interface IngestOptions {
    * up so the ingest can skip its own read; omit it to let the ingest query.
    */
   preloadedDuplicateKeys?: Set<string>;
+  /**
+   * Run-level finalizer (orchestrator only). When supplied, Startup Radar
+   * enrichment and cache invalidation are deferred to one end-of-run pass.
+   */
+  finalizer?: CrawlerRunFinalizer | null;
 }
 
 /**
@@ -235,6 +242,7 @@ export async function ingestJobSpyOutputs(
   options: IngestOptions
 ): Promise<JobSpyIngestStats> {
   const { write } = options;
+  const finalizer = options.finalizer ?? null;
   const nowFn = options.now ?? (() => Date.now());
   const referenceNow = nowFn();
   const fetchedAt = new Date(referenceNow);
@@ -420,6 +428,7 @@ export async function ingestJobSpyOutputs(
           data: {
             title: job.title,
             company: job.company,
+            normalizedCompany: normalizeCompanyName(job.company),
             location: job.location,
             locationType: job.isRemote ? LocationType.remote : LocationType.onsite,
             isRemote: job.isRemote,
@@ -465,7 +474,9 @@ export async function ingestJobSpyOutputs(
 
 
     // ── Centralized cache invalidation ───────────────────────────────────
-    if (stats.persistedCount > 0) {
+    // Standalone callers only: the run-level finalizer performs ONE bump for
+    // the entire ingest, and only if jobs were actually persisted.
+    if (!finalizer && stats.persistedCount > 0) {
       try {
         const { invalidateJobsCacheAfterMutation } = await import("../jobs-cache");
         await invalidateJobsCacheAfterMutation({

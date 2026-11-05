@@ -16,12 +16,18 @@ interface AuthRequiredModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   redirectUrl?: string;
+  /** Optional custom title. Defaults to "Login Required". */
+  title?: string;
+  /** Optional custom description. Defaults to the standard sign-in prompt. */
+  description?: string;
 }
 
 export function AuthRequiredModal({
   open,
   onOpenChange,
   redirectUrl,
+  title = 'Login Required',
+  description = 'You are not logged in or signed up yet. Please log in or sign up first to continue.',
 }: AuthRequiredModalProps) {
   const router = useRouter();
 
@@ -45,10 +51,10 @@ export function AuthRequiredModal({
             <Lock className="w-7 h-7" />
           </div>
           <DialogTitle className="text-xl sm:text-2xl font-bold text-foreground tracking-tight">
-            Login Required
+            {title}
           </DialogTitle>
           <DialogDescription className="text-xs sm:text-sm text-muted-foreground text-center mt-2 leading-relaxed max-w-xs mx-auto">
-            You are not logged in or signed up yet. Please log in or sign up first to continue.
+            {description}
           </DialogDescription>
         </DialogHeader>
 

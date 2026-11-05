@@ -1,4 +1,4 @@
-'use client';
+﻿'use client';
 
 import { useState } from 'react';
 import { motion } from 'framer-motion';
@@ -16,6 +16,7 @@ import { useAuth } from '@clerk/nextjs';
 import SaveJobButton from '@/components/job-card-actions/SaveJobButton';
 import ShareJobButton from '@/components/job-card-actions/ShareJobButton';
 import { ApplyResumeWarningModal } from '@/components/apply-resume-warning-modal';
+import { AuthRequiredModal } from '@/components/auth-required-modal';
 
 interface PortalJobCardProps {
   job: PortalJobDTOV1;
@@ -57,6 +58,7 @@ export default function PortalJobCard({
   const { isSignedIn: clerkSignedIn, isLoaded } = useAuth();
   const isGuest = isLoaded && !clerkSignedIn;
   const [showResumeWarningModal, setShowResumeWarningModal] = useState(false);
+  const [showAuthModal, setShowAuthModal] = useState(false);
 
   const portalKey = (job.source || job.sourcePortal || 'linkedin').toLowerCase();
   const srcConfig = getSourceConfig(portalKey);
@@ -85,25 +87,11 @@ export default function PortalJobCard({
       return;
     }
 
-    // Anonymous users skip the subscription entitlement gate and apply directly
-    // (entitlements only apply to signed-in account holders).
+    // Unauthenticated users must sign in before applying.
     if (isGuest) {
-      try {
-        trackMonetizationEvent('Portal Click Attempt', { portal: portalKey, allowed: true, direct: true });
-      } catch (analyticsError) {
-        console.warn('[Analytics Error]:', analyticsError);
-      }
-      trackGAEvent('apply_job', {
-        job_id: jobIdentifier,
-        job_title: job.title,
-        company: job.company || 'Unknown Company',
-        location: job.location || 'Unknown Location',
-        application_source: portalKey
-      });
-      openJob(job.applyUrl || job.sourceUrl, portalKey);
+      setShowAuthModal(true);
       return;
     }
-
     // Standard portal apply gate flow
     let newTab: Window | null = null;
     if (typeof window !== 'undefined') {
@@ -197,9 +185,9 @@ export default function PortalJobCard({
       });
       const data = await res.json();
 
-      // Signed-out visitor bounced by apply-gate's auth guard — apply directly.
+      // If the apply-gate returns 401 the user is unauthenticated — show the modal.
       if (res.status === 401 || data?.code === 'AUTHENTICATION_REQUIRED') {
-        openJob(data?.applyUrl || job.applyUrl || job.sourceUrl, portalKey);
+        setShowAuthModal(true);
         return;
       }
 
@@ -455,6 +443,13 @@ export default function PortalJobCard({
             window.location.href = '/resume';
           }
         }}
+      />
+
+      <AuthRequiredModal
+        open={showAuthModal}
+        onOpenChange={setShowAuthModal}
+        title="Sign In to Apply"
+        description="Please sign in or create an account to apply for this job."
       />
     </motion.article>
   );

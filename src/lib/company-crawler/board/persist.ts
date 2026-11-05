@@ -856,10 +856,15 @@ function buildUpdateData(write: BoardJobWrite, fetchedAt: Date, rewriteIdentity:
 export async function persistBoardPlan(
   board: Pick<CareerBoardRow, "provider" | "boardId">,
   plan: BatchPlan
-): Promise<{ created: number; updated: number; reactivated: number }> {
+): Promise<{ created: number; updated: number; reactivated: number; changed: BoardJobWrite[] }> {
   let created = 0;
   let updated = 0;
   let reactivated = 0;
+  // Writes that produced an actual DB mutation (creates/updates/revives), so
+  // run-level enrichment can touch only CHANGED jobs instead of the full batch.
+  const changed: BoardJobWrite[] = [...plan.toCreate];
+  for (const u of plan.toUpdate) changed.push(u.write);
+  for (const u of plan.toRevive) changed.push(u.write);
 
   // ONE timestamp per plan run so identical payloads actually group into a
   // single updateMany statement (per-row `new Date()` would defeat grouping).
@@ -926,7 +931,7 @@ export async function persistBoardPlan(
   }
 
   void board;
-  return { created, updated, reactivated };
+  return { created, updated, reactivated, changed };
 }
 
 /** ONE closure updateMany for board-scoped reconciliation. */

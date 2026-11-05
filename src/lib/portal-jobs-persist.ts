@@ -12,6 +12,7 @@ import {
 import { identityColumnsAvailable } from "@/lib/identity-support";
 import { classifyJobDepartment } from "@/lib/departments";
 import { normalizeCompanyName } from "@/lib/startup-radar/company-normalizer";
+import type { CrawlerRunFinalizer } from "@/lib/crawler-orchestrator/run-finalizer";
 
 export interface PersistMetrics {
   jobsDiscovered: number;
@@ -487,10 +488,15 @@ export async function persistPortalJobs(
   jobs: any[],
   userId?: string,
   userSkills: string[] = [],
-  crawlerRunId?: string | null
+  crawlerRunId?: string | null,
+  finalizer?: CrawlerRunFinalizer | null
 ): Promise<PersistMetrics> {
-  // Always clean up expired/stale jobs in DB during persist pass
-  const expiredJobsDeactivated = await markExpiredJobsInactive();
+  // Always clean up expired/stale jobs in DB during persist pass. When a
+  // run-level finalizer owns the sweep, this per-source sweep is skipped (it
+  // would run once per source/pipeline instead of once per orchestrated run).
+  const expiredJobsDeactivated = finalizer
+    ? 0
+    : await markExpiredJobsInactive();
 
   const emptyMetrics: PersistMetrics = {
     jobsDiscovered: 0,
@@ -523,6 +529,8 @@ export async function persistPortalJobs(
   let duplicatesSkipped = 0;
   let datelessJobs = 0;
   let jobsRejectedStale = 0;
+  // Inserted/updated jobs, projected only for Startup Radar enrichment.
+  const changedJobs: any[] = [];
 
   const lowerSkills = userSkills.map(s => s.toLowerCase().trim());
   const BATCH_SIZE = 10;
@@ -730,6 +738,14 @@ export async function persistPortalJobs(
 
             await tx.job.update({ where: { id: existing.id }, data: { ...updateData, isActive: true } });
             jobsUpdated++;
+            changedJobs.push({
+              id: existing.id,
+              company: job.company,
+              location: job.location,
+              city,
+              source: job.source || "linkedin",
+              companyLogo: job.companyLogo || job.logo || "",
+            });
           } else {
             // Dateless → store NULL (never crawl time)
             if (!parsedPostedDate) {
@@ -759,6 +775,14 @@ export async function persistPortalJobs(
               const created = await tx.job.create({ data: createData });
               dbJobId = created.id;
               jobsInserted++;
+              changedJobs.push({
+                id: created.id,
+                company: job.company,
+                location: job.location,
+                city,
+                source: job.source || "linkedin",
+                companyLogo: job.companyLogo || job.logo || "",
+              });
             } catch (createErr: any) {
               // Race with a concurrent crawl inserting the SAME identity: the
               // partial unique indexes reject the duplicate create — update the
@@ -769,6 +793,14 @@ export async function persistPortalJobs(
                   await tx.job.update({ where: { id: winner.id }, data: { ...updateData, isActive: true } });
                   dbJobId = winner.id;
                   jobsUpdated++;
+                  changedJobs.push({
+                    id: winner.id,
+                    company: job.company,
+                    location: job.location,
+                    city,
+                    source: job.source || "linkedin",
+                    companyLogo: job.companyLogo || job.logo || "",
+                  });
                 } else {
                   throw createErr;
                 }
