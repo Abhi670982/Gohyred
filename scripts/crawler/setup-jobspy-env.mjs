@@ -34,7 +34,7 @@ const VENV_DIR = path.join(REPO_ROOT, ".venv-jobspy");
 const REQUIREMENTS = path.join(REPO_ROOT, "scripts", "crawler", "jobspy_requirements.txt");
 
 const MIN_PY = [3, 10];
-const MAX_PY = [3, 12];
+const MAX_PY = [3, 13];
 
 const argv = new Set(process.argv.slice(2));
 const FORCE = argv.has("--force");
@@ -98,6 +98,7 @@ function interpreterCandidates() {
   if (override) return [{ command: override, args: [] }];
   if (isWindows) {
     return [
+      { command: "py", args: ["-3.13"] },
       { command: "py", args: ["-3.12"] },
       { command: "py", args: ["-3.11"] },
       { command: "py", args: ["-3.10"] },
@@ -106,6 +107,7 @@ function interpreterCandidates() {
     ];
   }
   return [
+    { command: "python3.13", args: [] },
     { command: "python3.12", args: [] },
     { command: "python3.11", args: [] },
     { command: "python3.10", args: [] },

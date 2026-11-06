@@ -69,42 +69,14 @@ interface PortalCountsEntry {
   createdAt: number;
 }
 
-let devPortalCountsEntry: { entry: PortalCountsEntry; expiresAt: number } | null = null;
-
 async function getCachedPortalCounts(): Promise<PortalCountsEntry | null> {
-  const { getRedisClient } = await import("@/lib/redis");
-  const redis = getRedisClient();
-  if (!redis) {
-    if (devPortalCountsEntry && Date.now() < devPortalCountsEntry.expiresAt) {
-      return devPortalCountsEntry.entry;
-    }
-    return null;
-  }
-  try {
-    const raw = await redis.get(PORTAL_COUNTS_KEY);
-    if (!raw) {
-      if (devPortalCountsEntry && Date.now() < devPortalCountsEntry.expiresAt) {
-        return devPortalCountsEntry.entry;
-      }
-      return null;
-    }
-    return JSON.parse(raw) as PortalCountsEntry;
-  } catch {
-    if (devPortalCountsEntry && Date.now() < devPortalCountsEntry.expiresAt) {
-      return devPortalCountsEntry.entry;
-    }
-    return null;
-  }
+  const { getCache } = await import("@/lib/server-cache");
+  return getCache<PortalCountsEntry>(PORTAL_COUNTS_KEY);
 }
 
 async function setCachedPortalCounts(entry: PortalCountsEntry): Promise<void> {
-  devPortalCountsEntry = { entry, expiresAt: Date.now() + PORTAL_COUNTS_TTL * 1000 };
-  const { getRedisClient } = await import("@/lib/redis");
-  const redis = getRedisClient();
-  if (!redis) return;
-  try {
-    await redis.set(PORTAL_COUNTS_KEY, JSON.stringify(entry), "EX", PORTAL_COUNTS_TTL);
-  } catch {}
+  const { setCache } = await import("@/lib/server-cache");
+  await setCache(PORTAL_COUNTS_KEY, entry, PORTAL_COUNTS_TTL);
 }
 
 /**
@@ -131,7 +103,9 @@ function buildPortalCacheKey(params: {
   const WS_RE = /\s+/g;
   const norm = (s: string) => {
     if (!s) return "_";
-    return s.toLowerCase().trim().replace(WS_RE, "_").replace(NORM_RE, "") || "_";
+    const lower = s.toLowerCase().trim();
+    const resolved = lower === "ziprecruiter" ? "zip_recruiter" : lower;
+    return resolved.replace(WS_RE, "_").replace(NORM_RE, "") || "_";
   };
   // Cursor is hashed to a short stable suffix (it can be long base64url).
   const cursorSuffix = params.cursor
@@ -418,7 +392,13 @@ async function fetchPortalJobsFromDB(params: {
   const { portal, keyword, location, jobTypeParam, expParam, remoteParam, datePostedParam, skillsParam, page, limit, cursor: portalCursorParam, allowedSources, tracker, parsedIntent, countsPromise } = params;
 
   const DEDICATED_PORTALS = ["linkedin", "indeed", "internshala", "wellfound", "naukri", "foundit", "glassdoor"];
-  const PORTAL_SOURCES = [...DEDICATED_PORTALS, "jooble", "adzuna", "himalayas", "ziprecruiter"];
+  const PORTAL_SOURCES = [...DEDICATED_PORTALS, "jooble", "adzuna", "himalayas", "ziprecruiter", "zip_recruiter"];
+
+  const isZip = (p: string) => p.toLowerCase().trim() === "ziprecruiter" || p.toLowerCase().trim() === "zip_recruiter";
+  const portalSourceFilter = (p: string): Prisma.StringFilter | string => {
+    if (isZip(p)) return { in: ["zip_recruiter", "ziprecruiter"] };
+    return p;
+  };
 
   const otherSourceFilter: Prisma.JobWhereInput = {
     AND: [
@@ -429,18 +409,18 @@ async function fetchPortalJobsFromDB(params: {
 
   let portalCondition: Prisma.JobWhereInput = {};
   if (allowedSources) {
-    const permittedPortals = allowedSources.filter((s) => PORTAL_SOURCES.includes(s));
+    const permittedPortals = allowedSources.flatMap((s) => isZip(s) ? ["zip_recruiter", "ziprecruiter"] : [s]).filter((s) => PORTAL_SOURCES.includes(s));
     if (portal === "other") {
       portalCondition = otherSourceFilter;
-    } else if (portal !== "all" && PORTAL_SOURCES.includes(portal) && (permittedPortals.length === 0 || permittedPortals.includes(portal))) {
-      portalCondition = { source: portal };
+    } else if (portal !== "all" && PORTAL_SOURCES.includes(portal) && (permittedPortals.length === 0 || permittedPortals.includes(portal) || (isZip(portal) && permittedPortals.some(isZip)))) {
+      portalCondition = { source: portalSourceFilter(portal) };
     } else {
       portalCondition = { source: { in: permittedPortals.length > 0 ? permittedPortals : PORTAL_SOURCES } };
     }
   } else if (portal === "other") {
     portalCondition = otherSourceFilter;
   } else if (portal !== "all") {
-    portalCondition = { source: portal };
+    portalCondition = { source: portalSourceFilter(portal) };
   } else {
     portalCondition = { source: { in: PORTAL_SOURCES } };
   }
@@ -448,7 +428,7 @@ async function fetchPortalJobsFromDB(params: {
   const categoryCondition: Prisma.JobWhereInput = {
     source: portal === "other"
       ? { notIn: DEDICATED_PORTALS }
-      : (portal !== "all" && PORTAL_SOURCES.includes(portal) ? portal : { in: PORTAL_SOURCES }),
+      : (portal !== "all" && PORTAL_SOURCES.includes(portal) ? portalSourceFilter(portal) : { in: PORTAL_SOURCES }),
   };
 
   const { getActiveJobWhereClause } = await import("@/lib/job-freshness");

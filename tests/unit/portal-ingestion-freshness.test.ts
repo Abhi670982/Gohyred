@@ -139,17 +139,17 @@ async function runTests() {
   const q1000 = portalIdentityQueryCount(mk(1000));
   const q10000 = portalIdentityQueryCount(mk(10000));
 
-  // The old implementation issued up to 3 queries PER JOB.
-  assert.strictEqual(q10, 3, "10 jobs -> 1 query per field, not 30");
-  assert.strictEqual(q100, 3, "100 jobs still fit in one chunk per field");
+  // With consolidated OR identity prefetch: exactly 1 query per chunk (3x reduction over 3-query path).
+  assert.strictEqual(q10, 1, "10 jobs -> 1 consolidated OR query");
+  assert.strictEqual(q100, 1, "100 jobs still fit in one chunk");
 
-  // Queries follow ceil(N / chunkSize) per field — logarithmic in the job count.
-  const expected = (n: number) => 3 * Math.ceil(n / PORTAL_IDENTITY_CHUNK_SIZE);
-  assert.strictEqual(q1000, expected(1000), "1k jobs -> 2 chunks per field");
-  assert.strictEqual(q10000, expected(10000), "10k jobs -> 20 chunks per field");
+  // Queries follow ceil(N / chunkSize) — logarithmic in the job count.
+  const expected = (n: number) => Math.ceil(n / PORTAL_IDENTITY_CHUNK_SIZE);
+  assert.strictEqual(q1000, expected(1000), "1k jobs -> 2 chunks");
+  assert.strictEqual(q10000, expected(10000), "10k jobs -> 20 chunks");
 
   // The property that matters: 10x the jobs must NOT cost ~10x the queries.
-  // Old path: up to 3 * 10000 = 30,000 queries. New path: 60. A 500x cut.
+  // Old path: up to 3 * 10000 = 30,000 queries. Prior batched: 60. Consolidated OR: 20. A 1500x cut.
   assert.ok(q10000 < 100, `10k jobs must stay far below the old ~30k queries (got ${q10000})`);
   assert.ok(
     q10000 / 10000 < 0.01,
@@ -162,7 +162,7 @@ async function runTests() {
     canonicalUrlKey: "same",
     fingerprint: "same",
   }));
-  assert.strictEqual(portalIdentityQueryCount(dupes), 3, "500 identical identities -> 3 queries, not 1500");
+  assert.strictEqual(portalIdentityQueryCount(dupes), 1, "500 identical identities -> 1 query, not 1500");
 
   // Without the identity-column migration only the fingerprint lookup runs.
   const noCols = portalIdentityQueryCount(mk(500), PORTAL_IDENTITY_CHUNK_SIZE, false);

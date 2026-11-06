@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import { prisma } from "../prisma";
 import { runSourceSync } from "../pipeline";
 import {
@@ -34,11 +35,8 @@ export interface CompanyCrawlerRunOptions {
   keyword: string;
   triggeredBy?: string;
   crawlerRunId?: string;
-  /**
-   * Run-level finalizer (orchestrator only). When present the careers crawl
-   * reports mutations instead of self-finalizing, so the whole run enriches/
-   * invalidates exactly once.
-   */
+  dryRun?: boolean;
+  maxBoards?: number;
   finalizer?: CrawlerRunFinalizer | null;
 }
 
@@ -253,13 +251,17 @@ export async function runCompanyCareersCrawler(
   const execution = resolveCompanyCrawlExecution(keyword);
   console.log(`[Company Crawler] Mode: ${execution.mode}`);
 
+  const isDryRun = Boolean(options.dryRun);
+
   // Reuse an admin or orchestrator pre-created run (RUNNING) or create a fresh one.
+  // Diagnostic / dry-run executions are completely side-effect-free: no DB CrawlerRun row is created or queried.
   const run =
-    options.crawlerRunId
+    !isDryRun && options.crawlerRunId
       ? await prisma.crawlerRun.findUnique({ where: { id: options.crawlerRunId } })
       : null;
 
   const isOrchestratedRun = Boolean(
+    !isDryRun &&
     run &&
     run.status === "RUNNING" &&
     (run.triggeredBy === "ORCHESTRATOR_SCHEDULED" ||
@@ -269,16 +271,24 @@ export async function runCompanyCareersCrawler(
   );
 
   const crawlerRun =
-    run && run.status === "RUNNING"
-      ? run
-      : await prisma.crawlerRun.create({
-          data: {
-            status: "RUNNING",
-            triggeredBy,
-            startedAt: run?.startedAt ?? startedAt,
-            totalSources: countEnabledCompanies(),
-          },
-        });
+    isDryRun
+      ? {
+          id: options.crawlerRunId || crypto.randomUUID(),
+          status: "RUNNING",
+          triggeredBy,
+          startedAt,
+          totalSources: countEnabledCompanies(),
+        }
+      : run && run.status === "RUNNING"
+        ? run
+        : await prisma.crawlerRun.create({
+            data: {
+              status: "RUNNING",
+              triggeredBy,
+              startedAt: run?.startedAt ?? startedAt,
+              totalSources: countEnabledCompanies(),
+            },
+          });
 
   const runId = crawlerRun.id;
   console.log(`[Company Crawler] Inspecting lock before crawl (run ${runId}, triggeredBy=${triggeredBy})`);
@@ -289,7 +299,7 @@ export async function runCompanyCareersCrawler(
     console.log(
       `[Company Crawler] Lock held by "${lock.owner}" — skipping run ${runId} (single-crawl-at-a-time).`
     );
-    if (!isOrchestratedRun) {
+    if (!isOrchestratedRun && !isDryRun) {
       await finalizeRun(runId, "SKIPPED", 0, {
         kickedOff: false,
         error: `Another company careers crawl (${lock.owner}) is already in progress.`,
@@ -312,14 +322,16 @@ export async function runCompanyCareersCrawler(
   }
 
   // Publish compact RUNNING live status so the admin poller can read progress
-  // with ONE cheap Redis GET instead of re-querying ~90 companies every poll.
-  await beginCompanyCrawlerLiveRun({
-    runId,
-    triggeredBy,
-    startedAt: crawlerRun.startedAt,
-    totalCompanies: countEnabledCompanies(),
-    mode: execution.mode,
-  });
+  // with ONE cheap Redis GET instead of re-querying ~90 companies every poll (production only).
+  if (!isDryRun) {
+    await beginCompanyCrawlerLiveRun({
+      runId,
+      triggeredBy,
+      startedAt: crawlerRun.startedAt,
+      totalCompanies: countEnabledCompanies(),
+      mode: execution.mode,
+    });
+  }
 
   // Heartbeat the lock while a long crawl is in flight so a healthy run is
   // never reclaimed as stale. Cleared on completion/failure.
@@ -342,7 +354,12 @@ export async function runCompanyCareersCrawler(
     // scheduler or infra.
     const res =
       execution.executor === "runBoardCrawl"
-        ? await runBoardCrawl({ triggeredBy, finalizer: options.finalizer })
+        ? await runBoardCrawl({
+            triggeredBy,
+            dryRun: options.dryRun,
+            maxBoards: options.maxBoards,
+            finalizer: options.finalizer,
+          })
         : await runSourceSync("careers", [execution.keyword], { finalizer: options.finalizer });
 
     const s = summarizeCompanyCrawl(res, execution.mode);
@@ -388,7 +405,7 @@ export async function runCompanyCareersCrawler(
       errorMessage = `${s.failed} of ${s.attempted} attempted ${s.isBoardMode ? "boards" : "companies"} failed to fetch.${s.partial > 0 ? ` ${s.partial} more returned incomplete boards.` : ""}`;
     }
 
-    if (!isOrchestratedRun) {
+    if (!isOrchestratedRun && !isDryRun) {
       await finalizeRun(
         runId,
         status,
@@ -424,28 +441,43 @@ export async function runCompanyCareersCrawler(
 
     // Publish the terminal live status (admin poller flips to the durable DB
     // report once the run is no longer RUNNING). Board mode overrides the
-    // transient 90-company placeholders with authoritative board metrics.
-    await finalizeCompanyCrawlerLiveRun({
-      status: status as Exclude<CompanyCrawlerRunStatus, "RUNNING">,
-      mode: execution.mode,
-      jobsFetched: s.rawFetched || res.count || 0,
-      newJobs,
-      updatedJobs,
-      processedCompanies: s.attempted,
-      failedCompanies: s.failedSources,
-      totalCompanies: s.totalSources,
-      boardsAttempted: s.attempted,
-      boardsSuccess: s.success,
-      boardsEmpty: s.empty,
-      boardsPartial: s.partial,
-      boardsFailed: s.failed + s.rateLimited,
-      boardsUnsupported: s.unsupported,
-      boardsSkippedFresh: s.skippedFresh,
-      boardsDiscovered: s.boardsDiscovered,
-      discoveredCompanies: s.discoveredCompanies,
-      error: errorMessage,
-      companyOutcomes,
-    });
+    // transient 90-company placeholders with authoritative board metrics (production only).
+    if (!isDryRun) {
+      await finalizeCompanyCrawlerLiveRun({
+        status: status as Exclude<CompanyCrawlerRunStatus, "RUNNING">,
+        mode: execution.mode,
+        jobsFetched: s.rawFetched || res.count || 0,
+        newJobs,
+        updatedJobs,
+        processedCompanies: s.attempted,
+        failedCompanies: s.failedSources,
+        totalCompanies: s.totalSources,
+        boardsAttempted: s.attempted,
+        boardsSuccess: s.success,
+        boardsEmpty: s.empty,
+        boardsPartial: s.partial,
+        boardsFailed: s.failed + s.rateLimited,
+        boardsUnsupported: s.unsupported,
+        boardsSkippedFresh: s.skippedFresh,
+        boardsDiscovered: s.boardsDiscovered,
+        discoveredCompanies: s.discoveredCompanies,
+        error: errorMessage,
+        companyOutcomes,
+      });
+    }
+
+    // Centralized cache invalidation for non-dry-run mutations
+    if (!isDryRun && (newJobs > 0 || updatedJobs > 0 || (s.closedJobs ?? 0) > 0)) {
+      try {
+        const { invalidateJobsCacheAfterMutation } = await import("@/lib/jobs-cache");
+        await invalidateJobsCacheAfterMutation({ careers: true });
+        console.log(
+          `[Company Crawler] Invalidated jobs cache (careers: true) after mutating ${newJobs} new, ${updatedJobs} updated, ${s.closedJobs ?? 0} closed`
+        );
+      } catch (invErr: any) {
+        console.warn("[Company Crawler] Cache invalidation failed:", invErr?.message);
+      }
+    }
 
     return buildResult(
       runId,
@@ -470,20 +502,22 @@ export async function runCompanyCareersCrawler(
   } catch (err: any) {
     errorMessage = err?.message || "Company careers crawl crashed";
     console.error(`[Company Crawler] Run ${runId} crashed (mode=${execution.mode}):`, errorMessage);
-    if (!isOrchestratedRun) {
+    if (!isOrchestratedRun && !isDryRun) {
       await finalizeRun(runId, "FAILED", Date.now() - startTime, {
         kickedOff: true,
         error: errorMessage,
         errorCount: 1,
       });
     }
-    await finalizeCompanyCrawlerLiveRun({
-      status: "FAILED",
-      mode: execution.mode,
-      processedCompanies: 0,
-      failedCompanies: 1,
-      error: errorMessage,
-    });
+    if (!isDryRun) {
+      await finalizeCompanyCrawlerLiveRun({
+        status: "FAILED",
+        mode: execution.mode,
+        processedCompanies: 0,
+        failedCompanies: 1,
+        error: errorMessage,
+      });
+    }
     return buildResult(runId, "FAILED", triggeredBy, 0, 0, 0, 0, 1, execution.mode === DISCOVERY_BOARD_MODE ? 0 : countEnabledCompanies(), errorMessage, startTime);
   } finally {
     clearInterval(heartbeat);

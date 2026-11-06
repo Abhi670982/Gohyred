@@ -22,6 +22,7 @@ import {
   getBoardRetryLimit,
   boundedBackoffMs,
   parseRetryAfterSeconds,
+  BOARD_FETCH_TIMEOUT_MS,
 } from "../constants";
 
 export interface RunCounters {
@@ -82,7 +83,7 @@ export async function fetchBoardJson(
 ): Promise<BoardJsonResult> {
   const maxResponseBytes = opts.maxResponseBytes ?? getBoardMaxResponseBytes();
   const retries = opts.retries ?? getBoardRetryLimit();
-  const timeoutMs = opts.timeoutMs;
+  const timeoutMs = opts.timeoutMs ?? BOARD_FETCH_TIMEOUT_MS;
   const maxAttempts = Math.max(1, retries + 1);
 
   if (

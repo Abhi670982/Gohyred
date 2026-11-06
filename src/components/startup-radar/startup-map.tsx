@@ -487,16 +487,19 @@ export default function StartupMap({
     requestAnimationFrame(() => { mapInstanceRef.current?.invalidateSize({ animate: false }); });
     const t1 = setTimeout(() => { mapInstanceRef.current?.invalidateSize({ animate: false }); }, 100);
     const t2 = setTimeout(() => { mapInstanceRef.current?.invalidateSize({ animate: false }); }, 350);
+    const renderedMarkers = renderedMarkersRef.current;
 
     return () => {
       clearTimeout(t1); clearTimeout(t2);
       if (flyToTimerRef.current) clearTimeout(flyToTimerRef.current);
       resizeObsRef.current?.disconnect();
       map.remove();
-      mapInstanceRef.current = null;
-      markersLayerRef.current = null;
-      renderedMarkersRef.current.clear();
-      tileLayerRef.current = null;
+      if (mapInstanceRef.current === map) {
+        mapInstanceRef.current = null;
+        markersLayerRef.current = null;
+        renderedMarkers.clear();
+        tileLayerRef.current = null;
+      }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

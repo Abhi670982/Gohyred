@@ -1,4 +1,4 @@
-import { JobSourceCategory, JobType, ExperienceLevel, LocationType } from "@prisma/client";
+import { JobSourceCategory, JobType, ExperienceLevel, LocationType, type Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { classifySourceCategory } from "@/lib/source-category";
 import { calculateRelevanceScore } from "@/lib/relevance";
@@ -33,35 +33,25 @@ export interface PersistMetrics {
   jobsRejectedStale: number;
 }
 
-// Fields needed for identity resolution + change detection.
+// Fields needed for identity resolution + change detection (pruned unread columns: skills, salaryMin/Max, experience, category, city, country, department, locationType).
 const EXISTING_SELECT = {
   id: true,
   title: true,
   company: true,
   location: true,
-  locationType: true,
   applyUrl: true,
   sourceUrl: true,
   description: true,
   postedAtDate: true,
   salary: true,
-  salaryMin: true,
-  salaryMax: true,
-  experience: true,
-  experienceLevel: true,
-  category: true,
-  skills: true,
   isActive: true,
   fetchedAt: true,
   type: true,
   jobType: true,
   isRemote: true,
-  city: true,
-  country: true,
   sourceJobKey: true,
   canonicalUrlKey: true,
   fingerprint: true,
-  department: true,
   // Needed to decide whether an already-stored row may be reactivated when the
   // new crawl carries no posting date. A live expiresAt legitimately
   // overrides age, so the freshness check cannot be decided without it.
@@ -386,20 +376,8 @@ export function portalIdentityQueryCount(
   chunkSize: number = PORTAL_IDENTITY_CHUNK_SIZE,
   hasIdentityColumns = true,
 ): number {
-  const sourceKeys = new Set<string>();
-  const urlKeys = new Set<string>();
-  const prints = new Set<string>();
-  for (const id of identities) {
-    if (id.sourceJobKey) sourceKeys.add(id.sourceJobKey);
-    if (id.canonicalUrlKey) urlKeys.add(id.canonicalUrlKey);
-    if (id.fingerprint) prints.add(id.fingerprint);
-  }
-  let n = chunkIdentityValues(Array.from(prints), chunkSize).length;
-  if (hasIdentityColumns) {
-    n += chunkIdentityValues(Array.from(sourceKeys), chunkSize).length;
-    n += chunkIdentityValues(Array.from(urlKeys), chunkSize).length;
-  }
-  return n;
+  if (!identities || identities.length === 0) return 0;
+  return Math.ceil(identities.length / chunkSize);
 }
 
 /**
@@ -441,29 +419,29 @@ async function prefetchExistingJobs(prepared: PreparedJob[]): Promise<PortalIden
 
   const hasIdentityColumns = await identityColumnsAvailable();
 
-  const collect = (pick: (i: JobIdentity) => string | null | undefined) => {
-    const s = new Set<string>();
-    for (const p of prepared) {
-      const v = pick(p.identity);
-      if (v) s.add(v);
-    }
-    return Array.from(s);
-  };
-
-  const sourceKeys = hasIdentityColumns ? collect((i) => i.sourceJobKey) : [];
-  const urlKeys = hasIdentityColumns ? collect((i) => i.canonicalUrlKey) : [];
-  const prints = collect((i) => i.fingerprint);
-
   const runs: Array<Promise<any[]>> = [];
-  for (const chunk of chunkIdentityValues(prints)) {
-    runs.push(prisma.job.findMany({ where: { fingerprint: { in: chunk } }, select: EXISTING_SELECT }));
-  }
-  if (hasIdentityColumns) {
-    for (const chunk of chunkIdentityValues(sourceKeys)) {
-      runs.push(prisma.job.findMany({ where: { sourceJobKey: { in: chunk } }, select: EXISTING_SELECT }));
-    }
-    for (const chunk of chunkIdentityValues(urlKeys)) {
-      runs.push(prisma.job.findMany({ where: { canonicalUrlKey: { in: chunk } }, select: EXISTING_SELECT }));
+  for (let i = 0; i < prepared.length; i += PORTAL_IDENTITY_CHUNK_SIZE) {
+    const chunk = prepared.slice(i, i + PORTAL_IDENTITY_CHUNK_SIZE);
+    const prints = Array.from(new Set(chunk.map((p) => p.identity.fingerprint).filter(Boolean)));
+    const sourceKeys = hasIdentityColumns
+      ? Array.from(new Set(chunk.map((p) => p.identity.sourceJobKey).filter(Boolean) as string[]))
+      : [];
+    const urlKeys = hasIdentityColumns
+      ? Array.from(new Set(chunk.map((p) => p.identity.canonicalUrlKey).filter(Boolean) as string[]))
+      : [];
+
+    const orClauses: Prisma.JobWhereInput[] = [];
+    if (prints.length > 0) orClauses.push({ fingerprint: { in: prints } });
+    if (sourceKeys.length > 0) orClauses.push({ sourceJobKey: { in: sourceKeys } });
+    if (urlKeys.length > 0) orClauses.push({ canonicalUrlKey: { in: urlKeys } });
+
+    if (orClauses.length > 0) {
+      runs.push(
+        prisma.job.findMany({
+          where: orClauses.length === 1 ? orClauses[0] : { OR: orClauses },
+          select: EXISTING_SELECT,
+        })
+      );
     }
   }
 
@@ -472,7 +450,11 @@ async function prefetchExistingJobs(prepared: PreparedJob[]): Promise<PortalIden
   for (const r of settled) {
     // A failed chunk degrades to "no match" -> the write path falls back to a
     // create and the P2002 branch resolves the winner. Never fail the batch.
-    if (r.status === "fulfilled" && Array.isArray(r.value)) rows.push(...r.value);
+    if (r.status === "fulfilled" && Array.isArray(r.value)) {
+      rows.push(...r.value);
+    } else if (r.status === "rejected") {
+      console.warn("[Portal Jobs Persist] Identity prefetch chunk query failed:", r.reason?.message || r.reason);
+    }
   }
 
   return {
@@ -860,35 +842,6 @@ export async function persistPortalJobs(
     }
   }
 
-  // ── STARTUP RADAR ENRICHMENT (post-persistence, non-blocking) ────
-  // Sync startup records ONLY from the jobs that actually changed this run
-  // (inserted/updated). Runs AFTER all job transactions complete — if
-  // enrichment fails, jobs are already safe in DB.
-  if (changedJobs.length > 0) {
-    if (finalizer) {
-      // Defer to the run-level finalizer: enrich changed jobs + invalidate
-      // the jobs cache ONCE after all pipelines finish (not per source).
-      finalizer.markChangedJobs(changedJobs);
-      for (const j of changedJobs) {
-        const s = typeof j?.source === "string" ? j.source : "";
-        if (s && s !== "careers") finalizer.markPortalMutated(s);
-      }
-    } else {
-      try {
-        const { syncStartupsFromJobBatch } = await import("./startup-radar/batch-enrichment");
-        const enrichmentResult = await syncStartupsFromJobBatch(changedJobs);
-        if (enrichmentResult.startupsCreated > 0 || enrichmentResult.startupsUpdated > 0) {
-          console.log(
-            `[Persist] Startup Radar enrichment: ${enrichmentResult.startupsCreated} created, ` +
-            `${enrichmentResult.startupsUpdated} updated, ${enrichmentResult.enrichmentQueued} queued for location enrichment`
-          );
-        }
-      } catch (enrichErr: any) {
-        // NON-FATAL: startup enrichment failure must never lose persisted jobs
-        console.warn(`[Persist] Startup Radar enrichment failed (jobs are safe):`, enrichErr.message);
-      }
-    }
-  }
 
   return {
     jobsDiscovered: jobs.length,

@@ -258,15 +258,30 @@ async function isPortalSnapshotStale(
   snapshotServerVersion?: string,
   snapshotSourceVersion?: string
 ): Promise<boolean> {
-  if (!snapshotServerVersion && !snapshotSourceVersion) return false;
   const probe = await probePortalDatasetVersion();
-  // The portals source version is the precise signal (bumped only when a portal
-  // dataset mutates); fall back to the global version when it is absent.
-  if (snapshotSourceVersion && probe.sourceVersion) {
-    return snapshotSourceVersion !== probe.sourceVersion;
+  if (!probe.serverVersion && !probe.sourceVersion) return false;
+  if (snapshotServerVersion === undefined && snapshotSourceVersion === undefined) return true;
+  if (snapshotSourceVersion !== undefined && probe.sourceVersion !== null) {
+    return String(snapshotSourceVersion) !== String(probe.sourceVersion);
   }
-  if (snapshotServerVersion && probe.serverVersion) {
-    return snapshotServerVersion !== probe.serverVersion;
+  if (snapshotServerVersion !== undefined && probe.serverVersion !== null) {
+    return String(snapshotServerVersion) !== String(probe.serverVersion);
+  }
+  return false;
+}
+
+async function _oldIsPortalSnapshotStale(
+  snapshotServerVersion?: string,
+  snapshotSourceVersion?: string
+): Promise<boolean> {
+  const probe = await probePortalDatasetVersion();
+  if (!probe.serverVersion && !probe.sourceVersion) return false;
+  if (snapshotServerVersion === undefined && snapshotSourceVersion === undefined) return true;
+  if (snapshotSourceVersion !== undefined && probe.sourceVersion !== null) {
+    return String(snapshotSourceVersion) !== String(probe.sourceVersion);
+  }
+  if (snapshotServerVersion !== undefined && probe.serverVersion !== null) {
+    return String(snapshotServerVersion) !== String(probe.serverVersion);
   }
   return false;
 }

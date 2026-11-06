@@ -1,48 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { ingestStartupsFromJobs, isIngestionNeeded } from "@/lib/startup-radar/startup-ingestion";
 import { getPublicStartupsDataset } from "@/lib/startup-radar/service";
 import { getSyncCacheMeta } from "@/lib/startup-radar/cache";
 
 export const dynamic = "force-dynamic";
 
-// Prevent concurrent ingestion runs
-let ingestionInProgress = false;
-
-/**
- * Emergency empty-dataset recovery.
- *
- * Only invoked when the served dataset is empty (cache miss + empty rebuild),
- * and gated by a 15-minute per-process cooldown so the startup.count() check
- * never runs on the hot path — a warm-cache request performs ZERO DB queries.
- * Runs in background — does NOT block the API response.
- */
-const INGESTION_CHECK_COOLDOWN_MS = 15 * 60 * 1000;
-let lastIngestionCheck = 0;
-
-async function triggerIngestionIfNeeded(): Promise<void> {
-  if (ingestionInProgress) return;
-  const now = Date.now();
-  if (now - lastIngestionCheck < INGESTION_CHECK_COOLDOWN_MS) return;
-  lastIngestionCheck = now;
-  try {
-    const needed = await isIngestionNeeded();
-    if (!needed) return;
-    ingestionInProgress = true;
-    console.log("[Startup Radar] Table empty — triggering auto-ingestion...");
-    ingestStartupsFromJobs()
-      .then((result) => {
-        console.log(`[Startup Radar] Auto-ingestion complete: ${result.created} created, ${result.enrichmentQueued} queued for location enrichment`);
-      })
-      .catch((err) => {
-        console.error("[Startup Radar] Auto-ingestion failed:", err);
-      })
-      .finally(() => {
-        ingestionInProgress = false;
-      });
-  } catch {
-    ingestionInProgress = false;
-  }
-}
 
 /**
  * GET /api/map/startups
@@ -81,7 +42,6 @@ export async function GET(req: NextRequest) {
     if (!allPublicStartups || allPublicStartups.length === 0) {
       // Emergency recovery ONLY when the dataset is genuinely empty. Cooldown-
       // gated, so the normal hot path never touches the DB for this check.
-      triggerIngestionIfNeeded();
       return NextResponse.json({
         success: true,
         data: [],

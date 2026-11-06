@@ -1363,27 +1363,6 @@ export async function runSourceSync(
       }
     }
 
-    // ── STARTUP RADAR ENRICHMENT (post-persistence, non-blocking) ────
-    // When a run-level finalizer is present, enrichment is deferred so the
-    // WHOLE run enriches once over the union of changed jobs. Standalone runs
-    // enrich ONLY the jobs that changed this run (inserted + updated), never
-    // the full raw batch.
-    const changedJobsForEnrichment = [...newJobsList, ...changedJobsList];
-    if (changedJobsForEnrichment.length > 0 && !runFinalizer) {
-      try {
-        const { syncStartupsFromJobBatch } = await import("./startup-radar/batch-enrichment");
-        const enrichmentResult = await syncStartupsFromJobBatch(changedJobsForEnrichment);
-        if (enrichmentResult.startupsCreated > 0 || enrichmentResult.startupsUpdated > 0) {
-          console.log(
-            `[Pipeline] Startup Radar enrichment: ${enrichmentResult.startupsCreated} created, ` +
-            `${enrichmentResult.startupsUpdated} updated, ${enrichmentResult.enrichmentQueued} queued for location enrichment`
-          );
-        }
-      } catch (enrichErr: any) {
-        // NON-FATAL: startup enrichment failure must never lose persisted jobs
-        console.warn(`[Pipeline] Startup Radar enrichment failed (jobs are safe):`, enrichErr.message);
-      }
-    }
 
     const metrics = {
       rawFetched: rawFetchedCount,

@@ -44,6 +44,7 @@ import {
   fetchBoardRowsForReconciliation,
   closeBoardRows,
   withConcurrentLimit,
+  type PersistenceEgressStats,
 } from "./persist";
 import {
   BOARD_DUE_SELECT_CAP,
@@ -68,23 +69,17 @@ import type {
   CareerBoardRow,
 } from "./types";
 import type { CrawlerRunFinalizer } from "../../crawler-orchestrator/run-finalizer";
-import { createCrawlerRunFinalizer } from "../../crawler-orchestrator/run-finalizer";
-import { shouldSkipMassClosure } from "../../job-reconciliation";
 
 export interface BoardCrawlOptions {
   triggeredBy?: string;
-  /**
-   * Run-level finalizer from the orchestrator. When absent (standalone
-   * worker/admin run) the board crawl self-finalizes exactly once at the end
-   * (enrich changed jobs → refresh counts if rows closed → one cache bump).
-   */
+  dryRun?: boolean;
+  maxBoards?: number;
   finalizer?: CrawlerRunFinalizer | null;
 }
 
-/** Collector threaded through concurrent crawlOneBoard calls (single-threaded JS). */
-interface BoardChangeCollector {
-  /** Changed jobs for Startup Radar enrichment (company/location/city). */
-  changed: Array<{ company: string; location: string; city: string | null; source: string }>;
+export interface CrawlOneBoardOptions {
+  indexLabel?: string;
+  dryRun?: boolean;
 }
 
 export function emptyMetrics(): BoardRunMetrics {
@@ -115,6 +110,15 @@ export function emptyMetrics(): BoardRunMetrics {
     retries: 0,
     durationMs: 0,
     companyRunInfo: {},
+    identityQueries: 0,
+    identityRowsReturned: 0,
+    descriptionHashQueries: 0,
+    descriptionCandidateCount: 0,
+    descriptionHashCandidates: 0,
+    descriptionHashesReturned: 0,
+    descriptionsFetched: 0,
+    reconciliationQueries: 0,
+    reconciliationRowsReturned: 0,
   };
 }
 
@@ -231,21 +235,27 @@ export async function crawlOneBoard(
   metrics: BoardRunMetrics,
   counters: RunCounters,
   requestBudget: number,
-  collector: BoardChangeCollector
+  opts?: CrawlOneBoardOptions
 ): Promise<void> {
   const provider = normalizeProviderName(board.provider);
   const key = boardKey(board);
+  const label = opts?.indexLabel ?? "[1/1]";
+  const boardStart = Date.now();
+
+  console.log(`[Board Crawler] ${label} Starting ${key}`);
 
   // No implemented driver, OR a driver whose identity is not fetchable (e.g.
   // Workday without host/tenant/siteUrl) — declared UNSUPPORTED with zero HTTP
   // cost and re-checked weekly (a future driver / filled URL activates it).
   if (!isBoardAttemptable(board)) {
-    await updateCareerBoardAfterRun(board.id, {
-      lastAttemptedAt: now,
-      nextEligibleCrawlAt: new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000),
-      lastCrawlStatus: "UNSUPPORTED",
-      consecutiveFailures: board.consecutiveFailures,
-    });
+    if (!opts?.dryRun) {
+      await updateCareerBoardAfterRun(board.id, {
+        lastAttemptedAt: now,
+        nextEligibleCrawlAt: new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000),
+        lastCrawlStatus: "UNSUPPORTED",
+        consecutiveFailures: board.consecutiveFailures,
+      });
+    }
     metrics.boardsUnsupported++;
     metrics.companyRunInfo[key] = {
       outcome: "UNSUPPORTED",
@@ -253,6 +263,8 @@ export async function crawlOneBoard(
       closedJobs: 0,
       error: `UNSUPPORTED_PROVIDER:${provider}`,
     };
+    const elapsedSec = ((Date.now() - boardStart) / 1000).toFixed(1);
+    console.log(`[Board Crawler] ${label} Skipped ${key} in ${elapsedSec}s (UNSUPPORTED_PROVIDER)`);
     return;
   }
 
@@ -278,21 +290,22 @@ export async function crawlOneBoard(
 
   const { outcome, errorMessage } = outcomeFromFetch(fetchResult, fetchError);
   if (fetchResult === null) {
-    await updateCareerBoardAfterRun(board.id, {
-      lastAttemptedAt: now,
-      nextEligibleCrawlAt: computeNextEligibleCrawlAt(now, outcome, board.consecutiveFailures),
-      lastCrawlStatus: outcome,
-      lastError: errorMessage,
-      consecutiveFailures: board.consecutiveFailures + 1,
-    });
-    if (shouldRetireBoard(outcome, errorMessage, board.consecutiveFailures)) {
-      await retireCareerBoard(board.id, errorMessage);
-      console.error(`[Board Crawler] Retired ${key} — permanently invalid board (${errorMessage}); disabled.`);
+    if (!opts?.dryRun) {
+      await updateCareerBoardAfterRun(board.id, {
+        lastAttemptedAt: now,
+        nextEligibleCrawlAt: computeNextEligibleCrawlAt(now, outcome, board.consecutiveFailures),
+        lastCrawlStatus: outcome,
+        lastError: errorMessage,
+        consecutiveFailures: board.consecutiveFailures + 1,
+      });
+      if (shouldRetireBoard(outcome, errorMessage, board.consecutiveFailures)) {
+        await retireCareerBoard(board.id, errorMessage);
+        console.error(`[Board Crawler] Retired ${key} — permanently invalid board (${errorMessage}); disabled.`);
+      }
     }
     bumpMetrics(metrics, outcome);
-    if (outcome === "FAILED" || outcome === "RATE_LIMITED") {
-      console.error(`[Board Crawler] Fetch failed for ${key} (${board.boardUrl ?? "no boardUrl"}): ${errorMessage}`);
-    }
+    const elapsedSec = ((Date.now() - boardStart) / 1000).toFixed(1);
+    console.error(`[Board Crawler] ${label} Failed ${key} in ${elapsedSec}s: ${errorMessage}`);
     metrics.companyRunInfo[key] = { outcome, reconciled: false, closedJobs: 0, error: errorMessage };
     return;
   }
@@ -329,32 +342,44 @@ export async function crawlOneBoard(
     contentSignalDateKeysFor(provider)
   );
 
+  const egressStats: PersistenceEgressStats = {
+    identityQueries: 0,
+    identityRowsReturned: 0,
+    descriptionHashQueries: 0,
+    descriptionCandidateCount: 0,
+    descriptionHashCandidates: 0,
+    descriptionHashesReturned: 0,
+    descriptionsFetched: 0,
+    reconciliationQueries: 0,
+    reconciliationRowsReturned: 0,
+  };
+
   // Batch diff persistence.
-  const identityRows = writes.length > 0 ? await fetchExistingIdentityRows(writes) : [];
+  const identityRows =
+    writes.length > 0 ? await fetchExistingIdentityRows(writes, undefined, egressStats) : [];
   const plan = planBatchPersist(identityRows, writes);
 
   let created = 0;
   let updated = 0;
   let reactivated = 0;
   let persistFailed = false;
-  if (plan.toCreate.length > 0 || plan.toUpdate.length > 0 || plan.toRevive.length > 0) {
+  if (!opts?.dryRun && (plan.toCreate.length > 0 || plan.toUpdate.length > 0 || plan.toRevive.length > 0)) {
     try {
       const persisted = await persistBoardPlan(board, plan);
       created = persisted.created;
       updated = persisted.updated;
       reactivated = persisted.reactivated;
-      for (const w of persisted.changed) {
-        collector.changed.push({
-          company: w.company,
-          location: w.location || "Remote",
-          city: w.city ?? null,
-          source: "careers",
-        });
-      }
+
     } catch (err: any) {
       persistFailed = true;
       console.error(`[Board Crawler] Persist failed for ${board.boardId}: ${err?.message}`);
     }
+  } else if (opts?.dryRun) {
+    console.log(
+      `[Board Crawler] ${label} [DRY-RUN] Persist skipped: ` +
+      `toCreate=${plan.toCreate.length}, toUpdate=${plan.toUpdate.length}, ` +
+      `toRevive=${plan.toRevive.length}, unchanged=${plan.unchanged}`
+    );
   }
   metrics.newInserted += created;
   metrics.existingUpdated += updated;
@@ -374,20 +399,13 @@ export async function crawlOneBoard(
         // the closure set is provider-agnostic and never exceeds real jobs.
         for (const w of writes) seenSourceIds.add(w.sourceId);
       }
-      const boardRows = await fetchBoardRowsForReconciliation(board);
+      const boardRows = await fetchBoardRowsForReconciliation(board, egressStats);
       const closeIds = planBoardClosures(boardRows, seenSourceIds);
-      const activeCandidates = boardRows.filter((r) => r.isActive).length;
-      if (closeIds.length > 0 && shouldSkipMassClosure(activeCandidates, closeIds.length)) {
-        // A FULL_SUCCESS/EMPTY outcome that would close ~all active rows of a
-        // meaningful board is far more likely a fetch/diff failure than real
-        // turnover — skip the closure, re-verify next run instead.
-        console.warn(
-          `[Board Crawler] ${board.boardId}: SKIPPED mass closure (${closeIds.length}/${activeCandidates} active rows).`
-        );
-        metrics.reconcileSkipped++;
-      } else if (closeIds.length > 0) {
+      if (!opts?.dryRun && closeIds.length > 0) {
         closedJobs = await closeBoardRows(closeIds);
         metrics.closedJobs += closedJobs;
+      } else if (opts?.dryRun && closeIds.length > 0) {
+        console.log(`[Board Crawler] ${label} [DRY-RUN] Reconcile closure skipped: would close ${closeIds.length} jobs`);
       }
       reconciled = true;
     } catch (err: any) {
@@ -395,6 +413,25 @@ export async function crawlOneBoard(
     }
   } else if (!persistFailed) {
     metrics.reconcileSkipped++;
+  }
+
+  metrics.identityQueries = (metrics.identityQueries ?? 0) + egressStats.identityQueries;
+  metrics.identityRowsReturned = (metrics.identityRowsReturned ?? 0) + egressStats.identityRowsReturned;
+  metrics.descriptionHashQueries = (metrics.descriptionHashQueries ?? 0) + egressStats.descriptionHashQueries;
+  metrics.descriptionCandidateCount = (metrics.descriptionCandidateCount ?? 0) + egressStats.descriptionCandidateCount;
+  metrics.descriptionHashCandidates = (metrics.descriptionHashCandidates ?? 0) + (egressStats.descriptionHashCandidates ?? egressStats.descriptionCandidateCount);
+  metrics.descriptionHashesReturned = (metrics.descriptionHashesReturned ?? 0) + egressStats.descriptionHashesReturned;
+  metrics.descriptionsFetched = (metrics.descriptionsFetched ?? 0) + egressStats.descriptionsFetched;
+  metrics.reconciliationQueries = (metrics.reconciliationQueries ?? 0) + egressStats.reconciliationQueries;
+  metrics.reconciliationRowsReturned = (metrics.reconciliationRowsReturned ?? 0) + egressStats.reconciliationRowsReturned;
+
+  if (writes.length > 0) {
+    console.log(
+      `[Board Persist Egress] ${board.boardId}: identityQueries=${egressStats.identityQueries}, ` +
+      `rowsReturned=${egressStats.identityRowsReturned}, descCandidates=${egressStats.descriptionCandidateCount}, ` +
+      `descHashQueries=${egressStats.descriptionHashQueries}, descHashesReturned=${egressStats.descriptionHashesReturned}, ` +
+      `descFetched=${egressStats.descriptionsFetched}, reconcileRows=${egressStats.reconciliationRowsReturned}`
+    );
   }
 
   // Fresh-skip accounting: FULL_SUCCESS with identical content AND no writes/closes.
@@ -410,30 +447,32 @@ export async function crawlOneBoard(
     metrics.boardsSkippedFresh++;
   }
 
-  const lastSuccessful = outcome === "FULL_SUCCESS" || outcome === "EMPTY" ? now : undefined;
-  await updateCareerBoardAfterRun(board.id, {
-    lastAttemptedAt: now,
-    ...(lastSuccessful ? { lastSuccessfulCrawlAt: lastSuccessful } : {}),
-    lastJobCount: jobCount,
-    lastContentSignal: contentSignal,
-    nextEligibleCrawlAt: computeNextEligibleCrawlAt(now, outcome, board.consecutiveFailures),
-    lastCrawlStatus: outcome,
-    lastError: errorMessage ?? fetchResult.error ?? null,
-    consecutiveFailures:
-      outcome === "FULL_SUCCESS" || outcome === "EMPTY" ? 0 : board.consecutiveFailures + 1,
-  });
+  if (!opts?.dryRun) {
+    const lastSuccessful = outcome === "FULL_SUCCESS" || outcome === "EMPTY" ? now : undefined;
+    await updateCareerBoardAfterRun(board.id, {
+      lastAttemptedAt: now,
+      ...(lastSuccessful ? { lastSuccessfulCrawlAt: lastSuccessful } : {}),
+      lastJobCount: jobCount,
+      lastContentSignal: contentSignal,
+      nextEligibleCrawlAt: computeNextEligibleCrawlAt(now, outcome, board.consecutiveFailures),
+      lastCrawlStatus: outcome,
+      lastError: errorMessage ?? fetchResult.error ?? null,
+      consecutiveFailures:
+        outcome === "FULL_SUCCESS" || outcome === "EMPTY" ? 0 : board.consecutiveFailures + 1,
+    });
 
-  // Board meta enrichment — best-effort company fallback from the provider's
-  // public board metadata (Greenhouse only today). Never required, never fatal.
-  if (provider === "greenhouse") {
-    try {
-      const meta = await fetchGreenhouseBoardMeta(board.boardId);
-      const name = meta?.name?.trim();
-      if (name && !board.companyName?.trim()) {
-        await updateCareerBoardMeta(board.id, { companyName: name });
+    // Board meta enrichment — best-effort company fallback from the provider's
+    // public board metadata (Greenhouse only today). Never required, never fatal.
+    if (provider === "greenhouse") {
+      try {
+        const meta = await fetchGreenhouseBoardMeta(board.boardId);
+        const name = meta?.name?.trim();
+        if (name && !board.companyName?.trim()) {
+          await updateCareerBoardMeta(board.id, { companyName: name });
+        }
+      } catch (err: any) {
+        console.warn(`[Board Crawler] Meta enrichment failed for ${board.boardId}: ${err?.message}`);
       }
-    } catch (err: any) {
-      console.warn(`[Board Crawler] Meta enrichment failed for ${board.boardId}: ${err?.message}`);
     }
   }
 
@@ -444,6 +483,17 @@ export async function crawlOneBoard(
     closedJobs,
     error: errorMessage ?? fetchResult.error ?? null,
   };
+
+  const elapsedSec = ((Date.now() - boardStart) / 1000).toFixed(1);
+  if (outcome === "FAILED" || outcome === "RATE_LIMITED") {
+    console.error(`[Board Crawler] ${label} Failed ${key} in ${elapsedSec}s: ${errorMessage ?? fetchResult.error}`);
+  } else {
+    console.log(
+      `[Board Crawler] ${label} Completed ${key} in ${elapsedSec}s ` +
+      `(${outcome}, raw=${fetchResult.rawJobs.length}, new=${created}, updated=${updated}, ` +
+      `unchanged=${plan.unchanged}${opts?.dryRun ? ", DRY-RUN" : ""})`
+    );
+  }
 }
 
 /**
@@ -459,32 +509,40 @@ export async function runBoardCrawl(options?: BoardCrawlOptions): Promise<BoardC
   const requestBudget = getBoardMaxRequestsPerRun();
   const careersUrls = await collectCareersUrlsForDiscovery();
 
-  // Run-level finalization: when the orchestrator supplies a finalizer, report
-  // mutations into it (it owns enrichment/counts/cache for the WHOLE run).
-  // Standalone runs own a private finalizer and finalize before returning.
-  const finalizer = options?.finalizer ?? createCrawlerRunFinalizer();
-  const ownsFinalizer = !options?.finalizer;
-  if (ownsFinalizer) await finalizer.begin();
-  const collector: BoardChangeCollector = { changed: [] };
+
 
   // 1. Incremental, cheap discovery (registry maintenance — no live API hits).
   try {
     const discovery = await discoverCareerBoards({ careersUrls });
     metrics.discoveredBoards = discovery.added;
     metrics.discoveredBoardsFromUrls = careersUrls.length;
+    console.log(
+      `[Company Crawler] Discovered ${discovery.added} new boards (${discovery.total} total registered, ${careersUrls.length} career URLs scanned)`
+    );
   } catch (err: any) {
     console.warn(`[Board Crawler] Discovery pass failed: ${err?.message}`);
   }
 
   // 2. Load due boards and crawl each under a bounded concurrency pool.
   const registryRows = await getCareerBoardsForCrawl(now, BOARD_REGISTRY_SCAN_CAP);
-  const due = selectDueBoards(registryRows, now, BOARD_DUE_SELECT_CAP);
+  let due = selectDueBoards(registryRows, now, BOARD_DUE_SELECT_CAP);
+  if (options?.maxBoards && options.maxBoards > 0) {
+    due = due.slice(0, options.maxBoards);
+  }
+  const concurrency = getBoardCrawlConcurrency();
+  console.log(
+    `[Company Crawler] Selected ${due.length} due boards (concurrency=${concurrency}${options?.dryRun ? ", DRY-RUN" : ""})`
+  );
 
-  await withConcurrentLimit(due, getBoardCrawlConcurrency(), async (board) => {
+  await withConcurrentLimit(due, concurrency, async (board, index) => {
+    const indexLabel = `[${index + 1}/${due.length}]`;
     try {
-      await crawlOneBoard(board, now, metrics, counters, requestBudget, collector);
+      await crawlOneBoard(board, now, metrics, counters, requestBudget, {
+        indexLabel,
+        dryRun: options?.dryRun,
+      });
     } catch (err: any) {
-      console.error(`[Board Crawler] Unhandled error for ${boardKey(board)}: ${err?.message}`);
+      console.error(`[Board Crawler] ${indexLabel} Unhandled error for ${boardKey(board)}: ${err?.message}`);
     }
   });
 
@@ -496,60 +554,64 @@ export async function runBoardCrawl(options?: BoardCrawlOptions): Promise<BoardC
   const fatal = metrics.boardsFailed + metrics.boardsRateLimited;
   const success = fatal === 0;
 
-  // Persist a checkpoint + FetchLog (same infra as the legacy pipeline).
-  try {
-    await saveCrawlerCheckpoint("careers", {
-      source: "careers",
-      lastSuccessfulCrawlAt: now,
-      lastAttemptedCrawlAt: now,
-      lastRunStatus: success ? "SUCCESS" : "FAILED",
-      lastError: fatal > 0 ? `${fatal} board(s) failed` : null,
-      lastErrorCategory: null,
-      jobsDiscovered: metrics.rawFetched,
-      jobsNew: metrics.newInserted,
-      jobsUpdated: metrics.existingUpdated,
-      jobsSkippedKnown: metrics.existingUnchanged,
-      duplicatesSkipped: metrics.duplicatesRemoved,
-      jobsClosed: metrics.closedJobs,
-      jobsFailed: metrics.rejected,
-      providerRequests: metrics.httpRequests,
-      lastRunDurationMs: metrics.durationMs,
-    });
-  } catch (err: any) {
-    console.warn(`[Board Crawler] Checkpoint save failed: ${err?.message}`);
-  }
+  console.log("============================================================");
+  console.log(
+    `[Company Crawler] Board crawl completed in ${(metrics.durationMs / 1000).toFixed(1)}s: ` +
+    `${metrics.boardsSuccess} succeeded, ${metrics.boardsEmpty} empty, ${metrics.boardsPartial} partial, ` +
+    `${metrics.boardsFailed} failed, ${metrics.boardsSkippedFresh} fresh-skipped. ` +
+    `Jobs: ${metrics.rawFetched} raw, ${metrics.newInserted} new, ${metrics.existingUpdated} updated, ` +
+    `${metrics.existingUnchanged} unchanged, ${metrics.closedJobs} closed.`
+  );
+  console.log("============================================================");
 
-  try {
-    await prisma.fetchLog.create({
-      data: {
+  if (!options?.dryRun) {
+    // Persist a checkpoint + FetchLog (same infra as the legacy pipeline).
+    try {
+      await saveCrawlerCheckpoint("careers", {
         source: "careers",
-        status: "success",
-        jobsFetched: metrics.rawFetched,
-        errorMsg: fatal > 0 ? `${fatal} board(s) failed` : null,
-      },
-    });
-  } catch (err: any) {
-    console.warn(`[Board Crawler] FetchLog write failed: ${err?.message}`);
+        lastSuccessfulCrawlAt: now,
+        lastAttemptedCrawlAt: now,
+        lastRunStatus: success ? "SUCCESS" : "FAILED",
+        lastError: fatal > 0 ? `${fatal} board(s) failed` : null,
+        lastErrorCategory: null,
+        jobsDiscovered: metrics.rawFetched,
+        jobsNew: metrics.newInserted,
+        jobsUpdated: metrics.existingUpdated,
+        jobsSkippedKnown: metrics.existingUnchanged,
+        duplicatesSkipped: metrics.duplicatesRemoved,
+        jobsClosed: metrics.closedJobs,
+        jobsFailed: metrics.rejected,
+        providerRequests: metrics.httpRequests,
+        lastRunDurationMs: metrics.durationMs,
+      });
+    } catch (err: any) {
+      console.warn(`[Board Crawler] Checkpoint save failed: ${err?.message}`);
+    }
+
+    try {
+      await prisma.fetchLog.create({
+        data: {
+          source: "careers",
+          status: "success",
+          jobsFetched: metrics.rawFetched,
+          errorMsg: fatal > 0 ? `${fatal} board(s) failed` : null,
+        },
+      });
+    } catch (err: any) {
+      console.warn(`[Board Crawler] FetchLog create failed: ${err?.message}`);
+    }
   }
 
-  // Report run-level mutations. When a finalizer is supplied, it performs the
-  // single enrichment/counts/cache pass at end-of-run for the whole crawl; a
-  // standalone board run finalizes HERE (enrich changed → counts if closed →
-  // one cache invalidation), replacing the previous zero invalidation.
-  const mutations =
-    metrics.newInserted +
-    metrics.existingUpdated +
-    metrics.existingReactivated +
-    metrics.closedJobs;
-  if (mutations > 0) {
-    finalizer.markCareersMutated();
-    finalizer.markChangedJobs(
-      collector.changed.map((j) => ({ ...j, title: null, id: null, source: "careers" }))
-    );
-    finalizer.markReconciliationClosed(metrics.closedJobs);
-  }
-  if (ownsFinalizer) {
-    await finalizer.finalize();
+  if (options?.finalizer) {
+    const mutations =
+      metrics.newInserted +
+      metrics.existingUpdated +
+      metrics.existingReactivated +
+      metrics.closedJobs;
+    if (mutations > 0) {
+      options.finalizer.markCareersMutated();
+      options.finalizer.markReconciliationClosed(metrics.closedJobs);
+    }
   }
   return {
     success,

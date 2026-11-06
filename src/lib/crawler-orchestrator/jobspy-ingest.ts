@@ -421,13 +421,10 @@ export async function ingestJobSpyOutputs(
 
   // ── Persistence ────────────────────────────────────────────────────────
   const persistedRaws: Array<Record<string, unknown>> = [];
-  // Persisted Job rows (wide projection) — the run-level finalizer enriches
-  // ONLY these actually-changed records, never the whole raw batch.
-  const persistedCreated: any[] = [];
   if (write) {
     for (const { job, experienceLevel, jobType } of toPersist) {
       try {
-        const created = await prisma.job.create({
+        await prisma.job.create({
           data: {
             title: job.title,
             company: job.company,
@@ -461,7 +458,6 @@ export async function ingestJobSpyOutputs(
         stats.persistedCount++;
         stats.persistedSources.add(job.source);
         persistedRaws.push(job.raw);
-        persistedCreated.push(created);
       } catch (insertErr: any) {
         if (insertErr?.code === "P2002") {
           // Lost a race with a concurrent writer on the unique indexes.
@@ -476,27 +472,6 @@ export async function ingestJobSpyOutputs(
       }
     }
 
-    // ── Startup Radar enrichment (only for jobs that were actually stored) ──
-    // With a run-level finalizer, enrichment and cache invalidation are
-    // deferred to ONE pass for the whole orchestrated run; standalone callers
-    // keep their existing self-finalizing behavior.
-    if (finalizer && stats.persistedCount > 0) {
-      finalizer.markChangedJobs(persistedCreated);
-      for (const s of stats.persistedSources) finalizer.markPortalMutated(s);
-    } else if (persistedRaws.length > 0) {
-      try {
-        const { syncStartupsFromJobBatch } = await import("../startup-radar/batch-enrichment");
-        const enrichmentResult = await syncStartupsFromJobBatch(persistedRaws);
-        if (enrichmentResult.startupsCreated > 0 || enrichmentResult.startupsUpdated > 0) {
-          console.log(
-            `[JobSpy Enrichment] Startup Radar: ${enrichmentResult.startupsCreated} created, ` +
-              `${enrichmentResult.startupsUpdated} updated, ${enrichmentResult.enrichmentQueued} geocoded`
-          );
-        }
-      } catch (enrichErr: any) {
-        console.warn("[JobSpy Enrichment] Startup Radar enrichment failed (jobs are safe):", enrichErr?.message);
-      }
-    }
 
     // ── Centralized cache invalidation ───────────────────────────────────
     // Standalone callers only: the run-level finalizer performs ONE bump for

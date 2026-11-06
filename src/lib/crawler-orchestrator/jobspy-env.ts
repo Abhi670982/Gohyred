@@ -41,7 +41,7 @@ export const JOBSPY_SETUP_COMMAND = "npm run jobspy:setup";
  * Python 3.14 gets an actionable message instead of a source build failure.
  */
 export const JOBSPY_MIN_PYTHON = "3.10";
-export const JOBSPY_MAX_PYTHON = "3.12";
+export const JOBSPY_MAX_PYTHON = "3.13";
 
 export interface PythonCandidate {
   /** Absolute (or repo-relative, as given) path being probed. */

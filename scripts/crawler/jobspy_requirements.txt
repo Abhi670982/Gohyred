@@ -13,19 +13,17 @@
 #     `python-jobspy`. Installing `jobspy` yields
 #     `ModuleNotFoundError: No module named 'jobspy'` and the worker dies on
 #     its first import.
-#   * Unpinned `pandas` resolved to 3.x, while python-jobspy requires
-#     `pandas<3.0.0` (it pins `numpy==1.26.3`, which has no wheels for
-#     CPython 3.13+). Interpreter range: Python 3.10-3.12.
+#   * python-jobspy 1.4.1 supports Python 3.10-3.13 and uses curl_cffi and modern
+#     pandas/numpy with native wheels across CPython 3.10-3.13.
 
 # ── The scraper ────────────────────────────────────────────────────────────
-# Provides `from jobspy import scrape_jobs`. Site support comes from
-# jobspy.typedefs.Site: indeed, linkedin, zip_recruiter, glassdoor, google,
-# bayt, naukri, bdjobs.
-python-jobspy==1.1.82
+# Provides `from jobspy import scrape_jobs`. Site support: indeed, linkedin,
+# zip_recruiter, glassdoor, google, bayt, naukri, bdjobs.
+python-jobspy==1.4.1
 
 # ── DataFrame serialization ─────────────────────────────────────────────────
-# MUST stay <3.0.0: python-jobspy 1.1.82 declares `pandas<3.0.0,>=2.1.0`.
-pandas==2.3.3
+# pandas 2.2.3 provides stable 2.x API with prebuilt binary wheels for Python 3.13.
+pandas==2.2.3
 
 # ── Glassdoor browser scraper (scripts/crawler/jobspy_crawler.py) ───────────
 # Glassdoor 403-blocks plain HTTP clients, so the worker drives a real
