@@ -85,3 +85,8 @@ scripts/*.log
 /v3-afterclick.png
 /v4-maxzoom.png
 scripts/jobspy_controlled_test_config.json
+
+# git worktrees
+.worktree*
+.wt*
+

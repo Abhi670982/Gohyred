@@ -27,7 +27,8 @@
     "jobspy:check": "node scripts/crawler/setup-jobspy-env.mjs --check",
     "crawl:jobspy": "npx tsx --env-file=.env scripts/crawler/run-jobspy-bulk.ts",
     "crawl:jobspy:write": "npx tsx --env-file=.env scripts/crawler/run-jobspy-bulk.ts --write",
-    "crawl:govt": "npx tsx --env-file=.env scripts/crawler/run-govt-jobs-crawler.ts"
+    "crawl:govt": "npx tsx --env-file=.env scripts/crawler/run-govt-jobs-crawler.ts",
+    "deploy:worker": "wrangler deploy"
   },
   "dependencies": {
     "@clerk/nextjs": "^7.4.3",
@@ -103,7 +104,8 @@
     "tailwindcss": "^4",
     "ts-node": "^10.9.2",
     "tsx": "^4.23.1",
-    "typescript": "^5"
+    "typescript": "^5",
+    "wrangler": "^4.162.0"
   },
   "browserslist": [
     "last 2 Chrome versions",
