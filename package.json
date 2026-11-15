@@ -28,7 +28,7 @@
     "crawl:jobspy": "npx tsx --env-file=.env scripts/crawler/run-jobspy-bulk.ts",
     "crawl:jobspy:write": "npx tsx --env-file=.env scripts/crawler/run-jobspy-bulk.ts --write",
     "crawl:govt": "npx tsx --env-file=.env scripts/crawler/run-govt-jobs-crawler.ts",
-    "deploy:worker": "wrangler deploy"
+    "pages:build": "npx @cloudflare/next-on-pages@1"
   },
   "dependencies": {
     "@clerk/nextjs": "^7.4.3",
@@ -83,6 +83,7 @@
     "tw-animate-css": "^1.4.0"
   },
   "devDependencies": {
+    "@cloudflare/next-on-pages": "^1.13.7",
     "@clerk/testing": "^2.2.36",
     "@playwright/test": "^1.63.0",
     "@tailwindcss/postcss": "^4",

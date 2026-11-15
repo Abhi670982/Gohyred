@@ -90,3 +90,7 @@ scripts/jobspy_controlled_test_config.json
 .worktree*
 .wt*
 
+# cloudflare wrangler local state
+.wrangler/
+
+
