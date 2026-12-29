@@ -1,6 +1,7 @@
 import { Metadata } from 'next';
 import AboutContent from './about-content';
-import TeamSection from './team-section';
+// Temporarily hidden — uncomment to restore the "Meet the Team" section
+// import TeamSection from './team-section';
 
 export const dynamic = 'force-static';
 
@@ -12,9 +13,9 @@ export const metadata: Metadata = {
 export const revalidate = 60;
 
 export default async function AboutUsPage() {
-  // Team data is fetched on the server and passed as a rendered slot —
-  // the client component never polls or re-fetches it.
-  const teamSection = await TeamSection();
+  // Temporarily hidden — uncomment the line below (and pass teamSection={teamSection})
+  // to restore the "Meet the Team" section and all team members.
+  // const teamSection = await TeamSection();
 
-  return <AboutContent teamSection={teamSection} />;
+  return <AboutContent teamSection={null} />;
 }

@@ -30,7 +30,8 @@ export function ServicesHeader() {
           <a href="#services" className="hover:text-foreground transition-colors">Services</a>
           <a href="#process" className="hover:text-foreground transition-colors">Process</a>
           <a href="#work" className="hover:text-foreground transition-colors">Work</a>
-          <a href="#team" className="hover:text-foreground transition-colors">Team</a>
+          {/* Temporarily hidden while Our Team section is hidden */}
+          {/* <a href="#team" className="hover:text-foreground transition-colors">Team</a> */}
         </nav>
         <Link
           href="/services/contact"
@@ -111,7 +112,8 @@ export function ServicesHero() {
 export function ServicesStatsBand({ stats }: { stats: ServicesStats }) {
   const items = [];
   if (stats.projectsDelivered > 0) items.push({ value: `${stats.projectsDelivered}+`, label: "Projects Delivered" });
-  if (stats.teamMembers > 0) items.push({ value: `${stats.teamMembers}`, label: "Team Members" });
+  // Temporarily hidden while Our Team section is hidden
+  // if (stats.teamMembers > 0) items.push({ value: `${stats.teamMembers}`, label: "Team Members" });
   if (stats.clientFeedback > 0) items.push({ value: `${stats.clientFeedback}%`, label: "Client Feedback" });
   
   if (items.length > 0) {

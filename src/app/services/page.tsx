@@ -7,7 +7,8 @@ import {
   ServicesProcess,
   ServicesFinalCta,
 } from "./sections-static";
-import { OurWork, ServicesTeam, ClientFeedback } from "./sections-dynamic";
+// Temporarily hidden — uncomment ServicesTeam to restore the "Our Team" section
+import { OurWork, /* ServicesTeam, */ ClientFeedback } from "./sections-dynamic";
 import { getServicesStats } from "@/lib/services";
 
 export const metadata: Metadata = {
@@ -46,7 +47,8 @@ export default async function ServicesPage() {
         <ServicesOffered />
         <ServicesProcess />
         <OurWork />
-        <ServicesTeam />
+        {/* Temporarily hidden — uncomment to restore the "Our Team" section and team members */}
+        {/* <ServicesTeam /> */}
         <ClientFeedback />
         <ServicesFinalCta />
       </main>
