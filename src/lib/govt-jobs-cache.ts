@@ -219,6 +219,18 @@ export async function getOrRebuildGovtJobsDataset(): Promise<GovtJobsDataset> {
   const rebuildPromise = (async () => {
     try {
       return await rebuildGovtJobsDataset();
+    } catch (err) {
+      // Prevent build-time prerender failures or cold-start crashes when the
+      // Govt Jobs Supabase backend is unavailable or misconfigured. Do NOT
+      // store the empty fallback in RAM or Redis so the next request retries.
+      console.error('[GovtJobs Cache] Initial rebuild failed, returning empty fallback:', err);
+      return {
+        allJobs: [],
+        latestJobs: [],
+        admissions: [],
+        categoryCounts: computeGovtJobCategoryCounts([]),
+        cachedAt: 0,
+      };
     } finally {
       globalForGovtJobs.__gohyredGovtJobsInFlightRebuild = null;
     }
